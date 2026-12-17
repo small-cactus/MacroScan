@@ -48,3 +48,11 @@ test("Plain and depth Fast photos keep one call, local language, and safeguards 
     assert.equal(answer.food, null);
   }
 });
+test("Restaurant evidence belongs to the same order in all photo modes", () => {
+  for (const mode of ["fast", "accurate", "search"]) {
+    const instructions = namingInstructions({ mode, language: "en", region: "US", image });
+    assert.match(instructions, /two matching clues from this order/);
+    assert.match(instructions, /A lone drink, region, or food resemblance is insufficient/);
+    assert.doesNotMatch(namingInstructions({ mode, language: "en", region: "US" }), /wrapper motif/);
+  }
+});
