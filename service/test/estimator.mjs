@@ -254,8 +254,13 @@ test("Production modules use the checked schema, USDA, product units and both to
     const res = await analyze({ mode, image, tiles }, "", async (url, options) => {
       const body = JSON.parse(options.body);
       assert.notEqual(body.text?.format.name, "portion_check");
+      if (body.text?.format.name === "macro_check") return result({ scene: "unclear" });
       if (++count === 1) return investigate(["banana raw"]);
       if (count === 2) return web();
+      if (mode === "accurate") {
+        assert.equal(body.tools, undefined);
+        return result({ ingredients: [{ ...fruit, id: 173944 }], references: [173944] });
+      }
       if (count === 3)
         return complete({
           type: "function_call",
@@ -286,7 +291,7 @@ test("Production modules use the checked schema, USDA, product units and both to
 });
 test("A stalled optional follow-up reserves a final synthesis without tools", async () => {
   let count = 0;
-  const answer = await scan({ mode: "accurate", description: "banana" }, (body) => {
+  const answer = await scan({ mode: "search", description: "banana" }, (body) => {
     if (++count === 1) return investigate(["banana"]);
     if (count === 2) return web();
     if (count === 3) throw new DOMException("timeout", "TimeoutError");
@@ -333,7 +338,7 @@ test("Never attach a whole-plate estimate to a masked photo, text, correction or
   }
 });
 
-for (const mode of ["accurate", "search"]) {
+for (const mode of ["search"]) {
   test(mode + " checks the photo independently once and keeps both estimates out of web search", async () => {
     let checks = 0,
       rounds = 0,
@@ -389,7 +394,7 @@ test("A failed or contradicting optional check cannot block the meal", async () 
   ]) {
     let rounds = 0,
       checks = 0;
-    const out = await scan({ mode: "accurate", image, portionGrams: 170 }, (body) => {
+    const out = await scan({ mode: "search", image, portionGrams: 170 }, (body) => {
       if (body.text?.format.name === "portion_check") {
         checks++;
         if (!value) throw Error("offline");
@@ -473,7 +478,7 @@ test("Unapplied crops, corrupt output and refusals fall back to marked original 
   }
 });
 
-for (const mode of ["accurate", "search"])
+for (const mode of ["search"])
   test(mode + " can ask for a closer view without browsing again", async () => {
     let turns = 0,
       searches = 0;
@@ -527,7 +532,7 @@ test("A detailed scan can combine a first edit with research and then inspect in
     },
   };
   const run = await estimate(
-    { mode: "accurate", image, tiles },
+    { mode: "search", image, tiles },
     "fixture",
     async (_, options) => {
       const body = JSON.parse(options.body);
@@ -560,7 +565,7 @@ test("A detailed scan can combine a first edit with research and then inspect in
       }
       assert.equal(
         body.tools.some((x) => x.name === "view_image"),
-        false,
+        true,
       );
       return result({ basis: "mixed" });
     },
@@ -635,7 +640,7 @@ test("Calibrated scale respects crop boundaries, missing depth and both frame or
   }
 });
 
-for (const mode of ["accurate", "search"])
+for (const mode of ["search"])
   test(mode + " passes only validated camera summaries to the primary estimator", async () => {
     let count = 0;
     const res = await scan({ mode, image, tiles, cameraEvidence: calibration, portionGrams: 120 }, (body) => {
@@ -666,3 +671,74 @@ for (const mode of ["accurate", "search"])
     assert.equal(res.food.calories, 119);
     assert.doesNotMatch(JSON.stringify(res), /focalMM|cameraEvidence|zMM/);
   });
+
+test("Accurate batches the first crop, depth, USDA and independent macros in one round", async () => {
+  const calls = [];
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const counts = { grams: 120, calories: 100, carbs: 24, fat: 0, protein: 1 };
+  const res = await scan(
+    { mode: "accurate", image, tiles, cameraEvidence: calibration, portionGrams: 120 },
+    async (body) => {
+      if (body.text?.format.name === "macro_check") {
+        calls.push("check");
+        await gate;
+        return result({ ...counts, scene: "intact", secret: "private" });
+      }
+      if (body.tools?.[0].type === "web_search") {
+        calls.push("web");
+        assert.doesNotMatch(JSON.stringify(body), /private|focalMM|cameraGrams|image_url|zMM/);
+        release();
+        return web();
+      }
+      if (body.tools) {
+        calls.push("plan");
+        assert.deepEqual(
+          body.tools.map((t) => t.name),
+          ["investigate"],
+        );
+        assert.equal(body.reasoning.effort, "low");
+        assert.ok(body.tools[0].parameters.properties.measure);
+        return complete({
+          type: "function_call",
+          name: "investigate",
+          call_id: "1",
+          arguments: JSON.stringify({
+            foods: ["banana raw", "banana"],
+            question: "edible serving weight",
+            view,
+            measure: { left: 0, right: 50, top: 0, bottom: 50 },
+          }),
+        });
+      }
+      calls.push("finish");
+      const proof = JSON.parse(body.input.at(-1).output[0].text);
+      assert.deepEqual(proof.scale.depthP10MedianP90MM, [300, 300, 300]);
+      assert.equal(proof.usda.length, 2);
+      assert.deepEqual(proof.visualCheck, counts);
+      assert.equal(proof.cameraGrams, 120);
+      return result({ ingredients: [{ ...fruit, id: 173944 }] });
+    },
+  );
+  assert.deepEqual(calls, ["check", "plan", "web", "finish"]);
+  assert.equal(res.food.calories, 111);
+});
+test("Accurate survives missing or impossible parallel evidence without inventing sources", async () => {
+  for (const value of [null, { scene: "intact", grams: 100, calories: 9999, protein: 1, carbs: 2, fat: 3 }]) {
+    let plan = 0;
+    const res = await scan({ mode: "accurate", image }, (body) => {
+      if (body.text?.format.name === "macro_check") {
+        if (!value) throw Error("offline");
+        return result(value);
+      }
+      if (body.tools?.[0].type === "web_search") throw Error("offline");
+      if (!plan++) return investigate(["banana"]);
+      assert.equal(JSON.parse(body.input.at(-1).output[0].text).visualCheck, undefined);
+      return result({});
+    });
+    assert.equal(res.food.name, "Banana");
+    assert.equal(res.food.sources.length, 0);
+  }
+});
