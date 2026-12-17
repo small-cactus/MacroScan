@@ -676,22 +676,9 @@ struct HomeView: View {
                     expandedQueue.toggle()
                 }
             } label: {
-                HStack(spacing: 11) {
-                    if let featured {
-                        ScanActivityIcon(job: featured)
-                            .id(featured.id)
-                            .transition(motion.blurFade)
-                        ScanTrail(job: featured, count: jobs.count)
-                            .id("trail-" + featured.id)
-                    }
-                    Image(systemName: "chevron.up")
-                        .font(.caption.bold()).foregroundStyle(MacroPalette.caption)
-                        .rotationEffect(.degrees(expandedQueue ? 180 : 0))
+                if let featured {
+                    ScanProgressHeader(job: featured, count: jobs.count, expanded: expandedQueue)
                 }
-                .padding(.leading, 8).padding(.trailing, 17)
-                .frame(maxWidth: !expandedQueue ? 268 : nil,
-                       minHeight: 62)
-                .contentShape(Capsule())
             }
             .buttonStyle(ResponsivePress())
             .accessibilityLabel(featured.map { [$0.provisionalTitle ?? "", $0.mode.label, $0.currentStage.title, jobs.count > 1 ? label : ""].filter { !$0.isEmpty }.joined(separator: ", ") } ?? label)
@@ -729,9 +716,7 @@ struct HomeView: View {
                 .transition(motion.blurFade)
             }
         }
-        .macroSurface(in: RoundedRectangle(cornerRadius: 26), fallback: Color(uiColor: .systemBackground))
-        .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.primary.opacity(0.08)))
-        .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
+        .scanTraySurface()
     }
 
     private func resumePreviewBanner(job: ScanJob, meal: MealEntry) -> some View {
@@ -870,18 +855,68 @@ struct HomeView: View {
     }
 }
 
+extension View {
+    func scanTraySurface() -> some View {
+        self
+            .macroSurface(in: RoundedRectangle(cornerRadius: 26), fallback: Color(uiColor: .systemBackground))
+            .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.primary.opacity(0.08)))
+            .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
+    }
+}
+
+// Practice uses the same compact progress view, without a queue to expand.
+struct ScanProgressHeader: View {
+    let job: ScanJob
+    var count = 1
+    var expanded: Bool?
+    var complete = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        HStack(spacing: 11) {
+            ZStack {
+                if complete {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 36, weight: .semibold))
+                        .foregroundStyle(MacroPalette.protein)
+                        .transition(reduced ? .opacity : .scale(scale: 0.45).combined(with: .opacity))
+                        .accessibilityHidden(true)
+                } else {
+                    ScanActivityIcon(job: job)
+                        .id(job.id)
+                        .transition(AppMotion(reduced).blurFade)
+                }
+            }
+            .frame(width: 40, height: 40)
+            ScanTrail(job: job, count: count, complete: complete)
+                .id("trail-" + job.id)
+            if let expanded {
+                Image(systemName: "chevron.up")
+                    .font(.caption.bold()).foregroundStyle(MacroPalette.caption)
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
+            }
+        }
+        .padding(.leading, 8).padding(.trailing, 17)
+        .frame(maxWidth: expanded == true ? nil : 268, minHeight: 62)
+        .multilineTextAlignment(.leading)
+        .contentShape(Capsule())
+    }
+}
+
 // Keep a single stable footprint as tools change and repeat. Only actual activity
 // enters the trail. Give each new action time to read before returning to the name.
 private struct ScanTrail: View {
     let job: ScanJob
     let count: Int
+    let complete: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var showingAction = true
 
     private var headline: String {
-        showingAction ? job.currentStage.title : (job.provisionalTitle ?? job.currentStage.title)
+        if complete { return String(localized: "Scan complete") }
+        return showingAction ? job.currentStage.title : (job.provisionalTitle ?? job.currentStage.title)
     }
 
     private func breadcrumbs(limit: Int) -> some View {

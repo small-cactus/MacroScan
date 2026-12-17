@@ -468,6 +468,19 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(app.buttons["Take practice photo"].waitForExistence(timeout: 5))
   }
 
+  func testPracticeCanLeaveDuringProcessing() {
+    let app = launch("welcome")
+    tap(app.buttons["Continue"])
+    tap(app.buttons["Continue"])
+    tap(app.buttons["Take practice photo"])
+    tap(app.buttons["Back"])
+    XCTAssertTrue(app.staticTexts["A photo vs. a scale"].waitForExistence(timeout: 4))
+    tap(app.buttons["Continue"])
+    XCTAssertTrue(app.buttons["Take practice photo"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["Scan complete"].exists)
+    XCTAssertFalse(button(app, containing: "Add to Today").exists)
+  }
+
   func testPracticeServingChangeUsesLocalReviewOnly() {
     let app = launch("welcome")
     tap(app.buttons["Continue"])
@@ -490,6 +503,7 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "303 calories")).firstMatch.exists)
     XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "309 calories")).firstMatch.exists)
     capture("Accuracy")
+    XCTAssertTrue(app.buttons["How we tested"].isHittable)
     tap(app.buttons["How we tested"])
     XCTAssertTrue(app.staticTexts["Within 100 calories"].waitForExistence(timeout: 4))
     tap(app.buttons["±50"])
@@ -504,7 +518,15 @@ final class Journeys: XCTestCase {
     XCTAssertGreaterThanOrEqual(shutter.frame.width, 74)
     capture("Practice camera")
     tap(shutter)
+    let progress = app.staticTexts["Inspecting photo"]
+    XCTAssertTrue(progress.waitForExistence(timeout: 3))
+    XCTAssertFalse(button(app, containing: "Add to Today").exists)
+    capture("Processing")
+    let success = app.staticTexts["Scan complete"]
+    XCTAssertTrue(success.waitForExistence(timeout: 4))
+    capture("Success")
     XCTAssertTrue(button(app, containing: "Salmon bowl, 721").waitForExistence(timeout: 6))
+    XCTAssertFalse(success.exists)
     let add = button(app, containing: "Add to Today")
     XCTAssertTrue(add.isHittable && app.buttons["Not now"].isHittable)
     capture("Practice estimate")

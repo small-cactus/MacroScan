@@ -149,7 +149,6 @@ struct WelcomeOnboardingView: View {
     // Keep the entrance local to this visit and the answers on the parent.
     @State private var visit = 0
     @State private var advancing = true
-    @State private var practiced = false
     private var motion: AppMotion { AppMotion(reduceMotion) }
 
     // Guided user inputs
@@ -271,30 +270,13 @@ struct WelcomeOnboardingView: View {
             } else {
                 VStack(spacing: 0) {
                     guidedStepShell
-                    Group {
-                        if step == .practice && !practiced {
-                            Button {
-                                Haptics.play(.shutter)
-                                withAnimation(motion.handoff) { practiced = true }
-                            } label: {
-                                Circle().fill(.primary).frame(width: 62, height: 62)
-                                    .padding(6)
-                                    .overlay { Circle().stroke(.primary, lineWidth: 4) }
-                                    .frame(width: 94, height: 94)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(ResponsivePress())
-                            .accessibilityLabel("Take practice photo")
-                            .padding(.bottom, 12)
+                    if step != .practice {
+                        OnboardingContinueButton(enabled: canContinueCurrentStep, action: advance)
                             .transition(motion.row)
-                        } else if step != .practice {
-                            OnboardingContinueButton(enabled: canContinueCurrentStep, action: advance)
-                                .transition(motion.row)
-                        }
+                            .setupEntrance(continueIndex)
+                            .id(visit)
+                            .transition(questionTransition)
                     }
-                        .setupEntrance(continueIndex)
-                        .id(visit)
-                        .transition(questionTransition)
                 }
                 .background(MacroCanvasBackground())
                 .transition(motion.journal)
@@ -345,7 +327,7 @@ struct WelcomeOnboardingView: View {
                     GeometryReader { geo in
                         AccuracyStep(compact: geo.size.height < 650)
                     }
-                case .practice: PracticeScan(captured: $practiced, advance: advance)
+                case .practice: PracticeScan(advance: advance)
                 case .gender: genderStep
                 case .age: ageStep
                 case .body: bodyStep
@@ -747,10 +729,8 @@ struct WelcomeOnboardingView: View {
         switch step {
         case .accuracy: step = .welcome
         case .practice:
-            practiced = false
             step = .accuracy
         case .gender:
-            practiced = false
             step = .practice
         case .age: step = .gender
         case .body: step = .age
@@ -1038,7 +1018,12 @@ private struct AccuracyStudy: View {
 // The preview uses the production card and buttons. Its sample never enters
 // the journal or the upload queue, even when the countdown finishes.
 private struct PracticeScan: View {
-    @Binding var captured: Bool
+    private enum Step { case camera, opening, inspecting, success, review }
+    @State private var step = Step.camera
+    @State private var demo = ScanJob(id: "practice", label: String(localized: "Salmon bowl"),
+                                     thumbnail: UIImage(named: "PracticeBowl"), status: .scanning, mode: .fast)
+    @Environment(\.scenePhase) private var scenePhase
+    private var motion: AppMotion { AppMotion(reduceMotion) }
     let advance: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -1071,7 +1056,7 @@ private struct PracticeScan: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            if captured {
+            if step == .review {
                 Text("Your practice estimate")
                     .font(.title.bold()).accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($readResult)
@@ -1083,17 +1068,17 @@ private struct PracticeScan: View {
                     .font(.title.bold()).accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, 14)
                     .setupEntrance(1)
-                Text("From Home, tap +, then Take Photo. Aim straight down and fit the whole plate in the frame.")
+                Text("From Home, tap +, then Take Photo. Fit the whole dish in the frame, including any sides, sauces and drinks.")
                     .padding(.horizontal, 14)
                     .setupEntrance(2)
             }
 
             photo
-                .padding(.horizontal, captured ? 32 : 14)
+                .padding(.horizontal, step == .review ? 32 : 14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .layoutPriority(-1)
                 .setupEntrance(3)
-            if captured {
+            if step == .review {
                 Button {
                     Haptics.selection()
                     retake()
@@ -1104,18 +1089,29 @@ private struct PracticeScan: View {
                 .buttonStyle(ResponsivePress())
                 preview
                     .fixedSize(horizontal: false, vertical: true)
-                    .transition(AppMotion(reduceMotion).review)
+                    .transition(motion.review)
+            } else {
+                Group {
+                    if step == .camera {
+                        shutter.transition(motion.row)
+                    } else {
+                        ScanProgressHeader(job: demo, complete: step == .success)
+                            .scanTraySurface()
+                            .accessibilityIdentifier("PracticeProgress")
+                            .transition(motion.tray)
+                    }
+                }
+                .frame(height: 94)
+                .setupEntrance(4)
             }
         }
         .minimumScaleFactor(0.7)
         .multilineTextAlignment(.center)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .padding(.bottom, MacroSheetStyle.inset)
-        .onChange(of: captured) { readResult = $0 }
-        .task(id: captured) {
-            guard !captured else { return }
-            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-            framed = true
+        .task(id: scenePhase == .active ? step : nil) {
+            guard scenePhase == .active else { return }
+            do { try await runStep() } catch { /* Back, backgrounding or another step cancels the delay. */ }
         }
         .sheet(isPresented: $details, onDismiss: {
             switch afterDetails {
@@ -1141,6 +1137,49 @@ private struct PracticeScan: View {
         }
     }
 
+    private var shutter: some View {
+        Button {
+            guard step == .camera else { return }
+            Haptics.play(.shutter)
+            demo.record(.photo)
+            withAnimation(motion.handoff) { step = .opening }
+        } label: {
+            Circle().fill(.primary).frame(width: 62, height: 62)
+                .padding(6)
+                .overlay { Circle().stroke(.primary, lineWidth: 4) }
+                .frame(width: 94, height: 94)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ResponsivePress())
+        .accessibilityLabel("Take practice photo")
+    }
+
+    // Simulate the camera events locally. Only the review step owns a countdown.
+    @MainActor private func runStep() async throws {
+        switch step {
+        case .camera:
+            try await Task.sleep(for: .milliseconds(300))
+            framed = true
+        case .opening:
+            try await Task.sleep(for: .milliseconds(480))
+            demo.record(.inspect)
+            demo.receive(.title(sample.productName))
+            step = .inspecting
+        case .inspecting:
+            try await Task.sleep(for: .milliseconds(1840))
+            Haptics.success()
+            withAnimation(motion.control) { step = .success }
+            if voiceOver {
+                UIAccessibility.post(notification: .announcement, argument: String(localized: "Scan complete"))
+            }
+        case .success:
+            try await Task.sleep(for: .milliseconds(voiceOver ? 1600 : 950))
+            withAnimation(motion.handoff) { step = .review }
+        case .review:
+            readResult = true
+        }
+    }
+
     private var preview: some View {
         let job = ScanJob(id: sample.scanId, label: sample.productName,
                           thumbnail: UIImage(named: "PracticeBowl"), status: .preview(sample), mode: .fast)
@@ -1155,17 +1194,19 @@ private struct PracticeScan: View {
         framed = false
         portion = 4
         sample = Self.makeMeal()
-        withAnimation(AppMotion(reduceMotion).handoff) { captured = false }
+        demo = ScanJob(id: sample.scanId, label: sample.productName,
+                       thumbnail: UIImage(named: "PracticeBowl"), status: .scanning, mode: .fast)
+        withAnimation(motion.handoff) { step = .camera }
     }
 
     private var photo: some View {
         Image("PracticeBowl")
             .resizable().scaledToFit()
-            .scaleEffect(framed || captured || reduceMotion ? 1 : 1.84)
+            .scaleEffect(framed || step != .camera || reduceMotion ? 1 : 1.84)
             .animation(reduceMotion ? nil : .timingCurve(0.34, 0, 0.18, 1, duration: 1.05), value: framed)
             .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
             .overlay {
-                if !captured {
+                if step == .camera {
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
                         .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                         .padding(16)
