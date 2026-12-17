@@ -130,6 +130,10 @@ async function serve(req, res) {
   const stream = req.headers.accept === "application/x-ndjson";
   if ((data.mode === "fast") === stream) return reply({ error: "invalid_input" }, 400);
   const result = estimate(data, scenario);
+  if (data.image && !scenario && !data.barcode && data.selection === "all" && data.mode === "fast") {
+    result.menuCrop = [20, 25, 80, 75];
+    result.orderScreenshot = true;
+  }
   if (data.cameraEvidence) {
     if (data.cameraEvidence.optics?.focalMM !== 6.9 || data.mode === "fast" || data.selection !== "all")
       return reply({ error: "invalid_input" }, 400);

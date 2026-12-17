@@ -23,6 +23,12 @@ struct MealDetailSheet: View {
     @State private var advancing = true
     @State private var selectedSection: DetailSection = .nutrition
     @State private var decodedHeroImage: UIImage?
+    @State private var selectedArtwork: Bool?
+    private var displayedMeal: MealEntry {
+        var copy = meal
+        if let selectedArtwork { copy.artwork?.selected = selectedArtwork }
+        return copy
+    }
 
     init(
         meal: MealEntry,
@@ -115,9 +121,9 @@ struct MealDetailSheet: View {
             }
         }
         .background(MacroPalette.canvas(for: colorScheme).ignoresSafeArea())
-        .task(id: meal.scanId) {
+        .task(id: displayedMeal.artwork?.selected) {
             guard hasPhoto else { decodedHeroImage = nil; return }
-            let entry = meal
+            let entry = displayedMeal
             let image = await Task.detached(priority: .userInitiated) {
                 entry.decodedImage()?.preparingForDisplay()
             }.value
@@ -200,6 +206,39 @@ struct MealDetailSheet: View {
                         }
                     }
                     .clipped()
+                    .overlay(alignment: .bottomTrailing) {
+                        if let art = displayedMeal.artwork {
+                            let alternative = art.kind == .menu ? String(localized: "Menu photo") : String(localized: "Cutout")
+                            Menu {
+                                Picker("Photo", selection: Binding(
+                                    get: { displayedMeal.artwork?.selected == true },
+                                    set: { value in
+                                        Haptics.selection()
+                                        selectedArtwork = value
+                                        journal.chooseArtwork(for: meal.scanId, selected: value)
+                                    }
+                                )) {
+                                    Text("Original").tag(false)
+                                    Text(verbatim: alternative).tag(true)
+                                }
+                                if let source = art.source, let url = MealSource(url: source).webURL {
+                                    Link(destination: url) { Label("Source", systemImage: "arrow.up.right") }
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "photo.on.rectangle")
+                                    Text(verbatim: art.selected ? alternative : String(localized: "Original"))
+                                    Image(systemName: "chevron.up.chevron.down").font(.caption2.bold())
+                                }
+                                .font(.system(.caption, design: .rounded, weight: .semibold))
+                                .padding(.horizontal, 12).frame(minHeight: 36)
+                                .background(.regularMaterial, in: Capsule())
+                                .frame(minHeight: 44)
+                            }
+                            .accessibilityIdentifier("detail.photo")
+                            .padding(.trailing, 14).padding(.bottom, 8)
+                        }
+                    }
             }
             HStack(spacing: 10) {
                 Button {
@@ -610,7 +649,7 @@ struct MealDetailSheet: View {
 
             if let onRepeat {
                 Button {
-                    onRepeat(meal)
+                    onRepeat(displayedMeal)
                     dismiss()
                 } label: {
                     HStack(spacing: 5) {

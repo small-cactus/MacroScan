@@ -994,6 +994,8 @@ private struct ScanActivityIcon: View {
                             Group {
                                 if let relief = job.scanRelief {
                                     photo(relief).opacity(0.9)
+                                } else if let cutout = job.cutout {
+                                    photo(cutout)
                                 } else {
                                     photo(image).saturation(0).contrast(1.5)
                                         .colorMultiply(Color(red: 0.63, green: 0.94, blue: 1))
@@ -1423,16 +1425,17 @@ struct HomeMealThumb: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .task(id: meal.scanId) {
+        .task(id: meal.scanId + (meal.artwork?.selected == true ? "-alternate" : "")) {
             guard fallback == nil, meal.nutrients.details?.isTextDescription != true,
                   let uri = meal.imageUri, !uri.isEmpty else {
                 decoded = nil
                 return
             }
             let entry = meal
-            decoded = await Task.detached(priority: .userInitiated) {
+            let image = await Task.detached(priority: .userInitiated) {
                 entry.decodedImage()?.preparingThumbnail(of: CGSize(width: 360, height: 360))
             }.value
+            if !Task.isCancelled { decoded = image }
         }
     }
 }

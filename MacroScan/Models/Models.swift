@@ -189,6 +189,7 @@ struct MealEntry: Codable, Identifiable, Equatable {
     var date: String
     var productName: String
     var imageUri: String?
+    var artwork: MealArtwork?
     var looksEaten: Bool?
     var nutrients: FoodNutrients
     var hadBarcode: Bool?
@@ -253,13 +254,16 @@ struct MealEntry: Codable, Identifiable, Equatable {
     }
 
     func correctionInput(hint: String, mode: ScanMode, preview: Bool) -> ScanInput {
-        let image = decodedImage()
+        let image = decodedImage(original: true)
         return ScanInput(image: image, description: correctionContext, hint: hint,
                          selection: image == nil ? "all" : scanMetadata?.selection ?? "all",
                          mode: mode, preview: preview)
     }
 
-    func decodedImage() -> UIImage? {
+    func decodedImage(original: Bool = false) -> UIImage? {
+        if !original, let artwork, artwork.selected, let photo = UIImage(data: artwork.jpeg) {
+            return photo
+        }
         guard nutrients.details?.isTextDescription != true,
               let raw = imageUri, !raw.isEmpty else { return nil }
         if raw.hasPrefix("file://"), let url = URL(string: raw),
@@ -428,6 +432,7 @@ struct ScanJob: Identifiable, Equatable {
     var label: String
     var thumbnail: UIImage?
     var scanRelief: UIImage?
+    var cutout: UIImage?
     var status: ScanJobStatus
     var replacesId: String?
     var mode: ScanMode
@@ -448,7 +453,7 @@ struct ScanJob: Identifiable, Equatable {
 
     static func == (lhs: ScanJob, rhs: ScanJob) -> Bool {
         lhs.id == rhs.id && lhs.label == rhs.label && lhs.status == rhs.status && lhs.trail == rhs.trail
-            && lhs.thumbnail === rhs.thumbnail && lhs.scanRelief === rhs.scanRelief
+            && lhs.thumbnail === rhs.thumbnail && lhs.scanRelief === rhs.scanRelief && lhs.cutout === rhs.cutout
     }
 }
 

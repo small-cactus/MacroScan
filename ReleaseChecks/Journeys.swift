@@ -183,6 +183,19 @@ final class Journeys: XCTestCase {
     XCTAssertFalse(button(app, containing: "Salmon bowl").exists)
   }
 
+  func testChooseOriginalInPhotoDetail() {
+    let app = captureMeal()
+    tap(button(app, containing: "Salmon bowl"))
+    tap(app.buttons["detail.photo"])
+    tap(app.buttons["Original"])
+    capture("Original photo")
+    tap(app.buttons["detail.confirm"])
+    tap(button(app, containing: "Salmon bowl, Protein"))
+    let photo = app.buttons["detail.photo"]
+    XCTAssertTrue(photo.waitForExistence(timeout: 5))
+    XCTAssertTrue(photo.label.contains("Original"))
+  }
+
   func testConfirmFromPhotoDetail() {
     let app = captureMeal(dark: true, prior: true)
     tap(button(app, containing: "Salmon bowl"))

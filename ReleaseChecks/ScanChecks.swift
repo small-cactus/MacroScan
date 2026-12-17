@@ -34,6 +34,41 @@ final class ScanChecks: XCTestCase {
     return try XCTUnwrap(journal.activePreviewJob?.meal)
   }
 
+  func testDisplayPhotoChoiceSurvivesLoggingAndNeverReplacesScanInput() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.enqueueMeal(ScanInput(image: photo, mode: .fast), subscription: plan)
+    let entry = try await preview(journal)
+    let original = try XCTUnwrap(entry.decodedImage(original: true))
+    XCTAssertEqual(entry.artwork?.kind, .menu)
+    XCTAssertEqual(entry.artwork?.selected, true)
+    XCTAssertLessThan(try XCTUnwrap(entry.decodedImage()).size.width, original.size.width)
+    XCTAssertEqual(entry.correctionInput(hint: "larger", mode: .accurate, preview: true).image?.size, original.size)
+    journal.chooseArtwork(for: entry.scanId, selected: false)
+    journal.commitPreview(jobId: entry.scanId)
+    XCTAssertEqual(journal.entries.first?.decodedImage()?.size, original.size)
+    journal.chooseArtwork(for: entry.scanId, selected: true)
+    let saved = try XCTUnwrap(journal.entries.first)
+    let copy = try JSONDecoder().decode(MealEntry.self, from: JSONEncoder().encode(saved))
+    XCTAssertEqual(copy.decodedImage()?.size, entry.decodedImage()?.size)
+    XCTAssertEqual(copy.imageUri, entry.imageUri)
+    XCTAssertEqual(copy.nutrients, entry.nutrients)
+    journal.removeMeal(saved)
+    journal.chooseArtwork(for: entry.scanId, selected: false)
+    XCTAssertTrue(journal.entries.isEmpty)
+  }
+
+  func testFoodSegmentation() async throws {
+    let image = try XCTUnwrap(UIImage(named:"WelcomeBowl"))
+    let input = try XCTUnwrap(MacroScanAPI.prepareJPEG(from: image, maxSide: 768))
+    for _ in 1...2 {
+      let start = Date()
+      let result = await MealSegmenter.shared.segment(input)
+      print("Segmentation ms", Int(Date().timeIntervalSince(start)*1000))
+      let photo = try XCTUnwrap(result)
+      XCTAssertEqual(photo.size.width / photo.size.height, image.size.width / image.size.height, accuracy: 0.01)
+    }
+  }
+
   func testScanReliefUsesOnlyValidOrientedDepth() throws {
     func sample(_ z: [Float], _ orientation: Int) -> CameraSample {
       CameraSample(metadata: [kCGImagePropertyOrientation as String: orientation],
