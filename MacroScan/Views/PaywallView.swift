@@ -395,11 +395,13 @@ struct PaywallView: View {
 
     private var ctaTitle: String {
         guard let selected = selectedOption else { return String(localized: "Continue") }
-        if selected.isTrialEligible {
-            let zeroPrice = Decimal.zero.formatted(selected.product.priceFormatStyle)
-            return String(localized: "Continue for \(zeroPrice)")
+        guard selected.isTrialEligible || selected.isYearly else {
+            return String(localized: "Unlock Unlimited")
         }
-        return String(localized: "Unlock Unlimited")
+        let amountDue = selected.isTrialEligible
+            ? Decimal.zero.formatted(selected.product.priceFormatStyle)
+            : selected.displayPrice
+        return String(localized: "Continue for \(amountDue)")
     }
 
     // MARK: - Footer
