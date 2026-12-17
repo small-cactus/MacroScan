@@ -312,7 +312,7 @@ struct PaywallView: View {
                     .minimumScaleFactor(0.72)
                     Text(option.dailyPriceText)
                         .strikethrough(option.startsFreeMonthly)
-                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                        .font(.system(size: 14, weight: .medium, design: .rounded))
                         // The unselected row already fades as a whole.
                         .foregroundStyle(Color(white: isSelected ? 0.36 : 0.24))
                         .lineLimit(1)
@@ -464,23 +464,13 @@ struct PaywallView: View {
         }
     }
 
-    private var billingDisclosureText: AttributedString {
-        guard let selected = selectedOption else { return AttributedString() }
+    private var billingDisclosureText: String {
+        guard let selected = selectedOption else { return "" }
         let price = selected.periodPriceText
-        let terms: String
         if let duration = selected.trialDuration {
-            terms = String(localized: "Free for \(duration), then auto-renews at \(price). Cancel anytime.")
-        } else {
-            terms = String(localized: "\(price), auto-renewing. Cancel anytime.")
+            return String(localized: "Free for \(duration), then auto-renews at \(price). Cancel anytime.")
         }
-
-        // Keep the actual renewal charge more prominent than the daily estimates.
-        var disclosure = AttributedString(terms)
-        if let range = disclosure.range(of: price) {
-            disclosure[range].font = .system(size: 19, weight: .bold, design: .rounded)
-            disclosure[range].foregroundColor = primaryInk
-        }
-        return disclosure
+        return String(localized: "\(price), auto-renewing. Cancel anytime.")
     }
 
     private func syncDefaultSelection() {
