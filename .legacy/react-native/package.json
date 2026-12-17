@@ -96,7 +96,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.20.0",
-    "@babel/plugin-transform-template-literals": "^7.26.8"
+    "@babel/plugin-transform-template-literals": "^7.29.17"
   },
   "overrides": {
     "@superwall/react-native-superwall": {
