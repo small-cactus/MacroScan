@@ -36,7 +36,7 @@ Before future rollouts test real model tool support, measure per-mode latency an
 
 ## Optional activity stream
 
-Detailed scans can request `Accept: application/x-ndjson` on the same authenticated POST. After validation and one reservation, the stream emits only allowlisted stage identifiers before a single result or error. It has no progress storage, polling, second scan request or analytics. Fast and older clients keep ordinary JSON. The iOS client also accepts an ordinary JSON reply from an older service. Never send model reasoning, prompts, tool arguments, or user content as status events.
+All modes can request `Accept: application/x-ndjson` on the same authenticated POST. After validation and one reservation, the stream emits allowlisted stages before a single result or error. With `X-Scan-Title: 1`, a client can also receive one provisional dish title from the leading structured meal output before the final result. Only the full result can change the journal. It has no progress storage, polling, second scan request or analytics. Fast clients without this header keep ordinary JSON. Older detailed clients keep stage-only events. The iOS client also accepts an ordinary JSON reply from an older service. Never send model reasoning, prompts, tool arguments, or user content as status events.
 
 ## Photo inspection
 

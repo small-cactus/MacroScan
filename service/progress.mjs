@@ -1,8 +1,8 @@
 // One authenticated request, no polling or persistent progress records.
-// An allowlist keeps prompts, model reasoning, query text and food data off the progress channel.
+// Status codes and one opt-in display title only. Never forward raw provider events.
 const stages = new Set(["barcode", "inspect", "analyze", "usda", "web", "compare", "portions"]);
 
-export function streamScan(run, refund, ctx) {
+export function streamScan(run, refund, ctx, titles = false) {
   const encoder = new TextEncoder();
   const cancel = new AbortController();
   const body = new ReadableStream({
@@ -17,6 +17,14 @@ export function streamScan(run, refund, ctx) {
         previous = stage;
         send({stage});
       };
+      if (titles) {
+        let sent = false;
+        progress.title = (title) => {
+          if (sent || typeof title !== "string" || !title.trim() || Array.from(title).length > 80) return;
+          sent = true;
+          send({title});
+        };
+      }
       const work = async () => {
         let delivered = false;
         try {

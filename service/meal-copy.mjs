@@ -56,12 +56,14 @@ export function presentation(item) {
   return { name, description: capitalize(normalizeUnit(note)), grams };
 }
 
+export const dishTitle = (name) => capitalize(prose(name, 80));
+
 export function journalCopy(data) {
   const intro =
     /^(?:(?:estimated|estimate) based on (?:the |your )?(?:provided )?(?:photo|image|description)\s*[.:,–—-]\s*|(?:it looks like|this appears to be)\s+)/i;
   const summary = capitalize(prose(data.summary, 260).replace(intro, "").trim());
   const clean = {
-    name: capitalize(prose(data.name, 80)),
+    name: dishTitle(data.name),
     serving: normalizeUnit(prose(data.serving, 100)),
     prepTime: prose(data.prepTime, 50),
     type: prose(data.type, 48),

@@ -121,9 +121,18 @@ test("Worker, full food index and HTTP contract", async (t) => {
       fiber: 3,
       sodium: 1,
     };
-    return complete({ type: "message", content: [{ type: "output_text", text: JSON.stringify(food) }] });
+    const answer = { type: "message", content: [{ type: "output_text", text: JSON.stringify(food) }] };
+    if (body.stream) {
+      const events = [
+        {type: "response.output_text.delta", content_index: 0, output_index: 1, delta: JSON.stringify(food)},
+        {type: "response.completed", response: {status: "completed", output: [answer]}},
+      ];
+      return new Response(events.map(e => "data: " + JSON.stringify(e) + "\n\n").join(""),
+                          {headers: {"Content-Type":"text/event-stream"}});
+    }
+    return complete(answer);
   };
-  async function submit(mode, stream = true, description = "banana", token = "a".repeat(72)) {
+  async function submit(mode, stream = true, description = "banana", token = "a".repeat(72), titles = false) {
     const body = JSON.stringify({ mode, description });
     const r = new Request("http://localhost/scan", {
       method: "POST",
@@ -131,6 +140,7 @@ test("Worker, full food index and HTTP contract", async (t) => {
       headers: {
         "Content-Length": String(Buffer.byteLength(body)),
         Authorization: "Bearer " + token,
+        ...(titles && {"X-Scan-Title": "1"}),
         Accept: stream ? "application/x-ndjson" : "application/json",
       },
     });
@@ -170,5 +180,16 @@ test("Worker, full food index and HTTP contract", async (t) => {
     assert.equal((await submit("fast")).status, 402);
     assert.equal(requests, before);
     assert.deepEqual([...Object.values(db.prepare("SELECT scans,accurate,searches FROM accounts").get())], [3, 1, 1]);
+  });
+  await t.test("Opt-in title across all modes uses one reservation and no extra inference", async () => {
+    db.exec("UPDATE accounts SET scans=0,accurate=0,searches=0");
+    for (const mode of ["fast","accurate","search"]) {
+      const before = requests;
+      const {events, last} = await submit(mode, true, "banana", undefined, true);
+      assert.deepEqual(events.slice(0,-1).filter(x => x.title), [{title:"Banana"}]);
+      assert.equal(last.result.food.name, "Banana");
+      if (mode === "fast") assert.equal(requests - before, 1);
+    }
+    assert.equal(db.prepare("SELECT scans FROM accounts").get().scans, 3);
   });
 });

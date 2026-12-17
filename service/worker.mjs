@@ -178,8 +178,9 @@ async function handler(request, env, ctx) {
   if (!refund) return fail("upgrade", 402);
   const run = (progress, signal) =>
     analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(account.profile), env.IMAGES, progress, signal);
-  if (data.mode !== "fast" && request.headers.get("Accept") === "application/x-ndjson")
-    return streamScan(run, refund, ctx);
+  const titles = request.headers.get("X-Scan-Title") === "1";
+  if ((titles || data.mode !== "fast") && request.headers.get("Accept") === "application/x-ndjson")
+    return streamScan(run, refund, ctx, titles);
   let ok = false;
   try {
     const result = await run();

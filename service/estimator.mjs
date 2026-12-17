@@ -1,3 +1,4 @@
+import { readMealStream } from "./meal-stream.mjs";
 import {
   displaySchema,
   orderSchema,
@@ -385,6 +386,9 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     signal?.throwIfAborted();
     if (compact) compactPortionRequest(body, measured);
     if (body.text?.format?.name === "meal") body.instructions += "\n" + naming;
+    // Skip mandatory tool rounds, independent cross-checks and web research.
+    const report = body.text?.format?.name === "meal" && body.tool_choice !== "required" && progress.title;
+    if (report) body.stream = true;
     const response = await fetcher("https://api.openai.com/v1/responses", {
       method: "POST",
       redirect: "manual",
@@ -393,7 +397,9 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       signal: signal ? AbortSignal.any([signal, timer]) : timer,
     });
     if (!response.ok) throw Error("provider_" + response.status);
-    const value = await response.json();
+    const value = report && response.headers.get("content-type")?.includes("text/event-stream")
+      ? await readMealStream(response, report)
+      : await response.json();
     if (value.status !== "completed" || !Array.isArray(value.output)) throw Error("incomplete");
     return value;
   };
