@@ -480,7 +480,6 @@ private struct CameraPreviewView: UIViewRepresentable {
 // MARK: - Camera View
 
 struct CameraView: View {
-    let initialMode: ScanMode
     let initialUseCircle: Bool
     let onCapture: (UIImage, String?, ScanMode, Bool, CameraSample?) -> Void
     var onClose: (() -> Void)? = nil
@@ -491,7 +490,7 @@ struct CameraView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var captureNS
     private var motion: AppMotion { AppMotion(reduceMotion) }
-    @State private var selectedMode: ScanMode
+    @Binding private var selectedMode: ScanMode
     @State private var captureStyle: CameraCaptureStyle
     @State private var showTips = false
     @State private var pickedPhotoItem: PhotosPickerItem?
@@ -506,16 +505,15 @@ struct CameraView: View {
     private let zoomPresets: [Double] = [0.5, 1.0, 2.0]
 
     init(
-        initialMode: ScanMode = .fast,
+        selectedMode: Binding<ScanMode>,
         initialUseCircle: Bool = false,
         onCapture: @escaping (UIImage, String?, ScanMode, Bool, CameraSample?) -> Void,
         onClose: (() -> Void)? = nil
     ) {
-        self.initialMode = initialMode
         self.initialUseCircle = initialUseCircle
         self.onCapture = onCapture
         self.onClose = onClose
-        _selectedMode = State(initialValue: initialMode)
+        _selectedMode = selectedMode
         _captureStyle = State(initialValue: initialUseCircle ? .circle : .food)
     }
 

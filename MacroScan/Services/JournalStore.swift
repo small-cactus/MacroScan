@@ -254,9 +254,21 @@ final class JournalStore: ObservableObject {
         }
     }
 
+    // Keep free and subscribed preferences independent. StoreKit can deliver
+    // the same entitlement repeatedly during launch, restore and renewal.
+    private var paidScanModes = false
+    private var scanModeKey: String { paidScanModes ? "ms_paid_scan_mode" : "ms_scan_mode" }
+
+    func usePaidScanModes(_ paid: Bool) {
+        guard paidScanModes != paid else { return }
+        paidScanModes = paid
+        scanMode = defaults.string(forKey: scanModeKey).flatMap(ScanMode.init(rawValue:))
+            ?? (paid ? .accurate : .fast)
+    }
+
     func setScanMode(_ mode: ScanMode) {
         scanMode = mode
-        defaults.set(mode.rawValue, forKey: "ms_scan_mode")
+        defaults.set(mode.rawValue, forKey: scanModeKey)
     }
 
     func setPreviewBeforeLogging(_ enabled: Bool) {

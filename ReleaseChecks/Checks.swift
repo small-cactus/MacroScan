@@ -103,6 +103,37 @@ final class Checks: XCTestCase {
     }
   }
 
+  func testPaidModeDefaultsAndOverrides() {
+    let prefs = UserDefaults.standard
+    let keys = ["ms_scan_mode", "ms_paid_scan_mode"]
+    let saved = keys.map { prefs.object(forKey: $0) }
+    defer { for (key, value) in zip(keys, saved) { prefs.set(value, forKey: key) } }
+    keys.forEach { prefs.removeObject(forKey: $0) }
+    let journal = JournalStore()
+    XCTAssertEqual(journal.scanMode, .fast)
+    journal.setScanMode(.fast)
+    journal.usePaidScanModes(true)
+    XCTAssertEqual(journal.scanMode, .accurate)
+    journal.setScanMode(.ultraAccurate)
+    journal.usePaidScanModes(true)
+    XCTAssertEqual(journal.scanMode, .ultraAccurate)
+    journal.usePaidScanModes(false)
+    XCTAssertEqual(journal.scanMode, .fast)
+    journal.setScanMode(.accurate)
+    let restored = JournalStore()
+    restored.usePaidScanModes(true)
+    XCTAssertEqual(restored.scanMode, .ultraAccurate)
+    restored.setScanMode(.fast)
+    restored.usePaidScanModes(false)
+    XCTAssertEqual(restored.scanMode, .accurate)
+    restored.usePaidScanModes(true)
+    XCTAssertEqual(restored.scanMode, .fast)
+    prefs.set("unknown", forKey: "ms_paid_scan_mode")
+    restored.usePaidScanModes(false)
+    restored.usePaidScanModes(true)
+    XCTAssertEqual(restored.scanMode, .accurate)
+  }
+
   func testQuotas() {
     let journal = JournalStore()
     let today = AppDateKey.utcDayString()

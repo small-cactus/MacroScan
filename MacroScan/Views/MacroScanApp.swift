@@ -198,10 +198,12 @@ struct RootTabContainer: View {
         }
         .fullScreenCover(isPresented: $cameraPresented, onDismiss: submitPendingScan) {
             CameraView(
-                initialMode: journal.scanMode,
+                selectedMode: Binding(
+                    get: { journal.scanMode },
+                    set: { journal.setScanMode($0) }
+                ),
                 initialUseCircle: journal.circleToScanEnabled && journal.canCircle(subscription),
                 onCapture: { image, barcode, mode, useCircle, measurement in
-                    journal.setScanMode(mode)
                     selectedTab = .home
                     if useCircle {
                         pendingCircle = CircleImageWrapper(image: image, barcode: barcode, mode: mode)
@@ -252,6 +254,9 @@ struct RootTabContainer: View {
                 handleLaunchArguments()
             }
             journal.refreshUsage()
+        }
+        .onReceive(subscription.$activeProductID) { productID in
+            journal.usePaidScanModes(productID != nil)
         }
         .onChange(of: cameraPresented) { if $0 { LocalMetrics.record(.camera) } }
         .onChange(of: showPhotoPicker) { if $0 { LocalMetrics.record(.gallery) } }
