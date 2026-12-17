@@ -754,7 +754,7 @@ struct WelcomeOnboardingView: View {
         LocalMetrics.record(.onboardingComplete)
         journal.saveGoals(goals)
         if journal.profile == nil {
-            journal.saveProfile(name: "Guest", appleLinked: false)
+            journal.saveProfile(name: "Guest")
         }
         if journal.weights.isEmpty {
             let unit: WeightUnit = useMetric ? .kg : .lb

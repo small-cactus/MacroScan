@@ -14,7 +14,8 @@ struct ProfileView: View {
     @EnvironmentObject var journal: JournalStore
     @EnvironmentObject var subscription: SubscriptionManager
     @Binding var showSettingsSheet: Bool
-    var onReplayOnboarding: (() -> Void)? = nil
+    @State private var confirmReset = false
+    @State private var resetFailed = false
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -653,24 +654,41 @@ struct ProfileView: View {
             }
             .buttonStyle(ResponsivePress())
 
-            if let onReplayOnboarding {
-                Button {
-                    Haptics.selection()
-                    onReplayOnboarding()
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "arrow.counterclockwise").foregroundStyle(.primary).frame(width: 24)
-                        Text("Run Goal Setup")
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        Image(systemName: "chevron.forward")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(ResponsivePress())
+        }
+    }
+
+    private var resetButton: some View {
+        Button(role: .destructive) {
+            Haptics.selection()
+            confirmReset = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.counterclockwise").frame(width: 24)
+                Text("Reset App")
+                Spacer()
             }
+            .foregroundStyle(.red)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ResponsivePress())
+        .disabled(isDeletingAccount || subscription.isPurchasing || subscription.isRestoring)
+        .alert("Reset MacroScan?", isPresented: $confirmReset) {
+            Button("Reset App", role: .destructive) {
+                do {
+                    try journal.resetApp()
+                    subscription.resetPresentation()
+                    Haptics.success()
+                } catch {
+                    resetFailed = true
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This deletes meals, photos, weight history, goals, profile and settings from this iPhone. Your account, subscription and scan limits stay the same.")
+        }
+        .alert("Couldn’t reset the app. Please try again.", isPresented: $resetFailed) {
+            Button("OK", role: .cancel) {}
         }
     }
 
@@ -746,6 +764,8 @@ struct ProfileView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(ResponsivePress())
+
+            resetButton
         }
     }
 
@@ -767,7 +787,7 @@ struct ProfileView: View {
 
     private func commitNameEdit() {
         let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty && trimmed != displayName && !isDeletingAccount {
+        if journal.isOnboarded && !trimmed.isEmpty && trimmed != displayName && !isDeletingAccount {
             journal.saveProfile(name: trimmed)
             Haptics.play(.saved)
         }
@@ -775,6 +795,7 @@ struct ProfileView: View {
     }
 
     private func loadAvatar(_ item: PhotosPickerItem) async {
+        let generation = journal.resetGeneration
         loadingPhoto = true
         defer {
             if photo == item { loadingPhoto = false; photo = nil }
@@ -790,7 +811,7 @@ struct ProfileView: View {
                   ] as CFDictionary) else { return nil }
             return UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.85)
         }.value
-        guard !Task.isCancelled, !isDeletingAccount, photo == item else { return }
+        guard generation == journal.resetGeneration, !Task.isCancelled, !isDeletingAccount, photo == item else { return }
         guard let jpeg else {
             accountAlertTitle = String(localized: "Photo unavailable")
             accountAlertMessage = String(localized: "Try another photo or download it to this iPhone first.")
@@ -807,6 +828,7 @@ struct ProfileView: View {
             defer { isDeletingAccount = false }
             do {
                 try await journal.deleteAccountAndReset()
+                subscription.resetPresentation()
                 Haptics.success()
             } catch {
                 accountAlertTitle = String(localized: "Could Not Delete Account")

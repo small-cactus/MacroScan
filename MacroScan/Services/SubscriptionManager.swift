@@ -157,6 +157,14 @@ final class SubscriptionManager: ObservableObject {
         if placement != "onboarding" { Task { await loadOffers() } }
     }
 
+    func resetPresentation() {
+        onPaywallDismiss = nil
+        paywallPresented = false
+        paywallPlacement = "fortune"
+        hasShownOnboardingOffer = false
+        alertMessage = nil
+    }
+
     func dismissPaywall(didPurchase: Bool = false) {
         paywallPresented = false
         let cb = onPaywallDismiss

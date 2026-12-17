@@ -376,6 +376,23 @@ final class Journeys: XCTestCase {
     XCTAssertEqual(control("Age").value as? String, "27 years old")
   }
 
+  func testResetAppConfirmation() {
+    let app = launch("settings", dark: true, prior: true)
+    let reset = app.buttons["Reset App"]
+    XCTAssertTrue(reset.waitForExistence(timeout: 7))
+    if !reset.isHittable { app.swipeUp() }
+    tap(reset)
+    let prompt = app.alerts["Reset MacroScan?"]
+    tap(prompt.buttons["Cancel"])
+    XCTAssertTrue(reset.isHittable)
+    tap(reset)
+    capture("Confirm reset")
+    tap(prompt.buttons["Reset App"])
+    XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 6))
+    XCTAssertFalse(reset.exists)
+    capture("After reset")
+  }
+
   func testWelcomeBackAndForward() {
     let app = launch("welcome")
     tap(app.buttons["Continue"])

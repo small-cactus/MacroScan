@@ -73,6 +73,7 @@ struct MacroScanApp: App {
     var body: some Scene {
         WindowGroup {
             RootTabContainer()
+                .id(journal.resetGeneration)
                 .preferredColorScheme(appearance.scheme)
                 .environmentObject(journal)
                 .environmentObject(subscription)
@@ -250,7 +251,7 @@ struct RootTabContainer: View {
             hasLaunched = true
             LocalMetrics.record(.launch)
             Haptics.prepare()
-            if !didHandleLaunchArguments {
+            if !didHandleLaunchArguments && journal.resetGeneration == 0 {
                 didHandleLaunchArguments = true
                 handleLaunchArguments()
             }
@@ -414,12 +415,7 @@ struct RootTabContainer: View {
                 case .insights:
                     InsightsView(initialSection: $insightsSection)
                 case .profile:
-                    ProfileView(
-                        showSettingsSheet: $openSettingsOnProfile,
-                        onReplayOnboarding: {
-                            forcedWelcome = true
-                        }
-                    )
+                    ProfileView(showSettingsSheet: $openSettingsOnProfile)
                 }
             }
             .id(selectedTab)
@@ -782,11 +778,13 @@ struct RootTabContainer: View {
 
     private func handlePickedPhoto(_ item: PhotosPickerItem) {
         selectedPhotoItem = nil
+        let generation = journal.resetGeneration
         loadingPhotos += 1
         Task {
             defer { loadingPhotos -= 1 }
             let data = try? await item.loadTransferable(type: Data.self)
             if let data, let image = await MacroScanAPI.decodePhoto(data) {
+                guard generation == journal.resetGeneration else { return }
                 Haptics.impact(.light)
                 selectedTab = .home
                 if journal.circleToScanEnabled && journal.canCircle(subscription) {

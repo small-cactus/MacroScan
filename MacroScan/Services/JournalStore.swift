@@ -5,6 +5,7 @@ import UIKit
 
 @MainActor
 final class JournalStore: ObservableObject {
+    @Published private(set) var resetGeneration = 0
     @Published var entries: [MealEntry] = []
     @Published var goals: DailyGoals?
     @Published var profile: UserProfile?
@@ -239,7 +240,7 @@ final class JournalStore: ObservableObject {
     func saveProfile(name: String, appleLinked: Bool? = nil) {
         let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }
-        let linked = appleLinked ?? profile?.appleLinked ?? false
+        let linked = appleLinked ?? profile?.appleLinked ?? defaults.bool(forKey: "ms_requires_apple")
         let next = UserProfile(name: cleaned, appleLinked: linked)
         profile = next
         if let data = try? JSONEncoder().encode(next) {
@@ -743,32 +744,64 @@ final class JournalStore: ObservableObject {
     func deleteAccountAndReset() async throws {
         cancelAllJobs()
         try await MacroScanAPI.shared.deleteRemoteAccount(requiresApple: profile?.appleLinked == true)
+        try resetApp(deletingAccount: true)
+    }
+
+    /// Discard this installation's journal and preferences. A local reset cannot
+    /// mint a new trial, change the signed-in account, or refill a scan quota.
+    func resetApp() throws {
+        try resetApp(deletingAccount: false)
+    }
+
+    private func resetApp(deletingAccount: Bool) throws {
+        let url = journalFileURL
+        let legacy = legacyStorageURL
+        // Drain queued atomic writes before deleting. Also clear the original
+        // AsyncStorage copy so a migrated installation retains no old meals.
+        try diskQueue.sync {
+            for item in [legacy, url] {
+                do { try FileManager.default.removeItem(at: item) }
+                catch CocoaError.fileNoSuchFile { continue }
+            }
+        }
+        cancelAllJobs()
+        usageRevision += 1
         reviewCandidate = nil
         reminders.update(lastMeal: nil)
         thumbnails.removeAllObjects()
+        if profile?.appleLinked == true { defaults.set(true, forKey: "ms_requires_apple") }
         entries = []
         goals = nil
         profile = nil
-        setAvatar(nil)
+        avatar = nil
         weights = [:]
         weightUnit = .lb
-        defaults.removeObject(forKey: "ms_weight_unit")
-        defaults.removeObject(forKey: "ms_weight_kg")
-        analysisEnabled = true
+        scanMode = paidScanModes ? .accurate : .fast
+        previewBeforeLogging = true
+        circleToScanEnabled = false
         hasEverScanned = false
-        usageRevision += 1
-        introExpiry?.cancel()
-        introUntilMs = 0
-        defaults.removeObject(forKey: "ms_quota")
-        usage = nil
         exhaustedDay = nil
         recentAutoLoggedId = nil
-        for key in ["ms_profile", "ms_goals", "ms_openai_consent", "ms_analysis_enabled", "ms_has_ever_scanned", "ms_intro_until"] {
+        for key in ["ms_weight_unit", "ms_weight_kg", "ms_avatar", "ms_profile", "ms_goals",
+                    "ms_scan_mode", "ms_paid_scan_mode", "ms_preview_before_logging", "ms_circle_to_scan",
+                    "ms_has_ever_scanned", "ms_scan_orb_opens", "ms_review_date", "ms_review_version",
+                    AppAppearance.preferenceKey, "ms_openai_consent", "ms_analysis_enabled"] {
             defaults.removeObject(forKey: key)
         }
+        if deletingAccount {
+            introExpiry?.cancel()
+            introUntilMs = 0
+            usage = nil
+            analysisEnabled = true
+            for key in ["ms_quota", "ms_intro_until", "ms_requires_apple"] {
+                defaults.removeObject(forKey: key)
+            }
+        } else if !analysisEnabled {
+            // Starting setup again must never silently revoke a privacy opt-out.
+            defaults.set(false, forKey: "ms_analysis_enabled")
+        }
         LocalMetrics.reset()
-        let url = journalFileURL
-        diskQueue.sync { try? FileManager.default.removeItem(at: url) }
+        resetGeneration += 1
     }
 
     // MARK: - Private Helpers
@@ -866,15 +899,17 @@ final class JournalStore: ObservableObject {
 
     // MARK: - Seamless One-Time Migration from Legacy React Native AsyncStorage
 
+    private var legacyStorageURL: URL {
+        journalFileURL.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("com.smallcactus.MacroScan", isDirectory: true)
+            .appendingPathComponent("RCTAsyncLocalStorage_V1", isDirectory: true)
+    }
+
     private func migrateFromReactNativeIfNeeded() {
         guard !defaults.bool(forKey: "ms_migrated_rn_v1") else { return }
         defer { defaults.set(true, forKey: "ms_migrated_rn_v1") }
 
-        let fm = FileManager.default
-        guard let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
-        let rnDir = appSupport
-            .appendingPathComponent("com.smallcactus.MacroScan", isDirectory: true)
-            .appendingPathComponent("RCTAsyncLocalStorage_V1", isDirectory: true)
+        let rnDir = legacyStorageURL
         let manifestURL = rnDir.appendingPathComponent("manifest.json")
         guard let manifestData = try? Data(contentsOf: manifestURL),
               let manifest = try? JSONSerialization.jsonObject(with: manifestData) as? [String: Any] else {

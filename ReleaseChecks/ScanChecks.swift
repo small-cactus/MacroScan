@@ -389,6 +389,69 @@ final class ScanChecks: XCTestCase {
     XCTAssertTrue(journal.pendingJobs.isEmpty)
   }
 
+  func testLocalResetClearsRelaunchAndCancelsPhotoWithoutRefillingScans() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    let defaults = UserDefaults.standard
+    journal.saveProfile(name: "Sample", appleLinked: true)
+    journal.setAvatar(photo.jpegData(compressionQuality: 0.5))
+    journal.saveGoals(.default)
+    XCTAssertTrue(journal.logWeight(73, in: .kg, on: Date()))
+    journal.injectDebugPreviewJob()
+    journal.repeatMeal(try XCTUnwrap(journal.activePreviewJob?.meal))
+    XCTAssertFalse(journal.entries.isEmpty)
+    journal.setScanMode(.ultraAccurate)
+    journal.usePaidScanModes(true)
+    journal.setScanMode(.ultraAccurate)
+    journal.setPreviewBeforeLogging(false)
+    journal.setCircleToScan(true)
+    defaults.set("Dark", forKey: AppAppearance.preferenceKey)
+    defaults.set(5, forKey: "ms_scan_orb_opens")
+    defaults.set("1.0", forKey: "ms_review_version")
+    let legacy = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("com.smallcactus.MacroScan/RCTAsyncLocalStorage_V1")
+    try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+    try Data("{}".utf8).write(to: legacy.appendingPathComponent("manifest.json"))
+    journal.enqueueMeal(ScanInput(image: photo, hint: "slow", preview: false), subscription: plan)
+    try await Task.sleep(for: .milliseconds(140))
+    XCTAssertFalse(journal.pendingJobs.isEmpty)
+    let expiry = journal.introUntilMs
+    defaults.set(expiry, forKey: "ms_intro_until")
+    let quota = UsageCounts(day: AppDateKey.utcDayString(), scans: 3)
+    journal.usage = quota
+    defaults.set(try JSONEncoder().encode(quota), forKey: "ms_quota")
+    try journal.resetApp()
+    XCTAssertEqual(journal.resetGeneration, 1)
+    XCTAssertEqual(journal.scanMode, .accurate)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path))
+    try await Task.sleep(for: .milliseconds(900))
+    for key in [AppAppearance.preferenceKey, "ms_scan_orb_opens", "ms_review_version",
+                "ms_paid_scan_mode", "ms_scan_mode", "ms_avatar", "ms_local_counts"] {
+      XCTAssertNil(defaults.object(forKey: key), key)
+    }
+    let fresh = JournalStore()
+    for store in [journal, fresh] {
+      XCTAssertTrue(store.entries.isEmpty && store.jobs.isEmpty && store.weights.isEmpty)
+      XCTAssertTrue(store.previewBeforeLogging)
+      XCTAssertFalse(store.circleToScanEnabled || store.isOnboarded || store.hasEverScanned)
+      XCTAssertNil(store.reviewCandidate)
+      XCTAssertNil(store.profile)
+      XCTAssertNil(store.goals)
+      XCTAssertNil(store.avatar)
+      XCTAssertEqual(store.weightUnit, .lb)
+      XCTAssertEqual(store.introUntilMs, expiry)
+      XCTAssertEqual(store.usage, quota)
+    }
+    XCTAssertEqual(fresh.scanMode, .fast)
+    fresh.saveProfile(name: "Guest")
+    XCTAssertEqual(fresh.profile?.appleLinked, true)
+    fresh.setAnalysisEnabled(false)
+    try fresh.resetApp()
+    XCTAssertFalse(JournalStore().analysisEnabled)
+    defaults.removeObject(forKey: "ms_requires_apple")
+    defaults.removeObject(forKey: "ms_quota")
+    fresh.setAnalysisEnabled(true)
+  }
+
   func testResetDuringPhotoUpload() async throws {
     let (journal, plan, photo) = try setupJournal()
     journal.saveProfile(name: "Test")
