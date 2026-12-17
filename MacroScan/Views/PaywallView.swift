@@ -20,7 +20,7 @@ struct PaywallView: View {
     }
 
     private let primaryInk = Color(white: 0.065)
-    private let secondaryInk = Color(red: 0.23, green: 0.21, blue: 0.09)
+    private let secondaryInk = Color(red: 0.24, green: 0.19, blue: 0.15)
 
     private var isAlertPresented: Binding<Bool> {
         Binding(
@@ -113,11 +113,10 @@ struct PaywallView: View {
 
     private var sunlitBackdrop: some View {
         LinearGradient(stops: [
-            .init(color: Color(white: 0.945), location: 0),
-            .init(color: Color(white: 0.90), location: 0.18),
-            .init(color: Color(white: 0.90), location: 0.45),
-            .init(color: Color(red: 0.90, green: 0.89, blue: 0.67), location: 0.72),
-            .init(color: Color(red: 0.89, green: 0.86, blue: 0.30), location: 1)
+            .init(color: Color(white: 0.98), location: 0),
+            .init(color: Color(red: 0.96, green: 0.95, blue: 0.93), location: 0.40),
+            .init(color: Color(red: 1, green: 0.93, blue: 0.82), location: 0.70),
+            .init(color: Color(red: 1, green: 0.82, blue: 0.56), location: 1)
         ], startPoint: .top, endPoint: .bottom)
         .ignoresSafeArea()
     }
@@ -355,7 +354,7 @@ struct PaywallView: View {
             .padding(.vertical, 7)
             .background {
                 Capsule().fill(LinearGradient(colors: selected
-                    ? [Color(red: 0.58, green: 0.53, blue: 0.24), .black]
+                    ? [Color(red: 0.56, green: 0.37, blue: 0.21), .black]
                     : [Color(white: 0.45), Color(white: 0.25)], startPoint: .bottom, endPoint: .top))
             }
     }
@@ -495,7 +494,7 @@ private struct PaywallIllustration: View {
                 .resizable()
                 .frame(width: 508 * scale, height: 660 * scale)
                 .blur(radius: max(2, 3.4 * scale))
-                .shadow(color: Color.yellow.opacity(0.26), radius: 24, x: -16, y: 10)
+                .shadow(color: Color.orange.opacity(0.14), radius: 24, x: -16, y: 10)
                 .mask {
                     LinearGradient(stops: [
                         .init(color: .black, location: 0.73),
