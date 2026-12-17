@@ -271,6 +271,7 @@ struct InsightsView: View {
             .animation(motion.control, value: journal.goals)
             .animation(motion.handoff, value: journal.entries.map(\.scanId))
             .animation(motion.control, value: selectedFilterDate)
+            .animation(motion.control, value: selectedFilter)
             .scrollDismissesKeyboard(.interactively)
             .background(MacroCanvasBackground())
             .toolbar(.hidden, for: .navigationBar)
@@ -420,7 +421,7 @@ struct InsightsView: View {
                                     }
                                 }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ResponsivePress())
                     }
                 }
                 .padding(3)
@@ -633,7 +634,7 @@ struct InsightsView: View {
                         selectedFilter = .all
                         selectedFilterDate = nil
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ResponsivePress())
                 }
                 .font(.system(.subheadline, design: .rounded, weight: .semibold))
                 .padding(.horizontal, 6)
@@ -647,7 +648,7 @@ struct InsightsView: View {
                         .font(.system(.headline, design: .rounded))
                     if filtered {
                         Button("Show all meals") { clearHistoryFilters() }
-                            .buttonStyle(.plain)
+                            .buttonStyle(ResponsivePress())
                             .font(.subheadline.weight(.medium))
                     }
                 }
@@ -702,7 +703,7 @@ struct InsightsView: View {
                             .foregroundStyle(MacroPalette.caption)
                             .frame(width: 38, height: 44)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ResponsivePress())
                     .accessibilityLabel("Clear search")
                 }
             }
@@ -761,7 +762,7 @@ struct InsightsView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(ResponsivePress())
+        .buttonStyle(ResponsivePress(scale: 0.984))
         .contextMenu {
             Button {
                 journal.repeatMeal(meal)

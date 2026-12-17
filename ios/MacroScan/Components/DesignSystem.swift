@@ -5,71 +5,116 @@ import UIKit
 
 // MARK: - Haptics
 
+@MainActor
 enum Haptics {
-    // Short transients line up with the opening spring and the settling checkmark.
-    enum Cue {
-        case unfold, settle, saved
+    enum Cue: Sendable {
+        case unfold, settle, shutter, saved
+
         var beats: [(time: Double, strength: Float, sharpness: Float)] {
             switch self {
-            case .unfold: return [(0, 0.44, 0.22), (0.055, 0.32, 0.54), (0.105, 0.22, 0.85)]
-            case .settle: return [(0, 0.24, 0.86), (0.065, 0.45, 0.26)]
-            case .saved: return [(0, 0.28, 0.32), (0.065, 0.5, 0.62), (0.16, 0.62, 0.85)]
+            case .unfold: return [(0, 0.4, 0.3), (0.056, 0.22, 0.76)]
+            case .settle: return [(0, 0.18, 0.75), (0.043, 0.36, 0.22)]
+            case .shutter: return [(0, 0.68, 0.86), (0.062, 0.32, 0.4)]
+            case .saved: return [(0, 0.28, 0.24), (0.057, 0.46, 0.52), (0.131, 0.57, 0.84)]
             }
         }
     }
 
-    @MainActor private static var engine: CHHapticEngine?
-    @MainActor private static var lastTick = -Double.infinity
-    @MainActor private static let tickFeedback = UISelectionFeedbackGenerator()
+    private static let patterns = PatternPlayer()
+    private static let selector = UISelectionFeedbackGenerator()
+    private static let notification = UINotificationFeedbackGenerator()
+    private static var impacts: [UIImpactFeedbackGenerator.FeedbackStyle: UIImpactFeedbackGenerator] = [:]
+    private static var lastTick = -Double.infinity
+    private static var lastCue = -Double.infinity
+    private static var active: Bool { UIApplication.shared.applicationState == .active }
 
-    @MainActor static func tick(major: Bool = false) {
+    static func prepare() {
+        guard active else { return }
+        selector.prepare()
+        Task { await patterns.prepare() }
+    }
+
+    static func tick(major: Bool = false) {
         let now = CACurrentMediaTime()
-        guard now - lastTick > 0.045 else { return }
+        guard active, now - lastTick >= (major ? 0.024 : 0.052) else { return }
         lastTick = now
-        if major { impact(.rigid) } else { tickFeedback.selectionChanged() }
-        tickFeedback.prepare()
+        if major { impact(.rigid) } else { selector.selectionChanged() }
+        selector.prepare()
     }
 
-    @MainActor static func play(_ cue: Cue) {
-        guard UIApplication.shared.applicationState == .active else { return }
-        if CHHapticEngine.capabilitiesForHardware().supportsHaptics {
-            do {
-                if engine == nil {
-                    let generator = try CHHapticEngine()
-                    generator.playsHapticsOnly = true
-                    generator.isAutoShutdownEnabled = true
-                    engine = generator
-                }
-                if let engine {
-                    let events = cue.beats.map { beat in
-                        CHHapticEvent(eventType: .hapticTransient, parameters: [
-                            .init(parameterID: .hapticIntensity, value: beat.strength),
-                            .init(parameterID: .hapticSharpness, value: beat.sharpness)
-                        ], relativeTime: beat.time)
-                    }
-                    try engine.start()
-                    let player = try engine.makePlayer(with: CHHapticPattern(events: events, parameters: []))
-                    try player.start(atTime: CHHapticTimeImmediate)
-                    return
-                }
-            } catch {
-                engine = nil
+    static func selection() { tick() }
+
+    static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .medium) {
+        guard active else { return }
+        let generator = impacts[style] ?? UIImpactFeedbackGenerator(style: style)
+        impacts[style] = generator
+        generator.impactOccurred()
+        generator.prepare()
+    }
+
+    static func success() { if active { notification.notificationOccurred(.success) } }
+    static func warning() { if active { notification.notificationOccurred(.warning) } }
+
+    static func play(_ cue: Cue) {
+        let now = CACurrentMediaTime()
+        guard active, now - lastCue > 0.085 else { return }
+        lastCue = now
+        Task {
+            guard active, lastCue == now else { return }
+            let played = await patterns.play(cue, requested: now)
+            guard !played, active, lastCue == now, CACurrentMediaTime() - now < 0.1 else { return }
+            switch cue {
+            case .saved: success()
+            case .shutter: impact(.rigid)
+            case .settle: impact(.soft)
+            case .unfold: impact(.light)
             }
         }
-        if cue == .saved { success() } else { impact(.light) }
+    }
+}
+
+// Engine startup and pattern compilation must not delay the first animation frame.
+private actor PatternPlayer {
+    private let supported = CHHapticEngine.capabilitiesForHardware().supportsHaptics
+    private var engine: CHHapticEngine?
+    private var patterns: [Haptics.Cue: CHHapticPattern] = [:]
+
+    func prepare() {
+        guard supported, engine == nil else { return }
+        do {
+            let generator = try CHHapticEngine()
+            generator.playsHapticsOnly = true
+            generator.isAutoShutdownEnabled = true
+            engine = generator
+        } catch { engine = nil }
     }
 
-    static func selection() {
-        UISelectionFeedbackGenerator().selectionChanged()
-    }
-    static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .medium) {
-        UIImpactFeedbackGenerator(style: style).impactOccurred()
-    }
-    static func success() {
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-    }
-    static func warning() {
-        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    func play(_ cue: Haptics.Cue, requested: Double) -> Bool {
+        prepare()
+        guard let engine else { return false }
+        do {
+            let pattern: CHHapticPattern
+            if let cached = patterns[cue] {
+                pattern = cached
+            } else {
+                let events = cue.beats.map { beat in
+                    CHHapticEvent(eventType: .hapticTransient, parameters: [
+                        .init(parameterID: .hapticIntensity, value: beat.strength),
+                        .init(parameterID: .hapticSharpness, value: beat.sharpness)
+                    ], relativeTime: beat.time)
+                }
+                pattern = try CHHapticPattern(events: events, parameters: [])
+                patterns[cue] = pattern
+            }
+            try engine.start()
+            let player = try engine.makePlayer(with: pattern)
+            guard CACurrentMediaTime() - requested < 0.1 else { return false }
+            try player.start(atTime: CHHapticTimeImmediate)
+            return true
+        } catch {
+            self.engine = nil
+            return false
+        }
     }
 }
 
@@ -107,40 +152,43 @@ struct AppMotion {
 
     init(_ reduced: Bool) { self.reduced = reduced }
 
-    var control: Animation { reduced ? fade : .spring(response: 0.27, dampingFraction: 0.86) }
+    var press: Animation { .easeOut(duration: 0.075) }
+    var release: Animation { reduced ? fade : .spring(response: 0.295, dampingFraction: 0.76) }
+    var control: Animation { reduced ? fade : .spring(response: 0.30, dampingFraction: 0.88) }
+    var tab: Animation { reduced ? fade : .easeInOut(duration: 0.22) }
     var handoff: Animation { reduced ? fade : .spring(response: 0.44, dampingFraction: 0.91) }
     var exit: Animation { reduced ? fade : .easeOut(duration: 0.21) }
     var fade: Animation { .easeInOut(duration: 0.16) }
 
     var blurFade: AnyTransition {
         if reduced { return .opacity }
-        return AnyTransition.modifier(active: BlurFade(radius: 5), identity: BlurFade(radius: 0))
+        return AnyTransition.modifier(active: BlurFade(radius: 3.5), identity: BlurFade(radius: 0))
             .combined(with: .opacity)
     }
 
     var row: AnyTransition {
         reduced ? .opacity : .asymmetric(
-            insertion: .offset(y: 14).combined(with: .scale(scale: 0.97, anchor: .top)).combined(with: blurFade),
+            insertion: .offset(y: 10).combined(with: .scale(scale: 0.986, anchor: .top)).combined(with: blurFade),
             removal: blurFade.animation(exit)
         )
     }
 
     var tray: AnyTransition {
         reduced ? .opacity : .asymmetric(
-            insertion: .offset(y: 30).combined(with: .scale(scale: 0.88, anchor: .bottom)).combined(with: blurFade),
+            insertion: .offset(y: 18).combined(with: .scale(scale: 0.95, anchor: .bottom)).combined(with: blurFade),
             removal: .scale(scale: 0.94).combined(with: blurFade).animation(fade)
         )
     }
 
     var review: AnyTransition {
         reduced ? .opacity : .asymmetric(
-            insertion: .offset(y: 76).combined(with: .scale(scale: 0.93, anchor: .bottom)).combined(with: blurFade),
-            removal: .offset(y: 46).combined(with: .scale(scale: 0.96, anchor: .bottom)).combined(with: blurFade).animation(exit)
+            insertion: .offset(y: 46).combined(with: .scale(scale: 0.975, anchor: .bottom)).combined(with: blurFade),
+            removal: .offset(y: 26).combined(with: .scale(scale: 0.98, anchor: .bottom)).combined(with: blurFade).animation(exit)
         )
     }
 
     func page(forward: Bool) -> AnyTransition {
-        let distance: CGFloat = forward ? 18 : -18
+        let distance: CGFloat = forward ? 12 : -12
         return reduced ? .opacity : .asymmetric(
             insertion: .offset(x: distance).combined(with: blurFade),
             removal: .offset(x: -distance).combined(with: blurFade).animation(exit)
@@ -167,12 +215,14 @@ extension View {
 struct ResponsivePress: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    var scale: CGFloat = 0.974
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.82 : 1)
-            .animation(configuration.isPressed ? .easeOut(duration: 0.09) : AppMotion(reduceMotion).control,
-                       value: configuration.isPressed)
+        let motion = AppMotion(reduceMotion)
+        return configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
+            .opacity(configuration.isPressed ? 0.86 : 1)
+            .animation(configuration.isPressed ? motion.press : motion.release, value: configuration.isPressed)
     }
 }
 
@@ -789,7 +839,6 @@ struct AutoAddCountdownButton: View {
     private func triggerConfirm() {
         guard !fired else { return }
         fired = true
-        Haptics.play(.saved)
         onConfirm()
     }
 }

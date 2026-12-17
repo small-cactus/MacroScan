@@ -220,6 +220,7 @@ struct RootTabContainer: View {
             Text(subscription.alertMessage ?? "")
         }
         .onAppear {
+            Haptics.prepare()
             if !didHandleLaunchArguments {
                 didHandleLaunchArguments = true
                 handleLaunchArguments()
@@ -313,6 +314,7 @@ struct RootTabContainer: View {
             }
             .id(selectedTab)
             .transition(motion.blurFade)
+            .animation(motion.tab, value: selectedTab)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Color.clear.frame(height: 76)
@@ -397,6 +399,7 @@ struct RootTabContainer: View {
                 .padding(.bottom, MacroSheetStyle.inset)
                 .ignoresSafeArea(.container, edges: .bottom)
                 .transition(motion.review)
+                .onAppear { Haptics.play(.unfold) }
                 .zIndex(3)
             }
         }
@@ -487,6 +490,8 @@ struct RootTabContainer: View {
                                 VStack(spacing: 3) {
                                     Image(systemName: tab.symbol)
                                         .font(.system(size: 19, weight: .semibold))
+                                        .scaleEffect(isSelected && !reduceMotion ? 1.05 : 1)
+                                        .animation(motion.release, value: isSelected)
                                     Text(tab.title)
                                         .font(.system(size: 11, weight: isSelected ? .bold : .medium, design: .rounded))
                                 }
@@ -537,11 +542,20 @@ struct RootTabContainer: View {
                             }
                         }
                     }
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.86, anchor: .bottomTrailing).combined(with: motion.blurFade))
+                    .transition(motion.tray)
                     .padding(.bottom, 86)
                 }
             }
         }
+    }
+
+    private var scanTriggerIcon: some View {
+        Image(systemName: reduceMotion && scanMenuExpanded ? "xmark" : "plus")
+            .font(.system(size: 24, weight: .bold))
+            .foregroundStyle(MacroPalette.actionInk)
+            .rotationEffect(.degrees(scanMenuExpanded && !reduceMotion ? 45 : 0))
+            .scaleEffect(scanMenuExpanded && !reduceMotion ? 0.92 : 1)
+            .animation(motion.control, value: scanMenuExpanded)
     }
 
     @ViewBuilder
@@ -550,10 +564,7 @@ struct RootTabContainer: View {
             Button {
                 toggleScanMenu()
             } label: {
-                Image(systemName: scanMenuExpanded ? "xmark" : "plus")
-                    .font(.system(size: scanMenuExpanded ? 20 : 24, weight: .bold))
-                    .foregroundStyle(MacroPalette.actionInk)
-                    .rotationEffect(.degrees(scanMenuExpanded ? 90 : 0))
+                scanTriggerIcon
                     .frame(width: 56, height: 56)
             }
             .buttonStyle(.glassProminent)
@@ -565,14 +576,11 @@ struct RootTabContainer: View {
             Button {
                 toggleScanMenu()
             } label: {
-                Image(systemName: scanMenuExpanded ? "xmark" : "plus")
-                    .font(.system(size: scanMenuExpanded ? 20 : 24, weight: .bold))
-                    .foregroundStyle(MacroPalette.actionInk)
-                    .rotationEffect(.degrees(scanMenuExpanded ? 90 : 0))
+                scanTriggerIcon
                     .frame(width: 66, height: 66)
                     .background(Circle().fill(MacroPalette.actionFill))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ResponsivePress(scale: 0.94))
             .accessibilityLabel(scanMenuExpanded ? "Close scan actions" : "Add meal")
         }
     }
@@ -633,7 +641,7 @@ struct RootTabContainer: View {
                 .frame(width: shouldShowLabel ? nil : 54, height: 54)
                 .macroGlass(in: Capsule(), interactive: true)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ResponsivePress(scale: 0.94))
             .accessibilityLabel(title)
         }
     }
@@ -701,7 +709,7 @@ struct RootTabContainer: View {
     private func submitManualMeal(_ raw: String) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        Haptics.impact(.medium)
+        Haptics.play(.settle)
         pendingScan = ScanInput(
             description: trimmed, mode: journal.scanMode, preview: journal.previewBeforeLogging
         )

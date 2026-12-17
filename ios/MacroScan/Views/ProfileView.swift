@@ -429,7 +429,7 @@ struct ProfileView: View {
             .animation(AppMotion(reduceMotion).fade, value: subscription.isRestoring)
             .disabled(subscription.isRestoring)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ResponsivePress())
         .font(.footnote).foregroundStyle(MacroPalette.caption)
     }
 
@@ -627,7 +627,7 @@ struct ProfileView: View {
                 .padding(.vertical, 2)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ResponsivePress())
 
             if let onReplayOnboarding {
                 Button {
@@ -645,7 +645,7 @@ struct ProfileView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ResponsivePress())
             }
         }
     }
@@ -693,7 +693,7 @@ struct ProfileView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ResponsivePress())
 
             NavigationLink {
                 ProfileSupportDetailView()
@@ -708,7 +708,7 @@ struct ProfileView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ResponsivePress())
 
             NavigationLink {
                 ProfileAboutDetailView()
@@ -721,7 +721,7 @@ struct ProfileView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ResponsivePress())
         }
     }
 

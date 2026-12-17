@@ -185,7 +185,7 @@ struct CircleToScanView: View {
                         .frame(width: 44, height: 44)
                         .macroGlass(in: Circle(), interactive: true)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ResponsivePress())
                 .accessibilityLabel("Cancel Circle to Scan")
 
                 Spacer()
@@ -213,7 +213,7 @@ struct CircleToScanView: View {
                         .frame(width: 44, height: 44)
                         .background(Circle().fill(Color.white))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ResponsivePress())
                 .disabled(isFlattening)
                 .accessibilityLabel("Confirm Selection")
             }
@@ -246,7 +246,7 @@ struct CircleToScanView: View {
                     .foregroundStyle(.white.opacity(polygons.isEmpty ? 0.3 : 0.92))
                     .frame(width: 40, height: 40)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ResponsivePress())
             .disabled(polygons.isEmpty)
             .accessibilityLabel("Undo Last Stroke")
 
@@ -262,7 +262,7 @@ struct CircleToScanView: View {
                     .foregroundStyle(.white.opacity(polygons.isEmpty ? 0.3 : 0.92))
                     .frame(width: 40, height: 40)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ResponsivePress())
             .disabled(polygons.isEmpty)
             .accessibilityLabel("Clear All Strokes")
         }
@@ -296,7 +296,7 @@ struct CircleToScanView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ResponsivePress())
     }
 
     // MARK: - Canvas Drawing

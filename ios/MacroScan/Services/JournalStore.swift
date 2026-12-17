@@ -399,14 +399,12 @@ final class JournalStore: ObservableObject {
 
             let shouldPreview = input.preview && previewBeforeLogging && replacesId == nil && !looksEaten
             if shouldPreview {
-                Haptics.play(.unfold)
                 updateJob(jobId, status: .preview(meal), label: meal.productName, imageBase64: preparedBase64)
             } else {
                 commitEntry(meal, replacesId: replacesId)
                 if input.preview && previewBeforeLogging && looksEaten {
                     recentAutoLoggedId = meal.scanId
                 }
-                Haptics.success()
                 jobs.removeAll { $0.id == jobId }
             }
         } catch let err as MacroScanAPIError {
@@ -463,7 +461,6 @@ final class JournalStore: ObservableObject {
         var copy = meal
         copy.scanId = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
         commitEntry(copy, replacesId: nil)
-        Haptics.success()
     }
 
     func clearJournal() {
@@ -594,6 +591,7 @@ final class JournalStore: ObservableObject {
         }
         entries.sort { $0.parsedDate > $1.parsedDate }
         saveJournalToDisk()
+        Haptics.play(.saved)
     }
 
     private func loadState() {

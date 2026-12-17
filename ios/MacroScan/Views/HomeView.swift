@@ -450,7 +450,7 @@ struct HomeView: View {
                 .frame(height: 36)
                 .macroSurface(in: Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ResponsivePress())
         }
     }
 
@@ -741,7 +741,6 @@ struct HomeView: View {
 
     private func resumePreviewBanner(job: ScanJob, meal: MealEntry) -> some View {
         Button {
-            Haptics.selection()
             withAnimation(motion.handoff) { dismissedPreviewJobId = nil }
         } label: {
             HStack(spacing: 10) {
@@ -805,7 +804,7 @@ struct HomeView: View {
             .macroCard(24)
             .contentShape(RoundedRectangle(cornerRadius: 24))
         }
-        .buttonStyle(ResponsivePress())
+        .buttonStyle(ResponsivePress(scale: 0.984))
     }
 
     // MARK: - Clean Empty Container ("History will appear here")
@@ -1035,7 +1034,7 @@ struct MealPreviewSheet: View {
 
             HStack(spacing: 10) {
                 Button {
-                    Haptics.impact(.light)
+                    Haptics.play(.settle)
                     onDiscard()
                 } label: {
                     Text("Not now")
@@ -1228,7 +1227,7 @@ private struct HomeStreakSheet: View {
                         .frame(width: 30, height: 30)
                         .background(Circle().fill(Color.primary.opacity(0.07)))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ResponsivePress())
             }
             .padding(.top, 20)
 

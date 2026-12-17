@@ -594,7 +594,7 @@ struct MealDetailSheet: View {
             .padding(.vertical, 12)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ResponsivePress(scale: 0.985))
     }
 
     // MARK: - Inline Bottom Actions (Logged View)
@@ -626,7 +626,6 @@ struct MealDetailSheet: View {
 
             if let onRepeat {
                 Button {
-                    Haptics.impact(.medium)
                     onRepeat(meal)
                     dismiss()
                 } label: {
@@ -675,7 +674,6 @@ struct MealDetailSheet: View {
                 .accessibilityHint("Closes this estimate without adding it to your journal.")
 
                 Button {
-                    Haptics.play(.saved)
                     onConfirm?()
                     dismiss()
                 } label: {

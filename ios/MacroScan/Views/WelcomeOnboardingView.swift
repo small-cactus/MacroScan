@@ -209,7 +209,7 @@ struct WelcomeOnboardingView: View {
 
                     liquidGlassPrimaryButton(title: "Continue", enabled: canContinueCurrentStep) {
                         guard canContinueCurrentStep else { return }
-                        if step != .blueprint { Haptics.impact(.medium) }
+                        if step != .blueprint { Haptics.play(.unfold) }
                         advancing = true
                         withAnimation(motion.handoff) { goNext() }
                     }
@@ -295,7 +295,7 @@ struct WelcomeOnboardingView: View {
 
     private var backButton: some View {
         Button {
-            Haptics.impact(.soft)
+            Haptics.play(.settle)
             advancing = false
             withAnimation(motion.handoff) {
                 goBack()
@@ -333,7 +333,7 @@ struct WelcomeOnboardingView: View {
                     .frame(height: 56)
                     .background(Capsule().fill(enabled ? Color.primary : Color.primary.opacity(0.18)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ResponsivePress())
             .disabled(!enabled)
         }
     }
@@ -504,7 +504,7 @@ struct WelcomeOnboardingView: View {
                     }
                 }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ResponsivePress())
     }
 
     private var heightReadout: String {
@@ -648,7 +648,7 @@ struct WelcomeOnboardingView: View {
     private func optionCard(title: String, symbol: String?, selected: Bool, action: @escaping () -> Void) -> some View {
         Button {
             guard !selected else { return }
-            Haptics.play(.settle)
+            Haptics.tick(major: true)
             withAnimation(motion.control) {
                 action()
             }
@@ -1075,8 +1075,8 @@ private struct WelcomePhoto: View {
                     .frame(width: width, height: height)
                     .accessibilityHidden(true)
                 LinearGradient(stops: [
-                    .init(color: .black.opacity(0.34), location: 0),
-                    .init(color: .clear, location: 0.15),
+                    .init(color: scheme == .dark ? .black.opacity(0.34) : .white.opacity(0.76), location: 0),
+                    .init(color: .clear, location: 0.115),
                     .init(color: .clear, location: 0.46),
                     .init(color: canvas.opacity(0.55), location: 0.59),
                     .init(color: canvas, location: 0.72)

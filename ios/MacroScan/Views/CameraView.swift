@@ -284,7 +284,7 @@ extension CameraSessionController: AVCaptureMetadataOutputObjectsDelegate {
 
         if detectedBarcode != digits {
             detectedBarcode = digits
-            Haptics.selection()
+            Task { @MainActor in Haptics.tick(major: true) }
         }
 
         barcodeResetWorkItem?.cancel()
@@ -513,7 +513,7 @@ struct CameraView: View {
                             .frame(width: 220, height: 50)
                             .background(Capsule().fill(.white))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ResponsivePress())
 
                     PhotosPicker(selection: $pickedPhotoItem, matching: .images) {
                         Label("Choose from Library", systemImage: "photo.on.rectangle")
@@ -575,7 +575,7 @@ struct CameraView: View {
                         .frame(width: 44, height: 44)
                         .macroGlass(in: Circle(), interactive: true)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ResponsivePress())
                 .accessibilityLabel("Close Camera")
 
                 Spacer()
@@ -620,7 +620,7 @@ struct CameraView: View {
                         .frame(width: 44, height: 44)
                         .macroGlass(in: Circle(), interactive: true)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ResponsivePress())
                 .accessibilityLabel("Toggle Photography Tips")
             }
         }
@@ -711,7 +711,7 @@ struct CameraView: View {
                                 .frame(width: 52, height: 52)
                                 .macroGlass(in: Circle(), interactive: true)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ResponsivePress())
                         .opacity(controller.authState == .authorized ? 1 : 0.45)
                         .disabled(controller.authState != .authorized)
                         .accessibilityLabel(controller.flashSetting.accessibilityLabel)
@@ -758,7 +758,7 @@ struct CameraView: View {
                                 .fill(isSelected ? Color.white : Color.clear)
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ResponsivePress())
                 .disabled(!isAvailable)
             }
         }
@@ -776,7 +776,8 @@ struct CameraView: View {
             ForEach(CameraCaptureStyle.allCases) { style in
                 let active = captureStyle == style
                 Button {
-                    Haptics.selection()
+                    guard !active else { return }
+                    Haptics.tick()
                     withAnimation(motion.control) {
                         captureStyle = style
                     }
@@ -797,7 +798,7 @@ struct CameraView: View {
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ResponsivePress())
             }
         }
         .padding(4)
@@ -834,7 +835,7 @@ struct CameraView: View {
 
     private func triggerCapture() {
         guard controller.authState == .authorized, !controller.isCapturing else { return }
-        Haptics.impact(.medium)
+        Haptics.play(.shutter)
         shutterPressed = !reduceMotion
         withAnimation(.easeOut(duration: 0.12)) {
             flashPulseOpacity = reduceMotion ? 0 : 0.20
