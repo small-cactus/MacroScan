@@ -1,0 +1,295 @@
+import Foundation
+import Security
+import UIKit
+
+enum MacroScanAPIError: LocalizedError {
+    case service(code: String?, message: String)
+    case canceled
+    case timeout
+    case invalidImage
+
+    var code: String? {
+        if case let .service(code, _) = self { return code }
+        return nil
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case let .service(_, message): return message
+        case .canceled: return "Canceled"
+        case .timeout: return "The scan timed out. Please try again."
+        case .invalidImage: return "Could not read this photo. Please choose another."
+        }
+    }
+}
+
+struct SessionResponse: Decodable {
+    let token: String?
+    let introUntil: Double?
+}
+
+struct ScanAPIResponse: Decodable {
+    let food: FoodNutrients?
+    let model: String?
+    let profile: String?
+    let tools: [String]?
+    let looksEaten: Bool?
+}
+
+private struct ErrorBody: Decodable {
+    let error: String?
+}
+
+private struct DeleteResponse: Decodable {
+    let deleted: Bool?
+}
+
+actor MacroScanAPI {
+    static let shared = MacroScanAPI()
+
+    private let endpoint = URL(string: "https://macroscan-service.antmannacho.workers.dev")!
+    private let keychainAccount = "macroscan.session.v1"
+    private let keychainService = "com.smallcactus.MacroScan"
+
+    private let session: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 60
+        cfg.timeoutIntervalForResource = 125
+        return URLSession(configuration: cfg)
+    }()
+
+    // MARK: - Keychain Token
+
+    func readToken() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        guard status == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    func saveToken(_ token: String) {
+        deleteToken()
+        guard let data = token.data(using: .utf8) else { return }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount,
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        SecItemAdd(query as CFDictionary, nil)
+    }
+
+    func deleteToken() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+
+    // MARK: - Session & Account
+
+    func startSession(appleIdentityToken: String? = nil) async throws -> (token: String, introUntil: Double?) {
+        let payload: [String: Any] = if let appleIdentityToken {
+            ["apple": appleIdentityToken]
+        } else {
+            ["guest": true]
+        }
+        let resp: SessionResponse = try await post(path: "/session", body: payload, token: nil, timeout: 15)
+        guard let token = resp.token, !token.isEmpty else {
+            throw MacroScanAPIError.service(code: nil, message: "Unable to start a session.")
+        }
+        saveToken(token)
+        return (token, resp.introUntil)
+    }
+
+    func ensureSession(requiresApple: Bool, rejected: String? = nil) async throws -> String {
+        if let saved = readToken(), saved != rejected {
+            return saved
+        }
+        if requiresApple {
+            throw MacroScanAPIError.service(code: "sign_in", message: "Sign in again with Apple in Profile.")
+        }
+        if readToken() != nil { deleteToken() }
+        return try await startSession(appleIdentityToken: nil).token
+    }
+
+    func readUsage() async -> UsageCounts? {
+        guard let token = readToken() else { return nil }
+        return try? await post(path: "/usage", body: [:], token: token, timeout: 12)
+    }
+
+    func deleteRemoteAccount(requiresApple: Bool) async throws {
+        let token = readToken()
+        if token == nil && requiresApple {
+            throw MacroScanAPIError.service(code: "sign_in", message: "Sign in again with Apple in Profile.")
+        }
+        if let token {
+            do {
+                let res: DeleteResponse = try await post(path: "/delete", body: [:], token: token, timeout: 15)
+                if res.deleted != true {
+                    throw MacroScanAPIError.service(code: nil, message: "Could not confirm account deletion.")
+                }
+            } catch let err as MacroScanAPIError {
+                if err.code != "sign_in" || requiresApple { throw err }
+            }
+        }
+        deleteToken()
+    }
+
+    // MARK: - Scan Request
+
+    func scanMeal(
+        base64Image: String?,
+        tiles: [String]?,
+        description: String?,
+        hint: String?,
+        barcode: String?,
+        selection: String,
+        mode: ScanMode,
+        transactionJWS: String?,
+        requiresApple: Bool
+    ) async throws -> ScanAPIResponse {
+        var body: [String: Any] = [
+            "mode": mode.rawValue,
+            "selection": selection
+        ]
+        if let base64Image, !base64Image.isEmpty { body["image"] = base64Image }
+        if let tiles, tiles.count == 4 { body["tiles"] = tiles }
+        if let description, !description.isEmpty { body["description"] = description }
+        if let hint, !hint.isEmpty { body["hint"] = hint }
+        if let barcode, !barcode.isEmpty { body["barcode"] = barcode }
+        if let transactionJWS, !transactionJWS.isEmpty { body["transaction"] = transactionJWS }
+
+        let timeout: TimeInterval = mode == .fast ? 60 : 120
+        let token = try await ensureSession(requiresApple: requiresApple)
+        do {
+            return try await post(path: "/scan", body: body, token: token, timeout: timeout)
+        } catch let err as MacroScanAPIError where err.code == "sign_in" {
+            let renewed = try await ensureSession(requiresApple: requiresApple, rejected: token)
+            return try await post(path: "/scan", body: body, token: renewed, timeout: timeout)
+        }
+    }
+
+    // MARK: - HTTP Helper
+
+    private func post<T: Decodable>(
+        path: String,
+        body: [String: Any],
+        token: String?,
+        timeout: TimeInterval
+    ) async throws -> T {
+        var req = URLRequest(url: endpoint.appendingPathComponent(path))
+        req.httpMethod = "POST"
+        req.timeoutInterval = timeout
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let token {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        req.httpBody = try JSONSerialization.data(withJSONObject: body, options: .withoutEscapingSlashes)
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw MacroScanAPIError.canceled
+        } catch let urlError as URLError where urlError.code == .timedOut {
+            throw MacroScanAPIError.timeout
+        } catch {
+            throw MacroScanAPIError.service(code: nil, message: "The scan service is unavailable. Please try again later.")
+        }
+
+        guard let http = response as? HTTPURLResponse else {
+            throw MacroScanAPIError.service(code: nil, message: "The scan service is unavailable.")
+        }
+
+        if !(200...299).contains(http.statusCode) {
+            let errCode = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
+            let friendly: String = switch errCode {
+            case "busy": "The scan service is busy. Please try again shortly."
+            case "upgrade": "You’ve reached your scan limit for today."
+            case "sign_in": "Please sign in again from Profile."
+            case "analysis_failed": "Couldn’t finish this estimate. Try a clearer photo or a food description."
+            case "invalid_input": "Choose a smaller photo or shorten the description."
+            case "size": "Choose a smaller image."
+            default: "The scan service is unavailable. Please try again later."
+            }
+            throw MacroScanAPIError.service(code: errCode, message: friendly)
+        }
+
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw MacroScanAPIError.service(code: "analysis_failed", message: "Couldn’t finish this estimate. Try a clearer photo.")
+        }
+    }
+
+    // MARK: - Image Preparation (JPEG Resize + 4-Quadrant Detailed Inspection Tiles)
+
+    nonisolated static func prepareJPEG(from image: UIImage, maxSide: CGFloat, maxBase64Bytes: Int = 3_400_000) -> String? {
+        let size = image.size
+        guard size.width > 0, size.height > 0, maxSide > 0 else { return nil }
+        let scale = min(image.scale, maxSide / max(size.width, size.height))
+        let targetSize = CGSize(width: max(1, floor(size.width * scale)), height: max(1, floor(size.height * scale)))
+
+        // Bound pixels independently of device display scale. Drawing also applies EXIF orientation.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+        let resized = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+
+        for quality in [CGFloat(0.8), CGFloat(0.6), CGFloat(0.45)] {
+            if let data = resized.jpegData(compressionQuality: quality) {
+                let b64 = data.base64EncodedString()
+                if b64.count <= maxBase64Bytes {
+                    return b64
+                }
+            }
+        }
+        return nil
+    }
+
+    nonisolated static func quadrantTiles(from base64JPEG: String, budget: Int = 3_400_000) -> [String]? {
+        guard let data = Data(base64Encoded: base64JPEG),
+              let uiImage = UIImage(data: data),
+              let cg = uiImage.cgImage else { return nil }
+        let w = cg.width
+        let h = cg.height
+        guard w >= 200, h >= 200 else { return nil }
+        let overlapX = Int(Double(w) * 0.08)
+        let overlapY = Int(Double(h) * 0.08)
+        let halfW = w / 2
+        let halfH = h / 2
+        let rects = [
+            CGRect(x: 0, y: 0, width: min(w, halfW + overlapX), height: min(h, halfH + overlapY)),
+            CGRect(x: max(0, halfW - overlapX), y: 0, width: min(w - max(0, halfW - overlapX), halfW + overlapX), height: min(h, halfH + overlapY)),
+            CGRect(x: 0, y: max(0, halfH - overlapY), width: min(w, halfW + overlapX), height: min(h - max(0, halfH - overlapY), halfH + overlapY)),
+            CGRect(x: max(0, halfW - overlapX), y: max(0, halfH - overlapY), width: min(w - max(0, halfW - overlapX), halfW + overlapX), height: min(h - max(0, halfH - overlapY), halfH + overlapY))
+        ]
+        var tiles: [String] = []
+        var total = base64JPEG.count
+        for rect in rects {
+            guard let crop = cg.cropping(to: rect) else { return nil }
+            let tileImg = UIImage(cgImage: crop)
+            guard let tileData = tileImg.jpegData(compressionQuality: 0.72) else { return nil }
+            let b64 = tileData.base64EncodedString()
+            total += b64.count
+            if total > budget { return nil }
+            tiles.append(b64)
+        }
+        return tiles.count == 4 ? tiles : nil
+    }
+}

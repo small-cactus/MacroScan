@@ -1,0 +1,829 @@
+import PhotosUI
+import SwiftUI
+import UIKit
+
+// MARK: - Root Tab Enum
+
+enum AppTab: String, Hashable, CaseIterable, Identifiable {
+    case home
+    case insights
+    case profile
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: return "Home"
+        case .insights: return "Insights"
+        case .profile: return "Profile"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .home: return "house.fill"
+        case .insights: return "chart.bar.fill"
+        case .profile: return "person.fill"
+        }
+    }
+}
+
+// MARK: - Circle-to-Scan Modal Payload
+
+struct CircleImageWrapper: Identifiable {
+    let id = UUID()
+    let image: UIImage
+    let barcode: String?
+    let mode: ScanMode
+}
+
+// MARK: - App Entry Point
+
+@main
+struct MacroScanApp: App {
+    @StateObject private var journal = JournalStore()
+    @StateObject private var subscription = SubscriptionManager()
+
+    var body: some Scene {
+        WindowGroup {
+            RootTabContainer()
+                .environmentObject(journal)
+                .environmentObject(subscription)
+                .tint(.primary)
+        }
+    }
+}
+
+// MARK: - Root Navigation & Authentic iOS 26 Liquid Glass Tab Bar + Morphing Right-Hand Scan Button
+
+struct RootTabContainer: View {
+    @EnvironmentObject private var journal: JournalStore
+    @EnvironmentObject private var subscription: SubscriptionManager
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var selectedTab: AppTab = .home
+    @State private var insightsSection: InsightsSection = .analytics
+    @State private var openSettingsOnProfile = false
+
+    @State private var scanMenuExpanded = false
+    @AppStorage("ms_scan_orb_opens") private var scanOrbOpens = 0
+    @State private var showFirstViewLabels = true
+
+    @State private var cameraPresented = false
+    @State private var showPhotoPicker = false
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var showTypeMealSheet = false
+    @State private var manualMealText = ""
+    @State private var circleImageWrapper: CircleImageWrapper?
+    @State private var pendingCircle: CircleImageWrapper?
+    @State private var pendingScan: ScanInput?
+    @State private var photoLoadFailed = false
+
+    @State private var forcedWelcome = false
+    @State private var forcedOnboardingStep: OnboardingStep = .welcome
+    @State private var bypassOnboardingForRoute = false
+    @State private var didHandleLaunchArguments = false
+    @State private var dismissedFloatingPreviewJobId: String?
+    @State private var inspectedPreviewMeal: (meal: MealEntry, jobId: String)?
+    @State private var previewFixTarget: (meal: MealEntry, jobId: String)?
+    @State private var previewFixHint = ""
+    @State private var showPreviewFixAlert = false
+
+    @Namespace private var tabSelectionNS
+    @Namespace private var glassMorphNS
+
+    #if DEBUG
+    @State private var debugDetailMeal: MealEntry?
+    @State private var debugFeatureTopic: MacroFeatureTopic?
+    #endif
+
+    private var shouldShowWelcome: Bool {
+        if forcedWelcome { return true }
+        if bypassOnboardingForRoute { return false }
+        return !journal.isOnboarded
+    }
+
+    private var subscriptionAlertBinding: Binding<Bool> {
+        Binding(
+            get: { subscription.alertMessage != nil && !subscription.paywallPresented },
+            set: { if !$0 { subscription.alertMessage = nil } }
+        )
+    }
+
+    var body: some View {
+        Group {
+            if shouldShowWelcome {
+                WelcomeOnboardingView(initialStep: forcedOnboardingStep, onComplete: {
+                    forcedWelcome = false
+                    forcedOnboardingStep = .welcome
+                })
+                .id(forcedOnboardingStep)
+            } else {
+                mainAppShell
+            }
+        }
+        .tint(.primary)
+        .photosPicker(
+            isPresented: $showPhotoPicker,
+            selection: $selectedPhotoItem,
+            matching: .images,
+            photoLibrary: .shared()
+        )
+        .onChange(of: selectedPhotoItem) { newItem in
+            guard let newItem else { return }
+            handlePickedPhoto(newItem)
+        }
+        .sheet(isPresented: $showTypeMealSheet, onDismiss: submitPendingScan) {
+            TypeMealSheet(
+                text: $manualMealText,
+                scanMode: Binding(
+                    get: { journal.scanMode },
+                    set: { journal.setScanMode($0) }
+                ),
+                onSubmit: { submitted in
+                    submitManualMeal(submitted)
+                }
+            )
+            .macroPanel([.height(304), .large])
+        }
+        .fullScreenCover(isPresented: $subscription.paywallPresented) {
+            PaywallView()
+                .environmentObject(subscription)
+        }
+        .fullScreenCover(isPresented: $cameraPresented, onDismiss: submitPendingScan) {
+            CameraView(
+                initialMode: journal.scanMode,
+                initialUseCircle: journal.circleToScanEnabled,
+                onCapture: { image, barcode, mode, useCircle in
+                    journal.setScanMode(mode)
+                    selectedTab = .home
+                    if useCircle {
+                        pendingCircle = CircleImageWrapper(image: image, barcode: barcode, mode: mode)
+                    } else {
+                        pendingScan = ScanInput(
+                            image: image, barcode: barcode, selection: "all",
+                            mode: mode, preview: journal.previewBeforeLogging
+                        )
+                    }
+                }
+            )
+        }
+        .fullScreenCover(item: $circleImageWrapper, onDismiss: submitPendingScan) { wrapper in
+            CircleToScanView(
+                image: wrapper.image,
+                onSubmit: { flattenedBase64, selection in
+                    pendingScan = ScanInput(
+                        image: wrapper.image, base64JPEG: flattenedBase64,
+                        barcode: wrapper.barcode, selection: selection,
+                        mode: wrapper.mode, preview: journal.previewBeforeLogging
+                    )
+                    circleImageWrapper = nil
+                    selectedTab = .home
+                },
+                onCancel: {
+                    circleImageWrapper = nil
+                }
+            )
+        }
+        .alert("Couldn’t open photo", isPresented: $photoLoadFailed) {
+            Button("Choose another") { showPhotoPicker = true }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Make sure the photo is downloaded or try another image.")
+        }
+        .alert("Analyze this meal with OpenAI?", isPresented: $journal.showConsentAlert) {
+            Button("Allow") { journal.resolveConsent(true) }
+            Button("Not Now", role: .cancel) { journal.resolveConsent(false) }
+        } message: {
+            Text("MacroScan sends your meal photo or description to OpenAI to estimate calories and macronutrients. You can change this anytime in Profile → Settings.")
+        }
+        .alert("MacroScan", isPresented: subscriptionAlertBinding) {
+            Button("OK", role: .cancel) { subscription.alertMessage = nil }
+        } message: {
+            Text(subscription.alertMessage ?? "")
+        }
+        .onAppear {
+            if !didHandleLaunchArguments {
+                didHandleLaunchArguments = true
+                handleLaunchArguments()
+            }
+            journal.refreshUsage()
+        }
+        .onOpenURL { url in
+            handleIncomingURL(url)
+        }
+        .onChange(of: journal.isOnboarded) { onboarded in
+            if onboarded { forcedWelcome = false }
+        }
+        #if DEBUG
+        .sheet(item: $debugDetailMeal) { meal in
+            MealDetailSheet(
+                meal: meal,
+                onFix: { _ in },
+                onDelete: { target in
+                    journal.removeMeal(target)
+                },
+                onRepeat: { target in
+                    journal.repeatMeal(target)
+                }
+            )
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(32)
+        }
+        .fullScreenCover(item: $debugFeatureTopic) { topic in
+            FeatureShowcaseFullSheet(topic: topic) {
+                debugFeatureTopic = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    subscription.presentPaywall(placement: "feature-showcase")
+                }
+            }
+            .environmentObject(subscription)
+        }
+        #endif
+    }
+
+    // MARK: - Main 3-Tab Shell + Floating Native Liquid Glass Bar with Right-Hand Morphing Scan Button
+
+    private var mainAppShell: some View {
+        ZStack(alignment: .bottom) {
+            Group {
+                switch selectedTab {
+                case .home:
+                    HomeView(
+                        selectedTab: $selectedTab,
+                        dismissedPreviewJobId: $dismissedFloatingPreviewJobId,
+                        onOpenCamera: {
+                            cameraPresented = true
+                        },
+                        onOpenManual: {
+                            manualMealText = ""
+                            showTypeMealSheet = true
+                        },
+                        onOpenCircle: { image in
+                            circleImageWrapper = CircleImageWrapper(
+                                image: image,
+                                barcode: nil,
+                                mode: journal.scanMode
+                            )
+                        },
+                        onOpenHistory: {
+                            insightsSection = .history
+                            selectedTab = .insights
+                        }
+                    )
+                case .insights:
+                    InsightsView(initialSection: $insightsSection)
+                case .profile:
+                    ProfileView(
+                        showSettingsSheet: $openSettingsOnProfile,
+                        onReplayOnboarding: {
+                            forcedWelcome = true
+                        }
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Color.clear.frame(height: 76)
+            }
+
+            if scanMenuExpanded {
+                Color.black.opacity(colorScheme == .dark ? 0.38 : 0.14)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .onTapGesture {
+                        closeScanMenu()
+                    }
+            }
+
+            let isShowingFloatingPreview = journal.activePreviewJob != nil
+                && dismissedFloatingPreviewJobId != journal.activePreviewJob?.job.id
+                && selectedTab == .home
+                && !scanMenuExpanded && !showTypeMealSheet && !cameraPresented
+                && !showPhotoPicker && circleImageWrapper == nil && !subscription.paywallPresented
+
+            liquidGlassBottomDock
+                .padding(.horizontal, 16)
+                .padding(.bottom, 0)
+                .opacity(isShowingFloatingPreview ? 0 : 1)
+                .allowsHitTesting(!isShowingFloatingPreview)
+
+            // Leave the dock available until the scan is ready for review.
+            if isShowingFloatingPreview, let active = journal.activePreviewJob {
+                Color.black.opacity(colorScheme == .dark ? 0.42 : 0.18)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .onTapGesture {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86)) {
+                            dismissedFloatingPreviewJobId = active.job.id
+                        }
+                    }
+
+                MealPreviewSheet(
+                    job: active.job,
+                    meal: active.meal,
+                    onConfirm: {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86)) {
+                            journal.commitPreview(jobId: active.job.id)
+                            dismissedFloatingPreviewJobId = nil
+                        }
+                    },
+                    onDiscard: {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86)) {
+                            journal.discardPreview(jobId: active.job.id)
+                            dismissedFloatingPreviewJobId = nil
+                        }
+                    },
+                    onFix: {
+                        previewFixTarget = (active.meal, active.job.id)
+                        previewFixHint = ""
+                        showPreviewFixAlert = true
+                    },
+                    onInspectDetails: {
+                        inspectedPreviewMeal = (active.meal, active.job.id)
+                    },
+                    paused: inspectedPreviewMeal != nil || previewFixTarget != nil,
+                    onDismiss: {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86)) {
+                            dismissedFloatingPreviewJobId = active.job.id
+                        }
+                    }
+                )
+                .environmentObject(journal)
+                .id(active.job.id)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .padding(.horizontal, MacroSheetStyle.inset)
+                .padding(.bottom, MacroSheetStyle.inset)
+                .ignoresSafeArea(.container, edges: .bottom)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.86), value: journal.activePreviewJob?.job.id)
+        .sheet(isPresented: Binding(
+            get: { inspectedPreviewMeal != nil },
+            set: { if !$0 { inspectedPreviewMeal = nil } }
+        )) {
+            if let ctx = inspectedPreviewMeal {
+                MealDetailSheet(
+                    meal: ctx.meal,
+                    previewJobId: ctx.jobId,
+                    isPreview: true,
+                    autoLogged: false,
+                    onConfirm: {
+                        journal.commitPreview(jobId: ctx.jobId)
+                        inspectedPreviewMeal = nil
+                    },
+                    onDiscard: {
+                        journal.discardPreview(jobId: ctx.jobId)
+                        inspectedPreviewMeal = nil
+                    },
+                    onFix: { target in
+                        inspectedPreviewMeal = nil
+                        previewFixTarget = (target, ctx.jobId)
+                        previewFixHint = ""
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                            showPreviewFixAlert = true
+                        }
+                    }
+                )
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(32)
+            }
+        }
+        .alert("Fix Estimate", isPresented: $showPreviewFixAlert) {
+            TextField("e.g., half portion, oat milk, no mayo", text: $previewFixHint)
+            Button("Re-scan") {
+                if let target = previewFixTarget {
+                    let hint = previewFixHint.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !hint.isEmpty {
+                        let decodedImage = target.meal.decodedImage()
+                        let isTextOnly = decodedImage == nil || target.meal.nutrients.details?.isTextDescription == true
+                        journal.discardPreview(jobId: target.jobId)
+                        journal.enqueueMeal(
+                            ScanInput(
+                                image: isTextOnly ? nil : decodedImage,
+                                description: isTextOnly ? target.meal.productName : nil,
+                                hint: hint,
+                                selection: target.meal.scanMetadata?.selection ?? "all",
+                                mode: journal.scanMode,
+                                preview: journal.previewBeforeLogging
+                            ),
+                            subscription: subscription
+                        )
+                    }
+                }
+                previewFixTarget = nil
+            }
+            Button("Cancel", role: .cancel) { previewFixTarget = nil }
+        } message: {
+            Text("Tell MacroScan what to adjust in this estimate.")
+        }
+    }
+
+    private var liquidGlassBottomDock: some View {
+        MacroGlassContainer(spacing: 12) {
+            ZStack(alignment: .bottomTrailing) {
+                // Bottom row: taller 3-Tab Liquid Glass pill + black/white Plus Scan Trigger (NEVER squeezed!)
+                HStack(alignment: .center, spacing: 12) {
+                    // Left: Taller 3-Tab Native Liquid Glass Pill closer to bottom
+                    HStack(spacing: 2) {
+                        ForEach(AppTab.allCases) { tab in
+                            let isSelected = selectedTab == tab
+                            Button {
+                                if scanMenuExpanded {
+                                    closeScanMenu()
+                                }
+                                if selectedTab != tab {
+                                    Haptics.tick()
+                                    withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.84)) {
+                                        selectedTab = tab
+                                    }
+                                }
+                            } label: {
+                                VStack(spacing: 3) {
+                                    Image(systemName: tab.symbol)
+                                        .font(.system(size: 19, weight: .semibold))
+                                    Text(tab.title)
+                                        .font(.system(size: 11, weight: isSelected ? .bold : .medium, design: .rounded))
+                                }
+                                .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.45))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .contentShape(Rectangle())
+                                .background {
+                                    if isSelected {
+                                        Capsule()
+                                            .fill(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08))
+                                            .matchedGeometryEffect(id: "ActiveTabCapsule", in: tabSelectionNS)
+                                    }
+                                }
+                            }
+                            .buttonStyle(ResponsivePress())
+                            .accessibilityLabel(tab.title)
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        }
+                    }
+                    .padding(4)
+                    .frame(height: 66)
+                    .macroGlass(in: Capsule(), interactive: false)
+
+                    // Right: Black + White Plus Native iOS 26 Liquid Glass Scan Button
+                    nativeGlassScanTrigger
+                }
+
+                // Floating expanded Scan Action Orbs cleanly ABOVE the Plus button (zero tab-bar shift!)
+                if scanMenuExpanded {
+                    VStack(alignment: .trailing, spacing: 10) {
+                        scanActionOrb(symbol: "square.and.pencil", title: "Type Food", id: "orb-type") {
+                            collapseAndRun {
+                                manualMealText = ""
+                                showTypeMealSheet = true
+                            }
+                        }
+
+                        scanActionOrb(symbol: "photo.on.rectangle", title: "Choose Photo", id: "orb-photo") {
+                            collapseAndRun {
+                                showPhotoPicker = true
+                            }
+                        }
+
+                        scanActionOrb(symbol: "camera", title: "Take Photo", id: "orb-camera") {
+                            collapseAndRun {
+                                cameraPresented = true
+                            }
+                        }
+                    }
+                    .padding(.bottom, 86)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var nativeGlassScanTrigger: some View {
+        if #available(iOS 26.0, *) {
+            Button {
+                toggleScanMenu()
+            } label: {
+                Image(systemName: scanMenuExpanded ? "xmark" : "plus")
+                    .font(.system(size: scanMenuExpanded ? 20 : 24, weight: .bold))
+                    .foregroundStyle(.white)
+                    .rotationEffect(.degrees(scanMenuExpanded ? 90 : 0))
+                    .frame(width: 56, height: 56)
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.circle)
+            .tint(colorScheme == .dark ? Color(white: 0.16) : .black)
+            .glassEffectID("orb-trigger", in: glassMorphNS)
+            .accessibilityLabel(scanMenuExpanded ? "Close scan actions" : "Add meal")
+        } else {
+            Button {
+                toggleScanMenu()
+            } label: {
+                Image(systemName: scanMenuExpanded ? "xmark" : "plus")
+                    .font(.system(size: scanMenuExpanded ? 20 : 24, weight: .bold))
+                    .foregroundStyle(.white)
+                    .rotationEffect(.degrees(scanMenuExpanded ? 90 : 0))
+                    .frame(width: 66, height: 66)
+                    .background(Circle().fill(Color.black))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(scanMenuExpanded ? "Close scan actions" : "Add meal")
+        }
+    }
+
+    @ViewBuilder
+    private func scanActionOrb(
+        symbol: String,
+        title: String,
+        id: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        let shouldShowLabel = showFirstViewLabels && scanOrbOpens <= 3
+
+        if #available(iOS 26.0, *) {
+            Button {
+                Haptics.selection()
+                action()
+            } label: {
+                if shouldShowLabel {
+                    HStack(spacing: 8) {
+                        Text(title)
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Image(systemName: symbol)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 24)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 44)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 48, height: 48)
+                }
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(shouldShowLabel ? .capsule : .circle)
+            .glassEffectID(id, in: glassMorphNS)
+            .transition(.scale(scale: 0.55, anchor: .bottomTrailing).combined(with: .opacity))
+            .accessibilityLabel(title)
+        } else {
+            Button {
+                Haptics.selection()
+                action()
+            } label: {
+                HStack(spacing: 8) {
+                    if shouldShowLabel {
+                        Text(title)
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    }
+                    Image(systemName: symbol)
+                        .font(.system(size: 19, weight: .semibold))
+                }
+                .foregroundStyle(.primary)
+                .padding(.horizontal, shouldShowLabel ? 14 : 0)
+                .frame(width: shouldShowLabel ? nil : 54, height: 54)
+                .macroGlass(in: Capsule(), interactive: true)
+            }
+            .buttonStyle(.plain)
+            .transition(.scale(scale: 0.55, anchor: .bottomTrailing).combined(with: .opacity))
+            .accessibilityLabel(title)
+        }
+    }
+
+    private func toggleScanMenu() {
+        let willOpen = !scanMenuExpanded
+        Haptics.play(willOpen ? .unfold : .settle)
+        if willOpen {
+            scanOrbOpens += 1
+            showFirstViewLabels = scanOrbOpens <= 3
+        }
+        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.78)) {
+            scanMenuExpanded = willOpen
+        }
+    }
+
+    private func closeScanMenu() {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.84)) {
+            scanMenuExpanded = false
+        }
+    }
+
+    private func collapseAndRun(_ action: @escaping () -> Void) {
+        closeScanMenu()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+            action()
+        }
+    }
+
+    // MARK: - Scan Submissions
+
+    private func handlePickedPhoto(_ item: PhotosPickerItem) {
+        Task {
+            let data = try? await item.loadTransferable(type: Data.self)
+            await MainActor.run {
+                selectedPhotoItem = nil
+                guard let data, let image = UIImage(data: data) else {
+                    photoLoadFailed = true
+                    return
+                }
+                Haptics.impact(.light)
+                selectedTab = .home
+                if journal.circleToScanEnabled {
+                    circleImageWrapper = CircleImageWrapper(
+                        image: image,
+                        barcode: nil,
+                        mode: journal.scanMode
+                    )
+                } else {
+                    journal.enqueueMeal(
+                        ScanInput(
+                            image: image,
+                            mode: journal.scanMode,
+                            preview: journal.previewBeforeLogging
+                        ),
+                        subscription: subscription
+                    )
+                }
+            }
+        }
+    }
+
+    private func submitManualMeal(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        Haptics.impact(.medium)
+        pendingScan = ScanInput(
+            description: trimmed, mode: journal.scanMode, preview: journal.previewBeforeLogging
+        )
+        showTypeMealSheet = false
+        manualMealText = ""
+        selectedTab = .home
+    }
+
+    // Wait until the presenting view is free to show the cropper, consent or paywall.
+    private func submitPendingScan() {
+        if let wrapper = pendingCircle {
+            pendingCircle = nil
+            circleImageWrapper = wrapper
+        } else if let input = pendingScan {
+            pendingScan = nil
+            journal.enqueueMeal(input, subscription: subscription)
+        }
+    }
+
+    // MARK: - Deep Links & Launch Arguments (--route ...)
+
+    private func handleLaunchArguments() {
+        let args = ProcessInfo.processInfo.arguments
+        for idx in args.indices {
+            let arg = args[idx]
+            if arg == "--route", idx + 1 < args.count {
+                applyRoute(args[idx + 1])
+                return
+            }
+            if arg.hasPrefix("--route=") {
+                let value = String(arg.dropFirst("--route=".count))
+                applyRoute(value)
+                return
+            }
+        }
+    }
+
+    private func handleIncomingURL(_ url: URL) {
+        if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           let queryRoute = components.queryItems?.first(where: { $0.name.lowercased() == "route" })?.value,
+           !queryRoute.isEmpty {
+            applyRoute(queryRoute)
+            return
+        }
+
+        let host = url.host?.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""
+        if !host.isEmpty {
+            applyRoute(host)
+            return
+        }
+
+        let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if !path.isEmpty {
+            applyRoute(path)
+        }
+    }
+
+    private func applyRoute(_ rawRoute: String) {
+        let route = rawRoute.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch route {
+        case "home":
+            forcedWelcome = false
+            bypassOnboardingForRoute = true
+            selectedTab = .home
+        case "scanmenu":
+            forcedWelcome = false
+            bypassOnboardingForRoute = true
+            selectedTab = .home
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                showFirstViewLabels = true
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
+                    scanMenuExpanded = true
+                }
+            }
+        case "typemeal":
+            forcedWelcome = false
+            bypassOnboardingForRoute = true
+            selectedTab = .home
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                showTypeMealSheet = true
+            }
+        case "insights", "analytics":
+            forcedWelcome = false
+            bypassOnboardingForRoute = true
+            insightsSection = .analytics
+            selectedTab = .insights
+        case "history":
+            forcedWelcome = false
+            bypassOnboardingForRoute = true
+            insightsSection = .history
+            selectedTab = .insights
+        case "profile", "account":
+            forcedWelcome = false
+            bypassOnboardingForRoute = true
+            openSettingsOnProfile = false
+            selectedTab = .profile
+        case "settings":
+            forcedWelcome = false
+            bypassOnboardingForRoute = true
+            selectedTab = .profile
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
+                openSettingsOnProfile = true
+            }
+        case "paywall":
+            forcedWelcome = false
+            bypassOnboardingForRoute = true
+            DispatchQueue.main.async {
+                subscription.presentPaywall(placement: "deeplink")
+            }
+        case "camera":
+            forcedWelcome = false
+            bypassOnboardingForRoute = true
+            selectedTab = .home
+            DispatchQueue.main.async {
+                cameraPresented = true
+            }
+        case "welcome", "onboarding":
+            bypassOnboardingForRoute = false
+            forcedOnboardingStep = .welcome
+            forcedWelcome = true
+        #if DEBUG
+        case "age":
+            bypassOnboardingForRoute = false
+            forcedOnboardingStep = .age
+            forcedWelcome = true
+        case "body":
+            bypassOnboardingForRoute = false
+            forcedOnboardingStep = .body
+            forcedWelcome = true
+        case "activity":
+            bypassOnboardingForRoute = false
+            forcedOnboardingStep = .activity
+            forcedWelcome = true
+        case "pace":
+            bypassOnboardingForRoute = false
+            forcedOnboardingStep = .pace
+            forcedWelcome = true
+        case "loading":
+            bypassOnboardingForRoute = false
+            forcedOnboardingStep = .loading
+            forcedWelcome = true
+        case "blueprint":
+            bypassOnboardingForRoute = false
+            forcedOnboardingStep = .blueprint
+            forcedWelcome = true
+        case "features":
+            forcedWelcome = false
+            bypassOnboardingForRoute = true
+            selectedTab = .profile
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                debugFeatureTopic = .circleToScan
+            }
+        case "preview":
+            forcedWelcome = false
+            bypassOnboardingForRoute = true
+            selectedTab = .home
+            journal.injectDebugPreviewJob()
+        case "detail":
+            forcedWelcome = false
+            bypassOnboardingForRoute = true
+            selectedTab = .home
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                debugDetailMeal = journal.latestTodayMeal ?? journal.entries.first
+            }
+        #endif
+        default:
+            break
+        }
+    }
+}

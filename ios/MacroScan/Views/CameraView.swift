@@ -1,0 +1,885 @@
+import AVFoundation
+import PhotosUI
+import SwiftUI
+import UIKit
+
+// MARK: - Camera Capture Style
+
+enum CameraCaptureStyle: String, CaseIterable, Identifiable {
+    case food = "Food"
+    case barcode = "Barcode"
+    case circle = "Circle"
+
+    var id: String { rawValue }
+
+    var symbolName: String {
+        switch self {
+        case .food: return "camera.viewfinder"
+        case .barcode: return "barcode.viewfinder"
+        case .circle: return "lasso"
+        }
+    }
+}
+
+enum CameraFlashSetting: CaseIterable {
+    case off
+    case auto
+    case on
+
+    var next: CameraFlashSetting {
+        switch self {
+        case .off: return .auto
+        case .auto: return .on
+        case .on: return .off
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .off: return "bolt.slash.fill"
+        case .auto: return "bolt.badge.automatic.fill"
+        case .on: return "bolt.fill"
+        }
+    }
+
+    var accessibilityLabel: String {
+        switch self {
+        case .off: return "Flash Off"
+        case .auto: return "Flash Auto"
+        case .on: return "Flash On"
+        }
+    }
+
+    var avFlashMode: AVCaptureDevice.FlashMode {
+        switch self {
+        case .off: return .off
+        case .auto: return .auto
+        case .on: return .on
+        }
+    }
+}
+
+// MARK: - AVFoundation Camera Controller
+
+final class CameraSessionController: NSObject, ObservableObject {
+    enum AuthorizationState {
+        case unknown
+        case authorized
+        case denied
+        case unavailable
+    }
+
+    let session = AVCaptureSession()
+
+    @Published var authState: AuthorizationState = .unknown
+    @Published var flashSetting: CameraFlashSetting = .off
+    @Published var activeZoomPreset: Double = 1.0
+    @Published var supportsUltraWide: Bool = false
+    @Published var hasTorchOrFlash: Bool = false
+    @Published var isCapturing: Bool = false
+    @Published var detectedBarcode: String?
+
+    private let sessionQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.session")
+    private let photoOutput = AVCapturePhotoOutput()
+    private let metadataOutput = AVCaptureMetadataOutput()
+    private var videoDevice: AVCaptureDevice?
+    private var isConfigured = false
+    private var switchOverZoom: CGFloat = 1.0
+    private var photoCompletion: ((UIImage?) -> Void)?
+    private var barcodeResetWorkItem: DispatchWorkItem?
+
+    var isBarcodeModeActive: Bool = false
+
+    func start() {
+        #if targetEnvironment(simulator)
+        authState = .unavailable
+        return
+        #else
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            DispatchQueue.main.async { self.authState = .authorized }
+            configureAndRun()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                guard let self else { return }
+                DispatchQueue.main.async {
+                    self.authState = granted ? .authorized : .denied
+                }
+                if granted {
+                    self.configureAndRun()
+                }
+            }
+        case .denied, .restricted:
+            DispatchQueue.main.async { self.authState = .denied }
+        @unknown default:
+            DispatchQueue.main.async { self.authState = .denied }
+        }
+        #endif
+    }
+
+    func stop() {
+        sessionQueue.async { [weak self] in
+            guard let self, self.session.isRunning else { return }
+            self.session.stopRunning()
+        }
+    }
+
+    private func configureAndRun() {
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if !self.isConfigured {
+                guard self.configureSession() else {
+                    DispatchQueue.main.async { self.authState = .unavailable }
+                    return
+                }
+                self.isConfigured = true
+            }
+            if !self.session.isRunning {
+                self.session.startRunning()
+            }
+        }
+    }
+
+    private func configureSession() -> Bool {
+        let discovery = AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.builtInTripleCamera, .builtInDualWideCamera, .builtInWideAngleCamera],
+            mediaType: .video,
+            position: .back
+        )
+        guard let device = discovery.devices.first ?? AVCaptureDevice.default(for: .video) else {
+            return false
+        }
+
+        session.beginConfiguration()
+        session.sessionPreset = .photo
+
+        do {
+            let input = try AVCaptureDeviceInput(device: device)
+            if session.canAddInput(input) {
+                session.addInput(input)
+            } else {
+                session.commitConfiguration()
+                return false
+            }
+        } catch {
+            session.commitConfiguration()
+            return false
+        }
+
+        if session.canAddOutput(photoOutput) {
+            session.addOutput(photoOutput)
+        }
+
+        if session.canAddOutput(metadataOutput) {
+            session.addOutput(metadataOutput)
+            metadataOutput.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
+            let desired: [AVMetadataObject.ObjectType] = [.ean8, .ean13, .upce, .code128]
+            let supported = desired.filter { metadataOutput.availableMetadataObjectTypes.contains($0) }
+            metadataOutput.metadataObjectTypes = supported
+        }
+
+        session.commitConfiguration()
+
+        self.videoDevice = device
+        let hasUltraWide = device.deviceType == .builtInTripleCamera || device.deviceType == .builtInDualWideCamera
+        let switchFactor: CGFloat = if hasUltraWide, let first = device.virtualDeviceSwitchOverVideoZoomFactors.first {
+            CGFloat(truncating: first)
+        } else {
+            1.0
+        }
+        self.switchOverZoom = switchFactor
+
+        // Start cleanly at 1x wide-angle lens
+        applyZoomFactorLocked(device: device, displayPreset: 1.0)
+
+        DispatchQueue.main.async {
+            self.supportsUltraWide = hasUltraWide
+            self.hasTorchOrFlash = device.hasFlash
+            self.activeZoomPreset = 1.0
+        }
+
+        return true
+    }
+
+    func setZoomPreset(_ preset: Double) {
+        DispatchQueue.main.async {
+            self.activeZoomPreset = preset
+        }
+        sessionQueue.async { [weak self] in
+            guard let self, let device = self.videoDevice else { return }
+            self.applyZoomFactorLocked(device: device, displayPreset: preset)
+        }
+    }
+
+    private func applyZoomFactorLocked(device: AVCaptureDevice, displayPreset: Double) {
+        let rawFactor: CGFloat = if supportsUltraWide {
+            CGFloat(displayPreset) * switchOverZoom
+        } else {
+            CGFloat(max(1.0, displayPreset))
+        }
+        let clamped = min(
+            max(rawFactor, device.minAvailableVideoZoomFactor),
+            min(device.maxAvailableVideoZoomFactor, 8.0)
+        )
+        do {
+            try device.lockForConfiguration()
+            device.ramp(toVideoZoomFactor: clamped, withRate: 12.0)
+            device.unlockForConfiguration()
+        } catch {
+            // Ignore configuration lock race
+        }
+    }
+
+    func cycleFlash() {
+        flashSetting = flashSetting.next
+    }
+
+    func capturePhoto(completion: @escaping (UIImage?) -> Void) {
+        guard !isCapturing else { return }
+        DispatchQueue.main.async { self.isCapturing = true }
+        let requestedFlash = flashSetting.avFlashMode
+
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            self.photoCompletion = completion
+            let settings = AVCapturePhotoSettings()
+            if self.photoOutput.supportedFlashModes.contains(requestedFlash) {
+                settings.flashMode = requestedFlash
+            }
+            self.photoOutput.capturePhoto(with: settings, delegate: self)
+        }
+    }
+}
+
+extension CameraSessionController: AVCapturePhotoCaptureDelegate {
+    func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishProcessingPhoto photo: AVCapturePhoto,
+        error: Error?
+    ) {
+        let image: UIImage? = if error == nil, let data = photo.fileDataRepresentation() {
+            UIImage(data: data)
+        } else {
+            nil
+        }
+        let callback = photoCompletion
+        photoCompletion = nil
+        DispatchQueue.main.async {
+            self.isCapturing = false
+            callback?(image)
+        }
+    }
+}
+
+extension CameraSessionController: AVCaptureMetadataOutputObjectsDelegate {
+    func metadataOutput(
+        _ output: AVCaptureMetadataOutput,
+        didOutput metadataObjects: [AVMetadataObject],
+        from connection: AVCaptureConnection
+    ) {
+        guard let readable = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+              let raw = readable.stringValue else { return }
+        let digits = raw.filter(\.isNumber)
+        guard digits.count >= 8 && digits.count <= 14 else { return }
+
+        if detectedBarcode != digits {
+            detectedBarcode = digits
+            Haptics.selection()
+        }
+
+        barcodeResetWorkItem?.cancel()
+        let reset = DispatchWorkItem { [weak self] in
+            self?.detectedBarcode = nil
+        }
+        barcodeResetWorkItem = reset
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: reset)
+    }
+}
+
+// MARK: - UIViewRepresentable Camera Preview
+
+private final class CameraPreviewUIView: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+
+    var previewLayer: AVCaptureVideoPreviewLayer {
+        // swiftlint:disable:next force_cast
+        layer as! AVCaptureVideoPreviewLayer
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        previewLayer.videoGravity = .resizeAspectFill
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+private struct CameraPreviewView: UIViewRepresentable {
+    let session: AVCaptureSession
+
+    func makeUIView(context: Context) -> CameraPreviewUIView {
+        let view = CameraPreviewUIView()
+        view.previewLayer.session = session
+        return view
+    }
+
+    func updateUIView(_ uiView: CameraPreviewUIView, context: Context) {
+        if uiView.previewLayer.session !== session {
+            uiView.previewLayer.session = session
+        }
+    }
+}
+
+// MARK: - Camera View
+
+struct CameraView: View {
+    let initialMode: ScanMode
+    let initialUseCircle: Bool
+    let onCapture: (UIImage, String?, ScanMode, Bool) -> Void
+    var onClose: (() -> Void)? = nil
+
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var controller = CameraSessionController()
+
+    @State private var selectedMode: ScanMode
+    @State private var captureStyle: CameraCaptureStyle
+    @State private var showTips = false
+    @State private var pickedPhotoItem: PhotosPickerItem?
+    @State private var shutterPressed = false
+    @State private var flashPulseOpacity: Double = 0
+    @State private var isLoadingLibraryPhoto = false
+    @State private var photoFailed = false
+
+    private let zoomPresets: [Double] = [0.5, 1.0, 2.0]
+
+    init(
+        initialMode: ScanMode = .fast,
+        initialUseCircle: Bool = false,
+        onCapture: @escaping (UIImage, String?, ScanMode, Bool) -> Void,
+        onClose: (() -> Void)? = nil
+    ) {
+        self.initialMode = initialMode
+        self.initialUseCircle = initialUseCircle
+        self.onCapture = onCapture
+        self.onClose = onClose
+        _selectedMode = State(initialValue: initialMode)
+        _captureStyle = State(initialValue: initialUseCircle ? .circle : .food)
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            // Live viewfinder
+            viewfinderLayer
+                .ignoresSafeArea()
+
+            // Subtle shutter flash pulse
+            Color.white
+                .opacity(flashPulseOpacity)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+
+            // Center barcode reticle or framing guides
+            if controller.authState == .authorized {
+                reticleOverlay
+                    .allowsHitTesting(false)
+            }
+
+            // Top & Bottom Liquid Glass HUD
+            VStack(spacing: 0) {
+                topHUD
+                    .padding(.horizontal, 18)
+                    .padding(.top, 12)
+
+                if showTips {
+                    tipBanner
+                        .padding(.horizontal, 18)
+                        .padding(.top, 12)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+
+                if let barcode = controller.detectedBarcode {
+                    barcodePill(barcode)
+                        .padding(.top, 14)
+                        .transition(.scale(scale: 0.92).combined(with: .opacity))
+                }
+
+                Spacer()
+
+                bottomControls
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 22)
+            }
+
+            if isLoadingLibraryPhoto {
+                ZStack {
+                    Color.black.opacity(0.45).ignoresSafeArea()
+                    ProgressView()
+                        .tint(.white)
+                        .scaleEffect(1.25)
+                        .padding(24)
+                        .macroGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .statusBarHidden(false)
+        .onAppear {
+            controller.isBarcodeModeActive = (captureStyle == .barcode)
+            controller.start()
+        }
+        .onDisappear {
+            controller.stop()
+        }
+        .onChange(of: captureStyle) { newStyle in
+            controller.isBarcodeModeActive = (newStyle == .barcode)
+        }
+        .alert("Couldn’t read photo", isPresented: $photoFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Try taking another photo or choose a downloaded image from your library.")
+        }
+        .onChange(of: pickedPhotoItem) { newItem in
+            guard let newItem else { return }
+            loadPickedPhoto(newItem)
+        }
+    }
+
+    // MARK: - Viewfinder States
+
+    @ViewBuilder
+    private var viewfinderLayer: some View {
+        switch controller.authState {
+        case .authorized:
+            CameraPreviewView(session: controller.session)
+        case .unknown:
+            ZStack {
+                Color.black
+                ProgressView()
+                    .tint(.white.opacity(0.75))
+            }
+        case .denied:
+            permissionDeniedView
+        case .unavailable:
+            Color.black
+        }
+    }
+
+    private var permissionDeniedView: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color(white: 0.10), Color(white: 0.04)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            VStack(spacing: 18) {
+                Image(systemName: "camera.fill")
+                    .font(.system(size: 36, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 76, height: 76)
+                    .macroGlass(in: Circle())
+
+                VStack(spacing: 8) {
+                    Text("Camera Access Needed")
+                        .roundedFont(22, weight: .bold)
+                        .foregroundStyle(.white)
+                    Text("Allow camera access in Settings to photograph meals and scan package barcodes.")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.white.opacity(0.72))
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 290)
+                }
+
+                VStack(spacing: 12) {
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    } label: {
+                        Text("Open Settings")
+                            .roundedFont(16, weight: .bold)
+                            .foregroundStyle(.black)
+                            .frame(width: 220, height: 50)
+                            .background(Capsule().fill(.white))
+                    }
+                    .buttonStyle(.plain)
+
+                    PhotosPicker(selection: $pickedPhotoItem, matching: .images) {
+                        Label("Choose from Library", systemImage: "photo.on.rectangle")
+                            .roundedFont(15, weight: .semibold)
+                            .foregroundStyle(.white)
+                            .frame(width: 220, height: 48)
+                            .macroGlass(in: Capsule(), interactive: true)
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .padding(.bottom, 70)
+        }
+    }
+
+    // MARK: - Reticle Overlay
+
+    @ViewBuilder
+    private var reticleOverlay: some View {
+        if captureStyle == .barcode {
+            VStack {
+                Spacer()
+                ZStack {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(
+                            controller.detectedBarcode != nil ? MacroPalette.protein : Color.white.opacity(0.75),
+                            lineWidth: controller.detectedBarcode != nil ? 2.5 : 1.75
+                        )
+                        .frame(width: 280, height: 156)
+                        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: controller.detectedBarcode)
+
+                    if controller.detectedBarcode == nil {
+                        Text("Align package barcode")
+                            .roundedFont(13, weight: .semibold)
+                            .foregroundStyle(.white.opacity(0.85))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .macroGlass(in: Capsule())
+                            .offset(y: 102)
+                    }
+                }
+                Spacer()
+                Spacer()
+            }
+        }
+    }
+
+    // MARK: - Top Liquid Glass HUD
+
+    private var topHUD: some View {
+        MacroGlassContainer(spacing: 10) {
+            HStack {
+                Button {
+                    Haptics.selection()
+                    closeView()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .macroGlass(in: Circle(), interactive: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close Camera")
+
+                Spacer()
+
+                Menu {
+                    ForEach(ScanMode.allCases) { mode in
+                        Button {
+                            Haptics.selection()
+                            selectedMode = mode
+                        } label: {
+                            Label(mode.label, systemImage: mode == selectedMode ? "checkmark" : mode.symbolName)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: selectedMode.symbolName)
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(selectedMode.label)
+                            .roundedFont(14, weight: .bold)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .bold))
+                            .opacity(0.75)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .macroGlass(in: Capsule(), interactive: true)
+                }
+                .accessibilityLabel("Scan Mode: \(selectedMode.label)")
+
+                Spacer()
+
+                Button {
+                    Haptics.selection()
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                        showTips.toggle()
+                    }
+                } label: {
+                    Image(systemName: showTips ? "lightbulb.fill" : "lightbulb")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(showTips ? MacroPalette.paywallYellowGlow : .white)
+                        .frame(width: 44, height: 44)
+                        .macroGlass(in: Circle(), interactive: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Toggle Photography Tips")
+            }
+        }
+    }
+
+    private var tipBanner: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "lightbulb.fill")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(MacroPalette.paywallYellowGlow)
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(tipTitle)
+                    .roundedFont(13, weight: .bold)
+                    .foregroundStyle(.white)
+                Text(tipMessage)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .macroGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var tipTitle: String {
+        switch captureStyle {
+        case .food: return "Best results for food photos"
+        case .barcode: return "Barcode + label scan"
+        case .circle: return "Circle to Scan"
+        }
+    }
+
+    private var tipMessage: String {
+        switch captureStyle {
+        case .food:
+            return "Shoot from a 45° angle in bright light so portion depth and ingredients stay clear."
+        case .barcode:
+            return "Hold the package barcode steady in the frame, then tap shutter to attach the label."
+        case .circle:
+            return "Take a photo of a shared table or buffet — next you can circle only what you ate."
+        }
+    }
+
+    private func barcodePill(_ code: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "barcode.viewfinder")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(MacroPalette.protein)
+            Text(code)
+                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white)
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(MacroPalette.protein)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .macroGlass(in: Capsule())
+    }
+
+    // MARK: - Bottom Liquid Glass Controls
+
+    private var bottomControls: some View {
+        VStack(spacing: 16) {
+            // Zoom presets (only when physical camera is active)
+            if controller.authState == .authorized {
+                zoomPresetPill
+            }
+
+            // 3-option mode capsule: Food | Barcode | Circle
+            captureStyleCapsule
+
+            // Shutter row: Flash | Apple Shutter | Photo Library
+            MacroGlassContainer(spacing: 16) {
+                HStack(spacing: 0) {
+                    if controller.authState != .unavailable {
+                        Button {
+                            Haptics.selection()
+                            controller.cycleFlash()
+                        } label: {
+                            Image(systemName: controller.flashSetting.symbolName)
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(controller.flashSetting == .on ? MacroPalette.paywallYellowGlow : .white)
+                                .frame(width: 52, height: 52)
+                                .macroGlass(in: Circle(), interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .opacity(controller.authState == .authorized ? 1 : 0.45)
+                        .disabled(controller.authState != .authorized)
+                        .accessibilityLabel(controller.flashSetting.accessibilityLabel)
+
+                        Spacer()
+                    }
+                    shutterButton
+                    if controller.authState != .unavailable {
+                        Spacer()
+
+                        PhotosPicker(selection: $pickedPhotoItem, matching: .images) {
+                            Image(systemName: "photo.on.rectangle")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 52, height: 52)
+                                .macroGlass(in: Circle(), interactive: true)
+                        }
+                        .accessibilityLabel("Choose Photo from Library")
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+        }
+    }
+
+    private var zoomPresetPill: some View {
+        HStack(spacing: 4) {
+            ForEach(zoomPresets, id: \.self) { preset in
+                let isSelected = abs(controller.activeZoomPreset - preset) < 0.05
+                let isAvailable = preset >= 1.0 || controller.supportsUltraWide
+                Button {
+                    guard isAvailable else { return }
+                    Haptics.selection()
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                        controller.setZoomPreset(preset)
+                    }
+                } label: {
+                    Text(zoomLabel(preset, selected: isSelected))
+                        .roundedFont(12, weight: .bold)
+                        .foregroundStyle(isSelected ? Color.black : Color.white.opacity(isAvailable ? 0.88 : 0.35))
+                        .frame(width: 38, height: 32)
+                        .background(
+                            Circle()
+                                .fill(isSelected ? Color.white : Color.clear)
+                        )
+                }
+                .buttonStyle(.plain)
+                .disabled(!isAvailable)
+            }
+        }
+        .padding(4)
+        .macroGlass(in: Capsule())
+    }
+
+    private func zoomLabel(_ value: Double, selected: Bool) -> String {
+        let base: String = value == 0.5 ? ".5" : "\(Int(value))"
+        return selected ? "\(base)×" : base
+    }
+
+    private var captureStyleCapsule: some View {
+        HStack(spacing: 4) {
+            ForEach(CameraCaptureStyle.allCases) { style in
+                let active = captureStyle == style
+                Button {
+                    Haptics.selection()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                        captureStyle = style
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: style.symbolName)
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(style.rawValue)
+                            .roundedFont(13, weight: .bold)
+                    }
+                    .foregroundStyle(active ? Color.black : Color.white.opacity(0.88))
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .background(
+                        Capsule()
+                            .fill(active ? Color.white : Color.clear)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .macroGlass(in: Capsule())
+    }
+
+    private var shutterButton: some View {
+        Button {
+            triggerCapture()
+        } label: {
+            ZStack {
+                Circle()
+                    .strokeBorder(Color.white, lineWidth: 4)
+                    .frame(width: 78, height: 78)
+
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: shutterPressed ? 56 : 64, height: shutterPressed ? 56 : 64)
+                    .animation(.spring(response: 0.2, dampingFraction: 0.7), value: shutterPressed)
+
+                if controller.isCapturing {
+                    ProgressView()
+                        .tint(.black)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(controller.authState != .authorized || controller.isCapturing)
+        .opacity(controller.authState == .authorized ? 1.0 : 0.4)
+        .accessibilityLabel("Take Photo")
+    }
+
+    // MARK: - Actions
+
+    private func triggerCapture() {
+        guard controller.authState == .authorized, !controller.isCapturing else { return }
+        Haptics.impact(.medium)
+        shutterPressed = true
+        withAnimation(.easeOut(duration: 0.12)) {
+            flashPulseOpacity = 0.28
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+            shutterPressed = false
+            withAnimation(.easeOut(duration: 0.2)) {
+                flashPulseOpacity = 0
+            }
+        }
+
+        let capturedBarcode = controller.detectedBarcode
+        let mode = selectedMode
+        let useCircle = (captureStyle == .circle)
+
+        controller.capturePhoto { image in
+            guard let image else { photoFailed = true; return }
+            closeView()
+            onCapture(image, capturedBarcode, mode, useCircle)
+        }
+    }
+
+    private func loadPickedPhoto(_ item: PhotosPickerItem) {
+        isLoadingLibraryPhoto = true
+        let mode = selectedMode
+        let useCircle = (captureStyle == .circle)
+
+        Task {
+            defer {
+                Task { @MainActor in
+                    isLoadingLibraryPhoto = false
+                    pickedPhotoItem = nil
+                }
+            }
+            if let data = try? await item.loadTransferable(type: Data.self),
+               let uiImage = UIImage(data: data) {
+                await MainActor.run {
+                    Haptics.success()
+                    closeView()
+                    onCapture(uiImage, nil, mode, useCircle)
+                }
+            } else {
+                photoFailed = true
+            }
+        }
+    }
+
+    private func closeView() {
+        if let onClose {
+            onClose()
+        } else {
+            dismiss()
+        }
+    }
+}

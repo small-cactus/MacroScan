@@ -1,0 +1,301 @@
+import Foundation
+import UIKit
+
+enum ScanMode: String, CaseIterable, Codable, Identifiable {
+    case fast
+    case accurate
+    case search
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .fast: return "Fast"
+        case .accurate: return "Accurate"
+        case .search: return "Deep Search"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .fast: return "Fast"
+        case .accurate: return "Accurate"
+        case .search: return "Deep"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .fast: return "Instant ~2s estimates for everyday meals"
+        case .accurate: return "High-detail inspection for mixed plates & labels"
+        case .search: return "Verified against USDA FoodData Central"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .fast: return "bolt.fill"
+        case .accurate: return "checkmark.shield.fill"
+        case .search: return "magnifyingglass"
+        }
+    }
+}
+
+struct NutrientAmount: Codable, Equatable {
+    var amount: Double
+    var marginOfErrorPercent: Double?
+
+    init(amount: Double = 0, marginOfErrorPercent: Double? = nil) {
+        self.amount = amount
+        self.marginOfErrorPercent = marginOfErrorPercent
+    }
+}
+
+struct MealIngredient: Codable, Equatable, Identifiable {
+    var id: String { "\(name)-\(description ?? "")" }
+    var name: String
+    var description: String?
+    var wikipediaLink: String?
+}
+
+struct MealSource: Codable, Equatable, Identifiable {
+    var id: String { url ?? title ?? UUID().uuidString }
+    var title: String?
+    var name: String?
+    var url: String?
+
+    var displayTitle: String {
+        title ?? name ?? "USDA Record"
+    }
+}
+
+struct MealDetails: Codable, Equatable {
+    var summary: String?
+    var summaryText: String?
+    var servingSize: String?
+    var prepTime: String?
+    var wikipediaLink: String?
+    var sources: [MealSource]?
+    var isTextDescription: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case summary, summaryText, servingSize, prepTime, wikipediaLink, sources
+        case isTextDescription = "_isTextDescription"
+    }
+
+    var bestSummary: String {
+        summaryText ?? summary ?? ""
+    }
+}
+
+struct FoodNutrients: Codable, Equatable {
+    var name: String?
+    var foodClass: String?
+    var type: String?
+    var looksEaten: Bool?
+    var calories: NutrientAmount?
+    var proteins: NutrientAmount?
+    var carbohydrates: NutrientAmount?
+    var fats: NutrientAmount?
+    var fiber: NutrientAmount?
+    var sodium: NutrientAmount?
+    var ingredients: [MealIngredient]?
+    var details: MealDetails?
+
+    enum CodingKeys: String, CodingKey {
+        case name, type, looksEaten, calories, proteins, carbohydrates, fats, fiber, sodium, ingredients, details
+        case foodClass = "class"
+    }
+}
+
+struct ScanMetadata: Codable, Equatable {
+    var scanMode: String?
+    var profile: String?
+    var tools: [String]?
+    var usedBarcode: Bool?
+    var processingTime: String?
+    var modelUsed: String?
+    var usedCircleScan: Bool?
+    var selection: String?
+    var looksEaten: Bool?
+}
+
+struct MealEntry: Codable, Identifiable, Equatable {
+    var scanId: String
+    var date: String
+    var productName: String
+    var imageUri: String?
+    var looksEaten: Bool?
+    var nutrients: FoodNutrients
+    var hadBarcode: Bool?
+    var hasDrawing: Bool?
+    var modelUsed: String?
+    var sources: [MealSource]?
+    var isWebSearch: Bool?
+    var scanMetadata: ScanMetadata?
+
+    var id: String { scanId }
+
+    /// Clean, human-friendly meal title stripping raw database qualifiers like "(raw)".
+    var displayTitle: String {
+        var cleaned = productName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffixes = [" (raw)", ", raw", " (cooked)", ", cooked"]
+        for suffix in suffixes {
+            if cleaned.lowercased().hasSuffix(suffix) {
+                cleaned = String(cleaned.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return cleaned.isEmpty ? productName : cleaned
+    }
+
+    var parsedDate: Date {
+        Self.parseISO(date) ?? Date()
+    }
+
+    var calories: Int { Int(round(max(0, nutrients.calories?.amount ?? 0))) }
+    var protein: Int { Int(round(max(0, nutrients.proteins?.amount ?? 0))) }
+    var carbs: Int { Int(round(max(0, nutrients.carbohydrates?.amount ?? 0))) }
+    var fat: Int { Int(round(max(0, nutrients.fats?.amount ?? 0))) }
+    var fiber: Int { Int(round(max(0, nutrients.fiber?.amount ?? 0))) }
+    var sodium: Int { Int(round(max(0, nutrients.sodium?.amount ?? 0))) }
+    var uncertainty: Int { Int(round(max(0, nutrients.calories?.marginOfErrorPercent ?? 0))) }
+
+    var modeEnum: ScanMode {
+        ScanMode(rawValue: scanMetadata?.scanMode ?? "") ?? (isWebSearch == true ? .search : .fast)
+    }
+
+    func decodedImage() -> UIImage? {
+        guard nutrients.details?.isTextDescription != true,
+              let raw = imageUri, !raw.isEmpty else { return nil }
+        if raw.hasPrefix("file://"), let url = URL(string: raw),
+           let data = try? Data(contentsOf: url) {
+            return UIImage(data: data)
+        }
+        let cleaned: String
+        if let range = raw.range(of: "base64,") {
+            cleaned = String(raw[range.upperBound...])
+        } else {
+            cleaned = raw
+        }
+        guard let data = Data(base64Encoded: cleaned, options: .ignoreUnknownCharacters) else {
+            return nil
+        }
+        return UIImage(data: data)
+    }
+
+    static func parseISO(_ value: String) -> Date? {
+        let f1 = ISO8601DateFormatter()
+        f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f1.date(from: value) { return d }
+        let f2 = ISO8601DateFormatter()
+        f2.formatOptions = [.withInternetDateTime]
+        return f2.date(from: value)
+    }
+
+    static func isoString(from date: Date = Date()) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: date)
+    }
+}
+
+struct DailyGoals: Codable, Equatable {
+    var calories: Int
+    var proteins: Int
+    var carbohydrates: Int
+    var fats: Int
+
+    static let `default` = DailyGoals(calories: 2000, proteins: 150, carbohydrates: 220, fats: 65)
+
+    var hasCalorieGoal: Bool { calories > 0 }
+}
+
+struct MacroTotals: Equatable {
+    var calories: Double = 0
+    var proteins: Double = 0
+    var carbohydrates: Double = 0
+    var fats: Double = 0
+    var fiber: Double = 0
+    var sodium: Double = 0
+}
+
+enum WeightUnit: String, CaseIterable {
+    case lb, kg
+
+    func kilograms(_ value: Double) -> Double {
+        self == .lb ? value * 0.45359237 : value
+    }
+
+    func display(_ kilograms: Double) -> Double {
+        self == .lb ? kilograms / 0.45359237 : kilograms
+    }
+
+    func parse(_ text: String) -> Double? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+        guard value.range(of: #"^[0-9]{1,4}(\.[0-9]{1,2})?$"#, options: .regularExpression) != nil,
+              let amount = Double(value), (0.1...1000).contains(kilograms(amount)) else { return nil }
+        return amount
+    }
+}
+
+struct UserProfile: Codable, Equatable {
+    var name: String
+    var appleLinked: Bool
+}
+
+struct UsageCounts: Codable, Equatable {
+    var day: String?
+    var scans: Int?
+    var accurate: Int?
+    var search: Int?
+}
+
+struct ScanInput {
+    var image: UIImage?
+    var base64JPEG: String?
+    var description: String?
+    var hint: String?
+    var barcode: String?
+    var selection: String = "all"
+    var mode: ScanMode = .fast
+    var preview: Bool = true
+}
+
+enum ScanJobStatus: Equatable {
+    case queued
+    case scanning
+    case preview(MealEntry)
+    case done(MealEntry, autoLogged: Bool)
+    case failed(message: String, code: String?)
+}
+
+struct ScanJob: Identifiable, Equatable {
+    let id: String
+    var label: String
+    var thumbnail: UIImage?
+    var status: ScanJobStatus
+    var replacesId: String?
+    var mode: ScanMode
+    var originalDescription: String?
+    var originalImageBase64: String?
+
+    static func == (lhs: ScanJob, rhs: ScanJob) -> Bool {
+        lhs.id == rhs.id && lhs.label == rhs.label && lhs.status == rhs.status
+    }
+}
+
+enum AppDateKey {
+    static func key(for date: Date) -> String {
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
+    }
+
+    static func utcDayString(for date: Date = Date()) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let comps = cal.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
+    }
+}

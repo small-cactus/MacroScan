@@ -1,0 +1,719 @@
+import CryptoKit
+import Foundation
+import SwiftUI
+import UIKit
+
+@MainActor
+final class JournalStore: ObservableObject {
+    @Published var entries: [MealEntry] = []
+    @Published var goals: DailyGoals?
+    @Published var profile: UserProfile?
+    @Published private(set) var avatar: UIImage?
+    // One measurement per local calendar day. Unit changes never round stored values.
+    @Published private(set) var weights: [String: Double] = [:]
+    @Published private(set) var weightUnit: WeightUnit = .lb
+    @Published var scanMode: ScanMode = .fast
+    @Published var previewBeforeLogging: Bool = true
+    @Published var circleToScanEnabled: Bool = false
+    @Published var hasConsent: Bool = false
+    @Published var hasEverScanned: Bool = false
+    @Published var introUntilMs: Double = 0
+    @Published var usage: UsageCounts?
+
+    @Published var jobs: [ScanJob] = []
+    @Published var recentAutoLoggedId: String?
+    private var consentWaiters: [CheckedContinuation<Bool, Never>] = []
+    @Published var showConsentAlert: Bool = false
+
+    private var activeTasks: [String: Task<Void, Never>] = [:]
+    private let defaults = UserDefaults.standard
+
+    private let journalFileURL: URL = {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("MacroScan", isDirectory: true)
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base.appendingPathComponent("journal.json")
+    }()
+
+    init() {
+        migrateFromReactNativeIfNeeded()
+        loadState()
+    }
+
+    // MARK: - Computed Properties
+
+    var isOnboarded: Bool {
+        guard let name = profile?.name.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        return !name.isEmpty
+    }
+
+    var isFirstDayAccess: Bool {
+        if introUntilMs > 0 {
+            return introUntilMs > Date().timeIntervalSince1970 * 1000
+        }
+        let firstKey = defaults.string(forKey: "ms_first_use_day")
+        let todayUTC = AppDateKey.utcDayString()
+        if firstKey == nil {
+            defaults.set(todayUTC, forKey: "ms_first_use_day")
+            return true
+        }
+        return firstKey == todayUTC
+    }
+
+    var pendingJobs: [ScanJob] {
+        jobs.filter { $0.status == .queued || $0.status == .scanning }
+    }
+
+    var activePreviewJob: (job: ScanJob, meal: MealEntry)? {
+        for job in jobs {
+            if case let .preview(meal) = job.status {
+                return (job, meal)
+            }
+        }
+        return nil
+    }
+
+    var firstFailedJob: (id: String, message: String, code: String?)? {
+        for job in jobs {
+            if case let .failed(msg, code) = job.status {
+                return (job.id, msg, code)
+            }
+        }
+        return nil
+    }
+
+    var todayKey: String { AppDateKey.key(for: Date()) }
+
+    var totalsByDay: [String: MacroTotals] {
+        var map: [String: MacroTotals] = [:]
+        for meal in entries {
+            let k = AppDateKey.key(for: meal.parsedDate)
+            var t = map[k] ?? MacroTotals()
+            t.calories += Double(meal.calories)
+            t.proteins += Double(meal.protein)
+            t.carbohydrates += Double(meal.carbs)
+            t.fats += Double(meal.fat)
+            t.fiber += Double(meal.fiber)
+            t.sodium += Double(meal.sodium)
+            map[k] = t
+        }
+        return map
+    }
+
+    var todayTotals: MacroTotals {
+        totalsByDay[todayKey] ?? MacroTotals()
+    }
+
+    var todayMeals: [MealEntry] {
+        let today = todayKey
+        return entries
+            .filter { AppDateKey.key(for: $0.parsedDate) == today }
+            .sorted { $0.parsedDate > $1.parsedDate }
+    }
+
+    var latestTodayMeal: MealEntry? {
+        todayMeals.first
+    }
+
+    var streak: Int {
+        let loggedDays = Set(entries.map { AppDateKey.key(for: $0.parsedDate) })
+        let cal = Calendar.current
+        var cursor = Date()
+        if !loggedDays.contains(AppDateKey.key(for: cursor)) {
+            guard let yesterday = cal.date(byAdding: .day, value: -1, to: cursor) else { return 0 }
+            cursor = yesterday
+        }
+        var count = 0
+        while loggedDays.contains(AppDateKey.key(for: cursor)) {
+            count += 1
+            guard let prev = cal.date(byAdding: .day, value: -1, to: cursor) else { break }
+            cursor = prev
+        }
+        return count
+    }
+
+    var isStreakContinuable: Bool {
+        let loggedToday = entries.contains { AppDateKey.key(for: $0.parsedDate) == todayKey }
+        return !loggedToday && streak > 0
+    }
+
+    var weekCompleted: [Bool] {
+        let loggedDays = Set(entries.map { AppDateKey.key(for: $0.parsedDate) })
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let weekday = cal.component(.weekday, from: today) // 1=Sun, 2=Mon...
+        let daysFromMonday = (weekday + 5) % 7
+        guard let monday = cal.date(byAdding: .day, value: -daysFromMonday, to: today) else {
+            return Array(repeating: false, count: 7)
+        }
+        return (0..<7).map { offset in
+            guard let d = cal.date(byAdding: .day, value: offset, to: monday) else { return false }
+            return loggedDays.contains(AppDateKey.key(for: d))
+        }
+    }
+
+    var uniqueFoodCount: Int {
+        Set(entries.map { $0.productName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty }).count
+    }
+
+    func remainingFreeScans(isUnlimited: Bool, isPlus: Bool) -> Int {
+        if isUnlimited || isFirstDayAccess { return 999 }
+        let todayUTC = AppDateKey.utcDayString()
+        let counts = usage?.day == todayUTC ? usage : nil
+        let general = (isPlus ? 20 : 5) - (counts?.scans ?? 0)
+        if scanMode == .fast || isPlus { return max(0, general) }
+        let modeUsed = scanMode == .accurate ? (counts?.accurate ?? 0) : (counts?.search ?? 0)
+        return max(0, min(general, 1 - modeUsed))
+    }
+
+    // MARK: - Persistence & Profile Updates
+
+    func logWeight(_ value: Double, in unit: WeightUnit, on date: Date) {
+        let kg = unit.kilograms(value)
+        guard (0.1...1000).contains(kg), date <= Date() else { return }
+        weights[AppDateKey.key(for: date)] = kg
+        weightUnit = unit
+        defaults.set(unit.rawValue, forKey: "ms_weight_unit")
+        defaults.set(weights, forKey: "ms_weight_kg")
+    }
+
+    func removeWeight(on date: Date) {
+        weights.removeValue(forKey: AppDateKey.key(for: date))
+        defaults.set(weights, forKey: "ms_weight_kg")
+    }
+
+    func setAvatar(_ data: Data?) {
+        avatar = data.flatMap { UIImage(data: $0) }
+        defaults.set(data, forKey: "ms_avatar")
+    }
+
+    func saveProfile(name: String, appleLinked: Bool? = nil) {
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        let linked = appleLinked ?? profile?.appleLinked ?? false
+        let next = UserProfile(name: cleaned, appleLinked: linked)
+        profile = next
+        if let data = try? JSONEncoder().encode(next) {
+            defaults.set(data, forKey: "ms_profile")
+        }
+    }
+
+    func saveGoals(_ newGoals: DailyGoals) {
+        goals = newGoals
+        if let data = try? JSONEncoder().encode(newGoals) {
+            defaults.set(data, forKey: "ms_goals")
+        }
+    }
+
+    func setScanMode(_ mode: ScanMode) {
+        scanMode = mode
+        defaults.set(mode.rawValue, forKey: "ms_scan_mode")
+    }
+
+    func setPreviewBeforeLogging(_ enabled: Bool) {
+        previewBeforeLogging = enabled
+        defaults.set(enabled, forKey: "ms_preview_before_logging")
+    }
+
+    func setCircleToScan(_ enabled: Bool) {
+        circleToScanEnabled = enabled
+        defaults.set(enabled, forKey: "ms_circle_to_scan")
+    }
+
+    func revokeConsent() {
+        resolveConsent(false)
+        hasConsent = false
+        defaults.set(false, forKey: "ms_openai_consent")
+        cancelAllJobs()
+    }
+
+    func resolveConsent(_ agreed: Bool) {
+        showConsentAlert = false
+        if agreed {
+            hasConsent = true
+            defaults.set(true, forKey: "ms_openai_consent")
+        }
+        let waiters = consentWaiters
+        consentWaiters.removeAll()
+        for waiter in waiters { waiter.resume(returning: agreed) }
+    }
+
+    func confirmAnalysisConsent() async -> Bool {
+        if hasConsent { return true }
+        return await withCheckedContinuation { cont in
+            self.consentWaiters.append(cont)
+            self.showConsentAlert = true
+        }
+    }
+
+    func refreshUsage() {
+        Task {
+            let latest = await MacroScanAPI.shared.readUsage()
+            if let latest {
+                self.usage = latest
+            }
+        }
+    }
+
+    // MARK: - Scan Queue & Preview-Before-Eat Engine
+
+    func enqueueMeal(
+        _ input: ScanInput,
+        subscription: SubscriptionManager,
+        replacesId: String? = nil
+    ) {
+        Task {
+            let isUnlim = subscription.isUnlimited || isFirstDayAccess
+            if !isUnlim && remainingFreeScans(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) <= 0 {
+                subscription.presentPaywall(placement: "no-scans-fortune")
+                return
+            }
+            guard await confirmAnalysisConsent() else { return }
+
+            let jobId = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
+            let label = input.description?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+                ?? input.hint?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+                ?? "Meal photo"
+            let thumb: UIImage? = input.image ?? input.base64JPEG.flatMap {
+                Data(base64Encoded: $0).flatMap(UIImage.init(data:))
+            }
+
+            let job = ScanJob(
+                id: jobId,
+                label: label,
+                thumbnail: thumb,
+                status: .scanning,
+                replacesId: replacesId,
+                mode: input.mode,
+                originalDescription: input.description,
+                originalImageBase64: input.base64JPEG
+            )
+            jobs.insert(job, at: 0)
+
+            let task = Task<Void, Never> {
+                await self.runScanJob(jobId: jobId, input: input, transactionJWS: subscription.jwsToken, replacesId: replacesId)
+            }
+            activeTasks[jobId] = task
+        }
+    }
+
+    private func runScanJob(jobId: String, input: ScanInput, transactionJWS: String?, replacesId: String?) async {
+        defer { activeTasks[jobId] = nil }
+        let start = Date()
+        let detailed = input.mode == .accurate || input.mode == .search
+
+        // Prepare JPEG off the main actor
+        let preparedBase64: String? = await Task.detached(priority: .userInitiated) {
+            if let raw = input.base64JPEG, !raw.isEmpty {
+                return raw
+            }
+            if let img = input.image {
+                return MacroScanAPI.prepareJPEG(from: img, maxSide: detailed ? 1536 : 1024)
+            }
+            return nil
+        }.value
+
+        if Task.isCancelled { return }
+        if (input.image != nil || input.base64JPEG != nil) && preparedBase64 == nil {
+            updateJob(jobId, status: .failed(message: "Could not read this photo. Please choose another.", code: nil))
+            return
+        }
+
+        let tiles: [String]? = if let b64 = preparedBase64, detailed {
+            await Task.detached(priority: .userInitiated) {
+                MacroScanAPI.quadrantTiles(from: b64)
+            }.value
+        } else {
+            nil
+        }
+
+        if Task.isCancelled { return }
+
+        do {
+            let result = try await MacroScanAPI.shared.scanMeal(
+                base64Image: preparedBase64,
+                tiles: tiles,
+                description: input.description,
+                hint: input.hint,
+                barcode: input.barcode,
+                selection: input.selection,
+                mode: input.mode,
+                transactionJWS: transactionJWS,
+                requiresApple: profile?.appleLinked == true
+            )
+            guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
+            if let replacesId, !entries.contains(where: { $0.scanId == replacesId }) {
+                jobs.removeAll { $0.id == jobId }
+                return
+            }
+            guard let food = result.food else {
+                updateJob(jobId, status: .failed(message: "No food found. Try a clearer photo or description.", code: nil))
+                return
+            }
+
+            let elapsed = String(format: "%.1f", max(0, Date().timeIntervalSince(start)))
+            let looksEaten = inferLooksEaten(result: result, food: food, input: input)
+            var updatedFood = food
+            updatedFood.looksEaten = looksEaten
+            if updatedFood.details == nil { updatedFood.details = MealDetails() }
+            updatedFood.details?.isTextDescription = (preparedBase64 == nil && !(input.description ?? "").isEmpty)
+
+            let originalDate: String = if let replacesId, let old = entries.first(where: { $0.scanId == replacesId }) {
+                old.date
+            } else {
+                MealEntry.isoString()
+            }
+
+            let meal = MealEntry(
+                scanId: jobId,
+                date: originalDate,
+                productName: food.name ?? input.description ?? "Meal",
+                imageUri: preparedBase64,
+                looksEaten: looksEaten,
+                nutrients: updatedFood,
+                hadBarcode: !(input.barcode ?? "").isEmpty,
+                hasDrawing: input.selection != "all",
+                modelUsed: result.model,
+                sources: food.details?.sources,
+                isWebSearch: input.mode == .search,
+                scanMetadata: ScanMetadata(
+                    scanMode: input.mode.rawValue,
+                    profile: result.profile,
+                    tools: result.tools,
+                    usedBarcode: !(input.barcode ?? "").isEmpty,
+                    processingTime: elapsed,
+                    modelUsed: result.model,
+                    usedCircleScan: input.selection != "all",
+                    selection: input.selection,
+                    looksEaten: looksEaten
+                )
+            )
+
+            hasEverScanned = true
+            defaults.set(true, forKey: "ms_has_ever_scanned")
+            refreshUsage()
+
+            let shouldPreview = input.preview && previewBeforeLogging && replacesId == nil && !looksEaten
+            if shouldPreview {
+                Haptics.play(.unfold)
+                updateJob(jobId, status: .preview(meal), label: meal.productName, imageBase64: preparedBase64)
+            } else {
+                commitEntry(meal, replacesId: replacesId)
+                if input.preview && previewBeforeLogging && looksEaten {
+                    recentAutoLoggedId = meal.scanId
+                }
+                Haptics.success()
+                updateJob(jobId, status: .done(meal, autoLogged: looksEaten), label: meal.productName, imageBase64: preparedBase64)
+            }
+        } catch let err as MacroScanAPIError {
+            if case .canceled = err { return }
+            updateJob(jobId, status: .failed(message: err.localizedDescription, code: err.code))
+        } catch {
+            if Task.isCancelled { return }
+            updateJob(jobId, status: .failed(message: error.localizedDescription, code: nil))
+        }
+    }
+
+    func commitPreview(jobId: String) {
+        guard let idx = jobs.firstIndex(where: { $0.id == jobId }),
+              case let .preview(meal) = jobs[idx].status else { return }
+        #if DEBUG
+        if jobId.hasPrefix("debug-preview-") {
+            jobs.remove(at: idx)
+            return
+        }
+        #endif
+        var stamped = meal
+        stamped.date = MealEntry.isoString()
+        commitEntry(stamped, replacesId: nil)
+        jobs[idx].status = .done(stamped, autoLogged: false)
+    }
+
+    func discardPreview(jobId: String) {
+        activeTasks[jobId]?.cancel()
+        activeTasks[jobId] = nil
+        jobs.removeAll { $0.id == jobId }
+    }
+
+    func cancelJob(id: String) {
+        activeTasks[id]?.cancel()
+        activeTasks[id] = nil
+        jobs.removeAll { $0.id == id }
+    }
+
+    func cancelAllJobs() {
+        for task in activeTasks.values { task.cancel() }
+        activeTasks.removeAll()
+        jobs.removeAll()
+    }
+
+    func removeMeal(_ meal: MealEntry) {
+        entries.removeAll { $0.scanId == meal.scanId }
+        if recentAutoLoggedId == meal.scanId { recentAutoLoggedId = nil }
+        for job in jobs where job.id == meal.scanId || job.replacesId == meal.scanId {
+            cancelJob(id: job.id)
+        }
+        saveJournalToDisk()
+    }
+
+    func repeatMeal(_ meal: MealEntry) {
+        var copy = meal
+        copy.scanId = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
+        copy.date = MealEntry.isoString()
+        commitEntry(copy, replacesId: nil)
+        Haptics.success()
+    }
+
+    func clearJournal() {
+        cancelAllJobs()
+        entries = []
+        recentAutoLoggedId = nil
+        saveJournalToDisk()
+    }
+
+    #if DEBUG
+    func injectDebugPreviewJob() {
+        let previewMeal: MealEntry
+        let thumb: UIImage?
+        if let sample = latestTodayMeal ?? entries.first {
+            var copy = sample
+            copy.scanId = "debug-preview-\(Int(Date().timeIntervalSince1970))"
+            copy.date = MealEntry.isoString()
+            previewMeal = copy
+            thumb = sample.decodedImage()
+        } else {
+            let sampleImg = UIImage(named: "WelcomeFood")
+            let b64 = sampleImg.flatMap { MacroScanAPI.prepareJPEG(from: $0, maxSide: 640) }
+            previewMeal = MealEntry(
+                scanId: "debug-preview-\(Int(Date().timeIntervalSince1970))",
+                date: MealEntry.isoString(),
+                productName: "Grilled Salmon & Avocado Bowl",
+                imageUri: b64,
+                nutrients: FoodNutrients(
+                    name: "Grilled Salmon & Avocado Bowl",
+                    calories: NutrientAmount(amount: 640, marginOfErrorPercent: 12),
+                    proteins: NutrientAmount(amount: 46),
+                    carbohydrates: NutrientAmount(amount: 42),
+                    fats: NutrientAmount(amount: 31),
+                    fiber: NutrientAmount(amount: 8),
+                    sodium: NutrientAmount(amount: 540),
+                    ingredients: [
+                        MealIngredient(name: "Grilled Salmon Fillet", description: "6 oz seared Atlantic salmon"),
+                        MealIngredient(name: "Avocado", description: "Half sliced ripe avocado"),
+                        MealIngredient(name: "Steamed Jasmine Rice", description: "3/4 cup cooked")
+                    ],
+                    details: MealDetails(summary: "Balanced high-protein salmon bowl.", servingSize: "1 bowl")
+                ),
+                scanMetadata: ScanMetadata(scanMode: "fast")
+            )
+            thumb = sampleImg
+            if goals == nil {
+                goals = .default
+            }
+        }
+        let job = ScanJob(
+            id: previewMeal.scanId,
+            label: previewMeal.productName,
+            thumbnail: thumb,
+            status: .preview(previewMeal),
+            replacesId: nil,
+            mode: previewMeal.modeEnum,
+            originalDescription: nil,
+            originalImageBase64: nil
+        )
+        jobs.removeAll { $0.id.hasPrefix("debug-preview-") }
+        jobs.insert(job, at: 0)
+    }
+    #endif
+
+    func deleteAccountAndReset() async throws {
+        cancelAllJobs()
+        try await MacroScanAPI.shared.deleteRemoteAccount(requiresApple: profile?.appleLinked == true)
+        entries = []
+        goals = nil
+        profile = nil
+        setAvatar(nil)
+        weights = [:]
+        weightUnit = .lb
+        defaults.removeObject(forKey: "ms_weight_unit")
+        defaults.removeObject(forKey: "ms_weight_kg")
+        hasConsent = false
+        hasEverScanned = false
+        usage = nil
+        recentAutoLoggedId = nil
+        for key in ["ms_profile", "ms_goals", "ms_openai_consent", "ms_has_ever_scanned", "ms_intro_until"] {
+            defaults.removeObject(forKey: key)
+        }
+        try? FileManager.default.removeItem(at: journalFileURL)
+    }
+
+    // MARK: - Private Helpers
+
+    private func inferLooksEaten(result: ScanAPIResponse, food: FoodNutrients, input: ScanInput) -> Bool {
+        if result.looksEaten == true || food.looksEaten == true { return true }
+        if input.selection == "exclude" || input.selection == "exclude+include" { return true }
+        let combined = "\(input.description ?? "") \(input.hint ?? "")".lowercased()
+        let eatenHints = ["i ate", "i just ate", "already ate", "i had", "just had", "i finished", "just finished", "leftover"]
+        if eatenHints.contains(where: { combined.contains($0) }) { return true }
+        let summary = (food.details?.bestSummary ?? "").lowercased()
+        let visualHints = ["half-eaten", "half eaten", "partially eaten", "already eaten", "bite taken", "bites taken", "empty wrapper", "empty plate", "leftover"]
+        return visualHints.contains(where: { summary.contains($0) })
+    }
+
+    private func updateJob(_ id: String, status: ScanJobStatus, label: String? = nil, imageBase64: String? = nil) {
+        guard let idx = jobs.firstIndex(where: { $0.id == id }) else { return }
+        jobs[idx].status = status
+        if let label { jobs[idx].label = label }
+        if let imageBase64 { jobs[idx].originalImageBase64 = imageBase64 }
+    }
+
+    private func commitEntry(_ meal: MealEntry, replacesId: String?) {
+        if let replacesId, let idx = entries.firstIndex(where: { $0.scanId == replacesId }) {
+            entries[idx] = meal
+        } else {
+            entries.insert(meal, at: 0)
+        }
+        entries.sort { $0.parsedDate > $1.parsedDate }
+        saveJournalToDisk()
+    }
+
+    private func loadState() {
+        weights = defaults.dictionary(forKey: "ms_weight_kg") as? [String: Double] ?? [:]
+        weightUnit = WeightUnit(rawValue: defaults.string(forKey: "ms_weight_unit") ?? "") ?? .lb
+        avatar = defaults.data(forKey: "ms_avatar").flatMap { UIImage(data: $0) }
+        if let data = try? Data(contentsOf: journalFileURL),
+           let decoded = try? JSONDecoder().decode([MealEntry].self, from: data) {
+            entries = decoded.sorted { $0.parsedDate > $1.parsedDate }
+        }
+        if let data = defaults.data(forKey: "ms_goals"),
+           var decoded = try? JSONDecoder().decode(DailyGoals.self, from: data) {
+            // Auto-fill realistic balanced macro targets if legacy storage only saved calories
+            if decoded.calories > 0 && (decoded.proteins <= 0 || decoded.carbohydrates <= 0 || decoded.fats <= 0) {
+                let cal = Double(decoded.calories)
+                if decoded.proteins <= 0 { decoded.proteins = Int((cal * 0.30 / 4.0).rounded()) }
+                if decoded.carbohydrates <= 0 { decoded.carbohydrates = Int((cal * 0.40 / 4.0).rounded()) }
+                if decoded.fats <= 0 { decoded.fats = Int((cal * 0.30 / 9.0).rounded()) }
+                if let updated = try? JSONEncoder().encode(decoded) {
+                    defaults.set(updated, forKey: "ms_goals")
+                }
+            }
+            goals = decoded
+        }
+        if let data = defaults.data(forKey: "ms_profile"),
+           let decoded = try? JSONDecoder().decode(UserProfile.self, from: data) {
+            profile = decoded
+        }
+        if let rawMode = defaults.string(forKey: "ms_scan_mode"),
+           let m = ScanMode(rawValue: rawMode) {
+            scanMode = m
+        }
+        if defaults.object(forKey: "ms_preview_before_logging") != nil {
+            previewBeforeLogging = defaults.bool(forKey: "ms_preview_before_logging")
+        }
+        circleToScanEnabled = defaults.bool(forKey: "ms_circle_to_scan")
+        hasConsent = defaults.bool(forKey: "ms_openai_consent")
+        hasEverScanned = defaults.bool(forKey: "ms_has_ever_scanned") || !entries.isEmpty
+        introUntilMs = defaults.double(forKey: "ms_intro_until")
+    }
+
+    private func saveJournalToDisk() {
+        let snapshot = entries
+        let url = journalFileURL
+        Task.detached(priority: .utility) {
+            if let data = try? JSONEncoder().encode(snapshot) {
+                try? data.write(to: url, options: .atomic)
+            }
+        }
+    }
+
+    // MARK: - Seamless One-Time Migration from Legacy React Native AsyncStorage
+
+    private func migrateFromReactNativeIfNeeded() {
+        guard !defaults.bool(forKey: "ms_migrated_rn_v1") else { return }
+        defer { defaults.set(true, forKey: "ms_migrated_rn_v1") }
+
+        let fm = FileManager.default
+        guard let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+        let rnDir = appSupport
+            .appendingPathComponent("com.smallcactus.MacroScan", isDirectory: true)
+            .appendingPathComponent("RCTAsyncLocalStorage_V1", isDirectory: true)
+        let manifestURL = rnDir.appendingPathComponent("manifest.json")
+        guard let manifestData = try? Data(contentsOf: manifestURL),
+              let manifest = try? JSONSerialization.jsonObject(with: manifestData) as? [String: Any] else {
+            return
+        }
+
+        func readRNValue(_ key: String) -> String? {
+            if let str = manifest[key] as? String { return str }
+            if manifest.keys.contains(key) {
+                let hash = Insecure.MD5.hash(data: Data(key.utf8))
+                    .map { String(format: "%02x", $0) }.joined()
+                let fileURL = rnDir.appendingPathComponent(hash)
+                if let str = try? String(contentsOf: fileURL, encoding: .utf8) {
+                    return str
+                }
+            }
+            return nil
+        }
+
+        // 1. Meal history
+        if let rawHistory = readRNValue("@product_history"),
+           let data = rawHistory.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode([MealEntry].self, from: data),
+           !decoded.isEmpty {
+            try? data.write(to: journalFileURL, options: .atomic)
+        }
+
+        // 2. Goals
+        if let rawGoals = readRNValue("@user_goals"),
+           let data = rawGoals.data(using: .utf8),
+           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let cal = Int(round((dict["calories"] as? Double) ?? Double(dict["calories"] as? Int ?? 0)))
+            let pro = Int(round((dict["proteins"] as? Double) ?? Double(dict["proteins"] as? Int ?? 0)))
+            let carb = Int(round((dict["carbohydrates"] as? Double) ?? Double(dict["carbohydrates"] as? Int ?? 0)))
+            let fat = Int(round((dict["fats"] as? Double) ?? Double(dict["fats"] as? Int ?? 0)))
+            if cal > 0 || pro > 0 || carb > 0 || fat > 0 {
+                let g = DailyGoals(calories: cal, proteins: pro, carbohydrates: carb, fats: fat)
+                if let encoded = try? JSONEncoder().encode(g) {
+                    defaults.set(encoded, forKey: "ms_goals")
+                }
+            }
+        }
+
+        // 3. User name / Apple flag
+        let rawName = readRNValue("userName")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var appleLinked = false
+        if let rawUser = readRNValue("@user"),
+           let d = rawUser.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+            appleLinked = (obj["apple"] as? Bool) == true
+        }
+        if let rawName, !rawName.isEmpty {
+            let p = UserProfile(name: rawName, appleLinked: appleLinked)
+            if let encoded = try? JSONEncoder().encode(p) {
+                defaults.set(encoded, forKey: "ms_profile")
+            }
+        }
+
+        // 4. Mode, consent, circle, introUntil
+        if let mode = readRNValue("selectedMode") {
+            defaults.set(mode, forKey: "ms_scan_mode")
+        }
+        if readRNValue("@openaiConsent.v1") == "yes" {
+            defaults.set(true, forKey: "ms_openai_consent")
+        }
+        if readRNValue("foodSelectionEnabled") == "true" {
+            defaults.set(true, forKey: "ms_circle_to_scan")
+        }
+        if let untilStr = readRNValue("introUntil"), let until = Double(untilStr) {
+            defaults.set(until, forKey: "ms_intro_until")
+        }
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
+    }
+}

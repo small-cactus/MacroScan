@@ -1,0 +1,603 @@
+import Combine
+import CoreHaptics
+import SwiftUI
+import UIKit
+
+// MARK: - Haptics
+
+enum Haptics {
+    // Short transients line up with the opening spring and the settling checkmark.
+    enum Cue {
+        case unfold, settle, saved
+        var beats: [(time: Double, strength: Float, sharpness: Float)] {
+            switch self {
+            case .unfold: return [(0, 0.44, 0.22), (0.055, 0.32, 0.54), (0.105, 0.22, 0.85)]
+            case .settle: return [(0, 0.24, 0.86), (0.065, 0.45, 0.26)]
+            case .saved: return [(0, 0.28, 0.32), (0.065, 0.5, 0.62), (0.16, 0.62, 0.85)]
+            }
+        }
+    }
+
+    @MainActor private static var engine: CHHapticEngine?
+    @MainActor private static var lastTick = -Double.infinity
+    @MainActor private static let tickFeedback = UISelectionFeedbackGenerator()
+
+    @MainActor static func tick(major: Bool = false) {
+        let now = CACurrentMediaTime()
+        guard now - lastTick > 0.045 else { return }
+        lastTick = now
+        if major { impact(.rigid) } else { tickFeedback.selectionChanged() }
+        tickFeedback.prepare()
+    }
+
+    @MainActor static func play(_ cue: Cue) {
+        guard UIApplication.shared.applicationState == .active else { return }
+        if CHHapticEngine.capabilitiesForHardware().supportsHaptics {
+            do {
+                if engine == nil {
+                    let generator = try CHHapticEngine()
+                    generator.playsHapticsOnly = true
+                    generator.isAutoShutdownEnabled = true
+                    engine = generator
+                }
+                if let engine {
+                    let events = cue.beats.map { beat in
+                        CHHapticEvent(eventType: .hapticTransient, parameters: [
+                            .init(parameterID: .hapticIntensity, value: beat.strength),
+                            .init(parameterID: .hapticSharpness, value: beat.sharpness)
+                        ], relativeTime: beat.time)
+                    }
+                    try engine.start()
+                    let player = try engine.makePlayer(with: CHHapticPattern(events: events, parameters: []))
+                    try player.start(atTime: CHHapticTimeImmediate)
+                    return
+                }
+            } catch {
+                engine = nil
+            }
+        }
+        if cue == .saved { success() } else { impact(.light) }
+    }
+
+    static func selection() {
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+    static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .medium) {
+        UIImpactFeedbackGenerator(style: style).impactOccurred()
+    }
+    static func success() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+    static func warning() {
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    }
+}
+
+struct MacroHeader<Actions: View>: View {
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image("MacroScanIcon").renderingMode(.template).resizable().scaledToFit()
+                .frame(width: 44, height: 44).accessibilityHidden(true)
+            Text("macroscan")
+                .roundedFont(29, weight: .bold)
+                .tracking(-0.7)
+                .lineLimit(1).minimumScaleFactor(0.58)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            HStack(spacing: 8) { actions() }.fixedSize()
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 18)
+        .padding(.top, 6)
+    }
+}
+
+struct ResponsivePress: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.68),
+                       value: configuration.isPressed)
+    }
+}
+
+// MARK: - Brand & Semantic Palette (Strict B&W Chrome; Color Reserved for Macro Symbols)
+
+enum MacroPalette {
+    static let calories = Color.primary
+    static let flame = Color(red: 1.0, green: 0.42, blue: 0.0)        // Vibrant Orange Flame
+    static let protein = Color(red: 0.16, green: 0.75, blue: 0.35)    // Emerald Green
+    static let carbs = Color(red: 0.18, green: 0.53, blue: 0.98)      // Sky Blue
+    static let fat = Color(red: 0.92, green: 0.65, blue: 0.05)        // Golden Amber
+
+    static let proteinIcon = "fish.fill"
+    static let carbsIcon = "leaf.fill"
+    static let fatIcon = "drop.fill"
+
+    static let chartProtein = protein
+    static let chartCarbs = carbs
+    static let chartFat = fat
+
+    static func canvas(for scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.black : Color.white
+    }
+
+    static func cardSurface(for scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(white: 0.105) : Color(red: 0.960, green: 0.960, blue: 0.966)
+    }
+
+    static func cardBorder(for scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05)
+    }
+
+    static let paywallTopLight = Color(red: 0.945, green: 0.945, blue: 0.945)
+    static let paywallYellowGlow = Color(red: 0.945, green: 0.925, blue: 0.435)
+    static let paywallYellowDeep = Color(red: 0.910, green: 0.886, blue: 0.365)
+}
+
+/// A diffuse header wash that fades into the journal canvas.
+struct MacroCanvasBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            MacroPalette.canvas(for: colorScheme)
+
+            GeometryReader { geo in
+                let topHeight = geo.size.height * 0.45
+                let w = geo.size.width * 1.25
+
+                ZStack {
+                    if colorScheme == .dark {
+                        // Subtle refined multi-color midnight aurora over OLED black
+                        RadialGradient(
+                            colors: [Color(red: 0.32, green: 0.16, blue: 0.36).opacity(0.49), .clear],
+                            center: .init(x: 0.16, y: 0.05),
+                            startRadius: 10,
+                            endRadius: w * 0.62
+                        )
+                        RadialGradient(
+                            colors: [Color(red: 0.12, green: 0.24, blue: 0.44).opacity(0.54), .clear],
+                            center: .init(x: 0.54, y: 0.0),
+                            startRadius: 10,
+                            endRadius: w * 0.65
+                        )
+                        RadialGradient(
+                            colors: [Color(red: 0.10, green: 0.32, blue: 0.28).opacity(0.44), .clear],
+                            center: .init(x: 0.88, y: 0.08),
+                            startRadius: 10,
+                            endRadius: w * 0.58
+                        )
+                    } else {
+                        // Soft multi-color pastel aurora (warm peach-rose + sky blue + soft mint-gold)
+                        RadialGradient(
+                            colors: [Color(red: 1.00, green: 0.79, blue: 0.72).opacity(0.75), .clear],
+                            center: .init(x: 0.12, y: 0.02),
+                            startRadius: 8,
+                            endRadius: w * 0.62
+                        )
+                        RadialGradient(
+                            colors: [Color(red: 0.72, green: 0.86, blue: 1.00).opacity(0.78), .clear],
+                            center: .init(x: 0.55, y: 0.0),
+                            startRadius: 8,
+                            endRadius: w * 0.66
+                        )
+                        RadialGradient(
+                            colors: [Color(red: 0.73, green: 0.95, blue: 0.85).opacity(0.72), .clear],
+                            center: .init(x: 0.92, y: 0.06),
+                            startRadius: 8,
+                            endRadius: w * 0.56
+                        )
+                    }
+
+                    // Frosted diffusion veil melting smoothly to zero ~3/4 up the screen
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .opacity(colorScheme == .dark ? 0.20 : 0.30)
+                }
+                .opacity(0.73)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0.0),
+                            .init(color: .black.opacity(0.75), location: 0.46),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(height: topHeight)
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
+// MARK: - True iOS 26 Native Liquid Glass with Automatic iOS 16.4–25 Fallback
+
+struct MacroGlassModifier<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let interactive: Bool
+    let tint: Color?
+    let fallbackOpacity: Double
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            let base: Glass = interactive ? .regular.interactive() : .regular
+            let styled: Glass = if let tint { base.tint(tint) } else { base }
+            content
+                .glassEffect(styled, in: shape)
+        } else {
+            content
+                .background(
+                    ZStack {
+                        shape.fill(.ultraThinMaterial)
+                        if let tint {
+                            shape.fill(tint.opacity(fallbackOpacity))
+                        }
+                    }
+                )
+                .overlay(
+                    shape.strokeBorder(Color.white.opacity(0.45), lineWidth: 0.75)
+                )
+        }
+    }
+}
+
+extension View {
+    func macroGlass<S: InsettableShape>(
+        in shape: S = Capsule(),
+        interactive: Bool = false,
+        tint: Color? = nil,
+        fallbackOpacity: Double = 0.32
+    ) -> some View {
+        modifier(
+            MacroGlassModifier(
+                shape: shape,
+                interactive: interactive,
+                tint: tint,
+                fallbackOpacity: fallbackOpacity
+            )
+        )
+    }
+
+    func roundedFont(_ size: CGFloat, weight: Font.Weight = .regular) -> some View {
+        self.font(.system(size: size, weight: weight, design: .rounded))
+    }
+
+    /// Keep native sheet gestures, keyboard avoidance and detent changes.
+    @ViewBuilder
+    func macroPanel(_ detents: Set<PresentationDetent>) -> some View {
+        if #available(iOS 26.0, *) {
+            // The native sheet already supplies its device-relative inset and glass rim.
+            self
+                .presentationBackground {
+                    Color.clear
+                        .glassEffect(.regular, in: .rect)
+                        .background(Color(uiColor: .systemBackground))
+                }
+                .presentationDragIndicator(.visible)
+                .presentationDetents(detents)
+        } else {
+            self
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .macroFloatingSheetSurface()
+                .padding([.horizontal, .bottom], MacroSheetStyle.inset)
+                .ignoresSafeArea(.container, edges: .bottom)
+                .presentationBackground(.clear)
+                .presentationDragIndicator(.visible)
+                .presentationDetents(detents)
+        }
+    }
+
+    func macroFloatingSheetSurface() -> some View {
+        modifier(MacroFloatingSheetSurfaceModifier())
+    }
+}
+
+extension ScanMode {
+    var accentColor: Color {
+        switch self {
+        case .fast: return Color(red: 0.98, green: 0.60, blue: 0.06)     // Amber Bolt
+        case .accurate: return Color(red: 0.16, green: 0.52, blue: 0.98) // Precision Blue
+        case .search: return Color(red: 0.14, green: 0.72, blue: 0.42)   // USDA Emerald
+        }
+    }
+}
+
+enum MacroSheetStyle {
+    static let inset: CGFloat = 8
+}
+
+struct MacroFloatingSheetSurfaceModifier: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let base = colorScheme == .dark ? Color(white: 0.105) : Color.white
+        if #available(iOS 26.0, *) {
+            let shape = ConcentricRectangle(uniformTopCorners: .fixed(34),
+                                             uniformBottomCorners: .concentric(minimum: 24))
+            content
+                .clipShape(shape)
+                .background {
+                    if reduceTransparency {
+                        shape.fill(base)
+                    } else {
+                        // Opaque backing keeps text and images underneath from bleeding through.
+                        shape.fill(base).glassEffect(.regular, in: shape)
+                    }
+                }
+        } else {
+            let shape = RoundedRectangle(cornerRadius: 32, style: .continuous)
+            content.background(base, in: shape).clipShape(shape)
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+        }
+    }
+}
+
+/// Native iOS 26 GlassEffectContainer with clean fallback on iOS 16.4–25.
+struct MacroGlassContainer<Content: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    init(spacing: CGFloat = 10, @ViewBuilder content: @escaping () -> Content) {
+        self.spacing = spacing
+        self.content = content
+    }
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) {
+                content()
+            }
+        } else {
+            content()
+        }
+    }
+}
+
+// MARK: - Apple Activity-Style Circular Progress Ring (Supports Multi-Lap Over-100% Wrapping!)
+
+/// Renders a circular progress ring that supports Apple Watch Activity-style over-100% wrapping:
+/// when `progress > 1.0`, lap 2 wraps cleanly over the full base ring with a crisp leading-tip
+/// lap shadow so you can immediately see how far past 100% you went without turning the ring red.
+struct MacroRingView<Center: View>: View {
+    /// Unclamped ratio (`eaten / goal`), e.g. `1.32` for 132% of daily goal.
+    let progress: Double
+    var previewProgress: Double? = nil
+    let size: CGFloat
+    let lineWidth: CGFloat
+    let color: Color
+    var trackColor: Color? = nil
+    @ViewBuilder let center: () -> Center
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var resolvedTrack: Color {
+        trackColor ?? (colorScheme == .dark ? Color.white.opacity(0.15) : Color.primary.opacity(0.09))
+    }
+
+    private var baseLap: Double {
+        min(1.0, max(0.0, progress))
+    }
+
+    private var overflowLap: Double {
+        guard progress > 1.005 else { return 0.0 }
+        return min(0.98, progress - 1.0)
+    }
+
+    private var overflowTipAngle: Angle {
+        .degrees(-90.0 + overflowLap * 360.0)
+    }
+
+    var body: some View {
+        let radius = (size - lineWidth) / 2.0
+
+        ZStack {
+            // Track
+            Circle()
+                .stroke(resolvedTrack, lineWidth: lineWidth)
+
+            // Live Preview ghost arc
+            if let preview = previewProgress, preview > progress {
+                Circle()
+                    .trim(from: 0, to: CGFloat(min(1.0, max(0.0, preview))))
+                    .stroke(
+                        color.opacity(colorScheme == .dark ? 0.38 : 0.30),
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .animation(.smooth(duration: 0.38), value: preview)
+            }
+
+            // Lap 1 (0% -> 100%)
+            Circle()
+                .trim(from: 0, to: CGFloat(baseLap))
+                .stroke(
+                    color,
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .animation(.smooth(duration: 0.45), value: baseLap)
+
+            // Apple Activity-style Lap 2 (>100% overlap with distinct leading-cap shadow!)
+            if overflowLap > 0.005 {
+                // Subtle shadow cast by the overlapping lap 2 head onto lap 1
+                let rad = overflowTipAngle.radians
+                let tipX = cos(rad) * radius
+                let tipY = sin(rad) * radius
+
+                Circle()
+                    .trim(from: 0, to: CGFloat(overflowLap))
+                    .stroke(
+                        color,
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.65 : 0.34), radius: lineWidth * 0.45, x: 0, y: 0)
+                    .animation(.smooth(duration: 0.45), value: overflowLap)
+
+                // Crisp Apple-style lap-head dot with soft inner highlight so lap 2 is unmistakably readable
+                Circle()
+                    .fill(color)
+                    .frame(width: lineWidth, height: lineWidth)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(
+                                (colorScheme == .dark ? Color.black : Color.white).opacity(0.45),
+                                lineWidth: max(1.0, lineWidth * 0.16)
+                            )
+                    )
+                    .shadow(color: Color.black.opacity(0.42), radius: 2.5, x: 0, y: 0)
+                    .offset(x: tipX, y: tipY)
+                    .animation(.smooth(duration: 0.45), value: overflowLap)
+            }
+
+            center()
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+// MARK: - Meal review countdown
+
+struct AutoAddCountdownButton: View {
+    let jobId: String
+    var paused: Bool = false
+    let onConfirm: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    private static let duration: TimeInterval = 15
+    @State private var remaining = Self.duration
+    @State private var fired = false
+    @State private var lastTick = Date()
+    @Environment(\.scenePhase) private var scenePhase
+
+    private let timer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
+
+    private var progress: Double {
+        max(0, min(1, remaining / Self.duration))
+    }
+
+    private var secondsLeft: Int {
+        max(1, Int(ceil(remaining)))
+    }
+
+    var body: some View {
+        Button {
+            triggerConfirm()
+        } label: {
+            HStack(spacing: 8) {
+                Text("Add to Today")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+
+                ZStack {
+                    Circle()
+                        .stroke(
+                            (colorScheme == .dark ? Color.black : Color.white).opacity(0.26),
+                            lineWidth: 2.0
+                        )
+                    Circle()
+                        .trim(from: 0, to: CGFloat(progress))
+                        .stroke(
+                            colorScheme == .dark ? Color.black : Color.white,
+                            style: StrokeStyle(lineWidth: 2.0, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                        .animation(reduceMotion ? nil : .linear(duration: 0.05), value: progress)
+
+                    Text("\(secondsLeft)s")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                }
+                .frame(width: 30, height: 30)
+            }
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(colorScheme == .dark ? Color(red: 0.08, green: 0.08, blue: 0.09) : Color.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .background(
+                Capsule()
+                    .fill(colorScheme == .dark ? Color(red: 0.93, green: 0.93, blue: 0.95) : Color(red: 0.10, green: 0.10, blue: 0.11))
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add to Today, auto-adding in \(secondsLeft) seconds")
+        .onChange(of: jobId) { _ in
+            fired = false
+            remaining = Self.duration
+            lastTick = Date()
+        }
+        .onAppear {
+            fired = false
+            remaining = Self.duration
+            lastTick = Date()
+        }
+        .onChange(of: scenePhase) { _ in lastTick = Date() }
+        .onChange(of: paused) { _ in lastTick = Date() }
+        .onReceive(timer) { now in
+            guard scenePhase == .active, !paused, !fired else {
+                lastTick = now
+                return
+            }
+            let delta = min(0.25, max(0, now.timeIntervalSince(lastTick)))
+            lastTick = now
+            remaining = max(0, remaining - delta)
+            if remaining <= 0.001 {
+                triggerConfirm()
+            }
+        }
+    }
+
+    private func triggerConfirm() {
+        guard !fired else { return }
+        fired = true
+        Haptics.play(.saved)
+        onConfirm()
+    }
+}
+
+
+// Shared by the paywall wordmark and the compact trial badge on Profile.
+struct UnlimitedPillStyle: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let gradientColors: [Color] = colorScheme == .dark
+            ? [
+                Color(red: 1.000, green: 0.960, blue: 0.780),
+                Color(red: 0.960, green: 0.800, blue: 0.280)
+            ]
+            : [
+                Color(red: 0.200, green: 0.165, blue: 0.030),
+                Color(red: 0.520, green: 0.430, blue: 0.075),
+                Color(red: 0.740, green: 0.600, blue: 0.095)
+            ]
+
+        return content
+            .foregroundStyle(LinearGradient(colors: gradientColors, startPoint: .leading, endPoint: .trailing))
+            .background(
+                Capsule()
+                    .fill(
+                        colorScheme == .dark
+                            ? Color.white.opacity(0.08)
+                            : Color.white.opacity(0.76)
+                    )
+            )
+            .macroGlass(
+                in: Capsule(),
+                tint: colorScheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.22),
+                fallbackOpacity: 0.24
+            )
+    }
+}
