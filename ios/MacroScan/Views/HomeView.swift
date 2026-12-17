@@ -768,7 +768,6 @@ struct HomeView: View {
 
     private func compactMealCard(meal: MealEntry) -> some View {
         let isAutoLogged = journal.recentAutoLoggedId == meal.scanId
-        let goals = journal.goals
 
         return Button {
             Haptics.selection()
@@ -779,81 +778,41 @@ struct HomeView: View {
                 autoLogged: isAutoLogged
             )
         } label: {
-            HStack(spacing: 0) {
-                HomeMealThumb(meal: meal, fallback: journal.thumbnail(for: meal.scanId), size: 108, cornerRadius: 0)
-
+            HStack(spacing: 13) {
+                HomeMealThumb(meal: meal, fallback: journal.thumbnail(for: meal.scanId), size: 78, cornerRadius: 16)
                 VStack(alignment: .leading, spacing: 7) {
                     Text(meal.displayTitle)
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Image(systemName: "flame.fill")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(MacroPalette.flame)
-                        Text("\(Self.formatNumber(meal.calories)) calories")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.primary)
-
-                        Spacer(minLength: 4)
-
-                        Text(Self.formatTime(meal.parsedDate))
-                            .font(.system(size: 12, weight: .medium, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(MacroPalette.caption)
+                        .font(.system(.headline, design: .rounded))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    HStack(spacing: 12) {
+                        macroAmount("Protein", MacroPalette.proteinIcon, MacroPalette.protein, meal.protein)
+                        macroAmount("Carbs", MacroPalette.carbsIcon, MacroPalette.carbs, meal.carbs)
+                        macroAmount("Fat", MacroPalette.fatIcon, MacroPalette.fat, meal.fat)
                     }
-
-                    // % of each daily goal this meal took up
-                    HStack(spacing: 14) {
-                        macroShareChip(
-                            icon: MacroPalette.proteinIcon,
-                            color: MacroPalette.protein,
-                            grams: meal.protein,
-                            goal: goals?.proteins ?? 0
-                        )
-                        macroShareChip(
-                            icon: MacroPalette.carbsIcon,
-                            color: MacroPalette.carbs,
-                            grams: meal.carbs,
-                            goal: goals?.carbohydrates ?? 0
-                        )
-                        macroShareChip(
-                            icon: MacroPalette.fatIcon,
-                            color: MacroPalette.fat,
-                            grams: meal.fat,
-                            goal: goals?.fats ?? 0
-                        )
-                    }
+                    Text(Self.formatTime(meal.parsedDate))
+                        .font(.system(.caption, design: .rounded, weight: .medium))
+                        .foregroundStyle(MacroPalette.caption)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(minHeight: 108)
-            .macroCard(22)
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(10)
+            .padding(.trailing, 6)
+            .macroCard(24)
+            .contentShape(RoundedRectangle(cornerRadius: 24))
         }
         .buttonStyle(ResponsivePress())
     }
 
-    private func macroShareChip(icon: String, color: Color, grams: Int, goal: Int) -> some View {
-        let label: String = if goal > 0 {
-            "\(Int(round(Double(grams) / Double(goal) * 100)))%"
-        } else {
-            "\(grams)g"
+    private func macroAmount(_ name: String, _ symbol: String, _ color: Color, _ grams: Int) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).foregroundStyle(color)
+            Text("\(grams)g").monospacedDigit()
         }
-
-        return HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(color)
-            Text(label)
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(MacroPalette.caption)
-        }
+        .font(.system(.subheadline, design: .rounded, weight: .semibold))
+        .lineLimit(1).minimumScaleFactor(0.72)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name), \(grams) grams")
     }
 
     // MARK: - Clean Empty Container ("History will appear here")

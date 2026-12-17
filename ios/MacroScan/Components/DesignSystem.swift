@@ -489,11 +489,64 @@ struct MacroGlassContainer<Content: View>: View {
     }
 }
 
-// MARK: - Apple Activity-Style Circular Progress Ring (Supports Multi-Lap Over-100% Wrapping!)
+// MARK: - Activity rings
 
-/// Renders a circular progress ring that supports Apple Watch Activity-style over-100% wrapping:
-/// when `progress > 1.0`, lap 2 wraps cleanly over the full base ring with a crisp leading-tip
-/// lap shadow so you can immediately see how far past 100% you went without turning the ring red.
+/// Interpolate the total turns so the leading edge stays on the same path
+/// across 100%, even when a single meal adds more than one lap.
+private struct RingStroke: View, Animatable {
+    var progress: Double
+    var projected: Double
+    let color: Color
+    let width: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(progress, projected) }
+        set { progress = newValue.first; projected = newValue.second }
+    }
+
+    var body: some View {
+        let style = StrokeStyle(lineWidth: width, lineCap: .round)
+        let amount = max(0, progress)
+        let end = max(amount, projected)
+        ZStack {
+            if end > amount {
+                arc(amount, end, style: style)
+                    .foregroundStyle(color.opacity(scheme == .dark ? 0.57 : 0.34))
+            }
+            if amount > 0 {
+                // Leave room for a visible cap shadow even on a black ring.
+                let monochrome = scheme == .light && color == .primary
+                arc(0, amount, style: style)
+                    .foregroundStyle(amount > 1 && monochrome ? Color(white: 0.18) : color)
+            }
+            if end > 1, end > amount {
+                // A preview on top of an already filled track needs contrasting ink.
+                arc(max(1, amount), end, style: style)
+                    .foregroundStyle(Color(uiColor: .systemBackground).opacity(0.43))
+            }
+            if amount > 1 {
+                // Only the leading cap casts a shadow. Mask the trailing seam
+                // and rotate the entire cap, keeping it tangent to the circle.
+                Circle().trim(from: 0.67, to: 0.90)
+                    .stroke(color, style: style)
+                    .shadow(color: .black.opacity(0.72), radius: width * 0.47,
+                            x: width * 0.42, y: width * 0.3)
+                    .mask(Circle().trim(from: 0.80, to: 1).stroke(style: style))
+                    .rotationEffect(.degrees((amount - 0.9) * 360))
+            }
+        }
+        .rotationEffect(.degrees(-90))
+    }
+
+    private func arc(_ start: Double, _ end: Double, style: StrokeStyle) -> some View {
+        Circle()
+            .trim(from: 0, to: min(1, end - start))
+            .stroke(style: style)
+            .rotationEffect(.degrees(start * 360))
+    }
+}
+
 struct MacroRingView<Center: View>: View {
     /// Unclamped ratio (`eaten / goal`), e.g. `1.32` for 132% of daily goal.
     let progress: Double
@@ -513,82 +566,10 @@ struct MacroRingView<Center: View>: View {
         return colorScheme == .dark ? color.opacity(0.23) : Color.primary.opacity(0.09)
     }
 
-    private var baseLap: Double {
-        min(1.0, max(0.0, progress))
-    }
-
-    private var overflowLap: Double {
-        guard progress > 1.005 else { return 0.0 }
-        return min(0.98, progress - 1.0)
-    }
-
-    private var overflowTipAngle: Angle {
-        .degrees(-90.0 + overflowLap * 360.0)
-    }
-
     var body: some View {
-        let radius = (size - lineWidth) / 2.0
-
         ZStack {
-            // Track
-            Circle()
-                .stroke(resolvedTrack, lineWidth: lineWidth)
-
-            // Keep the arc mounted so it grows from the logged amount, then hands
-            // off to the solid stroke on save. A second inset lap shows overages.
-            let preview = max(progress, previewProgress ?? progress)
-            let ghost = color.opacity(colorScheme == .dark ? 0.57 : 0.34)
-            Circle()
-                .trim(from: CGFloat(baseLap), to: CGFloat(min(1, preview)))
-                .stroke(ghost, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            Circle()
-                .inset(by: lineWidth * 1.08)
-                .trim(from: CGFloat(min(1, max(0, progress - 1))),
-                      to: CGFloat(min(1, max(0, preview - 1))))
-                .stroke(ghost, style: StrokeStyle(lineWidth: lineWidth * 0.55, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-
-            // Lap 1 (0% -> 100%)
-            Circle()
-                .trim(from: 0, to: CGFloat(baseLap))
-                .stroke(
-                    color,
-                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-
-            // Apple Activity-style Lap 2 (>100% overlap with distinct leading-cap shadow!)
-            if overflowLap > 0.005 {
-                // Subtle shadow cast by the overlapping lap 2 head onto lap 1
-                let rad = overflowTipAngle.radians
-                let tipX = cos(rad) * radius
-                let tipY = sin(rad) * radius
-
-                Circle()
-                    .trim(from: 0, to: CGFloat(overflowLap))
-                    .stroke(
-                        color,
-                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.65 : 0.34), radius: lineWidth * 0.45, x: 0, y: 0)
-
-                // Crisp Apple-style lap-head dot with soft inner highlight so lap 2 is unmistakably readable
-                Circle()
-                    .fill(color)
-                    .frame(width: lineWidth, height: lineWidth)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(
-                                (colorScheme == .dark ? Color.black : Color.white).opacity(0.45),
-                                lineWidth: max(1.0, lineWidth * 0.16)
-                            )
-                    )
-                    .shadow(color: Color.black.opacity(0.42), radius: 2.5, x: 0, y: 0)
-                    .offset(x: tipX, y: tipY)
-            }
-
+            Circle().stroke(resolvedTrack, lineWidth: lineWidth)
+            RingStroke(progress: progress, projected: previewProgress ?? progress, color: color, width: lineWidth)
             center()
         }
         .frame(width: size, height: size)
