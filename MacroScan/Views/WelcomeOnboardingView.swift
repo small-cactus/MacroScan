@@ -1133,11 +1133,11 @@ private struct WelcomePhoto: View {
         }
 
         // The tip is fixed to the photograph, even when the viewport crops the edges.
-        var anchor: CGPoint {
+        func anchor(shortPhoto: Bool) -> CGPoint {
             switch self {
-            case .rice: return CGPoint(x: 0.423, y: 0.252)
+            case .rice: return shortPhoto ? CGPoint(x: 0.45, y: 0.264) : CGPoint(x: 0.423, y: 0.252)
             case .salmon: return CGPoint(x: 0.55, y: 0.516)
-            case .avocado: return CGPoint(x: 0.32, y: 0.655)
+            case .avocado: return CGPoint(x: 0.32, y: shortPhoto ? 0.636 : 0.655)
             }
         }
 
@@ -1168,7 +1168,10 @@ private struct WelcomePhoto: View {
                         .frame(height: 110)
                 }
                 ForEach(Food.allCases, id: \.self) { food in
-                    let point = CGPoint(x: origin.x + width * food.anchor.x, y: origin.y + height * food.anchor.y)
+                    // A wrapped subtitle can crop the SE photo tightly. Aim lower in the rice
+                    // and higher in the avocado so the arrowheads clear both lines of text.
+                    let anchor = food.anchor(shortPhoto: size.height < 500)
+                    let point = CGPoint(x: origin.x + width * anchor.x, y: origin.y + height * anchor.y)
                     annotation(food, point: point, size: size)
                 }
             }
@@ -1183,7 +1186,7 @@ private struct WelcomePhoto: View {
         let width = min(184, size.width * 0.43)
         let inset = width / 2 + 14
         let center: CGPoint = switch food {
-        case .rice: CGPoint(x: inset, y: compact ? (size.height < 500 ? 62 : 84) : max(100, point.y - 91))
+        case .rice: CGPoint(x: inset, y: compact ? (size.height < 500 ? 54 : 84) : max(100, point.y - 91))
         case .salmon: CGPoint(x: size.width - inset, y: point.y - size.height * 0.17)
         case .avocado: CGPoint(x: inset, y: size.height - (compact ? 85 : 102))
         }
@@ -1253,7 +1256,7 @@ private struct WelcomePhoto: View {
         case .rice:
             start = CGPoint(x: name.maxX + 6, y: name.midY - 2)
             first = CGPoint(x: edge + 26, y: start.y - 12)
-            last = CGPoint(x: edge + 30, y: tip.y - 23)
+            last = CGPoint(x: edge + 30, y: tip.y - min(23, (tip.y - start.y) * 0.21))
         case .salmon:
             start = CGPoint(x: name.minX - 6, y: name.midY - 2)
             first = CGPoint(x: edge - 27, y: start.y - 13)
@@ -1261,7 +1264,8 @@ private struct WelcomePhoto: View {
         case .avocado:
             start = CGPoint(x: name.midX + name.width * 0.26, y: name.minY - 3)
             first = CGPoint(x: start.x - 6, y: start.y - 13)
-            last = CGPoint(x: tip.x - 29, y: tip.y + 27)
+            let bend = min(27, max(0, start.y - tip.y) * 0.42)
+            last = CGPoint(x: tip.x - bend, y: tip.y + bend)
         }
         let angle = atan2(last.y - tip.y, last.x - tip.x)
         func wing(_ offset: CGFloat, _ distance: CGFloat) -> CGPoint {
