@@ -84,7 +84,7 @@ struct MealDetailSheet: View {
         var result: [MealSource] = []
         let combined = (meal.sources ?? []) + (meal.nutrients.details?.sources ?? [])
         for src in combined {
-            let key = (src.url ?? src.displayTitle).lowercased()
+            guard let key = src.webURL?.absoluteString else { continue }
             if !key.isEmpty && !seen.contains(key) {
                 seen.insert(key)
                 result.append(src)
@@ -134,6 +134,7 @@ struct MealDetailSheet: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .accessibilityIdentifier("meal.sections")
                     .onChange(of: selectedSection) { _ in Haptics.tick() }
 
                     ZStack(alignment: .topLeading) {
@@ -373,9 +374,11 @@ struct MealDetailSheet: View {
 
     // MARK: - Ingredients Tab
 
-    private var ingredientsSection: some View {
-        let items = meal.nutrients.ingredients ?? []
+    @Environment(\.dynamicTypeSize) private var dynamicType
 
+    private var ingredientsSection: some View {
+        let items = (meal.nutrients.ingredients ?? []).map(\.presentation).filter { !$0.name.isEmpty }
+        let serving = MealCopy.clean(meal.nutrients.details?.servingSize)
         return Group {
             if items.isEmpty {
                 VStack(spacing: 8) {
@@ -383,73 +386,60 @@ struct MealDetailSheet: View {
                         .font(.system(size: 28, weight: .medium))
                         .foregroundStyle(MacroPalette.caption)
                     Text("No ingredients listed")
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.primary)
-                    Text("Try Accurate or Ultra Accurate mode for a fuller ingredient breakdown.")
-                        .font(.system(size: 13.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                        .multilineTextAlignment(.center)
+                        .font(.headline)
+                    if meal.modeEnum == .fast {
+                        Text("Try Accurate or Ultra Accurate mode for a fuller ingredient breakdown.")
+                            .font(.subheadline)
+                            .foregroundStyle(MacroPalette.caption)
+                            .multilineTextAlignment(.center)
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 28)
                 .padding(.horizontal, 20)
                 .macroCard(20)
             } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        HStack(alignment: .top, spacing: 12) {
-                            Circle()
-                                .fill(MacroPalette.protein.opacity(0.2))
-                                .frame(width: 8, height: 8)
-                                .padding(.top, 7)
-
+                VStack(alignment: .leading, spacing: 0) {
+                    if !serving.isEmpty {
+                        Text(serving)
+                            .font(.system(.subheadline, design: .rounded, weight: .medium))
+                            .foregroundStyle(MacroPalette.caption)
+                            .padding(.top, 14)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel(Text("Serving") + Text(verbatim: ", " + serving))
+                    }
+                    ForEach(items.indices, id: \.self) { index in
+                        let item = items[index]
+                        if index > 0 { Divider() }
+                        let horizontal = AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+                        let vertical = AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                        let layout = dynamicType.isAccessibilitySize ? vertical : horizontal
+                        layout {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(item.name)
-                                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(.primary)
-                                if let desc = item.description?.trimmingCharacters(in: .whitespacesAndNewlines),
-                                   !desc.isEmpty {
-                                    Text(desc)
-                                        .font(.system(size: 13, weight: .regular, design: .rounded))
-                                        .foregroundStyle(MacroPalette.caption)
-                                        .fixedSize(horizontal: false, vertical: true)
+                                    .font(.system(.body, design: .rounded, weight: .semibold))
+                                if !item.note.isEmpty {
+                                    Text(item.note)
+                                        .font(.system(.subheadline, design: .rounded))
+                                        .foregroundStyle(.secondary)
                                 }
                             }
-
-                            Spacer(minLength: 8)
-
-                            if let raw = item.wikipediaLink, let url = URL(string: raw) {
-                                Button {
-                                    Haptics.selection()
-                                    openURL(url)
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Text("Wiki")
-                                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                        Image(systemName: "arrow.up.right")
-                                            .font(.system(size: 10, weight: .bold))
-                                    }
-                                    .foregroundStyle(MacroPalette.fat)
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 5)
-                                    .background(Capsule().fill(MacroPalette.fat.opacity(0.12)))
-                                }
-                                .buttonStyle(ResponsivePress())
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            if let grams = item.grams {
+                                Text(verbatim: grams.formatted(.number.precision(.fractionLength(0...3))) + " g")
+                                    .font(.system(.body, design: .rounded, weight: .medium))
+                                    .monospacedDigit()
+                                    .fixedSize()
                             }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 13)
-
-                        if index < items.count - 1 {
-                            Divider().padding(.leading, 36)
-                        }
+                        .padding(.vertical, 14)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("ingredient.\(index)")
                     }
                 }
+                .padding(.horizontal, 17)
                 .macroCard(20)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.05), lineWidth: 0.75)
-                )
             }
         }
     }
@@ -460,7 +450,6 @@ struct MealDetailSheet: View {
         let summary = meal.nutrients.details?.bestSummary.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let prepTime = meal.nutrients.details?.prepTime?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let serving = meal.nutrients.details?.servingSize?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let wikiURL: URL? = meal.nutrients.details?.wikipediaLink.flatMap { URL(string: $0) }
         let sources = mergedSources
 
         return VStack(spacing: 12) {
@@ -507,7 +496,7 @@ struct MealDetailSheet: View {
                     let duration = Double(elapsed)?.formatted(.number.precision(.fractionLength(1))) ?? elapsed
                     metricRow(icon: "timer", iconColor: .secondary, title: String(localized: "Analysis Time"), value: String(localized: "\(duration)s"))
                 }
-                if let category = meal.nutrients.type ?? meal.nutrients.foodClass, !category.isEmpty {
+                if let category = [meal.nutrients.type, meal.nutrients.foodClass].map(MealCopy.clean).first(where: { !$0.isEmpty }) {
                     Divider().padding(.leading, 44)
                     metricRow(icon: "tag.fill", iconColor: MacroPalette.protein, title: String(localized: "Category"), value: category.localizedCapitalized)
                 }
@@ -522,7 +511,7 @@ struct MealDetailSheet: View {
                     .strokeBorder(Color.primary.opacity(0.05), lineWidth: 0.75)
             )
 
-            if wikiURL != nil || !sources.isEmpty {
+            if !sources.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Sources & References")
                         .font(.system(size: 13, weight: .bold, design: .rounded))
@@ -531,36 +520,10 @@ struct MealDetailSheet: View {
                         .padding(.top, 14)
                         .padding(.bottom, 8)
 
-                    if let wikiURL {
-                        sourceRow(title: String(localized: "Wikipedia · \(meal.productName)"), subtitle: String(localized: "Encyclopedia reference"), url: wikiURL, icon: "book.closed.fill")
-                        if !sources.isEmpty {
-                            Divider().padding(.leading, 44)
+                    ForEach(Array(sources.enumerated()), id: \.offset) { index, src in
+                        if let url = src.webURL {
+                            sourceRow(title: src.displayTitle, subtitle: url.host ?? "", url: url, icon: "link")
                         }
-                    }
-
-                    ForEach(Array(sources.enumerated()), id: \.element.id) { index, src in
-                        if let raw = src.url, let url = URL(string: raw) {
-                            sourceRow(
-                                title: src.displayTitle,
-                                subtitle: url.host ?? "USDA FoodData Central",
-                                url: url,
-                                icon: "checkmark.seal.fill"
-                            )
-                        } else {
-                            HStack(spacing: 12) {
-                                Image(systemName: "checkmark.seal.fill")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(MacroPalette.protein)
-                                    .frame(width: 24)
-                                Text(src.displayTitle)
-                                    .font(.system(size: 14.5, weight: .medium, design: .rounded))
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                        }
-
                         if index < sources.count - 1 {
                             Divider().padding(.leading, 44)
                         }

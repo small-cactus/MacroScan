@@ -9,6 +9,34 @@ import XCTest
 
 @MainActor
 final class Checks: XCTestCase {
+  func testIngredientRowsAndLegacyDescriptions() throws {
+    let old = try JSONDecoder().decode(MealIngredient.self, from: Data(#"{"name":"**Grilled salmon**","description":"Grilled salmon, 135g, cooked."}"#.utf8))
+    XCTAssertEqual(old.presentation.name, "Grilled salmon")
+    XCTAssertEqual(old.presentation.note, "")
+    XCTAssertEqual(old.presentation.grams, 135)
+    for note in ["Per 100 g", "2 × 50 g", "Less than 1 g", "About 25 g", "½ cup cooked"] {
+      let row = MealIngredient(name: "rice", description: note).presentation
+      XCTAssertEqual(row.name, "Rice")
+      XCTAssertNil(row.grams)
+      XCTAssertEqual(row.note, note)
+    }
+    for name in ["Café", "김치", "豆腐", "أرز", "2% milk", "Açaí", "🥕"] {
+      let row = MealIngredient(name: name, description: "0.5 grams", grams: 0.5)
+      XCTAssertEqual(try JSONDecoder().decode(MealIngredient.self, from: JSONEncoder().encode(row)), row)
+      XCTAssertEqual(row.presentation.name, name)
+      XCTAssertEqual(row.presentation.grams, 0.5)
+      XCTAssertTrue(row.presentation.note.isEmpty)
+    }
+    XCTAssertEqual(MealDetails(summary:"Assumed 1 cup of rice.",summaryText:" ").bestSummary, "Assumed 1 cup of rice.")
+    XCTAssertEqual(MealDetails(summary:"Estimated based on the provided photo. Two slices.").bestSummary,"Two slices.")
+    XCTAssertTrue(MealDetails(summary:"N/A").bestSummary.isEmpty)
+    let unnamed = MealSource(url:"https://fdc.nal.usda.gov/")
+    XCTAssertEqual(unnamed.displayTitle,"fdc.nal.usda.gov")
+    for url in ["file:///tmp/file", "tel:123", "javascript:alert(1)", "https://test@invalid.example/", "invalid"] {
+      XCTAssertNil(MealSource(url:url).webURL)
+    }
+  }
+
   func testQuotas() {
     let journal = JournalStore()
     let today = AppDateKey.utcDayString()

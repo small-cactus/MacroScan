@@ -52,20 +52,69 @@ struct NutrientAmount: Codable, Equatable {
 }
 
 struct MealIngredient: Codable, Equatable, Identifiable {
-    var id: String { "\(name)-\(description ?? "")" }
+    var id: String { "\(name)-\(description ?? "")-\(grams ?? 0)" }
     var name: String
     var description: String?
     var wikipediaLink: String?
+    var grams: Double?
+
+    // Older journals put the amount in free text. Only lift a standalone weight
+    // or a comma-delimited one. Never turn "per 100 g" or "2 × 50 g" into a portion.
+    var presentation: (name: String, note: String, grams: Double?) {
+        let raw = MealCopy.clean(name)
+        var weight = grams.flatMap { $0.isFinite && $0 > 0 && $0 <= 10_000 ? $0 : nil }
+        var notes: [String] = []
+        let parts = MealCopy.clean(description).components(separatedBy: ", ")
+        for part in parts where !part.isEmpty {
+            let item = part.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            if item.caseInsensitiveCompare(raw) == .orderedSame { continue }
+            if let match = item.wholeMatch(of: #/(?i)([0-9]+(?:\.[0-9]+)?)\s*(?:g|grams?)/#),
+               let number = Double(match.1), (0.001...10_000).contains(number),
+               weight == nil || weight == number {
+                weight = number
+                continue
+            }
+            if let weight, item.wholeMatch(of: #/[~≈]\s*([0-9]+(?:\.[0-9]+)?)\s*g/#).map({ Double($0.1) == weight }) == true {
+                continue
+            }
+            if item.lowercased() == "cooked", raw.range(of: #"(?i)\b(grilled|roasted|baked|fried|boiled|steamed)\b"#, options: .regularExpression) != nil { continue }
+            if !item.isEmpty { notes.append(item) }
+        }
+        return (MealCopy.sentenceCase(raw), MealCopy.sentenceCase(notes.joined(separator: ", ")), weight)
+    }
+}
+
+enum MealCopy {
+    static func clean(_ value: String?) -> String {
+        let text = (value ?? "").replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "__", with: "")
+            .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return ["n/a", "null", "undefined", "unknown", "none", "-"].contains(text.lowercased()) ? "" : text
+    }
+
+    static func sentenceCase(_ value: String) -> String {
+        String(value.prefix(1)).uppercased() + value.dropFirst()
+    }
 }
 
 struct MealSource: Codable, Equatable, Identifiable {
-    var id: String { url ?? title ?? UUID().uuidString }
+    var id: String { url ?? displayTitle }
     var title: String?
     var name: String?
     var url: String?
 
     var displayTitle: String {
-        title ?? name ?? String(localized: "USDA Record")
+        for value in [title, name, webURL?.host] {
+            let label = MealCopy.clean(value)
+            if !label.isEmpty { return label }
+        }
+        return String(localized: "Source")
+    }
+
+    var webURL: URL? {
+        guard let url, let value = URL(string: url), value.scheme?.lowercased() == "https",
+              value.host != nil, value.user == nil, value.password == nil else { return nil }
+        return value
     }
 }
 
@@ -84,7 +133,10 @@ struct MealDetails: Codable, Equatable {
     }
 
     var bestSummary: String {
-        summaryText ?? summary ?? ""
+        let first = MealCopy.clean(summaryText)
+        let text = first.isEmpty ? MealCopy.clean(summary) : first
+        let trimmed = text.replacingOccurrences(of: #"(?i)^estimated based on (the |your )?(provided )?(photo|image|description)\.\s*"#, with: "", options: .regularExpression)
+        return MealCopy.sentenceCase(trimmed)
     }
 }
 
@@ -138,14 +190,14 @@ struct MealEntry: Codable, Identifiable, Equatable {
 
     /// Clean, human-friendly meal title stripping raw database qualifiers like "(raw)".
     var displayTitle: String {
-        var cleaned = productName.trimmingCharacters(in: .whitespacesAndNewlines)
+        var cleaned = MealCopy.clean(productName)
         let suffixes = [" (raw)", ", raw", " (cooked)", ", cooked"]
         for suffix in suffixes {
             if cleaned.lowercased().hasSuffix(suffix) {
                 cleaned = String(cleaned.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }
-        return cleaned.isEmpty ? productName : cleaned
+        return cleaned.isEmpty ? String(localized: "Meal") : MealCopy.sentenceCase(cleaned)
     }
 
     var parsedDate: Date {
@@ -174,7 +226,9 @@ struct MealEntry: Codable, Identifiable, Equatable {
     // Include the actual prior portion so "half that" has a referent even on a typed meal.
     var correctionContext: String {
         let components = (nutrients.ingredients ?? []).prefix(12).map {
-            [$0.name, $0.description].compactMap { $0 }.joined(separator: " ")
+            let item = $0.presentation
+            let amount = item.grams.map { String($0) + " g" }
+            return [item.name, amount, item.note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
         }
         let parts: [String?] = [productName, nutrients.details?.servingSize, components.joined(separator: ", ")]
         let previous = parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
