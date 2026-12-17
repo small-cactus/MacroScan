@@ -112,6 +112,8 @@ struct WelcomeOnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var step: OnboardingStep
+    @State private var advancing = true
+    private var motion: AppMotion { AppMotion(reduceMotion) }
 
     // Guided user inputs
     @State private var gender: OnboardingGender? = nil
@@ -190,24 +192,25 @@ struct WelcomeOnboardingView: View {
             if step == .welcome {
                 OriginalWelcomeHeroView(
                     onContinue: {
+                        advancing = true
                         Haptics.impact(.medium)
-                        withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86)) {
+                        withAnimation(motion.handoff) {
                             step = .gender
                         }
                     }
                 )
-                .transition(.opacity)
+                .transition(motion.blurFade)
             } else if step == .loading {
                 BlackLiquidLoadingView {
                     Haptics.play(.saved)
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86)) {
+                    withAnimation(motion.handoff) {
                         step = .blueprint
                     }
                 }
-                .transition(.opacity)
+                .transition(motion.blurFade)
             } else {
                 guidedStepShell
-                    .transition(.opacity)
+                    .transition(motion.blurFade)
             }
         }
         .fontDesign(.rounded)
@@ -227,7 +230,7 @@ struct WelcomeOnboardingView: View {
                         Capsule()
                             .fill(Color.primary)
                             .frame(width: max(12, geo.size.width * progressFraction))
-                            .animation(reduceMotion ? nil : .smooth(duration: 0.30), value: progressFraction)
+                            .animation(reduceMotion ? nil : motion.handoff, value: progressFraction)
                     }
                 }
                 .frame(height: 8)
@@ -248,6 +251,8 @@ struct WelcomeOnboardingView: View {
                 default: EmptyView()
                 }
             }
+            .id(step)
+            .transition(motion.page(forward: advancing))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 22)
 
@@ -257,7 +262,8 @@ struct WelcomeOnboardingView: View {
                 enabled: canContinueCurrentStep
             ) {
                 Haptics.impact(.medium)
-                withAnimation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.86)) {
+                advancing = true
+                withAnimation(motion.handoff) {
                     goNext()
                 }
             }
@@ -271,7 +277,8 @@ struct WelcomeOnboardingView: View {
     private var backButton: some View {
         Button {
             Haptics.impact(.soft)
-            withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86)) {
+            advancing = false
+            withAnimation(motion.handoff) {
                 goBack()
             }
         } label: {
@@ -625,7 +632,7 @@ struct WelcomeOnboardingView: View {
         Button {
             guard !selected else { return }
             Haptics.play(.settle)
-            withAnimation(reduceMotion ? nil : .spring(response: 0.27, dampingFraction: 0.78)) {
+            withAnimation(motion.control) {
                 action()
             }
         } label: {
@@ -655,7 +662,7 @@ struct WelcomeOnboardingView: View {
 
             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 21))
-                .scaleEffect(selected ? 1 : 0.88)
+                .scaleEffect(selected || reduceMotion ? 1 : 0.88)
                 .foregroundStyle(selected ? (colorScheme == .dark ? .black : .white) : Color.primary.opacity(0.24))
         }
         .padding(.horizontal, 14)
@@ -1216,7 +1223,6 @@ private struct BlackLiquidLoadingView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var startTime = Date()
-    @State private var didComplete = false
     @State private var lastMilestone = 0
 
     private let totalDuration: TimeInterval = 2.85
@@ -1250,9 +1256,9 @@ private struct BlackLiquidLoadingView: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
             let elapsed = max(0, timeline.date.timeIntervalSince(startTime))
-            let rawProgress = min(1.0, elapsed / totalDuration)
+            let rawProgress = reduceMotion ? 1.0 : min(1.0, elapsed / totalDuration)
             let fill = organicProgress(for: rawProgress)
             let percent = min(100, Int(round(fill * 100)))
             let phase = reduceMotion ? 0.0 : elapsed * 4.2
@@ -1301,16 +1307,13 @@ private struct BlackLiquidLoadingView: View {
                 }
             }
         }
-        .onAppear {
+        .task(id: reduceMotion) {
             startTime = Date()
-            didComplete = false
             lastMilestone = 0
-            // Guaranteed completion timer — NEVER stalls at 100%!
-            DispatchQueue.main.asyncAfter(deadline: .now() + totalDuration + 0.18) {
-                guard !didComplete else { return }
-                didComplete = true
+            do {
+                try await Task.sleep(for: .seconds(reduceMotion ? 0.4 : totalDuration + 0.18))
                 onFinished()
-            }
+            } catch { return }
         }
     }
 

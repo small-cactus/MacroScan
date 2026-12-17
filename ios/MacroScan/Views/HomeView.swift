@@ -6,6 +6,13 @@ struct HomeView: View {
     @EnvironmentObject var journal: JournalStore
     @EnvironmentObject var subscription: SubscriptionManager
     @Binding var selectedTab: AppTab
+    let reviewMeal: MealEntry?
+    let reviewPaused: Bool
+    let mealNS: Namespace.ID
+    @Namespace private var detailNS
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var dimProjection = false
+    private var motion: AppMotion { AppMotion(reduceMotion) }
     let onOpenCamera: () -> Void
     let onOpenManual: () -> Void
     let onOpenCircle: (UIImage) -> Void
@@ -28,6 +35,9 @@ struct HomeView: View {
 
     init(
         selectedTab: Binding<AppTab>,
+        reviewMeal: MealEntry?,
+        reviewPaused: Bool,
+        mealNS: Namespace.ID,
         dismissedPreviewJobId: Binding<String?>,
         onOpenCamera: @escaping () -> Void,
         onOpenManual: @escaping () -> Void = {},
@@ -35,6 +45,9 @@ struct HomeView: View {
         onOpenHistory: @escaping () -> Void = {}
     ) {
         self._selectedTab = selectedTab
+        self.reviewMeal = reviewMeal
+        self.reviewPaused = reviewPaused
+        self.mealNS = mealNS
         self._dismissedPreviewJobId = dismissedPreviewJobId
         self.onOpenCamera = onOpenCamera
         self.onOpenManual = onOpenManual
@@ -86,7 +99,6 @@ struct HomeView: View {
 
     private var calorieGoal: Int { journal.goals?.calories ?? 0 }
     private var hasCalorieGoal: Bool { calorieGoal > 0 }
-    private var isOverCalories: Bool { hasCalorieGoal && eatenCalories > calorieGoal }
 
     /// Unclamped ratio so Apple Activity-style Lap 2 wraps cleanly when > 1.0!
     private var calorieRatio: Double {
@@ -95,11 +107,36 @@ struct HomeView: View {
     }
 
     private var previewMeal: MealEntry? {
-        isViewingToday ? journal.activePreviewJob?.meal : nil
+        isViewingToday ? reviewMeal : nil
+    }
+
+    private var projecting: Bool { previewMeal != nil }
+
+    private var projectionCycleID: String? {
+        guard !reviewPaused, scenePhase == .active, !reduceMotion else { return nil }
+        return previewMeal?.scanId
+    }
+
+    private var readoutOpacity: Double {
+        dimProjection && projectionCycleID != nil ? 0.54 : 1
+    }
+
+    // One clock for both nutrient pages and calories. No timer mutates the meal or totals.
+    private func pulseProjection() async {
+        dimProjection = false
+        guard projectionCycleID != nil else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(500))
+            while !Task.isCancelled {
+                withAnimation(.easeInOut(duration: 1.45)) { dimProjection.toggle() }
+                try await Task.sleep(for: .milliseconds(1450))
+            }
+        } catch { return }
     }
 
     private var caloriePreviewProgress: Double? {
-        guard hasCalorieGoal, let preview = previewMeal else { return nil }
+        guard let preview = previewMeal, preview.calories > 0 else { return nil }
+        guard hasCalorieGoal else { return calorieRatio + 0.35 }
         return max(0.0, Double(eatenCalories + preview.calories) / Double(calorieGoal))
     }
 
@@ -167,25 +204,31 @@ struct HomeView: View {
                 nativeModeDropdown
                 streakPill
             }
+            .animation(motion.control, value: journal.scanMode)
+            .animation(motion.control, value: journal.streak)
             VStack(alignment: .leading, spacing: 0) {
                 weekAtAGlanceStrip.padding(.top, 14)
-                calAIStyleCaloriesHero.padding(.top, 10)
+                calorieSummary.padding(.top, 10)
                 macroPaginatedSection.padding(.top, 25)
                 Text("Recently uploaded")
-                    .font(.system(size: 17.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 17.5, weight: .bold, design: .rounded))
+                    .accessibilityAddTraits(.isHeader)
                     .padding(.top, 25)
                     .padding(.bottom, 12)
 
-                if activeDayMeals.isEmpty {
-                    emptyHistoryPlaceholderCard
-                } else {
-                    LazyVStack(spacing: 12) {
-                        ForEach(activeDayMeals) { meal in
-                            compactMealCard(meal: meal)
-                        }
+                LazyVStack(spacing: 12) {
+                    if activeDayMeals.isEmpty {
+                        emptyHistoryPlaceholderCard.transition(motion.blurFade)
+                    }
+                    ForEach(activeDayMeals) { meal in
+                        compactMealCard(meal: meal)
+                            .transition(motion.row)
                     }
                 }
             }
+            .animation(motion.handoff, value: journal.entries.map(\.scanId))
+            .animation(motion.control, value: journal.goals)
+            .animation(motion.control, value: selectedDayKey)
             .padding(.horizontal, 18)
             .padding(.bottom, 20)
         }
@@ -193,24 +236,25 @@ struct HomeView: View {
             VStack(spacing: 8) {
                 if let preview = journal.activePreviewJob, dismissedPreviewJobId == preview.job.id {
                     resumePreviewBanner(job: preview.job, meal: preview.meal)
+                        .transition(motion.tray)
                 }
                 if !journal.pendingJobs.isEmpty {
                     pendingTray
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                        .transition(motion.tray)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 6)
-            .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.84),
-                       value: journal.pendingJobs.map(\.id))
         }
-        .onChange(of: macroPage) { _ in Haptics.tick() }
+        .task(id: projectionCycleID) { await pulseProjection() }
         .onChange(of: journal.pendingJobs.isEmpty) { empty in
             if empty { expandedQueue = false }
         }
         .background(MacroCanvasBackground())
         // Meal Detail Pop-Up Sheet (includes super-easy Undo button!)
-        .sheet(item: $detailPresentation) { ctx in
+        .sheet(item: $detailPresentation, onDismiss: {
+            if mealToFix != nil { showFixAlert = true }
+        }) { ctx in
             MealDetailSheet(
                 meal: ctx.meal,
                 previewJobId: ctx.previewJobId,
@@ -236,6 +280,7 @@ struct HomeView: View {
                     journal.repeatMeal(target)
                 }
             )
+            .zoomFrom(ctx.meal.scanId, in: detailNS, reduced: reduceMotion)
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(32)
         }
@@ -375,6 +420,7 @@ struct HomeView: View {
                     Text("\(journal.streak)")
                         .font(.system(size: 14, weight: .bold, design: .rounded))
                         .monospacedDigit()
+                        .contentTransition(reduceMotion ? .opacity : .numericText())
                         .foregroundStyle(.primary)
                 }
             }
@@ -395,6 +441,7 @@ struct HomeView: View {
                     Text("\(journal.streak)")
                         .font(.system(size: 14, weight: .bold, design: .rounded))
                         .monospacedDigit()
+                        .contentTransition(reduceMotion ? .opacity : .numericText())
                         .foregroundStyle(.primary)
                 }
                 .padding(.horizontal, 12)
@@ -414,7 +461,7 @@ struct HomeView: View {
                 Button {
                     guard !isSelected else { return }
                     Haptics.tick(major: day.isToday)
-                    withAnimation(reduceMotion ? nil : .spring(response: 0.31, dampingFraction: 0.82)) {
+                    withAnimation(motion.control) {
                         selectedDayKey = day.dateKey
                     }
                 } label: {
@@ -471,71 +518,20 @@ struct HomeView: View {
 
     // MARK: - Calories
 
-    private var calAIStyleCaloriesHero: some View {
-        let showRemaining = hasCalorieGoal && !activeDayMeals.isEmpty
-        let primaryNumber: Int = if showRemaining {
-            isOverCalories ? (eatenCalories - calorieGoal) : max(0, calorieGoal - eatenCalories)
-        } else {
-            eatenCalories
-        }
+    private var calorieSummary: some View {
+        let calories = eatenCalories + (projecting ? previewMeal?.calories ?? 0 : 0)
+        let showRemaining = hasCalorieGoal && (projecting || !activeDayMeals.isEmpty)
+        let primaryNumber = showRemaining ? abs(calorieGoal - calories) : calories
+        let caption = showRemaining
+            ? (calories > calorieGoal ? "calories over" : "calories left")
+            : (projecting ? "calories" : "calories logged")
 
-        let primaryCaption: String = if showRemaining {
-            isOverCalories ? "calories over" : "calories left"
-        } else {
-            "calories logged"
-        }
-
-        return HStack(alignment: .center, spacing: 32) {
-            VStack(spacing: 18) {
-                Text(selectedDayLabel)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary)
-
-                MacroRingView(
-                    progress: calorieRatio,
-                    previewProgress: caloriePreviewProgress,
-                    size: 94,
-                    lineWidth: 9,
-                    color: .primary
-                ) {
-                    Image(systemName: "flame.fill")
-                        .font(.system(size: 30, weight: .semibold))
-                        .foregroundStyle(.primary)
-                }
-            }
-
-            // Right: Big primary number with smaller gray "/ total" right next to it
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(Self.formatNumber(primaryNumber))
-                        .font(.system(size: 48, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-
-                    if hasCalorieGoal {
-                        Text("/ \(Self.formatNumber(calorieGoal))")
-                            .font(.system(size: 20, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary.opacity(0.75))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                }
-
-                Text(primaryCaption)
-                    .font(.system(size: 17.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary)
-            }
-
-            .padding(.top, 34)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
+        return CalorieReadout(
+            label: projecting ? "If added" : selectedDayLabel,
+            amount: primaryNumber, goal: calorieGoal, caption: caption,
+            progress: calorieRatio, preview: caloriePreviewProgress,
+            readoutOpacity: readoutOpacity
+        )
     }
 
     // MARK: - Nutrient cards
@@ -549,77 +545,56 @@ struct HomeView: View {
     }
 
     private var macroPaginatedSection: some View {
-        VStack(spacing: 6) {
-            TabView(selection: $macroPage) {
-                // Page 1: Core Macros (Protein, Carbs, Fat)
-                HStack(spacing: 8) {
-                    macroCard(
-                        name: "Protein",
-                        icon: MacroPalette.proteinIcon,
-                        color: MacroPalette.protein,
-                        eaten: eatenProtein,
-                        previewAdd: previewMeal?.protein ?? 0,
-                        goal: journal.goals?.proteins ?? 0
-                    )
-                    macroCard(
-                        name: "Carbs",
-                        icon: MacroPalette.carbsIcon,
-                        color: MacroPalette.carbs,
-                        eaten: eatenCarbs,
-                        previewAdd: previewMeal?.carbs ?? 0,
-                        goal: journal.goals?.carbohydrates ?? 0
-                    )
-                    macroCard(
-                        name: "Fat",
-                        icon: MacroPalette.fatIcon,
-                        color: MacroPalette.fat,
-                        eaten: eatenFat,
-                        previewAdd: previewMeal?.fat ?? 0,
-                        goal: journal.goals?.fats ?? 0
-                    )
-                }
-                .tag(0)
-
-                // Page 2: Secondary Nutrients (Fiber, Sodium, Meals Logged)
-                HStack(spacing: 8) {
-                    metricCard(
-                        valueText: "\(eatenFiber)g",
-                        caption: "Fiber",
-                        icon: "leaf.arrow.circlepath",
-                        color: MacroPalette.protein,
-                        ratio: min(2.0, Double(eatenFiber) / 30.0)
-                    )
-                    metricCard(
-                        valueText: "\(Self.formatNumber(eatenSodium))mg",
-                        caption: "Sodium",
-                        icon: "drop.triangle.fill",
-                        color: MacroPalette.fat,
-                        ratio: min(2.0, Double(eatenSodium) / 2300.0)
-                    )
-                    metricCard(
-                        valueText: "\(activeDayMeals.count)",
-                        caption: activeDayMeals.count == 1 ? "Meal" : "Meals",
-                        icon: "fork.knife",
-                        color: .primary,
-                        ratio: min(1.0, Double(activeDayMeals.count) / 3.0)
-                    )
-                }
-                .tag(1)
+        NutrientPages(selection: $macroPage, height: 126) {
+            HStack(spacing: 8) {
+                macroCard(
+                    name: "Protein",
+                    icon: MacroPalette.proteinIcon,
+                    color: MacroPalette.protein,
+                    eaten: eatenProtein,
+                    previewAdd: previewMeal?.protein ?? 0,
+                    goal: journal.goals?.proteins ?? 0
+                )
+                macroCard(
+                    name: "Carbs",
+                    icon: MacroPalette.carbsIcon,
+                    color: MacroPalette.carbs,
+                    eaten: eatenCarbs,
+                    previewAdd: previewMeal?.carbs ?? 0,
+                    goal: journal.goals?.carbohydrates ?? 0
+                )
+                macroCard(
+                    name: "Fat",
+                    icon: MacroPalette.fatIcon,
+                    color: MacroPalette.fat,
+                    eaten: eatenFat,
+                    previewAdd: previewMeal?.fat ?? 0,
+                    goal: journal.goals?.fats ?? 0
+                )
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: 126)
-            .padding(.bottom, 4)
-
-            // Crisp monochrome pagination indicator dots
-            HStack(spacing: 6) {
-                ForEach(0..<2, id: \.self) { idx in
-                    Circle()
-                        .fill(macroPage == idx ? Color.primary : Color.primary.opacity(0.20))
-                        .frame(width: macroPage == idx ? 6.5 : 5.5, height: macroPage == idx ? 6.5 : 5.5)
-                        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: macroPage)
-                }
+        } secondary: {
+            HStack(spacing: 8) {
+                let count = activeDayMeals.count
+                let fiber = eatenFiber + (previewMeal?.fiber ?? 0)
+                let sodium = eatenSodium + (previewMeal?.sodium ?? 0)
+                metricCard(
+                    valueText: "\(projecting ? fiber : eatenFiber)g",
+                    caption: "Fiber", icon: "leaf.arrow.circlepath", color: MacroPalette.protein,
+                    ratio: Double(eatenFiber) / 30, preview: Double(fiber) / 30
+                )
+                metricCard(
+                    valueText: "\(Self.formatNumber(projecting ? sodium : eatenSodium))mg",
+                    caption: "Sodium", icon: "drop.triangle.fill", color: MacroPalette.fat,
+                    ratio: Double(eatenSodium) / 2300, preview: Double(sodium) / 2300
+                )
+                let displayedCount = count + (projecting ? 1 : 0)
+                metricCard(
+                    valueText: "\(displayedCount)",
+                    caption: displayedCount == 1 ? "Meal" : "Meals",
+                    icon: "fork.knife", color: .primary,
+                    ratio: Double(count) / 3, preview: previewMeal == nil ? nil : Double(count + 1) / 3
+                )
             }
-            .frame(maxWidth: .infinity)
         }
     }
 
@@ -632,12 +607,13 @@ struct HomeView: View {
         goal: Int
     ) -> some View {
         let hasGoal = goal > 0
-        let isOver = hasGoal && eaten > goal
-        let displayValue = hasGoal ? (isOver ? eaten - goal : max(0, goal - eaten)) : eaten
+        let amount = eaten + (projecting ? previewAdd : 0)
+        let isOver = hasGoal && amount > goal
+        let displayValue = hasGoal ? abs(goal - amount) : amount
         let labelText = hasGoal ? (isOver ? "\(name) over" : "\(name) left") : name
         let ratio = hasGoal ? max(0.0, Double(eaten) / Double(goal)) : (eaten > 0 ? 0.35 : 0.0)
-        let previewProg: Double? = (hasGoal && previewAdd > 0)
-            ? max(0.0, Double(eaten + previewAdd) / Double(goal))
+        let previewProg: Double? = previewAdd > 0
+            ? (hasGoal ? Double(eaten + previewAdd) / Double(goal) : ratio + 0.35)
             : nil
 
         return metricCard(valueText: "\(displayValue)g", caption: labelText, icon: icon,
@@ -667,7 +643,8 @@ struct HomeView: View {
 
             VStack(spacing: 1) {
                 Text(valueText)
-                    .contentTransition(.numericText())
+                    .opacity(readoutOpacity)
+                    .contentTransition(previewMeal != nil || reduceMotion ? .opacity : .numericText())
                     .font(.system(size: 19, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
@@ -675,6 +652,7 @@ struct HomeView: View {
                     .minimumScaleFactor(0.8)
 
                 Text(caption)
+                    .contentTransition(.opacity)
                     .font(.system(size: 12.5, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -692,13 +670,16 @@ struct HomeView: View {
         return VStack(spacing: 0) {
             Button {
                 Haptics.play(expandedQueue ? .settle : .unfold)
-                withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.83)) {
+                withAnimation(motion.handoff) {
                     expandedQueue.toggle()
                 }
             } label: {
                 HStack(spacing: 11) {
                     if let first = jobs.first {
                         ScanActivityIcon(job: first)
+                            .mealTransfer(first.id, in: mealNS, reduced: reduceMotion)
+                            .id(first.id)
+                            .transition(motion.blurFade)
                     }
                     Text(label).font(.system(.subheadline, design: .rounded, weight: .semibold))
                         .contentTransition(.numericText())
@@ -730,7 +711,7 @@ struct HomeView: View {
                                 Spacer(minLength: 0)
                                 Button {
                                     Haptics.impact(.soft)
-                                    journal.cancelJob(id: job.id)
+                                    withAnimation(motion.control) { journal.cancelJob(id: job.id) }
                                 } label: {
                                     Image(systemName: "xmark.circle.fill").font(.title3)
                                         .foregroundStyle(.secondary).frame(width: 44, height: 44)
@@ -739,12 +720,13 @@ struct HomeView: View {
                                 .accessibilityLabel("Cancel scan for \(job.label)")
                             }
                             .padding(.horizontal, 12).frame(height: 52)
+                            .transition(motion.row)
                         }
                     }
                 }
                 .frame(height: CGFloat(min(3, jobs.count)) * 52)
                 .padding(.bottom, 4)
-                .transition(.opacity)
+                .transition(motion.blurFade)
             }
         }
         .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 26))
@@ -755,10 +737,11 @@ struct HomeView: View {
     private func resumePreviewBanner(job: ScanJob, meal: MealEntry) -> some View {
         Button {
             Haptics.selection()
-            dismissedPreviewJobId = nil
+            withAnimation(motion.handoff) { dismissedPreviewJobId = nil }
         } label: {
             HStack(spacing: 10) {
                 HomeMealThumb(meal: meal, fallback: job.thumbnail, size: 46, cornerRadius: 11)
+                    .mealTransfer(job.id, in: mealNS, reduced: reduceMotion)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(meal.displayTitle)
@@ -788,22 +771,7 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Recently Logged (Cal AI Flush-Left Food Cards with % of Daily Goal)
-
-    private var recentlyLoggedSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(isViewingToday ? "Recently uploaded" : selectedDayLabel)
-                .font(.system(size: 17, weight: .bold, design: .rounded))
-                .foregroundStyle(.primary)
-                .padding(.top, 2)
-
-            VStack(spacing: 10) {
-                ForEach(activeDayMeals) { meal in
-                    compactMealCard(meal: meal)
-                }
-            }
-        }
-    }
+    // MARK: - Recently uploaded
 
     private func compactMealCard(meal: MealEntry) -> some View {
         let isAutoLogged = journal.recentAutoLoggedId == meal.scanId
@@ -819,8 +787,8 @@ struct HomeView: View {
             )
         } label: {
             HStack(spacing: 0) {
-                HomeMealThumb(meal: meal, fallback: nil, size: 108, cornerRadius: 0)
-                    .frame(width: 108, height: 108)
+                HomeMealThumb(meal: meal, fallback: journal.thumbnail(for: meal.scanId), size: 108, cornerRadius: 0)
+                    .mealTransfer(meal.scanId, in: mealNS, reduced: reduceMotion)
 
                 VStack(alignment: .leading, spacing: 7) {
                     Text(meal.displayTitle)
@@ -875,7 +843,8 @@ struct HomeView: View {
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ResponsivePress())
+        .zoomSource(meal.scanId, in: detailNS)
     }
 
     private func macroShareChip(icon: String, color: Color, grams: Int, goal: Int) -> some View {
@@ -926,9 +895,6 @@ struct HomeView: View {
         mealToFix = meal
         fixPreviewJobId = previewJobId
         fixHintText = ""
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            showFixAlert = true
-        }
     }
 
     private func submitFixEstimate() {
@@ -1010,6 +976,14 @@ struct HomeView: View {
     }
 }
 
+private extension View {
+    @ViewBuilder
+    func mealTransfer(_ id: String, in namespace: Namespace.ID, reduced: Bool) -> some View {
+        if reduced { self }
+        else { matchedGeometryEffect(id: id, in: namespace, properties: .position) }
+    }
+}
+
 private struct ScanActivityIcon: View {
     let job: ScanJob
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1040,6 +1014,7 @@ private struct ScanActivityIcon: View {
 struct MealPreviewSheet: View {
     @EnvironmentObject var journal: JournalStore
 
+    let mealNS: Namespace.ID
     let job: ScanJob
     let meal: MealEntry
     let onConfirm: () -> Void
@@ -1060,30 +1035,46 @@ struct MealPreviewSheet: View {
             Capsule().fill(.tertiary).frame(width: 36, height: 5)
                 .accessibilityHidden(true)
 
-            Button {
-                Haptics.selection()
-                onInspectDetails()
-            } label: {
-                HStack(spacing: 14) {
-                    HomeMealThumb(meal: meal, fallback: job.thumbnail, size: 76, cornerRadius: 20)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(meal.displayTitle)
-                            .roundedFont(19, weight: .bold)
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(2)
-                        Text("\(meal.calories.formatted()) calories")
-                            .roundedFont(16, weight: .semibold)
+            HStack(spacing: 8) {
+                Button {
+                    Haptics.selection()
+                    onInspectDetails()
+                } label: {
+                    HStack(spacing: 14) {
+                        HomeMealThumb(meal: meal, fallback: job.thumbnail, size: 76, cornerRadius: 20)
+                            .mealTransfer(job.id, in: mealNS, reduced: reduceMotion)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(meal.displayTitle)
+                                .roundedFont(19, weight: .bold)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: 5) {
+                                Text("\(meal.calories.formatted()) calories")
+                                    .roundedFont(16, weight: .semibold)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                                Image(systemName: "chevron.right").font(.caption2.bold())
+                            }
                             .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.bold())
-                        .foregroundStyle(.tertiary)
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .accessibilityHint("View ingredients and nutrition. Pauses auto-add.")
+
+                Button {
+                    Haptics.selection()
+                    onFix()
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 18, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                }
+                .accessibilityLabel("Fix estimate")
             }
             .buttonStyle(ResponsivePress())
-            .accessibilityHint("View ingredients and nutrition. Pauses auto-add.")
 
             HStack(spacing: 8) {
                 nutrient("Protein", meal.protein, MacroPalette.proteinIcon, MacroPalette.protein)
@@ -1117,29 +1108,22 @@ struct MealPreviewSheet: View {
                     Haptics.impact(.light)
                     onDiscard()
                 } label: {
-                    Image(systemName: "trash")
-                        .frame(width: 50, height: 50)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                    Text("Not now")
+                        .roundedFont(16, weight: .semibold)
+                        .lineLimit(1)
+                        .padding(.horizontal, 20)
+                        .frame(height: AutoAddCountdownButton.height)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                 }
-                .accessibilityLabel("Discard")
-                Button {
-                    Haptics.selection()
-                    onFix()
-                } label: {
-                    Image(systemName: "pencil")
-                        .frame(width: 50, height: 50)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Circle())
-                }
-                .accessibilityLabel("Fix estimate")
+                .accessibilityHint("Closes this estimate without adding it to your journal.")
                 AutoAddCountdownButton(jobId: job.id, paused: paused || dragOffset > 0, onConfirm: onConfirm)
             }
-            .font(.system(size: 19, weight: .medium))
             .buttonStyle(ResponsivePress())
             .padding(.top, 2)
         }
         .padding(.top, 10)
         .padding(.horizontal, 20)
-        .padding(.bottom, 24)
+        .padding(.bottom, 20)
         .macroFloatingSheetSurface()
         .offset(y: dragOffset)
         .animation(reduceMotion || dragOffset > 0 ? nil : .spring(response: 0.32, dampingFraction: 0.85), value: dragOffset)
@@ -1183,6 +1167,7 @@ struct TypeMealSheet: View {
     @Binding var text: String
     @Binding var scanMode: ScanMode
     let onSubmit: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isFocused: Bool
 
     private let suggestions = [
@@ -1267,6 +1252,8 @@ struct TypeMealSheet: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 14)
         }
+        .animation(AppMotion(reduceMotion).control, value: canSubmit)
+        .animation(AppMotion(reduceMotion).control, value: scanMode)
         .onAppear { isFocused = true }
     }
 }
@@ -1368,7 +1355,7 @@ private struct HomeStreakSheet: View {
 
 // MARK: - Cached Meal Thumbnail
 
-private struct HomeMealThumb: View {
+struct HomeMealThumb: View {
     let meal: MealEntry
     let fallback: UIImage?
     let size: CGFloat
@@ -1394,14 +1381,14 @@ private struct HomeMealThumb: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .task(id: meal.scanId) {
-            guard meal.nutrients.details?.isTextDescription != true,
+            guard fallback == nil, meal.nutrients.details?.isTextDescription != true,
                   let uri = meal.imageUri, !uri.isEmpty else {
                 decoded = nil
                 return
             }
             let entry = meal
             decoded = await Task.detached(priority: .userInitiated) {
-                entry.decodedImage()
+                entry.decodedImage()?.preparingThumbnail(of: CGSize(width: 360, height: 360))
             }.value
         }
     }

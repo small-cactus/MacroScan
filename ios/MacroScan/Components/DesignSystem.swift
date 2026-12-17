@@ -94,6 +94,76 @@ struct MacroHeader<Actions: View>: View {
     }
 }
 
+private struct BlurFade: ViewModifier {
+    let radius: CGFloat
+    func body(content: Content) -> some View {
+        content.blur(radius: radius)
+    }
+}
+
+// Short control response, a longer handoff between surfaces, and a quiet exit.
+struct AppMotion {
+    let reduced: Bool
+
+    init(_ reduced: Bool) { self.reduced = reduced }
+
+    var control: Animation { reduced ? fade : .spring(response: 0.27, dampingFraction: 0.86) }
+    var handoff: Animation { reduced ? fade : .spring(response: 0.44, dampingFraction: 0.91) }
+    var exit: Animation { reduced ? fade : .easeOut(duration: 0.21) }
+    var fade: Animation { .easeInOut(duration: 0.16) }
+
+    var blurFade: AnyTransition {
+        if reduced { return .opacity }
+        return AnyTransition.modifier(active: BlurFade(radius: 5), identity: BlurFade(radius: 0))
+            .combined(with: .opacity)
+    }
+
+    var row: AnyTransition {
+        reduced ? .opacity : .asymmetric(
+            insertion: .offset(y: 14).combined(with: .scale(scale: 0.97, anchor: .top)).combined(with: blurFade),
+            removal: blurFade.animation(exit)
+        )
+    }
+
+    var tray: AnyTransition {
+        reduced ? .opacity : .asymmetric(
+            insertion: .offset(y: 30).combined(with: .scale(scale: 0.88, anchor: .bottom)).combined(with: blurFade),
+            removal: .scale(scale: 0.94).combined(with: blurFade).animation(fade)
+        )
+    }
+
+    var review: AnyTransition {
+        reduced ? .opacity : .asymmetric(
+            insertion: .offset(y: 76).combined(with: .scale(scale: 0.93, anchor: .bottom)).combined(with: blurFade),
+            removal: .offset(y: 46).combined(with: .scale(scale: 0.96, anchor: .bottom)).combined(with: blurFade).animation(exit)
+        )
+    }
+
+    func page(forward: Bool) -> AnyTransition {
+        let distance: CGFloat = forward ? 18 : -18
+        return reduced ? .opacity : .asymmetric(
+            insertion: .offset(x: distance).combined(with: blurFade),
+            removal: .offset(x: -distance).combined(with: blurFade).animation(exit)
+        )
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func zoomSource(_ id: String, in namespace: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) {
+            matchedTransitionSource(id: id, in: namespace)
+        } else { self }
+    }
+
+    @ViewBuilder
+    func zoomFrom(_ id: String, in namespace: Namespace.ID, reduced: Bool) -> some View {
+        if #available(iOS 18.0, *), !reduced {
+            navigationTransition(.zoom(sourceID: id, in: namespace))
+        } else { self }
+    }
+}
+
 struct ResponsivePress: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -101,7 +171,7 @@ struct ResponsivePress: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .opacity(configuration.isPressed ? 0.82 : 1)
-            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.68),
+            .animation(configuration.isPressed ? .easeOut(duration: 0.09) : AppMotion(reduceMotion).control,
                        value: configuration.isPressed)
     }
 }
@@ -380,6 +450,8 @@ struct MacroRingView<Center: View>: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     private var resolvedTrack: Color {
         trackColor ?? (colorScheme == .dark ? Color.white.opacity(0.15) : Color.primary.opacity(0.09))
     }
@@ -405,17 +477,20 @@ struct MacroRingView<Center: View>: View {
             Circle()
                 .stroke(resolvedTrack, lineWidth: lineWidth)
 
-            // Live Preview ghost arc
-            if let preview = previewProgress, preview > progress {
-                Circle()
-                    .trim(from: 0, to: CGFloat(min(1.0, max(0.0, preview))))
-                    .stroke(
-                        color.opacity(colorScheme == .dark ? 0.38 : 0.30),
-                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .animation(.smooth(duration: 0.38), value: preview)
-            }
+            // Keep the arc mounted so it grows from the logged amount, then hands
+            // off to the solid stroke on save. A second inset lap shows overages.
+            let preview = max(progress, previewProgress ?? progress)
+            let ghost = color.opacity(colorScheme == .dark ? 0.48 : 0.34)
+            Circle()
+                .trim(from: CGFloat(baseLap), to: CGFloat(min(1, preview)))
+                .stroke(ghost, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Circle()
+                .inset(by: lineWidth * 1.08)
+                .trim(from: CGFloat(min(1, max(0, progress - 1))),
+                      to: CGFloat(min(1, max(0, preview - 1))))
+                .stroke(ghost, style: StrokeStyle(lineWidth: lineWidth * 0.55, lineCap: .round))
+                .rotationEffect(.degrees(-90))
 
             // Lap 1 (0% -> 100%)
             Circle()
@@ -425,7 +500,6 @@ struct MacroRingView<Center: View>: View {
                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
-                .animation(.smooth(duration: 0.45), value: baseLap)
 
             // Apple Activity-style Lap 2 (>100% overlap with distinct leading-cap shadow!)
             if overflowLap > 0.005 {
@@ -442,7 +516,6 @@ struct MacroRingView<Center: View>: View {
                     )
                     .rotationEffect(.degrees(-90))
                     .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.65 : 0.34), radius: lineWidth * 0.45, x: 0, y: 0)
-                    .animation(.smooth(duration: 0.45), value: overflowLap)
 
                 // Crisp Apple-style lap-head dot with soft inner highlight so lap 2 is unmistakably readable
                 Circle()
@@ -457,18 +530,118 @@ struct MacroRingView<Center: View>: View {
                     )
                     .shadow(color: Color.black.opacity(0.42), radius: 2.5, x: 0, y: 0)
                     .offset(x: tipX, y: tipY)
-                    .animation(.smooth(duration: 0.45), value: overflowLap)
             }
 
             center()
         }
         .frame(width: size, height: size)
+        .animation(reduceMotion ? nil : AppMotion(false).handoff, value: progress)
+        .animation(reduceMotion ? nil : AppMotion(false).handoff, value: previewProgress)
+    }
+}
+
+struct NutrientPages<Primary: View, Secondary: View>: View {
+    @Binding var selection: Int
+    let height: CGFloat
+    @ViewBuilder var primary: () -> Primary
+    @ViewBuilder var secondary: () -> Secondary
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 10) {
+            TabView(selection: $selection) {
+                primary().tag(0)
+                secondary().tag(1)
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: height)
+            .onChange(of: selection) { _ in Haptics.tick() }
+
+            HStack(spacing: 6) {
+                ForEach(0..<2, id: \.self) { index in
+                    Circle()
+                        .fill(selection == index ? Color.primary : Color.primary.opacity(0.2))
+                        .frame(width: 6, height: 6)
+                }
+            }
+            .animation(AppMotion(reduceMotion).fade, value: selection)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+struct CalorieReadout: View {
+    let label: String
+    let amount: Int
+    let goal: Int
+    let caption: String
+    let progress: Double
+    var preview: Double? = nil
+    var readoutOpacity: Double = 1
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // Match the 18pt outer inset plus the 4pt hero padding on the right.
+        // The readout owns the entire remaining column, independent of digit count.
+        HStack(alignment: .center, spacing: 22) {
+            VStack(spacing: 18) {
+                Text(label)
+                    .contentTransition(.opacity)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.secondary)
+
+                MacroRingView(
+                    progress: progress,
+                    previewProgress: preview,
+                    size: 94,
+                    lineWidth: 9,
+                    color: .primary
+                ) {
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(.primary)
+                }
+            }
+
+            VStack(spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(amount.formatted())
+                        .opacity(readoutOpacity)
+                        .font(.system(size: 48, weight: .bold, design: .rounded))
+                        .foregroundStyle(.primary)
+                    if goal > 0 {
+                        Text("/ \(goal.formatted())")
+                            .font(.system(size: 20, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.secondary.opacity(0.84))
+                    }
+                }
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.68)
+                .frame(maxWidth: .infinity)
+                .id(amount)
+                .transition(AppMotion(reduceMotion).blurFade)
+
+                Text(caption)
+                    .font(.system(size: 17.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.opacity)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 34)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
     }
 }
 
 // MARK: - Meal review countdown
 
 struct AutoAddCountdownButton: View {
+    static let height: CGFloat = 60
     let jobId: String
     var paused: Bool = false
     let onConfirm: () -> Void
@@ -496,42 +669,43 @@ struct AutoAddCountdownButton: View {
         Button {
             triggerConfirm()
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Text("Add to Today")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .font(.system(size: 16.5, weight: .bold, design: .rounded))
                     .lineLimit(1)
 
                 ZStack {
                     Circle()
                         .stroke(
                             (colorScheme == .dark ? Color.black : Color.white).opacity(0.26),
-                            lineWidth: 2.0
+                            lineWidth: 2.5
                         )
                     Circle()
                         .trim(from: 0, to: CGFloat(progress))
                         .stroke(
                             colorScheme == .dark ? Color.black : Color.white,
-                            style: StrokeStyle(lineWidth: 2.0, lineCap: .round)
+                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
                         .animation(reduceMotion ? nil : .linear(duration: 0.05), value: progress)
 
                     Text("\(secondsLeft)s")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .font(.system(size: 14, weight: .heavy, design: .rounded))
                         .monospacedDigit()
                 }
-                .frame(width: 30, height: 30)
+                .frame(width: 40, height: 40)
+                .fixedSize()
             }
             .minimumScaleFactor(0.8)
             .foregroundStyle(colorScheme == .dark ? Color(red: 0.08, green: 0.08, blue: 0.09) : Color.white)
             .frame(maxWidth: .infinity)
-            .frame(height: 50)
+            .frame(height: Self.height)
             .background(
                 Capsule()
                     .fill(colorScheme == .dark ? Color(red: 0.93, green: 0.93, blue: 0.95) : Color(red: 0.10, green: 0.10, blue: 0.11))
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ResponsivePress())
         .accessibilityLabel("Add to Today, auto-adding in \(secondsLeft) seconds")
         .onChange(of: jobId) { _ in
             fired = false

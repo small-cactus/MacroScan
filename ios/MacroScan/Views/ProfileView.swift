@@ -25,6 +25,7 @@ struct ProfileView: View {
     @FocusState private var isNameFocused: Bool
 
     @State private var showGoalsEditor = false
+    @State private var upgradeAfterFeature = false
     @State private var activeFeatureShowcase: MacroFeatureTopic?
     @State private var showDeleteConfirmation = false
     @State private var isDeletingAccount = false
@@ -36,6 +37,7 @@ struct ProfileView: View {
             List {
                 accountSections
             }
+            .animation(AppMotion(reduceMotion).handoff, value: subscription.isUnlimited)
             .listStyle(.insetGrouped)
             .modifier(CompactListSectionSpacing())
             .scrollContentBackground(.hidden)
@@ -85,12 +87,14 @@ struct ProfileView: View {
                 .navigationTitle("Settings")
                 .navigationBarTitleDisplayMode(.large)
             }
-            .fullScreenCover(item: $activeFeatureShowcase) { topic in
+            .fullScreenCover(item: $activeFeatureShowcase, onDismiss: {
+                guard upgradeAfterFeature else { return }
+                upgradeAfterFeature = false
+                subscription.presentPaywall(placement: "feature-showcase")
+            }) { topic in
                 FeatureShowcaseFullSheet(topic: topic) {
+                    upgradeAfterFeature = true
                     activeFeatureShowcase = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        subscription.presentPaywall(placement: "feature-showcase")
-                    }
                 }
                 .environmentObject(subscription)
             }
@@ -165,6 +169,8 @@ struct ProfileView: View {
                         }
                         if loadingPhoto { ProgressView().tint(.white) }
                     }
+                    .animation(AppMotion(reduceMotion).fade, value: loadingPhoto)
+                    .animation(AppMotion(reduceMotion).control, value: avatar != nil)
                     .frame(width: 64, height: 64)
                     .clipShape(Circle())
                     .overlay(alignment: .bottomTrailing) {
@@ -195,6 +201,8 @@ struct ProfileView: View {
                             isNameFocused.toggle()
                         } label: {
                             Image(systemName: isNameFocused ? "checkmark.circle.fill" : "pencil")
+                                .contentTransition(.opacity)
+                                .animation(AppMotion(reduceMotion).control, value: isNameFocused)
                                 .foregroundStyle(isNameFocused ? Color.primary : .secondary)
                                 .frame(width: 44, height: 44)
                         }
@@ -368,6 +376,7 @@ struct ProfileView: View {
                     }
                     .frame(minHeight: 44)
                 }
+                .animation(AppMotion(reduceMotion).fade, value: subscription.isRestoring)
                 .disabled(subscription.isRestoring)
             }
             .buttonStyle(.plain)
@@ -1355,7 +1364,6 @@ private struct ProfilePrivacyDetailView: View {
     @EnvironmentObject var journal: JournalStore
     let isDeletingAccount: Bool
     let onRequestDelete: () -> Void
-    @State private var showWithdrawnAlert = false
 
     private let privacyPolicyURL = URL(string: "https://macroscan-service.antmannacho.workers.dev/privacy")!
     private let privacyEmailURL = URL(string: "mailto:macroscan.help@gmail.com?subject=Privacy%20Inquiry")!
@@ -1365,30 +1373,18 @@ private struct ProfilePrivacyDetailView: View {
             Section {
                 Toggle(
                     isOn: Binding(
-                        get: { journal.hasConsent },
+                        get: { journal.analysisEnabled },
                         set: { enabled in
                             Haptics.selection()
-                            if enabled {
-                                journal.resolveConsent(true)
-                            } else {
-                                journal.revokeConsent()
-                                showWithdrawnAlert = true
-                            }
+                            journal.setAnalysisEnabled(enabled)
                         }
                     )
                 ) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("AI Meal Analysis Permission")
-                        Text(journal.hasConsent ? "Allowed for meal scans" : "MacroScan will ask before your next scan")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text("Meal analysis")
                 }
                 .tint(.primary)
-            } header: {
-                Text("Consent")
             } footer: {
-                Text("Withdrawing permission cancels any scans in progress and asks again before sending photos or meal text for analysis.")
+                Text("Scanning sends the meal photo or text you select to OpenAI for a nutrition estimate. Turning this off cancels pending scans and keeps your journal available.")
             }
 
             Section {
@@ -1404,7 +1400,7 @@ private struct ProfilePrivacyDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("How Estimates Work", systemImage: "doc.text.magnifyingglass")
                         .font(.subheadline.weight(.semibold))
-                    Text("With your permission, selected photos, meal text, and corrections are sent through Cloudflare to OpenAI with storage disabled. Scanned barcodes are looked up with Open Food Facts, and Deep Search references USDA FoodData Central.")
+                    Text("Selected photos, meal text, and corrections are sent through Cloudflare to OpenAI with storage disabled. Scanned barcodes are looked up with Open Food Facts, and Deep Search references USDA FoodData Central.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1463,11 +1459,6 @@ private struct ProfilePrivacyDetailView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("Privacy & Data")
         .navigationBarTitleDisplayMode(.inline)
-        .alert("Permission Withdrawn", isPresented: $showWithdrawnAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("MacroScan will ask for your permission before your next meal scan.")
-        }
     }
 }
 

@@ -89,6 +89,9 @@ struct PaywallView: View {
         }
         .fontDesign(.rounded)
         .preferredColorScheme(.light) // Paywall is ALWAYS luminous sunlit Light Mode
+        .animation(AppMotion(reduceMotion).fade, value: subscription.isRestoring)
+        .animation(AppMotion(reduceMotion).fade, value: subscription.isPurchasing)
+        .animation(AppMotion(reduceMotion).control, value: selectedOptionID)
         .interactiveDismissDisabled(subscription.isPurchasing)
         .onAppear {
             syncDefaultSelection()
@@ -378,7 +381,7 @@ struct PaywallView: View {
                         Image(systemName: "checkmark")
                             .font(.system(size: 13.5, weight: .heavy, design: .rounded))
                             .foregroundStyle(primaryInk)
-                            .transition(.scale(scale: 0.7).combined(with: .opacity))
+                            .transition(AppMotion(reduceMotion).blurFade)
                     }
                 }
 
@@ -547,7 +550,7 @@ struct PaywallView: View {
             )
             .opacity(isDisabled && !subscription.isPurchasing ? 0.65 : 1.0)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ResponsivePress())
         .disabled(isDisabled)
     }
 

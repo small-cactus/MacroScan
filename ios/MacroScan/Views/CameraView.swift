@@ -236,7 +236,7 @@ final class CameraSessionController: NSObject, ObservableObject {
 
     func capturePhoto(completion: @escaping (UIImage?) -> Void) {
         guard !isCapturing else { return }
-        DispatchQueue.main.async { self.isCapturing = true }
+        isCapturing = true
         let requestedFlash = flashSetting.avFlashMode
 
         sessionQueue.async { [weak self] in
@@ -344,6 +344,9 @@ struct CameraView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var controller = CameraSessionController()
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var captureNS
+    private var motion: AppMotion { AppMotion(reduceMotion) }
     @State private var selectedMode: ScanMode
     @State private var captureStyle: CameraCaptureStyle
     @State private var showTips = false
@@ -399,13 +402,13 @@ struct CameraView: View {
                     tipBanner
                         .padding(.horizontal, 18)
                         .padding(.top, 12)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .transition(motion.blurFade)
                 }
 
                 if let barcode = controller.detectedBarcode {
                     barcodePill(barcode)
                         .padding(.top, 14)
-                        .transition(.scale(scale: 0.92).combined(with: .opacity))
+                        .transition(motion.blurFade)
                 }
 
                 Spacer()
@@ -426,6 +429,9 @@ struct CameraView: View {
                 }
             }
         }
+        .animation(motion.control, value: controller.detectedBarcode)
+        .animation(motion.fade, value: isLoadingLibraryPhoto)
+        .animation(motion.control, value: selectedMode)
         .preferredColorScheme(.dark)
         .statusBarHidden(false)
         .onAppear {
@@ -537,7 +543,6 @@ struct CameraView: View {
                             lineWidth: controller.detectedBarcode != nil ? 2.5 : 1.75
                         )
                         .frame(width: 280, height: 156)
-                        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: controller.detectedBarcode)
 
                     if controller.detectedBarcode == nil {
                         Text("Align package barcode")
@@ -605,7 +610,7 @@ struct CameraView: View {
 
                 Button {
                     Haptics.selection()
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                    withAnimation(motion.control) {
                         showTips.toggle()
                     }
                 } label: {
@@ -740,7 +745,7 @@ struct CameraView: View {
                 Button {
                     guard isAvailable else { return }
                     Haptics.selection()
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                    withAnimation(motion.control) {
                         controller.setZoomPreset(preset)
                     }
                 } label: {
@@ -772,7 +777,7 @@ struct CameraView: View {
                 let active = captureStyle == style
                 Button {
                     Haptics.selection()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                    withAnimation(motion.control) {
                         captureStyle = style
                     }
                 } label: {
@@ -785,10 +790,12 @@ struct CameraView: View {
                     .foregroundStyle(active ? Color.black : Color.white.opacity(0.88))
                     .padding(.horizontal, 14)
                     .frame(height: 36)
-                    .background(
-                        Capsule()
-                            .fill(active ? Color.white : Color.clear)
-                    )
+                    .background {
+                        if active {
+                            Capsule().fill(.white)
+                                .matchedGeometryEffect(id: "captureStyle", in: captureNS)
+                        }
+                    }
                 }
                 .buttonStyle(.plain)
             }
@@ -809,7 +816,7 @@ struct CameraView: View {
                 Circle()
                     .fill(Color.white)
                     .frame(width: shutterPressed ? 56 : 64, height: shutterPressed ? 56 : 64)
-                    .animation(.spring(response: 0.2, dampingFraction: 0.7), value: shutterPressed)
+                    .animation(reduceMotion ? nil : motion.control, value: shutterPressed)
 
                 if controller.isCapturing {
                     ProgressView()
@@ -828,9 +835,9 @@ struct CameraView: View {
     private func triggerCapture() {
         guard controller.authState == .authorized, !controller.isCapturing else { return }
         Haptics.impact(.medium)
-        shutterPressed = true
+        shutterPressed = !reduceMotion
         withAnimation(.easeOut(duration: 0.12)) {
-            flashPulseOpacity = 0.28
+            flashPulseOpacity = reduceMotion ? 0 : 0.20
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
             shutterPressed = false
@@ -865,7 +872,7 @@ struct CameraView: View {
             if let data = try? await item.loadTransferable(type: Data.self),
                let uiImage = UIImage(data: data) {
                 await MainActor.run {
-                    Haptics.success()
+                    Haptics.selection()
                     closeView()
                     onCapture(uiImage, nil, mode, useCircle)
                 }

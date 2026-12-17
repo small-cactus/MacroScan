@@ -15,15 +15,23 @@ final class JournalStore: ObservableObject {
     @Published var scanMode: ScanMode = .fast
     @Published var previewBeforeLogging: Bool = true
     @Published var circleToScanEnabled: Bool = false
-    @Published var hasConsent: Bool = false
+    @Published private(set) var analysisEnabled = true
     @Published var hasEverScanned: Bool = false
     @Published var introUntilMs: Double = 0
     @Published var usage: UsageCounts?
 
     @Published var jobs: [ScanJob] = []
     @Published var recentAutoLoggedId: String?
-    private var consentWaiters: [CheckedContinuation<Bool, Never>] = []
-    @Published var showConsentAlert: Bool = false
+    // Keep a small decoded image ready through the processing, review and history handoff.
+    private let thumbnails: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 12
+        return cache
+    }()
+
+    func thumbnail(for id: String) -> UIImage? {
+        thumbnails.object(forKey: id as NSString)
+    }
 
     private var activeTasks: [String: Task<Void, Never>] = [:]
     private let defaults = UserDefaults.standard
@@ -221,30 +229,10 @@ final class JournalStore: ObservableObject {
         defaults.set(enabled, forKey: "ms_circle_to_scan")
     }
 
-    func revokeConsent() {
-        resolveConsent(false)
-        hasConsent = false
-        defaults.set(false, forKey: "ms_openai_consent")
-        cancelAllJobs()
-    }
-
-    func resolveConsent(_ agreed: Bool) {
-        showConsentAlert = false
-        if agreed {
-            hasConsent = true
-            defaults.set(true, forKey: "ms_openai_consent")
-        }
-        let waiters = consentWaiters
-        consentWaiters.removeAll()
-        for waiter in waiters { waiter.resume(returning: agreed) }
-    }
-
-    func confirmAnalysisConsent() async -> Bool {
-        if hasConsent { return true }
-        return await withCheckedContinuation { cont in
-            self.consentWaiters.append(cont)
-            self.showConsentAlert = true
-        }
+    func setAnalysisEnabled(_ enabled: Bool) {
+        analysisEnabled = enabled
+        defaults.set(enabled, forKey: "ms_analysis_enabled")
+        if !enabled { cancelAllJobs() }
     }
 
     func refreshUsage() {
@@ -263,39 +251,39 @@ final class JournalStore: ObservableObject {
         subscription: SubscriptionManager,
         replacesId: String? = nil
     ) {
-        Task {
-            let isUnlim = subscription.isUnlimited || isFirstDayAccess
-            if !isUnlim && remainingFreeScans(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) <= 0 {
-                subscription.presentPaywall(placement: "no-scans-fortune")
-                return
-            }
-            guard await confirmAnalysisConsent() else { return }
-
-            let jobId = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
-            let label = input.description?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-                ?? input.hint?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-                ?? "Meal photo"
-            let thumb: UIImage? = input.image ?? input.base64JPEG.flatMap {
-                Data(base64Encoded: $0).flatMap(UIImage.init(data:))
-            }
-
-            let job = ScanJob(
-                id: jobId,
-                label: label,
-                thumbnail: thumb,
-                status: .scanning,
-                replacesId: replacesId,
-                mode: input.mode,
-                originalDescription: input.description,
-                originalImageBase64: input.base64JPEG
-            )
-            jobs.insert(job, at: 0)
-
-            let task = Task<Void, Never> {
-                await self.runScanJob(jobId: jobId, input: input, transactionJWS: subscription.jwsToken, replacesId: replacesId)
-            }
-            activeTasks[jobId] = task
+        guard analysisEnabled else {
+            subscription.alertMessage = "Meal analysis is off in Profile → Settings → Privacy & Data."
+            return
         }
+        let isUnlim = subscription.isUnlimited || isFirstDayAccess
+        if !isUnlim && remainingFreeScans(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) <= 0 {
+            subscription.presentPaywall(placement: "no-scans-fortune")
+            return
+        }
+        let jobId = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
+        let label = input.description?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            ?? input.hint?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            ?? "Meal photo"
+        let thumb: UIImage? = input.image ?? input.base64JPEG.flatMap {
+            Data(base64Encoded: $0).flatMap(UIImage.init(data:))
+        }
+
+        let job = ScanJob(
+            id: jobId,
+            label: label,
+            thumbnail: thumb,
+            status: .scanning,
+            replacesId: replacesId,
+            mode: input.mode,
+            originalDescription: input.description,
+            originalImageBase64: input.base64JPEG
+        )
+        jobs.insert(job, at: 0)
+
+        let task = Task<Void, Never> {
+            await self.runScanJob(jobId: jobId, input: input, transactionJWS: subscription.jwsToken, replacesId: replacesId)
+        }
+        activeTasks[jobId] = task
     }
 
     private func runScanJob(jobId: String, input: ScanInput, transactionJWS: String?, replacesId: String?) async {
@@ -318,6 +306,18 @@ final class JournalStore: ObservableObject {
         if (input.image != nil || input.base64JPEG != nil) && preparedBase64 == nil {
             updateJob(jobId, status: .failed(message: "Could not read this photo. Please choose another.", code: nil))
             return
+        }
+
+        if let preparedBase64 {
+            let thumb = await Task.detached(priority: .userInitiated) {
+                Data(base64Encoded: preparedBase64).flatMap { UIImage(data: $0) }?
+                    .preparingThumbnail(of: CGSize(width: 360, height: 360))
+            }.value
+            guard !Task.isCancelled, let idx = jobs.firstIndex(where: { $0.id == jobId }) else { return }
+            if let thumb {
+                thumbnails.setObject(thumb, forKey: jobId as NSString)
+                jobs[idx].thumbnail = thumb
+            }
         }
 
         let tiles: [String]? = if let b64 = preparedBase64, detailed {
@@ -404,7 +404,7 @@ final class JournalStore: ObservableObject {
                     recentAutoLoggedId = meal.scanId
                 }
                 Haptics.success()
-                updateJob(jobId, status: .done(meal, autoLogged: looksEaten), label: meal.productName, imageBase64: preparedBase64)
+                jobs.removeAll { $0.id == jobId }
             }
         } catch let err as MacroScanAPIError {
             if case .canceled = err { return }
@@ -427,28 +427,29 @@ final class JournalStore: ObservableObject {
         var stamped = meal
         stamped.date = MealEntry.isoString()
         commitEntry(stamped, replacesId: nil)
-        jobs[idx].status = .done(stamped, autoLogged: false)
+        jobs.remove(at: idx)
     }
 
     func discardPreview(jobId: String) {
-        activeTasks[jobId]?.cancel()
-        activeTasks[jobId] = nil
-        jobs.removeAll { $0.id == jobId }
+        cancelJob(id: jobId)
     }
 
     func cancelJob(id: String) {
+        thumbnails.removeObject(forKey: id as NSString)
         activeTasks[id]?.cancel()
         activeTasks[id] = nil
         jobs.removeAll { $0.id == id }
     }
 
     func cancelAllJobs() {
+        for job in jobs { thumbnails.removeObject(forKey: job.id as NSString) }
         for task in activeTasks.values { task.cancel() }
         activeTasks.removeAll()
         jobs.removeAll()
     }
 
     func removeMeal(_ meal: MealEntry) {
+        thumbnails.removeObject(forKey: meal.scanId as NSString)
         entries.removeAll { $0.scanId == meal.scanId }
         if recentAutoLoggedId == meal.scanId { recentAutoLoggedId = nil }
         for job in jobs where job.id == meal.scanId || job.replacesId == meal.scanId {
@@ -467,6 +468,7 @@ final class JournalStore: ObservableObject {
 
     func clearJournal() {
         cancelAllJobs()
+        thumbnails.removeAllObjects()
         entries = []
         recentAutoLoggedId = nil
         saveJournalToDisk()
@@ -530,6 +532,7 @@ final class JournalStore: ObservableObject {
     func deleteAccountAndReset() async throws {
         cancelAllJobs()
         try await MacroScanAPI.shared.deleteRemoteAccount(requiresApple: profile?.appleLinked == true)
+        thumbnails.removeAllObjects()
         entries = []
         goals = nil
         profile = nil
@@ -538,11 +541,11 @@ final class JournalStore: ObservableObject {
         weightUnit = .lb
         defaults.removeObject(forKey: "ms_weight_unit")
         defaults.removeObject(forKey: "ms_weight_kg")
-        hasConsent = false
+        analysisEnabled = true
         hasEverScanned = false
         usage = nil
         recentAutoLoggedId = nil
-        for key in ["ms_profile", "ms_goals", "ms_openai_consent", "ms_has_ever_scanned", "ms_intro_until"] {
+        for key in ["ms_profile", "ms_goals", "ms_openai_consent", "ms_analysis_enabled", "ms_has_ever_scanned", "ms_intro_until"] {
             defaults.removeObject(forKey: key)
         }
         try? FileManager.default.removeItem(at: journalFileURL)
@@ -563,9 +566,19 @@ final class JournalStore: ObservableObject {
 
     private func updateJob(_ id: String, status: ScanJobStatus, label: String? = nil, imageBase64: String? = nil) {
         guard let idx = jobs.firstIndex(where: { $0.id == id }) else { return }
-        jobs[idx].status = status
-        if let label { jobs[idx].label = label }
-        if let imageBase64 { jobs[idx].originalImageBase64 = imageBase64 }
+        var job = jobs[idx]
+        job.status = status
+        if let label { job.label = label }
+        if let imageBase64 { job.originalImageBase64 = imageBase64 }
+        // Keep the meal being reviewed stable when other scans finish out of order.
+        if case .preview = status, activePreviewJob != nil {
+            var reordered = jobs
+            reordered.remove(at: idx)
+            reordered.append(job)
+            jobs = reordered
+        } else {
+            jobs[idx] = job
+        }
     }
 
     private func commitEntry(_ meal: MealEntry, replacesId: String?) {
@@ -612,7 +625,10 @@ final class JournalStore: ObservableObject {
             previewBeforeLogging = defaults.bool(forKey: "ms_preview_before_logging")
         }
         circleToScanEnabled = defaults.bool(forKey: "ms_circle_to_scan")
-        hasConsent = defaults.bool(forKey: "ms_openai_consent")
+        // Preserve explicit opt-outs from earlier versions without recording a consent grant.
+        analysisEnabled = defaults.object(forKey: "ms_analysis_enabled") as? Bool
+            ?? defaults.object(forKey: "ms_openai_consent") as? Bool
+            ?? true
         hasEverScanned = defaults.bool(forKey: "ms_has_ever_scanned") || !entries.isEmpty
         introUntilMs = defaults.double(forKey: "ms_intro_until")
     }
@@ -696,12 +712,9 @@ final class JournalStore: ObservableObject {
             }
         }
 
-        // 4. Mode, consent, circle, introUntil
+        // 4. Mode, circle, introUntil
         if let mode = readRNValue("selectedMode") {
             defaults.set(mode, forKey: "ms_scan_mode")
-        }
-        if readRNValue("@openaiConsent.v1") == "yes" {
-            defaults.set(true, forKey: "ms_openai_consent")
         }
         if readRNValue("foodSelectionEnabled") == "true" {
             defaults.set(true, forKey: "ms_circle_to_scan")

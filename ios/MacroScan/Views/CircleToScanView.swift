@@ -38,6 +38,9 @@ struct CircleToScanView: View {
     let onSubmit: (_ flattenedBase64: String, _ selection: String) -> Void
     let onCancel: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var maskNS
+    private var motion: AppMotion { AppMotion(reduceMotion) }
     @State private var normalizedImage: UIImage
     @State private var activeKind: CircleMaskKind = .include
     @State private var polygons: [NormalizedPolygon] = []
@@ -138,7 +141,8 @@ struct CircleToScanView: View {
                     .foregroundStyle(.white.opacity(0.76))
                     .padding(.top, 12)
                     .padding(.bottom, 10)
-                    .animation(.easeInOut(duration: 0.2), value: selectionSummary)
+                    .contentTransition(.opacity)
+                    .animation(motion.fade, value: selectionSummary)
 
                 bottomControlPill
                     .padding(.horizontal, 16)
@@ -162,6 +166,7 @@ struct CircleToScanView: View {
                 }
             }
         }
+        .animation(motion.fade, value: isFlattening)
         .preferredColorScheme(.dark)
     }
 
@@ -270,7 +275,7 @@ struct CircleToScanView: View {
         let selected = activeKind == kind
         return Button {
             Haptics.selection()
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+            withAnimation(motion.control) {
                 activeKind = kind
             }
         } label: {
@@ -284,10 +289,12 @@ struct CircleToScanView: View {
             }
             .padding(.horizontal, 14)
             .frame(height: 38)
-            .background(
-                Capsule()
-                    .fill(selected ? Color.white : Color.clear)
-            )
+            .background {
+                if selected {
+                    Capsule().fill(.white)
+                        .matchedGeometryEffect(id: "mask", in: maskNS)
+                }
+            }
         }
         .buttonStyle(.plain)
     }
@@ -379,7 +386,7 @@ struct CircleToScanView: View {
 
     private func confirmSelection() {
         guard !isFlattening else { return }
-        Haptics.success()
+        Haptics.play(.settle)
         isFlattening = true
 
         let source = normalizedImage

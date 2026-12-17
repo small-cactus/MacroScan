@@ -77,6 +77,11 @@ struct InsightsView: View {
     @EnvironmentObject var subscription: SubscriptionManager
     @Binding var initialSection: InsightsSection
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var detailNS
+    @Namespace private var rangeNS
+    @State private var pendingFix: MealEntry?
+    private var motion: AppMotion { AppMotion(reduceMotion) }
     @State private var timeframe: InsightsTimeframe = .week
     @State private var selectedDayKey: String?
     @State private var showGoalsSheet = false
@@ -272,13 +277,17 @@ struct InsightsView: View {
                     .padding(.top, 2)
 
                     if initialSection == .analytics {
-                        overviewContent
+                        overviewContent.transition(motion.page(forward: false))
                     } else {
-                        historyContent
+                        historyContent.transition(motion.page(forward: true))
                     }
                 }
                 .padding(.bottom, 100)
             }
+            .animation(motion.handoff, value: initialSection)
+            .animation(motion.control, value: journal.goals)
+            .animation(motion.handoff, value: journal.entries.map(\.scanId))
+            .animation(motion.control, value: selectedFilterDate)
             .scrollDismissesKeyboard(.interactively)
             .background(MacroCanvasBackground())
             .toolbar(.hidden, for: .navigationBar)
@@ -292,16 +301,19 @@ struct InsightsView: View {
                 InsightsDateFilterSheet(selectedDate: $selectedFilterDate)
                     .macroPanel([.height(420), .large])
             }
-            .sheet(item: $selectedMealForDetail) { meal in
+            .sheet(item: $selectedMealForDetail, onDismiss: {
+                if let target = pendingFix {
+                    pendingFix = nil
+                    fixNote = ""
+                    fixMode = target.modeEnum == .fast ? .accurate : target.modeEnum
+                    fixTargetMeal = target
+                }
+            }) { meal in
                 MealDetailSheet(
                     meal: meal,
                     onFix: { target in
+                        pendingFix = target
                         selectedMealForDetail = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            fixTargetMeal = target
-                            fixNote = ""
-                            fixMode = target.modeEnum == .fast ? .accurate : target.modeEnum
-                        }
                     },
                     onDelete: { target in
                         selectedMealForDetail = nil
@@ -313,6 +325,7 @@ struct InsightsView: View {
                         journal.repeatMeal(target)
                     }
                 )
+                .zoomFrom(meal.scanId, in: detailNS, reduced: reduceMotion)
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
             }
@@ -414,7 +427,7 @@ struct InsightsView: View {
                     ForEach(InsightsTimeframe.allCases) { tf in
                         let selected = timeframe == tf
                         Button {
-                            withAnimation(.smooth(duration: 0.24)) {
+                            withAnimation(motion.control) {
                                 timeframe = tf
                             }
                         } label: {
@@ -426,6 +439,7 @@ struct InsightsView: View {
                                 .background {
                                     if selected {
                                         Capsule().fill(Color.primary)
+                                            .matchedGeometryEffect(id: "range", in: rangeNS)
                                     }
                                 }
                         }
@@ -527,7 +541,7 @@ struct InsightsView: View {
                         let relX = location.x - originX
                         guard relX >= 0, let date: Date = proxy.value(atX: relX, as: Date.self) else { return }
                         let key = AppDateKey.key(for: date)
-                        withAnimation(.smooth(duration: 0.2)) {
+                        withAnimation(motion.control) {
                             selectedDayKey = (selectedDayKey == key) ? nil : key
                         }
                         Haptics.selection()
@@ -690,7 +704,7 @@ struct InsightsView: View {
                     ForEach(HistoryFilter.allCases) { filter in
                         let selected = selectedFilter == filter
                         Button {
-                            withAnimation(.smooth(duration: 0.22)) {
+                            withAnimation(motion.control) {
                                 selectedFilter = filter
                             }
                             Haptics.selection()
@@ -768,7 +782,7 @@ struct InsightsView: View {
 
                             VStack(spacing: 10) {
                                 ForEach(group.meals) { meal in
-                                    historyCompactMealCard(meal)
+                                    historyCompactMealCard(meal).transition(motion.row)
                                 }
                             }
                         }
@@ -786,7 +800,7 @@ struct InsightsView: View {
             selectedMealForDetail = meal
         } label: {
             HStack(spacing: 0) {
-                InsightsMealThumb(meal: meal, size: 88)
+                HomeMealThumb(meal: meal, fallback: journal.thumbnail(for: meal.scanId), size: 88, cornerRadius: 0)
 
                 VStack(alignment: .leading, spacing: 5) {
                     Text(meal.displayTitle)
@@ -821,7 +835,8 @@ struct InsightsView: View {
             .background(MacroPalette.cardSurface(for: colorScheme))
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ResponsivePress())
+        .zoomSource(meal.scanId, in: detailNS)
         .contextMenu {
             Button {
                 journal.repeatMeal(meal)
@@ -960,6 +975,8 @@ private struct WeightTrend: View {
             .pickerStyle(.segmented)
             .onChange(of: span) { _ in selected = nil; Haptics.tick() }
         }
+        .animation(AppMotion(reduceMotion).control, value: span)
+        .animation(AppMotion(reduceMotion).handoff, value: journal.weights)
         .padding(17)
         .background(MacroPalette.cardSurface(for: scheme), in: RoundedRectangle(cornerRadius: 26))
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
@@ -1141,42 +1158,6 @@ private struct WeightEditor: View {
 }
 
 // MARK: - Supporting Views & Formatters
-
-private struct InsightsMealThumb: View {
-    let meal: MealEntry
-    let size: CGFloat
-    @State private var image: UIImage?
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                ZStack {
-                    Color.primary.opacity(0.06)
-                    Image(systemName: meal.hadBarcode == true ? "barcode.viewfinder" : "fork.knife")
-                        .font(.system(size: size * 0.30, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .frame(width: size, height: size)
-        .clipped()
-        .task(id: meal.scanId) {
-            guard meal.nutrients.details?.isTextDescription != true,
-                  let uri = meal.imageUri, !uri.isEmpty else {
-                image = nil
-                return
-            }
-            let entry = meal
-            image = await Task.detached(priority: .userInitiated) {
-                entry.decodedImage()
-            }.value
-        }
-    }
-}
 
 private struct InsightsDateFilterSheet: View {
     @Binding var selectedDate: Date?

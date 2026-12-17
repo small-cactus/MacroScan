@@ -79,6 +79,7 @@ struct RootTabContainer: View {
     @State private var pendingCircle: CircleImageWrapper?
     @State private var pendingScan: ScanInput?
     @State private var photoLoadFailed = false
+    @State private var loadingPhotos = 0
 
     @State private var forcedWelcome = false
     @State private var forcedOnboardingStep: OnboardingStep = .welcome
@@ -91,6 +92,8 @@ struct RootTabContainer: View {
     @State private var showPreviewFixAlert = false
 
     @Namespace private var tabSelectionNS
+    @Namespace private var presentationNS
+    @Namespace private var mealNS
     @Namespace private var glassMorphNS
 
     #if DEBUG
@@ -123,6 +126,7 @@ struct RootTabContainer: View {
                 mainAppShell
             }
         }
+        .animation(motion.handoff, value: shouldShowWelcome)
         .tint(.primary)
         .photosPicker(
             isPresented: $showPhotoPicker,
@@ -168,6 +172,7 @@ struct RootTabContainer: View {
                     }
                 }
             )
+            .zoomFrom("camera", in: presentationNS, reduced: reduceMotion)
         }
         .fullScreenCover(item: $circleImageWrapper, onDismiss: submitPendingScan) { wrapper in
             CircleToScanView(
@@ -191,12 +196,6 @@ struct RootTabContainer: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Make sure the photo is downloaded or try another image.")
-        }
-        .alert("Analyze this meal with OpenAI?", isPresented: $journal.showConsentAlert) {
-            Button("Allow") { journal.resolveConsent(true) }
-            Button("Not Now", role: .cancel) { journal.resolveConsent(false) }
-        } message: {
-            Text("MacroScan sends your meal photo or description to OpenAI to estimate calories and macronutrients. You can change this anytime in Profile → Settings.")
         }
         .alert("MacroScan", isPresented: subscriptionAlertBinding) {
             Button("OK", role: .cancel) { subscription.alertMessage = nil }
@@ -245,13 +244,28 @@ struct RootTabContainer: View {
 
     // MARK: - Main 3-Tab Shell + Floating Native Liquid Glass Bar with Right-Hand Morphing Scan Button
 
+    private var motion: AppMotion { AppMotion(reduceMotion) }
+
+    private var visibleReview: (job: ScanJob, meal: MealEntry)? {
+        guard selectedTab == .home, !scanMenuExpanded, !showTypeMealSheet, !cameraPresented,
+              !showPhotoPicker, circleImageWrapper == nil, !subscription.paywallPresented,
+              let review = journal.activePreviewJob, dismissedFloatingPreviewJobId != review.job.id else { return nil }
+        return review
+    }
+
     private var mainAppShell: some View {
-        ZStack(alignment: .bottom) {
+        let review = visibleReview
+        let reviewing = review != nil
+        let paused = inspectedPreviewMeal != nil || previewFixTarget != nil
+        return ZStack(alignment: .bottom) {
             Group {
                 switch selectedTab {
                 case .home:
                     HomeView(
                         selectedTab: $selectedTab,
+                        reviewMeal: review?.meal,
+                        reviewPaused: paused,
+                        mealNS: mealNS,
                         dismissedPreviewJobId: $dismissedFloatingPreviewJobId,
                         onOpenCamera: {
                             cameraPresented = true
@@ -283,9 +297,22 @@ struct RootTabContainer: View {
                     )
                 }
             }
+            .id(selectedTab)
+            .transition(motion.blurFade)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Color.clear.frame(height: 76)
+            }
+
+            if loadingPhotos > 0 && !reviewing {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Opening photo…").font(.subheadline.weight(.semibold))
+                }
+                .padding(.horizontal, 18).frame(height: 52)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 82)
+                .transition(motion.tray)
             }
 
             if scanMenuExpanded {
@@ -297,40 +324,38 @@ struct RootTabContainer: View {
                     }
             }
 
-            let isShowingFloatingPreview = journal.activePreviewJob != nil
-                && dismissedFloatingPreviewJobId != journal.activePreviewJob?.job.id
-                && selectedTab == .home
-                && !scanMenuExpanded && !showTypeMealSheet && !cameraPresented
-                && !showPhotoPicker && circleImageWrapper == nil && !subscription.paywallPresented
-
             liquidGlassBottomDock
                 .padding(.horizontal, 16)
                 .padding(.bottom, 0)
-                .opacity(isShowingFloatingPreview ? 0 : 1)
-                .allowsHitTesting(!isShowingFloatingPreview)
+                .opacity(reviewing ? 0 : 1)
+                .offset(y: reviewing && !reduceMotion ? 18 : 0)
+                .allowsHitTesting(!reviewing)
+                .accessibilityHidden(reviewing)
 
             // Leave the dock available until the scan is ready for review.
-            if isShowingFloatingPreview, let active = journal.activePreviewJob {
-                Color.black.opacity(colorScheme == .dark ? 0.42 : 0.18)
+            if let active = review {
+                Color.black.opacity(colorScheme == .dark ? 0.38 : 0.14)
+                    .zIndex(2)
                     .ignoresSafeArea()
                     .transition(.opacity)
                     .onTapGesture {
-                        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86)) {
+                        withAnimation(motion.handoff) {
                             dismissedFloatingPreviewJobId = active.job.id
                         }
                     }
 
                 MealPreviewSheet(
+                    mealNS: mealNS,
                     job: active.job,
                     meal: active.meal,
                     onConfirm: {
-                        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86)) {
+                        withAnimation(motion.handoff) {
                             journal.commitPreview(jobId: active.job.id)
                             dismissedFloatingPreviewJobId = nil
                         }
                     },
                     onDiscard: {
-                        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86)) {
+                        withAnimation(motion.handoff) {
                             journal.discardPreview(jobId: active.job.id)
                             dismissedFloatingPreviewJobId = nil
                         }
@@ -343,27 +368,36 @@ struct RootTabContainer: View {
                     onInspectDetails: {
                         inspectedPreviewMeal = (active.meal, active.job.id)
                     },
-                    paused: inspectedPreviewMeal != nil || previewFixTarget != nil,
+                    paused: paused,
                     onDismiss: {
-                        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.86)) {
+                        withAnimation(motion.handoff) {
                             dismissedFloatingPreviewJobId = active.job.id
                         }
                     }
                 )
                 .environmentObject(journal)
                 .id(active.job.id)
+                .zoomSource(active.job.id, in: presentationNS)
+                // A full-height host reaches below the home indicator. Only the
+                // card receives the common inset, so its three margins match.
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .padding(.horizontal, MacroSheetStyle.inset)
                 .padding(.bottom, MacroSheetStyle.inset)
                 .ignoresSafeArea(.container, edges: .bottom)
-                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .transition(motion.review)
+                .zIndex(3)
             }
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.86), value: journal.activePreviewJob?.job.id)
+        .animation(motion.handoff, value: review?.job.id)
+        .animation(motion.handoff, value: journal.pendingJobs.map(\.id))
+        .animation(motion.control, value: selectedTab)
+        .animation(motion.control, value: loadingPhotos)
         .sheet(isPresented: Binding(
             get: { inspectedPreviewMeal != nil },
             set: { if !$0 { inspectedPreviewMeal = nil } }
-        )) {
+        ), onDismiss: {
+            if previewFixTarget != nil { showPreviewFixAlert = true }
+        }) {
             if let ctx = inspectedPreviewMeal {
                 MealDetailSheet(
                     meal: ctx.meal,
@@ -382,11 +416,9 @@ struct RootTabContainer: View {
                         inspectedPreviewMeal = nil
                         previewFixTarget = (target, ctx.jobId)
                         previewFixHint = ""
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                            showPreviewFixAlert = true
-                        }
                     }
                 )
+                .zoomFrom(ctx.jobId, in: presentationNS, reduced: reduceMotion)
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
             }
@@ -436,7 +468,7 @@ struct RootTabContainer: View {
                                 }
                                 if selectedTab != tab {
                                     Haptics.tick()
-                                    withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.84)) {
+                                    withAnimation(motion.control) {
                                         selectedTab = tab
                                     }
                                 }
@@ -469,6 +501,7 @@ struct RootTabContainer: View {
 
                     // Right: Black + White Plus Native iOS 26 Liquid Glass Scan Button
                     nativeGlassScanTrigger
+                        .zoomSource("camera", in: presentationNS)
                 }
 
                 // Floating expanded Scan Action Orbs cleanly ABOVE the Plus button (zero tab-bar shift!)
@@ -493,6 +526,7 @@ struct RootTabContainer: View {
                             }
                         }
                     }
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.86, anchor: .bottomTrailing).combined(with: motion.blurFade))
                     .padding(.bottom, 86)
                 }
             }
@@ -569,7 +603,6 @@ struct RootTabContainer: View {
             .buttonStyle(.glass)
             .buttonBorderShape(shouldShowLabel ? .capsule : .circle)
             .glassEffectID(id, in: glassMorphNS)
-            .transition(.scale(scale: 0.55, anchor: .bottomTrailing).combined(with: .opacity))
             .accessibilityLabel(title)
         } else {
             Button {
@@ -590,7 +623,6 @@ struct RootTabContainer: View {
                 .macroGlass(in: Capsule(), interactive: true)
             }
             .buttonStyle(.plain)
-            .transition(.scale(scale: 0.55, anchor: .bottomTrailing).combined(with: .opacity))
             .accessibilityLabel(title)
         }
     }
@@ -602,31 +634,32 @@ struct RootTabContainer: View {
             scanOrbOpens += 1
             showFirstViewLabels = scanOrbOpens <= 3
         }
-        withAnimation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.78)) {
+        withAnimation(motion.handoff) {
             scanMenuExpanded = willOpen
         }
     }
 
     private func closeScanMenu() {
-        withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.84)) {
+        withAnimation(motion.exit) {
             scanMenuExpanded = false
         }
     }
 
     private func collapseAndRun(_ action: @escaping () -> Void) {
+        guard scanMenuExpanded else { return }
         closeScanMenu()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-            action()
-        }
+        action()
     }
 
     // MARK: - Scan Submissions
 
     private func handlePickedPhoto(_ item: PhotosPickerItem) {
+        selectedPhotoItem = nil
+        loadingPhotos += 1
         Task {
+            defer { loadingPhotos -= 1 }
             let data = try? await item.loadTransferable(type: Data.self)
             await MainActor.run {
-                selectedPhotoItem = nil
                 guard let data, let image = UIImage(data: data) else {
                     photoLoadFailed = true
                     return
@@ -665,7 +698,7 @@ struct RootTabContainer: View {
         selectedTab = .home
     }
 
-    // Wait until the presenting view is free to show the cropper, consent or paywall.
+    // Wait until the presenting view is free to show the cropper or paywall.
     private func submitPendingScan() {
         if let wrapper = pendingCircle {
             pendingCircle = nil
