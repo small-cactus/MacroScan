@@ -705,7 +705,7 @@ struct HomeView: View {
                     VStack(spacing: 0) {
                         ForEach(jobs) { job in
                             HStack(spacing: 12) {
-                                ScanActivityIcon(job: job, size: 36, animate: job.id != featured?.id)
+                                ScanActivityIcon(job: job, size: 36)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(job.label).font(.subheadline).lineLimit(1)
                                     Text(job.currentStage.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -974,41 +974,12 @@ private struct ScanTrail: View {
 private struct ScanActivityIcon: View {
     let job: ScanJob
     var size: CGFloat = 46
-    var animate = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.32, style: .continuous)
         ZStack {
             if let image = job.thumbnail {
-                photo(image)
-                if animate && !reduceMotion && scenePhase == .active {
-                    // One continuous pass reveals the evidence, the return pass
-                    // restores the original. Stage and thumbnail changes keep phase.
-                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { clock in
-                        let elapsed = max(0, clock.date.timeIntervalSince(job.startedAt))
-                        let fraction = 0.5 - 0.5 * cos(elapsed * 2 * .pi / 3.2)
-                        let edge = (size + 12) * CGFloat(fraction) - 6
-                        ZStack {
-                            Group {
-                                if let relief = job.scanRelief {
-                                    photo(relief).opacity(0.9)
-                                } else {
-                                    photo(image).saturation(0).contrast(1.5)
-                                        .colorMultiply(Color(red: 0.63, green: 0.94, blue: 1))
-                                }
-                            }
-                            .mask(Rectangle().offset(x: edge - size))
-                            Rectangle()
-                                .fill(.white)
-                                .frame(width: 1.25, height: size)
-                                .shadow(color: .cyan, radius: 3)
-                                .offset(x: edge - size / 2)
-                        }
-                        .transaction { $0.animation = nil }
-                    }
-                }
+                Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Color.secondary.opacity(0.1)
                 Image(systemName: job.currentStage.symbol).font(.body.weight(.medium))
@@ -1018,11 +989,6 @@ private struct ScanActivityIcon: View {
         .clipShape(shape)
         .overlay(shape.strokeBorder(.primary.opacity(0.09), lineWidth: 0.75))
         .accessibilityHidden(true)
-    }
-
-    private func photo(_ image: UIImage) -> some View {
-        Image(uiImage: image).resizable().scaledToFill()
-            .frame(width: size, height: size).clipped()
     }
 }
 

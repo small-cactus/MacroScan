@@ -52,34 +52,20 @@ final class ScanChecks: XCTestCase {
     XCTAssertEqual(copy.decodedImage()?.size, entry.decodedImage()?.size)
     XCTAssertEqual(copy.imageUri, entry.imageUri)
     XCTAssertEqual(copy.nutrients, entry.nutrients)
-    // A selected cutout from build 7 falls back to its original on upgrade.
-    var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
-    legacy["artwork"] = ["kind": "cutout", "selected": true, "jpeg": "AQID"]
-    let old = try JSONSerialization.data(withJSONObject: [legacy])
-    let restored = try XCTUnwrap(JSONDecoder().decode([MealEntry].self, from: old).first)
-    XCTAssertNil(restored.artwork)
-    XCTAssertEqual(restored.decodedImage()?.size, original.size)
-    XCTAssertEqual(restored.nutrients, saved.nutrients)
     journal.removeMeal(saved)
     journal.chooseArtwork(for: entry.scanId, selected: false)
     XCTAssertTrue(journal.entries.isEmpty)
   }
 
-  func testScanReliefUsesOnlyValidOrientedDepth() throws {
-    func sample(_ z: [Float], _ orientation: Int) -> CameraSample {
-      CameraSample(metadata: [kCGImagePropertyOrientation as String: orientation],
-                   depth: PortionMeter(distances: z, horizontalSpan: 1.33))
-    }
-    let ramp = (0..<4800).map { Float(300 + $0 % 80) }
-    for o in 1...8 {
-      let aspect = o >= 5 ? 0.75 : 4.0/3.0
-      let relief = try XCTUnwrap(sample(ramp, o).scanRelief(aspect: aspect))
-      XCTAssertEqual(relief.size.width / relief.size.height, aspect, accuracy: 0.01)
-      XCTAssertNil(sample(ramp, o).scanRelief(aspect: 1))
-    }
-    XCTAssertNil(sample(ramp, 0).scanRelief(aspect: 4.0/3.0))
-    for invalid in [Float.nan, 0, 400] {
-      XCTAssertNil(sample(Array(repeating: invalid, count: 4800), 1).scanRelief(aspect: 4.0/3.0))
+  func testFoodSegmentation() async throws {
+    let image = try XCTUnwrap(UIImage(named:"WelcomeBowl"))
+    let input = try XCTUnwrap(MacroScanAPI.prepareJPEG(from: image, maxSide: 768))
+    for _ in 1...2 {
+      let start = Date()
+      let result = await MealSegmenter.shared.segment(input)
+      print("Segmentation ms", Int(Date().timeIntervalSince(start)*1000))
+      let photo = try XCTUnwrap(result)
+      XCTAssertEqual(photo.size.width / photo.size.height, image.size.width / image.size.height, accuracy: 0.01)
     }
   }
 

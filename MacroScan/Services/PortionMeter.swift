@@ -1,4 +1,3 @@
-import UIKit
 import Foundation
 
 // Millimetres on the camera Z axis. A short-lived 80 x 60 sample is enough
@@ -271,37 +270,5 @@ struct CameraSample: Sendable {
     let fx = ((swapped ? rawY : rawX) * 100).rounded() / 100
     let fy = ((swapped ? rawX : rawY) * 100).rounded() / 100
     return Grid(columns: w, rows: h, fx: fx, fy: fy, zMM: values)
-  }
-}
-
-
-// Transient, local rendering of the capture's registered depth. Keep invalid
-// samples transparent so the underlying photograph shows through holes.
-extension CameraSample {
-  func scanRelief(aspect: Double) -> UIImage? {
-    guard let depth, let orientation, alignedGrid(aspect: aspect) != nil else { return nil }
-    let valid = depth.distances.filter { $0.isFinite && (150...1200).contains($0) }.sorted()
-    guard !valid.isEmpty else { return nil }
-    let near = valid[valid.count / 20], far = valid[valid.count * 19 / 20]
-    guard far - near >= 15 else { return nil }
-    var rgba = [UInt8]()
-    rgba.reserveCapacity(depth.distances.count * 4)
-    for z in depth.distances {
-      guard z.isFinite, (150...1200).contains(z) else {
-        rgba.append(contentsOf: [0, 0, 0, 0])
-        continue
-      }
-      let t = min(1, max(0, (far - z) / (far - near)))
-      rgba.append(contentsOf: [UInt8(12 + 213 * t * t), UInt8(29 + 222 * t), UInt8(66 + 189 * t), 255])
-    }
-    let w = PortionMeter.width, h = PortionMeter.height
-    guard let provider = CGDataProvider(data: Data(rgba) as CFData),
-          let cg = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
-                           bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
-                           bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                           provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
-    else { return nil }
-    let exif: [UIImage.Orientation] = [.up, .upMirrored, .down, .downMirrored, .leftMirrored, .right, .rightMirrored, .left]
-    return UIImage(cgImage: cg, scale: 1, orientation: exif[orientation - 1])
   }
 }

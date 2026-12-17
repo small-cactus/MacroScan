@@ -34,6 +34,7 @@ struct ScanAPIResponse: Decodable {
     struct MenuPhoto: Decodable { let data: String; let source: String? }
     let menuPhoto: MenuPhoto?
     let menuCrop: [Int]?
+    let orderScreenshot: Bool?
     let food: FoodNutrients?
     let model: String?
     let profile: String?
