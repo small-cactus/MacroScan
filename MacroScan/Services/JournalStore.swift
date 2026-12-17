@@ -52,6 +52,7 @@ final class JournalStore: ObservableObject {
     init() {
         migrateFromReactNativeIfNeeded()
         loadState()
+        refreshMealReminders()
         if let data = defaults.data(forKey: "ms_quota") {
             usage = try? JSONDecoder().decode(UsageCounts.self, from: data)
         }
@@ -259,6 +260,11 @@ final class JournalStore: ObservableObject {
         if !enabled { cancelAllJobs() }
     }
 
+    func refreshMealReminders() {
+        // Entries are sorted newest first. Never treat an invalid migrated timestamp as a new meal.
+        reminders.update(lastMeal: entries.first.flatMap { MealEntry.parseISO($0.date) })
+    }
+
     func refreshUsage() {
         guard isOnboarded else { return }
         usageRevision += 1
@@ -306,7 +312,7 @@ final class JournalStore: ObservableObject {
         replacesId: String? = nil
     ) {
         guard analysisEnabled else {
-            subscription.alertMessage = "Meal analysis is off in Profile → Settings → Privacy & Data."
+            subscription.alertMessage = String(localized: "Meal analysis is off in Profile → Settings → Privacy & Data.")
             return
         }
         let isUnlim = subscription.isUnlimited || isFirstDayAccess
@@ -322,7 +328,7 @@ final class JournalStore: ObservableObject {
             let counts = usage?.day == AppDateKey.utcDayString() ? usage : nil
             let used = counts?.scans ?? 0
             if used + pendingJobs.count >= (subscription.isPlus ? 20 : 3) {
-                subscription.alertMessage = "Your remaining scans are in progress."
+                subscription.alertMessage = String(localized: "Your remaining scans are in progress.")
                 return
             }
             if !subscription.isPlus && input.mode != .fast {
@@ -332,7 +338,7 @@ final class JournalStore: ObservableObject {
                     return
                 }
                 if pendingJobs.contains(where: { $0.mode == input.mode }) {
-                    subscription.alertMessage = "That scan mode is already in use."
+                    subscription.alertMessage = String(localized: "That scan mode is already in use.")
                     return
                 }
             }
@@ -340,7 +346,7 @@ final class JournalStore: ObservableObject {
         let jobId = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
         let label = input.description?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             ?? input.hint?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-            ?? "Meal photo"
+            ?? String(localized: "Meal photo")
         let thumb: UIImage? = input.image ?? input.base64JPEG.flatMap {
             Data(base64Encoded: $0).flatMap(UIImage.init(data:))
         }
@@ -385,7 +391,7 @@ final class JournalStore: ObservableObject {
 
         if Task.isCancelled { return }
         if (input.image != nil || input.base64JPEG != nil) && preparedBase64 == nil {
-            updateJob(jobId, status: .failed(message: "Could not read this photo. Please choose another.", code: nil))
+            updateJob(jobId, status: .failed(message: String(localized: "Could not read this photo. Please choose another."), code: nil))
             return
         }
 
@@ -429,7 +435,7 @@ final class JournalStore: ObservableObject {
                 return
             }
             guard let food = result.food else {
-                updateJob(jobId, status: .failed(message: "No food found. Try a clearer photo or description.", code: nil))
+                updateJob(jobId, status: .failed(message: String(localized: "No food found. Try a clearer photo or description."), code: nil))
                 return
             }
 
@@ -449,7 +455,7 @@ final class JournalStore: ObservableObject {
             let meal = MealEntry(
                 scanId: jobId,
                 date: originalDate,
-                productName: food.name ?? input.description ?? "Meal",
+                productName: food.name ?? input.description ?? String(localized: "Meal"),
                 imageUri: preparedBase64,
                 looksEaten: looksEaten,
                 nutrients: updatedFood,
@@ -550,7 +556,7 @@ final class JournalStore: ObservableObject {
         LocalMetrics.record(.deleted)
         entries.removeAll { $0.scanId == meal.scanId }
         if reviewCandidate == meal.scanId { reviewCandidate = nil }
-        if entries.isEmpty { reminders.update(enabled: false) }
+        refreshMealReminders()
         if recentAutoLoggedId == meal.scanId { recentAutoLoggedId = nil }
         for job in jobs where job.id == meal.scanId || job.replacesId == meal.scanId {
             cancelJob(id: job.id)
@@ -567,7 +573,7 @@ final class JournalStore: ObservableObject {
     func clearJournal() {
         cancelAllJobs()
         reviewCandidate = nil
-        reminders.update(enabled: false)
+        reminders.update(lastMeal: nil)
         thumbnails.removeAllObjects()
         entries = []
         recentAutoLoggedId = nil
@@ -633,7 +639,7 @@ final class JournalStore: ObservableObject {
         cancelAllJobs()
         try await MacroScanAPI.shared.deleteRemoteAccount(requiresApple: profile?.appleLinked == true)
         reviewCandidate = nil
-        reminders.update(enabled: false)
+        reminders.update(lastMeal: nil)
         thumbnails.removeAllObjects()
         entries = []
         goals = nil
@@ -706,7 +712,7 @@ final class JournalStore: ObservableObject {
         Haptics.play(.saved)
         LocalMetrics.record(replacesId == nil ? .mealSaved : .corrected)
         if replacesId == nil {
-            reminders.update(enabled: true)
+            refreshMealReminders()
             reviewCandidate = ReviewTiming.eligible(entries) ? saved.scanId : nil
         }
     }

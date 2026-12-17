@@ -9,6 +9,13 @@ private enum CircleMaskKind: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var title: LocalizedStringKey {
+        switch self {
+        case .include: return "Include"
+        case .exclude: return "Exclude"
+        }
+    }
+
     var strokeColor: Color {
         switch self {
         case .include: return MacroPalette.protein
@@ -71,13 +78,13 @@ struct CircleToScanView: View {
 
     private var selectionSummary: String {
         if hasIncludePolygons && hasExcludePolygons {
-            return "Analyzing circled items minus excluded areas"
+            return String(localized: "Analyzing circled items minus excluded areas")
         } else if hasIncludePolygons {
-            return "Only circled food will be analyzed"
+            return String(localized: "Only circled food will be analyzed")
         } else if hasExcludePolygons {
-            return "Red areas will be hidden from analysis"
+            return String(localized: "Red areas will be hidden from analysis")
         } else {
-            return "Circle food to include, or switch to Exclude"
+            return String(localized: "Circle food to include, or switch to Exclude")
         }
     }
 
@@ -283,7 +290,7 @@ struct CircleToScanView: View {
                 Image(systemName: kind.symbolName)
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(selected ? .black : kind.strokeColor)
-                Text(kind.rawValue)
+                Text(kind.title)
                     .roundedFont(13, weight: .bold)
                     .foregroundStyle(selected ? .black : .white)
             }

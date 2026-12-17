@@ -8,6 +8,14 @@ private enum OnboardingGender: String, CaseIterable, Identifiable {
     case female = "Female"
     case other = "Other"
 
+    var localizedLabel: String {
+        switch self {
+        case .male: return String(localized: "Male")
+        case .female: return String(localized: "Female")
+        case .other: return String(localized: "Other")
+        }
+    }
+
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -23,6 +31,15 @@ private enum OnboardingActivity: String, CaseIterable, Identifiable {
     case moderate = "Work out 2–4× a week"
     case active = "Active almost every day"
     case athlete = "Intense daily training"
+
+    var localizedLabel: String {
+        switch self {
+        case .light: return String(localized: "Mostly at a desk")
+        case .moderate: return String(localized: "Work out 2–4× a week")
+        case .active: return String(localized: "Active almost every day")
+        case .athlete: return String(localized: "Intense daily training")
+        }
+    }
 
     var id: String { rawValue }
 
@@ -50,6 +67,14 @@ private enum OnboardingGoal: String, CaseIterable, Identifiable {
     case maintain = "Maintain Weight"
     case gain = "Build & Gain"
 
+    var localizedLabel: String {
+        switch self {
+        case .lose: return String(localized: "Lose Weight")
+        case .maintain: return String(localized: "Maintain Weight")
+        case .gain: return String(localized: "Build & Gain")
+        }
+    }
+
     var id: String { rawValue }
 
     var symbol: String {
@@ -63,8 +88,13 @@ private enum OnboardingGoal: String, CaseIterable, Identifiable {
 
 private struct OnboardingPaceOption: Identifiable, Hashable {
     let id: String
-    let label: String
     let lbPerWeek: Double
+
+    func label(useMetric: Bool) -> String {
+        let rate = useMetric ? WeightUnit.lb.kilograms(lbPerWeek) : lbPerWeek
+        let amount = rate.formatted(.number.precision(.fractionLength(1...2)))
+        return useMetric ? String(localized: "\(amount) kg / week") : String(localized: "\(amount) lb / week")
+    }
 
     /// Daily kcal delta (3500 kcal ≈ 1 lb)
     var calorieDelta: Double {
@@ -73,18 +103,18 @@ private struct OnboardingPaceOption: Identifiable, Hashable {
 
     /// Evidence-based safe weight-loss options (CDC / NIH: up to 2.0 lb/week)
     static let lossOptions: [OnboardingPaceOption] = [
-        .init(id: "loss-0.5", label: "0.5 lb / week", lbPerWeek: 0.5),
-        .init(id: "loss-1.0", label: "1.0 lb / week", lbPerWeek: 1.0),
-        .init(id: "loss-1.5", label: "1.5 lb / week", lbPerWeek: 1.5),
-        .init(id: "loss-2.0", label: "2.0 lb / week", lbPerWeek: 2.0)
+        .init(id: "loss-0.5", lbPerWeek: 0.5),
+        .init(id: "loss-1.0", lbPerWeek: 1.0),
+        .init(id: "loss-1.5", lbPerWeek: 1.5),
+        .init(id: "loss-2.0", lbPerWeek: 2.0)
     ]
 
     /// Evidence-based lean-gain options (up to 1.0 lb/week to minimize excess fat gain)
     static let gainOptions: [OnboardingPaceOption] = [
-        .init(id: "gain-0.25", label: "0.25 lb / week", lbPerWeek: 0.25),
-        .init(id: "gain-0.5", label: "0.5 lb / week", lbPerWeek: 0.5),
-        .init(id: "gain-0.75", label: "0.75 lb / week", lbPerWeek: 0.75),
-        .init(id: "gain-1.0", label: "1.0 lb / week", lbPerWeek: 1.0)
+        .init(id: "gain-0.25", lbPerWeek: 0.25),
+        .init(id: "gain-0.5", lbPerWeek: 0.5),
+        .init(id: "gain-0.75", lbPerWeek: 0.75),
+        .init(id: "gain-1.0", lbPerWeek: 1.0)
     ]
 }
 
@@ -118,7 +148,7 @@ struct WelcomeOnboardingView: View {
     // Guided user inputs
     @State private var gender: OnboardingGender? = nil
     @State private var ageInt: Int = 26
-    @State private var useMetric: Bool = false
+    @State private var useMetric = Locale.current.measurementSystem == .metric
     @State private var heightInchesInt: Int = 69   // 5' 9"
     @State private var heightCmInt: Int = 175
     @State private var weightLbsInt: Int = 165
@@ -207,7 +237,7 @@ struct WelcomeOnboardingView: View {
                             .transition(motion.page(forward: true))
                     }
 
-                    liquidGlassPrimaryButton(title: "Continue", enabled: canContinueCurrentStep) {
+                    liquidGlassPrimaryButton(title: String(localized: "Continue"), enabled: canContinueCurrentStep) {
                         guard canContinueCurrentStep else { return }
                         if step != .blueprint { Haptics.play(.unfold) }
                         advancing = true
@@ -238,7 +268,7 @@ struct WelcomeOnboardingView: View {
             HStack(spacing: 10) {
                 Image("MacroScanIcon").renderingMode(.template).resizable().scaledToFit()
                     .frame(width: 58, height: 58).accessibilityHidden(true)
-                Text("macroscan")
+                Text(verbatim: "macroscan")
                     .roundedFont(41, weight: .bold)
                     .tracking(-1.2)
                     .lineLimit(1).minimumScaleFactor(0.72)
@@ -304,7 +334,7 @@ struct WelcomeOnboardingView: View {
                 goBack()
             }
         } label: {
-            Image(systemName: "chevron.left")
+            Image(systemName: "chevron.backward")
                 .font(.system(size: 18, weight: .semibold))
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
@@ -352,7 +382,7 @@ struct WelcomeOnboardingView: View {
             VStack(spacing: 12) {
                 ForEach(OnboardingGender.allCases) { item in
                     optionCard(
-                        title: item.rawValue,
+                        title: item.localizedLabel,
                         symbol: item.symbol,
                         selected: gender == item
                     ) {
@@ -377,7 +407,7 @@ struct WelcomeOnboardingView: View {
             VerticalScrollNumberPicker(
                 selection: $ageInt,
                 range: 13...95,
-                unitLabel: "years old"
+                unitLabel: String(localized: "years old")
             )
             .frame(maxWidth: .infinity)
             .frame(height: 320)
@@ -399,7 +429,7 @@ struct WelcomeOnboardingView: View {
                 Spacer()
 
                 HStack(spacing: 2) {
-                    unitPill("US", active: !useMetric) {
+                    unitPill(String(localized: "US"), active: !useMetric) {
                         if useMetric {
                             Haptics.selection()
                             heightInchesInt = max(48, min(86, Int(round(Double(heightCmInt) / 2.54))))
@@ -407,7 +437,7 @@ struct WelcomeOnboardingView: View {
                             useMetric = false
                         }
                     }
-                    unitPill("Metric", active: useMetric) {
+                    unitPill(String(localized: "Metric"), active: useMetric) {
                         if !useMetric {
                             Haptics.selection()
                             heightCmInt = max(125, min(220, Int(round(Double(heightInchesInt) * 2.54))))
@@ -512,13 +542,13 @@ struct WelcomeOnboardingView: View {
 
     private var heightReadout: String {
         if useMetric {
-            return "\(heightCmInt) cm"
+            return String(localized: "\(heightCmInt) cm")
         }
-        return "\(heightInchesInt / 12)′ \(heightInchesInt % 12)″"
+        return String(localized: "\(heightInchesInt / 12)′ \(heightInchesInt % 12)″")
     }
 
     private var weightReadout: String {
-        useMetric ? "\(weightKgInt) kg" : "\(weightLbsInt) lb"
+        useMetric ? String(localized: "\(weightKgInt) kg") : String(localized: "\(weightLbsInt) lb")
     }
 
     // MARK: - Step 4: Activity
@@ -532,7 +562,7 @@ struct WelcomeOnboardingView: View {
             VStack(spacing: 12) {
                 ForEach(OnboardingActivity.allCases) { item in
                     optionCard(
-                        title: item.rawValue,
+                        title: item.localizedLabel,
                         symbol: item.symbol,
                         selected: activity == item
                     ) {
@@ -555,7 +585,7 @@ struct WelcomeOnboardingView: View {
             VStack(spacing: 12) {
                 ForEach(OnboardingGoal.allCases) { item in
                     optionCard(
-                        title: item.rawValue,
+                        title: item.localizedLabel,
                         symbol: item.symbol,
                         selected: goal == item
                     ) {
@@ -583,7 +613,7 @@ struct WelcomeOnboardingView: View {
 
                 VStack(spacing: 12) {
                     ForEach(activePaceOptions) { item in
-                        optionCard(title: item.label, symbol: nil, selected: selectedPace == item) {
+                        optionCard(title: item.label(useMetric: useMetric), symbol: nil, selected: selectedPace == item) {
                             selectedPace = item
                         }
                     }
@@ -599,8 +629,9 @@ struct WelcomeOnboardingView: View {
 
     private var blueprintStep: some View {
         let plan = activeBlueprintGoals
-        let objective = goal == .maintain || goal == nil ? "Maintain weight" :
-            "\(goal == .gain ? "Gain" : "Lose") \(selectedPace.label)"
+        let pace = selectedPace.label(useMetric: useMetric)
+        let objective = goal == .maintain || goal == nil ? String(localized: "Maintain weight") :
+            (goal == .gain ? String(localized: "Gain \(pace)") : String(localized: "Lose \(pace)"))
         return GeometryReader { geo in
             let diameter = max(178, min(geo.size.width * 0.71, geo.size.height * 0.42))
             ScrollView(showsIndicators: false) {
@@ -616,9 +647,9 @@ struct WelcomeOnboardingView: View {
                     Spacer(minLength: 24)
 
                     HStack(spacing: 10) {
-                        planTarget("Protein", plan.proteins, MacroPalette.proteinIcon, MacroPalette.protein)
-                        planTarget("Carbs", plan.carbohydrates, MacroPalette.carbsIcon, MacroPalette.carbs)
-                        planTarget("Fat", plan.fats, MacroPalette.fatIcon, MacroPalette.fat)
+                        planTarget(String(localized: "Protein"), plan.proteins, MacroPalette.proteinIcon, MacroPalette.protein)
+                        planTarget(String(localized: "Carbs"), plan.carbohydrates, MacroPalette.carbsIcon, MacroPalette.carbs)
+                        planTarget(String(localized: "Fat"), plan.fats, MacroPalette.fatIcon, MacroPalette.fat)
                     }
                     Text("You can adjust these targets in Insights.")
                         .font(.subheadline.weight(.medium)).foregroundStyle(MacroPalette.caption)
@@ -676,6 +707,8 @@ struct WelcomeOnboardingView: View {
 
             Text(title)
                 .roundedFont(17, weight: .bold)
+                .multilineTextAlignment(.leading)
+                .lineLimit(2).minimumScaleFactor(0.8)
                 .foregroundStyle(selected ? (colorScheme == .dark ? .black : .white) : .primary)
 
             Spacer()
@@ -1029,6 +1062,7 @@ private struct PlanEnergyRing: View {
 // MARK: - Welcome
 
 private struct WelcomePhoto: View {
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @State private var selection: Food = .toast
@@ -1038,6 +1072,14 @@ private struct WelcomePhoto: View {
         case toast = "Avocado toast"
         case bread = "Sourdough"
         case olives = "Olives"
+
+        var localizedLabel: String {
+            switch self {
+            case .toast: return String(localized: "Avocado toast")
+            case .bread: return String(localized: "Sourdough")
+            case .olives: return String(localized: "Olives")
+            }
+        }
 
         var calories: Int {
             switch self {
@@ -1094,10 +1136,11 @@ private struct WelcomePhoto: View {
                     }
                     .buttonStyle(ResponsivePress())
                     .position(point)
-                    .accessibilityLabel("\(food.rawValue), \(food.calories) calories")
+                    .accessibilityLabel("\(food.localizedLabel), \(food.calories) calories")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     if selected {
                         estimate(food)
+                            .environment(\.layoutDirection, layoutDirection)
                             .frame(width: min(168, width * 0.49))
                             .position(x: point.x + (food == .bread ? -1 : 1) * (min(84, width * 0.245) + 20), y: point.y)
                             .transition(AppMotion(reduceMotion).blurFade)
@@ -1108,6 +1151,8 @@ private struct WelcomePhoto: View {
                 .opacity(visible ? 1 : 0)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.38).delay(0.18), value: settled)
             }
+            // Keep the tap targets anchored to the photograph in both reading directions.
+            .environment(\.layoutDirection, .leftToRight)
             .frame(width: width, height: geo.size.height, alignment: .top)
             .clipped()
         }
@@ -1116,12 +1161,12 @@ private struct WelcomePhoto: View {
 
     private func estimate(_ food: Food) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(food.rawValue).font(.system(.body, design: .rounded, weight: .semibold))
+            Text(food.localizedLabel).font(.system(.body, design: .rounded, weight: .semibold))
             Text("\(food.calories) calories")
                 .font(.system(.subheadline, design: .rounded, weight: .medium))
                 .foregroundStyle(.primary.opacity(0.72))
         }
-        .lineLimit(1).minimumScaleFactor(0.8)
+        .lineLimit(2).minimumScaleFactor(0.8)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .padding(.horizontal, 16).padding(.vertical, 11)
         .background {
@@ -1183,13 +1228,13 @@ private struct BlackLiquidLoadingView: View {
             let phase = reduceMotion ? 0.0 : elapsed * 4.2
 
             let statusText: String = if percent < 28 {
-                "Calculating metabolic baseline"
+                String(localized: "Calculating metabolic baseline")
             } else if percent < 65 {
-                "Balancing daily macros"
+                String(localized: "Balancing daily macros")
             } else if percent < 95 {
-                "Calibrating calorie targets"
+                String(localized: "Calibrating calorie targets")
             } else {
-                "Plan ready"
+                String(localized: "Plan ready")
             }
 
             ZStack {
@@ -1238,7 +1283,7 @@ private struct BlackLiquidLoadingView: View {
 
     private func centerReadout(percent: Int, status: String, color: Color) -> some View {
         VStack(spacing: 10) {
-            Text("\(percent)%")
+            Text(Double(percent) / 100, format: .percent.precision(.fractionLength(0)))
                 .font(.system(size: 74, weight: .heavy, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(color)

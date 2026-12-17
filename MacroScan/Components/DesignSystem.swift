@@ -125,7 +125,7 @@ struct MacroHeader<Actions: View>: View {
         HStack(spacing: 8) {
             Image("MacroScanIcon").renderingMode(.template).resizable().scaledToFit()
                 .frame(width: 44, height: 44).accessibilityHidden(true)
-            Text("macroscan")
+            Text(verbatim: "macroscan")
                 .roundedFont(29, weight: .bold)
                 .tracking(-0.7)
                 .lineLimit(1).minimumScaleFactor(0.58)
@@ -705,6 +705,8 @@ struct CalorieReadout: View {
                             .foregroundStyle(colorScheme == .dark ? MacroPalette.caption : Color.secondary.opacity(0.84))
                     }
                 }
+                // The ratio is a single numeric expression even when the surrounding UI mirrors.
+                .environment(\.layoutDirection, .leftToRight)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.68)
@@ -821,16 +823,19 @@ struct AutoAddCountdownButton: View {
                 .rotationEffect(.degrees(-90))
                 .animation(reduceMotion ? nil : .linear(duration: 0.05), value: progress)
 
-            HStack(spacing: 0.5) {
+            // A long translation of “seconds” must never spill outside the ring.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0.5) {
+                    Text("\(secondsLeft)")
+                    Text("s")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .offset(y: -1)
+                }.fixedSize()
                 Text("\(secondsLeft)")
-                    .font(.system(size: 14, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                // Center the lowercase unit against the height of the numerals.
-                Text("s")
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .offset(y: -1)
             }
-            .fixedSize()
+            .font(.system(size: 14, weight: .heavy, design: .rounded))
+            .monospacedDigit()
+            .frame(width: Self.diameter - 10)
         }
         .frame(width: Self.diameter, height: Self.diameter)
         .accessibilityHidden(true)

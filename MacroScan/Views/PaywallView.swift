@@ -8,6 +8,7 @@ struct PaywallView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
 
+    let hasFirstDayAccess: Bool
     @State private var selectedOptionID: String?
 
     private static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
@@ -47,41 +48,16 @@ struct PaywallView: View {
             ZStack {
                 sunlitBackdrop
 
-                if geo.size.height > 655 {
-                    FloatingFoodStage(
-                        size: geo.size,
-                        isCompactHeight: isCompactHeight,
-                        reduceMotion: reduceMotion,
-                        colorScheme: colorScheme
-                    )
-                    .allowsHitTesting(false)
-                }
-
                 VStack(spacing: 0) {
                     topHeader
                         .padding(.top, isCompactHeight ? 4 : 8)
 
-                    unlimitedCapsule
-                        .padding(.top, isCompactHeight ? 12 : 16)
-
-                    Spacer(minLength: isCompactHeight ? 8 : 42)
-
-                    headlineView
-                        .padding(.bottom, isCompactHeight ? 12 : 16)
-
-                    planSelectorCard
-                        .padding(.horizontal, 18)
-
-                    if selectedOption != nil {
-                        ctaButton
-                            .padding(.horizontal, 18)
-                            .padding(.top, isCompactHeight ? 12 : 16)
+                    ViewThatFits(in: .vertical) {
+                        offerContent(isCompactHeight: isCompactHeight)
+                        ScrollView {
+                            offerContent(isCompactHeight: true)
+                        }
                     }
-
-                    footerView
-                        .padding(.horizontal, 22)
-                        .padding(.top, isCompactHeight ? 10 : 12)
-                        .padding(.bottom, isCompactHeight ? 4 : 8)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -107,6 +83,47 @@ struct PaywallView: View {
             }
         } message: {
             Text(subscription.alertMessage ?? "")
+        }
+    }
+
+    // Keep the close button in reach even when translated disclosures need more space.
+    private func offerContent(isCompactHeight: Bool) -> some View {
+        VStack(spacing: 0) {
+            unlimitedCapsule
+                .padding(.top, isCompactHeight ? 12 : 16)
+
+            Spacer(minLength: isCompactHeight ? 8 : 42)
+                .frame(maxWidth: .infinity)
+                .overlay {
+                    GeometryReader { stage in
+                        if stage.size.height >= 80 {
+                            FloatingFoodStage(
+                                size: stage.size,
+                                reduceMotion: reduceMotion,
+                                colorScheme: colorScheme
+                            )
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        }
+                    }
+                }
+
+            headlineView
+                .padding(.bottom, isCompactHeight ? 12 : 16)
+
+            planSelectorCard
+                .padding(.horizontal, 18)
+
+            if selectedOption != nil {
+                ctaButton
+                    .padding(.horizontal, 18)
+                    .padding(.top, isCompactHeight ? 12 : 16)
+            }
+
+            footerView
+                .padding(.horizontal, 22)
+                .padding(.top, isCompactHeight ? 10 : 12)
+                .padding(.bottom, isCompactHeight ? 4 : 8)
         }
     }
 
@@ -177,7 +194,7 @@ struct PaywallView: View {
                     .foregroundStyle(primaryInk)
                     .frame(width: 38, height: 38)
 
-                Text("macroscan")
+                Text(verbatim: "macroscan")
                     .font(.system(size: 32, weight: .heavy, design: .rounded))
                     .tracking(-0.8)
                     .foregroundStyle(primaryInk)
@@ -192,12 +209,14 @@ struct PaywallView: View {
         .frame(height: 48)
     }
 
+    private func close() {
+        Haptics.selection()
+        subscription.dismissPaywall()
+        dismiss()
+    }
+
     private var closeButton: some View {
-        Button {
-            Haptics.selection()
-            subscription.dismissPaywall(didPurchase: false)
-            dismiss()
-        } label: {
+        Button(action: close) {
             Image(systemName: "xmark")
                 .font(.system(size: 16, weight: .bold, design: .rounded))
                 .foregroundStyle(primaryInk)
@@ -218,6 +237,7 @@ struct PaywallView: View {
                 )
         }
         .buttonStyle(.plain)
+        .disabled(subscription.isPurchasing || subscription.isRestoring)
         .accessibilityLabel("Close paywall")
     }
 
@@ -228,6 +248,8 @@ struct PaywallView: View {
             Text("Unlimited")
                 .font(.system(size: 31, weight: .heavy, design: .rounded))
                 .tracking(-0.6)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
             Text("+")
                 .font(.system(size: 31, weight: .heavy, design: .rounded))
         }
@@ -237,10 +259,16 @@ struct PaywallView: View {
 
     private var headlineView: some View {
         let title = switch subscription.paywallPlacement {
-        case "last-scan", "no-scans-fortune": "You’ve used today’s scans.\nGo Unlimited or return tomorrow."
-        case "feature-showcase": "Circle just your portion\nwith Unlimited."
-        case "mode-limit": "Keep using this mode with Unlimited\nor switch to Fast."
-        default: "Unlock all features and unlimited\nmeal scans"
+        case "onboarding" where hasFirstDayAccess:
+            String(localized: "Your first day is free. Keep unlimited scans after today.")
+        case "last-scan", "no-scans-fortune":
+            String(localized: "You’ve used today’s scans. Go Unlimited or return tomorrow.")
+        case "feature-showcase":
+            String(localized: "Circle just your portion with Unlimited.")
+        case "mode-limit":
+            String(localized: "Keep using this mode with Unlimited or switch to Fast.")
+        default:
+            String(localized: "Unlock all features and unlimited meal scans")
         }
         return Text(title)
             .font(.system(size: 21, weight: .bold, design: .rounded))
@@ -370,7 +398,9 @@ struct PaywallView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(option.isYearly ? "Yearly" : "Monthly")
+                    Text(option.isYearly ? String(localized: "Yearly") : String(localized: "Monthly"))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
                         .font(.system(size: 22, weight: .bold, design: .rounded))
                         .foregroundStyle(primaryInk)
                     Text(option.periodPriceText)
@@ -390,7 +420,7 @@ struct PaywallView: View {
                     )
                 } else if option.isYearly, let savings = option.savingsPercent {
                     planBadgePill(
-                        text: "SAVE \(savings)%",
+                        text: String(localized: "Save \((Double(savings) / 100).formatted(.percent))"),
                         isGlossyDark: isSelected,
                         glowOpacity: isSelected ? 0.55 : 0.30
                     )
@@ -428,9 +458,11 @@ struct PaywallView: View {
         return Text(text)
             .font(.system(size: 15, weight: .bold, design: .rounded))
             .foregroundStyle(Color.white)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 16)
+            .lineLimit(2)
+            .minimumScaleFactor(0.75)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
             .padding(.vertical, 9.5)
             .background(
                 Capsule()
@@ -477,7 +509,8 @@ struct PaywallView: View {
                         .font(.system(size: 20, weight: .bold, design: .rounded))
                         .tracking(-0.3)
                         .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
                         .minimumScaleFactor(0.8)
                 }
             }
@@ -492,22 +525,34 @@ struct PaywallView: View {
     }
 
     private var ctaTitle: String {
-        guard let selected = selectedOption else { return "Continue" }
+        guard let selected = selectedOption else { return String(localized: "Continue") }
         if selected.isTrialEligible {
-            return "Start free trial"
+            return String(localized: "Start free trial")
         }
-        return "Continue · \(selected.displayPrice)"
+        return String(localized: "Continue · \(selected.displayPrice)")
     }
 
     // MARK: - 8. Footer
 
     private var footerView: some View {
         VStack(spacing: 4) {
-            Text(selectedOption == nil ? "You can close this screen and keep using your journal."
-                : selectedOption?.isTrialEligible == true ? "No payment due now" : "Cancel anytime in App Store Settings")
-            .multilineTextAlignment(.center)
-            .font(.system(size: 16, weight: .medium, design: .rounded))
-            .foregroundStyle(primaryInk.opacity(0.86))
+            if subscription.paywallPlacement == "onboarding" {
+                Button(action: close) {
+                    Text("Continue free")
+                        .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .foregroundStyle(primaryInk)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .disabled(subscription.isPurchasing || subscription.isRestoring)
+            } else {
+                Text(selectedOption == nil ? String(localized: "You can close this screen and keep using your journal.")
+                    : selectedOption?.isTrialEligible == true ? String(localized: "No payment due now")
+                    : String(localized: "Cancel anytime in App Store Settings"))
+                    .multilineTextAlignment(.center)
+                    .font(.system(size: 16, weight: .medium, design: .rounded))
+                    .foregroundStyle(primaryInk.opacity(0.86))
+            }
 
             Text(billingDisclosureText)
                 .font(.system(size: 13, weight: .medium, design: .rounded))
@@ -521,7 +566,7 @@ struct PaywallView: View {
                     Haptics.selection()
                     Task { await subscription.restore() }
                 } label: {
-                    Text(subscription.isRestoring ? "Restoring…" : "Restore")
+                    Text(subscription.isRestoring ? String(localized: "Restoring…") : String(localized: "Restore"))
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .frame(minWidth: 54, minHeight: 44)
                 }
@@ -561,9 +606,9 @@ struct PaywallView: View {
             return ""
         }
         if let duration = selected.trialDuration {
-            return "Free for \(duration), then auto-renews at \(selected.periodPriceText). Cancel anytime."
+            return String(localized: "Free for \(duration), then auto-renews at \(selected.periodPriceText). Cancel anytime.")
         }
-        return "\(selected.periodPriceText), auto-renewing. Cancel anytime."
+        return String(localized: "\(selected.periodPriceText), auto-renewing. Cancel anytime.")
     }
 
     private func syncDefaultSelection() {
@@ -580,7 +625,6 @@ struct PaywallView: View {
 
 private struct FloatingFoodStage: View {
     let size: CGSize
-    let isCompactHeight: Bool
     let reduceMotion: Bool
     let colorScheme: ColorScheme
 
@@ -596,31 +640,30 @@ private struct FloatingFoodStage: View {
     var body: some View {
         let w = size.width
         let h = size.height
-        let scale: CGFloat = isCompactHeight ? 0.80 : 1.0
 
         ZStack {
             Image("PaywallBroccoli")
                 .resizable()
                 .scaledToFit()
-                .frame(width: min(w * 0.32, h * 0.145) * scale)
+                .frame(width: min(w * 0.32, h * 0.60))
                 .rotationEffect(.degrees(broccoliFloat ? -8 : -14))
                 .offset(y: broccoliFloat ? -6 : 6)
                 .shadow(color: uplightColor(boost: 0.9), radius: 16, x: 0, y: 10)
                 .position(
                     x: w * 0.25,
-                    y: h * (isCompactHeight ? 0.275 : 0.30)
+                    y: h * 0.44
                 )
 
             Image("PaywallSalmon")
                 .resizable()
                 .scaledToFit()
-                .frame(width: min(w * 0.46, h * 0.215) * scale)
+                .frame(width: min(w * 0.46, h * 0.78))
                 .rotationEffect(.degrees(salmonFloat ? -7 : -3))
                 .offset(y: salmonFloat ? 7 : -7)
                 .shadow(color: uplightColor(boost: 1.15), radius: 20, x: 0, y: 12)
                 .position(
                     x: w * 0.68,
-                    y: h * (isCompactHeight ? 0.31 : 0.34)
+                    y: h * 0.52
                 )
 
         }

@@ -58,35 +58,76 @@ enum ReviewTiming {
     }
 }
 
-// A short, local sequence. A new log replaces it and a cleared journal cancels it.
+// One upcoming meal, then a different meal on each of the next two local dates.
+// The last saved meal anchors the sequence, so relaunching never extends it.
 @MainActor
 final class MealReminders {
-    private let center = UNUserNotificationCenter.current()
-    private let ids = ["meal.tomorrow", "meal.return"]
-    private var work: Task<Void, Never>?
+    enum Meal: String, CaseIterable {
+        case breakfast, lunch, dinner
 
-    static func schedule(from now: Date, calendar: Calendar) -> [DateComponents] {
-        [1, 3].compactMap { offset in
-            guard let day = calendar.date(byAdding: .day, value: offset, to: now) else { return nil }
-            var components = calendar.dateComponents([.year, .month, .day], from: day)
-            components.calendar = calendar
-            components.timeZone = nil
-            components.hour = 19
-            components.minute = 0
-            return components
+        var id: String { "meal." + rawValue }
+
+        var time: DateComponents {
+            switch self {
+            case .breakfast: return DateComponents(hour: 8, minute: 0)
+            case .lunch: return DateComponents(hour: 12, minute: 30)
+            case .dinner: return DateComponents(hour: 18, minute: 30)
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .breakfast: return String(localized: "Ready to log breakfast?")
+            case .lunch: return String(localized: "Ready to log lunch?")
+            case .dinner: return String(localized: "Ready to log dinner?")
+            }
         }
     }
 
-    func update(enabled: Bool) {
+    struct Reminder {
+        let meal: Meal
+        let date: DateComponents
+    }
+
+    private let center = UNUserNotificationCenter.current()
+    private static let ids = Meal.allCases.map(\.id) + ["meal.tomorrow", "meal.return"]
+    private var work: Task<Void, Never>?
+
+    static func schedule(lastMeal: Date, now: Date, calendar: Calendar) -> [Reminder] {
+        guard lastMeal <= now else { return [] }
+        let quietUntil = lastMeal.addingTimeInterval(3 * 3600)
+        let meals = Meal.allCases
+        let candidates = meals.indices.compactMap { index -> (index: Int, date: Date)? in
+            guard let date = calendar.nextDate(after: quietUntil, matching: meals[index].time,
+                                               matchingPolicy: .nextTime) else { return nil }
+            return (index, date)
+        }
+        guard let first = candidates.min(by: { $0.date < $1.date }) else { return [] }
+        return meals.indices.compactMap { offset in
+            let meal = meals[(first.index + offset) % meals.count]
+            guard let day = calendar.date(byAdding: .day, value: offset, to: first.date) else { return nil }
+            // A floating local time follows the device. Rebuild on significant clock changes too.
+            var date = calendar.dateComponents([.year, .month, .day], from: day)
+            date.hour = meal.time.hour
+            date.minute = meal.time.minute
+            guard let fireDate = calendar.date(from: date), fireDate > now else { return nil }
+            return Reminder(meal: meal, date: date)
+        }
+    }
+
+    @discardableResult
+    func update(lastMeal: Date?) -> Task<Void, Never> {
         let previous = work
         previous?.cancel()
-        let center = center, ids = ids
-        work = Task {
+        let task = Task { [center] in
             // Serialize replacements so a late add cannot undo a deletion.
             await previous?.value
-            center.removePendingNotificationRequests(withIdentifiers: ids)
-            center.removeDeliveredNotifications(withIdentifiers: ids)
-            guard enabled, !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return }
+            let plan = lastMeal.map { Self.schedule(lastMeal: $0, now: Date(), calendar: .current) } ?? []
+            center.removeDeliveredNotifications(withIdentifiers: Self.ids)
+            let active = Set(plan.map { $0.meal.id })
+            center.removePendingNotificationRequests(withIdentifiers: Self.ids.filter { !active.contains($0) })
+            guard !plan.isEmpty else { return }
             do {
                 let status = await center.notificationSettings().authorizationStatus
                 guard !Task.isCancelled else { return }
@@ -94,22 +135,35 @@ final class MealReminders {
                 case .notDetermined:
                     guard try await center.requestAuthorization(options: [.alert, .provisional]) else { return }
                 case .authorized, .provisional, .ephemeral: break
-                default: return
+                default:
+                    center.removePendingNotificationRequests(withIdentifiers: Self.ids)
+                    return
                 }
-                let dates = Self.schedule(from: Date(), calendar: .current)
-                for (id, date) in zip(ids, dates) {
+                let pending = await center.pendingNotificationRequests()
+                var changed = false
+                for reminder in plan {
                     guard !Task.isCancelled else { return }
+                    let meal = reminder.meal
+                    let trigger = UNCalendarNotificationTrigger(dateMatching: reminder.date, repeats: false)
+                    guard let fireDate = trigger.nextTriggerDate() else { continue }
+                    if pending.contains(where: {
+                        $0.identifier == meal.id && $0.content.body == meal.message &&
+                        ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() == fireDate
+                    }) { continue }
+
                     let content = UNMutableNotificationContent()
                     content.title = "MacroScan"
-                    content.body = id == ids[0] ? "Have a moment to log dinner?" : "Ready to log your next meal?"
+                    content.body = meal.message
                     content.interruptionLevel = .passive
-                    let trigger = UNCalendarNotificationTrigger(dateMatching: date, repeats: false)
-                    try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+                    try await center.add(UNNotificationRequest(identifier: meal.id, content: content, trigger: trigger))
+                    changed = true
                 }
-                LocalMetrics.record(.remindersScheduled)
+                if changed && !Task.isCancelled { LocalMetrics.record(.remindersScheduled) }
             } catch {
                 if !Task.isCancelled { LocalMetrics.record(.reminderError) }
             }
         }
+        work = task
+        return task
     }
 }

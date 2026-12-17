@@ -51,6 +51,14 @@ struct MealDetailSheet: View {
         case ingredients = "Ingredients"
         case details = "Details"
 
+        var localizedLabel: String {
+            switch self {
+            case .nutrition: return String(localized: "Nutrition")
+            case .ingredients: return String(localized: "Ingredients")
+            case .details: return String(localized: "Details")
+            }
+        }
+
         var id: String { rawValue }
     }
 
@@ -90,9 +98,10 @@ struct MealDetailSheet: View {
     }
 
     private var status: String {
-        if isPreview { return "Preview · Auto-add paused" }
-        let date = isTodayMeal ? "Today" : Self.shortDateLabel(meal.parsedDate)
-        return "\(autoLogged ? "Auto-logged · " : "")\(date) · \(Self.formatTime(meal.parsedDate))"
+        if isPreview { return String(localized: "Preview · Auto-add paused") }
+        let date = isTodayMeal ? String(localized: "Today") : Self.shortDateLabel(meal.parsedDate)
+        let time = Self.formatTime(meal.parsedDate)
+        return autoLogged ? String(localized: "Auto-logged · \(date) · \(time)") : String(localized: "\(date) · \(time)")
     }
 
     var body: some View {
@@ -121,7 +130,7 @@ struct MealDetailSheet: View {
                         }
                     )) {
                         ForEach(DetailSection.allCases) { section in
-                            Text(section.rawValue).tag(section)
+                            Text(section.localizedLabel).tag(section)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -214,8 +223,8 @@ struct MealDetailSheet: View {
     private var energySummary: some View {
         let goal = journal.goals?.calories ?? 0
         let ratio = goal > 0 ? Double(meal.calories) / Double(goal) : (meal.calories > 0 ? 1.0 : 0)
-        return CalorieReadout(label: "This meal", amount: meal.calories, goal: goal,
-                              caption: "calories", progress: ratio)
+        return CalorieReadout(label: String(localized: "This meal"), amount: meal.calories, goal: goal,
+                              caption: String(localized: "calories"), progress: ratio)
     }
 
     // MARK: - Nutrition Tab
@@ -231,7 +240,7 @@ struct MealDetailSheet: View {
             NutrientPages(selection: $nutrientPage, height: 134) {
                 HStack(spacing: 8) {
                     macroPillCard(
-                        title: "Protein",
+                        title: String(localized: "Protein"),
                         grams: meal.protein,
                         share: proShare,
                         goal: journal.goals?.proteins ?? 0,
@@ -239,7 +248,7 @@ struct MealDetailSheet: View {
                         color: MacroPalette.protein
                     )
                     macroPillCard(
-                        title: "Carbs",
+                        title: String(localized: "Carbs"),
                         grams: meal.carbs,
                         share: carbShare,
                         goal: journal.goals?.carbohydrates ?? 0,
@@ -247,7 +256,7 @@ struct MealDetailSheet: View {
                         color: MacroPalette.carbs
                     )
                     macroPillCard(
-                        title: "Fat",
+                        title: String(localized: "Fat"),
                         grams: meal.fat,
                         share: fatShare,
                         goal: journal.goals?.fats ?? 0,
@@ -257,11 +266,11 @@ struct MealDetailSheet: View {
                 }
             } secondary: {
                 HStack(spacing: 8) {
-                    nutrientTile("Fiber", value: meal.nutrients.fiber?.amount == nil ? "—" : "\(meal.fiber) g",
+                    nutrientTile(String(localized: "Fiber"), value: meal.nutrients.fiber?.amount == nil ? String(localized: "—") : String(localized: "\(meal.fiber) g"),
                                  icon: "leaf.fill", color: MacroPalette.protein)
-                    nutrientTile("Sodium", value: meal.nutrients.sodium?.amount == nil ? "—" : "\(meal.sodium.formatted()) mg",
+                    nutrientTile(String(localized: "Sodium"), value: meal.nutrients.sodium?.amount == nil ? String(localized: "—") : String(localized: "\(meal.sodium.formatted()) mg"),
                                  icon: "drop.triangle.fill", color: MacroPalette.fat)
-                    nutrientTile("Serving size", value: serving.isEmpty ? "—" : serving,
+                    nutrientTile(String(localized: "Serving size"), value: serving.isEmpty ? String(localized: "—") : serving,
                                  icon: "scalemass.fill", color: MacroPalette.carbs)
                 }
             }
@@ -269,9 +278,11 @@ struct MealDetailSheet: View {
             if let goal = journal.goals?.calories, goal > 0 {
                 let left = goal - baseCalories - meal.calories
                 HStack {
-                    Text(isPreview ? "If added" : "Daily goal").foregroundStyle(MacroPalette.caption)
+                    Text(isPreview ? String(localized: "If added") : String(localized: "Daily goal")).foregroundStyle(MacroPalette.caption)
                     Spacer(minLength: 6)
-                    Text("\(abs(left).formatted()) calories \(left < 0 ? "over" : "left")")
+                    Text(left < 0
+                         ? String(localized: "\(abs(left).formatted()) calories over")
+                         : String(localized: "\(left.formatted()) calories left"))
                         .monospacedDigit()
                 }
                 .font(.subheadline.weight(.semibold))
@@ -327,7 +338,7 @@ struct MealDetailSheet: View {
                 Text(title)
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .foregroundStyle(MacroPalette.caption)
-                Text(goal > 0 ? "\(percent)% of goal" : "\(percent)% of energy")
+                Text(goal > 0 ? String(localized: "\(percent)% of goal") : String(localized: "\(percent)% of energy"))
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
                     .foregroundStyle(MacroPalette.caption)
@@ -475,32 +486,33 @@ struct MealDetailSheet: View {
                 metricRow(
                     icon: meal.modeEnum.symbolName,
                     iconColor: .primary,
-                    title: "Scan Mode",
+                    title: String(localized: "Scan Mode"),
                     value: meal.modeEnum.label
                 )
                 if meal.hadBarcode == true {
                     Divider().padding(.leading, 44)
-                    metricRow(icon: "barcode", iconColor: .secondary, title: "Source", value: "Barcode")
+                    metricRow(icon: "barcode", iconColor: .secondary, title: String(localized: "Source"), value: String(localized: "Barcode"))
                 }
                 if !serving.isEmpty {
                     Divider().padding(.leading, 44)
-                    metricRow(icon: "scalemass.fill", iconColor: .secondary, title: "Serving", value: serving)
+                    metricRow(icon: "scalemass.fill", iconColor: .secondary, title: String(localized: "Serving"), value: serving)
                 }
                 if !prepTime.isEmpty {
                     Divider().padding(.leading, 44)
-                    metricRow(icon: "clock.fill", iconColor: MacroPalette.carbs, title: "Prep Time", value: prepTime)
+                    metricRow(icon: "clock.fill", iconColor: MacroPalette.carbs, title: String(localized: "Prep Time"), value: prepTime)
                 }
                 if let elapsed = meal.scanMetadata?.processingTime, !elapsed.isEmpty {
                     Divider().padding(.leading, 44)
-                    metricRow(icon: "timer", iconColor: .secondary, title: "Analysis Time", value: "\(elapsed)s")
+                    let duration = Double(elapsed)?.formatted(.number.precision(.fractionLength(1))) ?? elapsed
+                    metricRow(icon: "timer", iconColor: .secondary, title: String(localized: "Analysis Time"), value: String(localized: "\(duration)s"))
                 }
                 if let category = meal.nutrients.type ?? meal.nutrients.foodClass, !category.isEmpty {
                     Divider().padding(.leading, 44)
-                    metricRow(icon: "tag.fill", iconColor: MacroPalette.protein, title: "Category", value: category.capitalized)
+                    metricRow(icon: "tag.fill", iconColor: MacroPalette.protein, title: String(localized: "Category"), value: category.localizedCapitalized)
                 }
                 if meal.hasDrawing == true {
                     Divider().padding(.leading, 44)
-                    metricRow(icon: "lasso", iconColor: MacroPalette.fat, title: "Selection", value: "Circle to Scan")
+                    metricRow(icon: "lasso", iconColor: MacroPalette.fat, title: String(localized: "Selection"), value: String(localized: "Circle to Scan"))
                 }
             }
             .macroCard(20)
@@ -519,7 +531,7 @@ struct MealDetailSheet: View {
                         .padding(.bottom, 8)
 
                     if let wikiURL {
-                        sourceRow(title: "Wikipedia · \(meal.productName)", subtitle: "Encyclopedia reference", url: wikiURL, icon: "book.closed.fill")
+                        sourceRow(title: String(localized: "Wikipedia · \(meal.productName)"), subtitle: String(localized: "Encyclopedia reference"), url: wikiURL, icon: "book.closed.fill")
                         if !sources.isEmpty {
                             Divider().padding(.leading, 44)
                         }
@@ -632,7 +644,7 @@ struct MealDetailSheet: View {
                     HStack(spacing: 5) {
                         Image(systemName: "plus.circle.fill")
                             .font(.system(size: 14, weight: .semibold))
-                        Text(Calendar.current.isDateInToday(meal.parsedDate) ? "Log again" : "Add to Today")
+                        Text(Calendar.current.isDateInToday(meal.parsedDate) ? String(localized: "Log again") : String(localized: "Add to Today"))
                             .font(.system(size: 14.5, weight: .semibold, design: .rounded))
                     }
                     .foregroundStyle(.primary)
@@ -709,7 +721,7 @@ struct MealDetailSheet: View {
 
     private static let shortDateFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.dateFormat = "MMM d"
+        f.setLocalizedDateFormatFromTemplate("MMMd")
         return f
     }()
 

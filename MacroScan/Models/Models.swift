@@ -10,25 +10,25 @@ enum ScanMode: String, CaseIterable, Codable, Identifiable {
 
     var label: String {
         switch self {
-        case .fast: return "Fast"
-        case .accurate: return "Accurate"
-        case .search: return "Deep Search"
+        case .fast: return String(localized: "Fast")
+        case .accurate: return String(localized: "Accurate")
+        case .search: return String(localized: "Deep Search")
         }
     }
 
     var shortLabel: String {
         switch self {
-        case .fast: return "Fast"
-        case .accurate: return "Accurate"
-        case .search: return "Deep"
+        case .fast: return String(localized: "Fast")
+        case .accurate: return String(localized: "Accurate")
+        case .search: return String(localized: "Deep")
         }
     }
 
     var subtitle: String {
         switch self {
-        case .fast: return "Instant ~2s estimates for everyday meals"
-        case .accurate: return "High-detail inspection for mixed plates & labels"
-        case .search: return "Verified against USDA FoodData Central"
+        case .fast: return String(localized: "Instant ~2s estimates for everyday meals")
+        case .accurate: return String(localized: "High-detail inspection for mixed plates & labels")
+        case .search: return String(localized: "Verified against USDA FoodData Central")
         }
     }
 
@@ -65,7 +65,7 @@ struct MealSource: Codable, Equatable, Identifiable {
     var url: String?
 
     var displayTitle: String {
-        title ?? name ?? "USDA Record"
+        title ?? name ?? String(localized: "USDA Record")
     }
 }
 
@@ -231,8 +231,13 @@ enum WeightUnit: String, CaseIterable {
     }
 
     func parse(_ text: String) -> Double? {
-        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: ",", with: ".")
+        let digits = text.trimmingCharacters(in: .whitespacesAndNewlines).map { character -> Character in
+            if character == "," || character == "٫" { return "." }
+            guard character.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains),
+                  let digit = character.wholeNumberValue else { return character }
+            return Character(String(digit))
+        }
+        let value = String(digits)
         guard value.range(of: #"^[0-9]{1,4}(\.[0-9]{1,2})?$"#, options: .regularExpression) != nil,
               let amount = Double(value), (0.1...1000).contains(kilograms(amount)) else { return nil }
         return amount

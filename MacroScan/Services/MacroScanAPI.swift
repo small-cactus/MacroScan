@@ -17,9 +17,9 @@ enum MacroScanAPIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case let .service(_, message): return message
-        case .canceled: return "Canceled"
-        case .timeout: return "The scan timed out. Please try again."
-        case .invalidImage: return "Could not read this photo. Please choose another."
+        case .canceled: return String(localized: "Canceled")
+        case .timeout: return String(localized: "The scan timed out. Please try again.")
+        case .invalidImage: return String(localized: "Could not read this photo. Please choose another.")
         }
     }
 }
@@ -109,7 +109,7 @@ actor MacroScanAPI {
         }
         let resp: SessionResponse = try await post(path: "/session", body: payload, token: nil, timeout: 15)
         guard let token = resp.token, !token.isEmpty else {
-            throw MacroScanAPIError.service(code: nil, message: "Unable to start a session.")
+            throw MacroScanAPIError.service(code: nil, message: String(localized: "Unable to start a session."))
         }
         saveToken(token)
         if let end = resp.introUntil { UserDefaults.standard.set(end, forKey: "ms_intro_until") }
@@ -121,7 +121,7 @@ actor MacroScanAPI {
             return saved
         }
         if requiresApple {
-            throw MacroScanAPIError.service(code: "sign_in", message: "Sign in again with Apple in Profile.")
+            throw MacroScanAPIError.service(code: "sign_in", message: String(localized: "Your session expired. Open Profile → Settings → Help & Support for assistance."))
         }
         if let pending = sessionRequest { return try await pending.value }
         let pending = Task { try await startGuest() }
@@ -143,13 +143,13 @@ actor MacroScanAPI {
     func deleteRemoteAccount(requiresApple: Bool) async throws {
         let token = readToken()
         if token == nil && requiresApple {
-            throw MacroScanAPIError.service(code: "sign_in", message: "Sign in again with Apple in Profile.")
+            throw MacroScanAPIError.service(code: "sign_in", message: String(localized: "Your session expired. Open Profile → Settings → Help & Support for assistance."))
         }
         if let token {
             do {
                 let res: DeleteResponse = try await post(path: "/delete", body: [:], token: token, timeout: 15)
                 if res.deleted != true {
-                    throw MacroScanAPIError.service(code: nil, message: "Could not confirm account deletion.")
+                    throw MacroScanAPIError.service(code: nil, message: String(localized: "Could not confirm account deletion."))
                 }
             } catch let err as MacroScanAPIError {
                 if err.code != "sign_in" || requiresApple { throw err }
@@ -218,24 +218,24 @@ actor MacroScanAPI {
         } catch let urlError as URLError where urlError.code == .timedOut {
             throw MacroScanAPIError.timeout
         } catch {
-            throw MacroScanAPIError.service(code: nil, message: "The scan service is unavailable. Please try again later.")
+            throw MacroScanAPIError.service(code: nil, message: String(localized: "The scan service is unavailable. Please try again later."))
         }
 
         guard let http = response as? HTTPURLResponse else {
-            throw MacroScanAPIError.service(code: nil, message: "The scan service is unavailable.")
+            throw MacroScanAPIError.service(code: nil, message: String(localized: "The scan service is unavailable."))
         }
 
         if !(200...299).contains(http.statusCode) {
             let errCode = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
             let friendly: String = switch errCode {
-            case "app_verification": "Could not verify the app download. Check your App Store connection and try again."
-            case "busy": "The scan service is busy. Please try again shortly."
-            case "upgrade": "You’ve reached your scan limit for today."
-            case "sign_in": "Please sign in again from Profile."
-            case "analysis_failed": "Couldn’t finish this estimate. Try a clearer photo or a food description."
-            case "invalid_input": "Choose a smaller photo or shorten the description."
-            case "size": "Choose a smaller image."
-            default: "The scan service is unavailable. Please try again later."
+            case "app_verification": String(localized: "Could not verify the app download. Check your App Store connection and try again.")
+            case "busy": String(localized: "The scan service is busy. Please try again shortly.")
+            case "upgrade": String(localized: "You’ve reached your scan limit for today.")
+            case "sign_in": String(localized: "Your session expired. Open Profile → Settings → Help & Support for assistance.")
+            case "analysis_failed": String(localized: "Couldn’t finish this estimate. Try a clearer photo or a food description.")
+            case "invalid_input": String(localized: "Choose a smaller photo or shorten the description.")
+            case "size": String(localized: "Choose a smaller image.")
+            default: String(localized: "The scan service is unavailable. Please try again later.")
             }
             throw MacroScanAPIError.service(code: errCode, message: friendly)
         }
@@ -243,7 +243,7 @@ actor MacroScanAPI {
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
-            throw MacroScanAPIError.service(code: "analysis_failed", message: "Couldn’t finish this estimate. Try a clearer photo.")
+            throw MacroScanAPIError.service(code: "analysis_failed", message: String(localized: "Couldn’t finish this estimate. Try a clearer photo."))
         }
     }
 

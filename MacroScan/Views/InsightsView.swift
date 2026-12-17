@@ -6,6 +6,13 @@ enum InsightsSection: String, CaseIterable, Identifiable {
     case analytics = "Overview"
     case history = "History"
 
+    var localizedLabel: String {
+        switch self {
+        case .analytics: return String(localized: "Overview")
+        case .history: return String(localized: "History")
+        }
+    }
+
     var id: String { rawValue }
 }
 
@@ -17,8 +24,8 @@ private enum InsightsTimeframe: Int, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .week: return "7D"
-        case .month: return "30D"
+        case .week: return String(localized: "7D")
+        case .month: return String(localized: "30D")
         }
     }
 }
@@ -29,6 +36,16 @@ private enum HistoryFilter: String, CaseIterable, Identifiable {
     case typed = "Typed"
     case barcode = "Barcode"
     case usda = "USDA"
+
+    var localizedLabel: String {
+        switch self {
+        case .all: return String(localized: "All")
+        case .photos: return String(localized: "Photos")
+        case .typed: return String(localized: "Typed")
+        case .barcode: return String(localized: "Barcode")
+        case .usda: return String(localized: "USDA")
+        }
+    }
 
     var id: String { rawValue }
 
@@ -165,16 +182,16 @@ struct InsightsView: View {
     }
 
     private var filteredHistoryMeals: [MealEntry] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let filterKey = selectedFilterDate.map { AppDateKey.key(for: $0) }
 
         return journal.entries.filter { meal in
             if !selectedFilter.matches(meal) { return false }
             if let filterKey, AppDateKey.key(for: meal.parsedDate) != filterKey { return false }
             if !query.isEmpty {
-                let nameMatch = meal.productName.lowercased().contains(query)
-                let summaryMatch = (meal.nutrients.details?.bestSummary ?? "").lowercased().contains(query)
-                let ingredientMatch = (meal.nutrients.ingredients ?? []).contains { $0.name.lowercased().contains(query) }
+                let nameMatch = meal.productName.localizedStandardContains(query)
+                let summaryMatch = (meal.nutrients.details?.bestSummary ?? "").localizedStandardContains(query)
+                let ingredientMatch = (meal.nutrients.ingredients ?? []).contains { $0.name.localizedStandardContains(query) }
                 if !nameMatch && !summaryMatch && !ingredientMatch { return false }
             }
             return true
@@ -252,7 +269,7 @@ struct InsightsView: View {
                 VStack(spacing: 16) {
                     Picker("Section", selection: $initialSection) {
                         ForEach(InsightsSection.allCases) { section in
-                            Text(section.rawValue).tag(section)
+                            Text(section.localizedLabel).tag(section)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -336,7 +353,11 @@ struct InsightsView: View {
                 }
                 Button("Cancel", role: .cancel) { fixTargetMeal = nil }
             } message: {
-                Text("Tell MacroScan what to adjust for \(fixTargetMeal?.displayTitle ?? "this meal").")
+                if let meal = fixTargetMeal {
+                    Text("Tell MacroScan what to adjust for \(meal.displayTitle).")
+                } else {
+                    Text("Tell MacroScan what to adjust in this estimate.")
+                }
             }
             .alert("Clear Meal History?", isPresented: $showClearAllAlert) {
                 Button("Clear All", role: .destructive) {
@@ -377,7 +398,7 @@ struct InsightsView: View {
 
     private func calorieSummaryCard(_ period: NutritionPeriod) -> some View {
         let headerValue = InsightsFormatters.number(period.amount(\.calories))
-        let headerCaption = period.focused.map { InsightsFormatters.calloutDate($0.date) } ?? "Daily average"
+        let headerCaption = period.focused.map { InsightsFormatters.calloutDate($0.date) } ?? String(localized: "Daily average")
 
         return VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top) {
@@ -534,7 +555,8 @@ struct InsightsView: View {
 
     private func dailyMacros(_ period: NutritionPeriod) -> some View {
         let subtitle = period.focused.map { InsightsFormatters.daySectionTitle($0.date) }
-            ?? (period.logged.isEmpty ? "No meals" : "Average · \(period.logged.count) \(period.logged.count == 1 ? "day" : "days")")
+            ?? (period.logged.isEmpty ? String(localized: "No meals") :
+                (period.logged.count == 1 ? String(localized: "Average · 1 day") : String(localized: "Average · \(period.logged.count) days")))
         return VStack(alignment: .leading, spacing: 18) {
             HStack {
                 Text("Daily macros").font(.system(.headline, design: .rounded))
@@ -543,9 +565,9 @@ struct InsightsView: View {
                     .foregroundStyle(MacroPalette.caption)
                     .multilineTextAlignment(.trailing)
             }
-            macroRow("Protein", MacroPalette.proteinIcon, MacroPalette.protein, \.protein, activeGoals.proteins, period)
-            macroRow("Carbs", MacroPalette.carbsIcon, MacroPalette.carbs, \.carbs, activeGoals.carbohydrates, period)
-            macroRow("Fat", MacroPalette.fatIcon, MacroPalette.fat, \.fat, activeGoals.fats, period)
+            macroRow(String(localized: "Protein"), MacroPalette.proteinIcon, MacroPalette.protein, \.protein, activeGoals.proteins, period)
+            macroRow(String(localized: "Carbs"), MacroPalette.carbsIcon, MacroPalette.carbs, \.carbs, activeGoals.carbohydrates, period)
+            macroRow(String(localized: "Fat"), MacroPalette.fatIcon, MacroPalette.fat, \.fat, activeGoals.fats, period)
         }
         .padding(16)
         .macroCard(22)
@@ -571,13 +593,14 @@ struct InsightsView: View {
                             .foregroundStyle(MacroPalette.caption)
                     }
                 }
+                .environment(\.layoutDirection, .leftToRight)
                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
             }
             .frame(minWidth: 116, alignment: .leading)
             .layoutPriority(1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
-            .accessibilityValue(goal > 0 ? "\(grams) grams of \(goal)" : "\(grams) grams")
+            .accessibilityValue(goal > 0 ? String(localized: "\(grams) grams of \(goal)") : String(localized: "\(grams) grams"))
             GeometryReader { proxy in
                 let step = proxy.size.width / CGFloat(period.days.count)
                 HStack(alignment: .bottom, spacing: 0) {
@@ -625,7 +648,7 @@ struct InsightsView: View {
             historySearch
             if hasHistoryFilters {
                 HStack {
-                    Text([selectedFilter == .all ? nil : selectedFilter.rawValue,
+                    Text([selectedFilter == .all ? nil : selectedFilter.localizedLabel,
                           selectedFilterDate.map(InsightsFormatters.calloutDate)]
                         .compactMap { $0 }.joined(separator: " · "))
                         .foregroundStyle(MacroPalette.caption)
@@ -644,7 +667,7 @@ struct InsightsView: View {
                     Image(systemName: filtered ? "magnifyingglass" : "clock.arrow.circlepath")
                         .font(.largeTitle.weight(.light))
                         .foregroundStyle(MacroPalette.caption)
-                    Text(filtered ? "No matching meals" : "No meals logged yet")
+                    Text(filtered ? String(localized: "No matching meals") : String(localized: "No meals logged yet"))
                         .font(.system(.headline, design: .rounded))
                     if filtered {
                         Button("Show all meals") { clearHistoryFilters() }
@@ -666,7 +689,9 @@ struct InsightsView: View {
                                     .font(.system(.subheadline, design: .rounded, weight: .medium))
                                     .foregroundStyle(MacroPalette.caption)
                                     .monospacedDigit()
-                                    .accessibilityLabel("\(group.totalCalories) calories\(filtered ? " in matching meals" : "")")
+                                    .accessibilityLabel(filtered
+                                        ? String(localized: "\(group.totalCalories) calories in matching meals")
+                                        : String(localized: "\(group.totalCalories) calories"))
                             }
                             .padding(.horizontal, 4)
 
@@ -716,7 +741,7 @@ struct InsightsView: View {
             Menu {
                 Picker("Source", selection: $selectedFilter) {
                     ForEach(HistoryFilter.allCases) { filter in
-                        Text(filter.rawValue).tag(filter)
+                        Text(filter.localizedLabel).tag(filter)
                     }
                 }
                 .pickerStyle(.inline)
@@ -788,6 +813,14 @@ struct InsightsView: View {
 
 // MARK: - Weight history
 
+private extension WeightUnit {
+    var localizedSymbol: String {
+        let formatter = MeasurementFormatter()
+        formatter.unitStyle = .medium
+        return formatter.string(from: self == .kg ? UnitMass.kilograms : UnitMass.pounds)
+    }
+}
+
 private struct WeightPoint: Identifiable {
     let date: Date
     let value: Double
@@ -834,7 +867,7 @@ private struct WeightTrend: View {
                     Haptics.play(.unfold)
                     editor = EditDay(date: Calendar.current.startOfDay(for: Date()))
                 } label: {
-                    Label(recorded ? "Edit today" : "Log weight", systemImage: recorded ? "pencil" : "plus")
+                    Label(recorded ? String(localized: "Edit today") : String(localized: "Log weight"), systemImage: recorded ? "pencil" : "plus")
                         .font(.subheadline.bold())
                         .foregroundStyle(MacroPalette.actionInk)
                         .padding(.horizontal, 14).frame(minHeight: 38)
@@ -849,7 +882,7 @@ private struct WeightTrend: View {
                             Text(formatted(focused.value))
                                 .roundedFont(36, weight: .bold)
                                 .monospacedDigit().contentTransition(.numericText())
-                            Text(unit.rawValue).font(.headline).foregroundStyle(MacroPalette.caption)
+                            Text(unit.localizedSymbol).font(.headline).foregroundStyle(MacroPalette.caption)
                         }
                         Text(InsightsFormatters.calloutDate(focused.date))
                             .font(.caption.weight(.medium)).foregroundStyle(MacroPalette.caption)
@@ -862,8 +895,8 @@ private struct WeightTrend: View {
                         let delta = focused.value - first.value
                         VStack(alignment: .trailing, spacing: 6) {
                             HStack(spacing: 4) {
-                                Image(systemName: abs(delta) < 0.05 ? "arrow.right" : delta > 0 ? "arrow.up.right" : "arrow.down.right")
-                                Text("\(formatted(abs(delta))) \(unit.rawValue)")
+                                Image(systemName: abs(delta) < 0.05 ? "arrow.forward" : delta > 0 ? "arrow.up.right" : "arrow.down.right")
+                                Text("\(formatted(abs(delta))) \(unit.localizedSymbol)")
                             }
                             .font(.system(.subheadline, design: .rounded, weight: .bold))
                             .foregroundStyle(ink)
@@ -873,7 +906,7 @@ private struct WeightTrend: View {
                                 .font(.caption).foregroundStyle(MacroPalette.caption)
                         }
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Change since \(InsightsFormatters.monthDay(first.date)), \(formatted(delta)) \(unit.rawValue)")
+                        .accessibilityLabel("Change since \(InsightsFormatters.monthDay(first.date)), \(formatted(delta)) \(unit.localizedSymbol)")
                     }
                 }
                 .lineLimit(1).minimumScaleFactor(0.75)
@@ -889,7 +922,7 @@ private struct WeightTrend: View {
                 VStack(spacing: 10) {
                     Image(systemName: "scalemass.fill").font(.title2).foregroundStyle(ink)
                         .frame(width: 48, height: 48).background(ink.opacity(0.10), in: Circle())
-                    Text(all.isEmpty ? "Log your first weight to start your graph." : "No weights in this period. Try All.")
+                    Text(all.isEmpty ? String(localized: "Log your first weight to start your graph.") : String(localized: "No weights in this period. Try All."))
                         .font(.subheadline).multilineTextAlignment(.center)
                 }
                 .foregroundStyle(MacroPalette.caption)
@@ -965,7 +998,7 @@ private struct WeightTrend: View {
                         .foregroundStyle(LinearGradient(colors: [ink.opacity(0.28), ink.opacity(0.015)],
                                                         startPoint: .top, endPoint: .bottom))
                         .accessibilityHidden(true)
-                    LineMark(x: .value("Date", point.date), y: .value(unit.rawValue, point.value))
+                    LineMark(x: .value("Date", point.date), y: .value(unit.localizedSymbol, point.value))
                         .interpolationMethod(.monotone)
                         .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
                         .foregroundStyle(ink)
@@ -977,7 +1010,7 @@ private struct WeightTrend: View {
                     .lineStyle(StrokeStyle(lineWidth: 1))
                     .accessibilityHidden(true)
             }
-            PointMark(x: .value("Date", focus.date), y: .value(unit.rawValue, focus.value))
+            PointMark(x: .value("Date", focus.date), y: .value(unit.localizedSymbol, focus.value))
                 .symbol {
                     Circle().fill(ink)
                         .frame(width: 10, height: 10)
@@ -1045,17 +1078,17 @@ private struct WeightEditor: View {
         ScrollView {
             VStack(spacing: 16) {
                 HStack {
-                    Text(existing == nil ? "Log weight" : "Update weight").font(.title2.bold())
+                    Text(existing == nil ? String(localized: "Log weight") : String(localized: "Update weight")).font(.title2.bold())
                     Spacer()
                     PanelCloseButton()
                 }
                 HStack {
-                    TextField("0.0", text: $input)
+                    TextField(0.formatted(.number.precision(.fractionLength(1))), text: $input)
                         .font(.system(.largeTitle, design: .rounded, weight: .bold))
                         .keyboardType(.decimalPad).focused($focused)
                         .accessibilityLabel("Weight")
                     Picker("Units", selection: $unit) {
-                        ForEach(WeightUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        ForEach(WeightUnit.allCases, id: \.self) { Text($0.localizedSymbol).tag($0) }
                     }
                     .pickerStyle(.segmented).frame(width: 122)
                 }
@@ -1073,7 +1106,7 @@ private struct WeightEditor: View {
                     Haptics.play(.saved)
                     dismiss()
                 } label: {
-                    Text(existing == nil ? "Save weight" : "Update weight")
+                    Text(existing == nil ? String(localized: "Save weight") : String(localized: "Update weight"))
                         .font(.headline).foregroundStyle(Color(uiColor: .systemBackground))
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(Color.primary, in: Capsule())
@@ -1168,19 +1201,19 @@ private enum InsightsFormatters {
 
     private static let shortDayFmt: DateFormatter = {
         let f = DateFormatter()
-        f.dateFormat = "EEE"
+        f.setLocalizedDateFormatFromTemplate("EEE")
         return f
     }()
 
     private static let monthDayFmt: DateFormatter = {
         let f = DateFormatter()
-        f.dateFormat = "MMM d"
+        f.setLocalizedDateFormatFromTemplate("MMMd")
         return f
     }()
 
     private static let calloutFmt: DateFormatter = {
         let f = DateFormatter()
-        f.dateFormat = "EEE, MMM d"
+        f.setLocalizedDateFormatFromTemplate("EEEMMMd")
         return f
     }()
 
@@ -1193,11 +1226,7 @@ private enum InsightsFormatters {
     static func number(_ v: Int) -> String { num.string(from: NSNumber(value: v)) ?? "\(v)" }
 
     static func compactCalories(_ v: Int) -> String {
-        if v >= 1000 {
-            let k = Double(v) / 1000.0
-            return k.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(k))k" : String(format: "%.1fk", k)
-        }
-        return "\(v)"
+        v.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)))
     }
 
     static func shortWeekday(_ d: Date) -> String { shortDayFmt.string(from: d) }
@@ -1207,8 +1236,8 @@ private enum InsightsFormatters {
 
     static func daySectionTitle(_ date: Date) -> String {
         let cal = Calendar.current
-        if cal.isDateInToday(date) { return "Today" }
-        if cal.isDateInYesterday(date) { return "Yesterday" }
+        if cal.isDateInToday(date) { return String(localized: "Today") }
+        if cal.isDateInYesterday(date) { return String(localized: "Yesterday") }
         return calloutFmt.string(from: date)
     }
 }

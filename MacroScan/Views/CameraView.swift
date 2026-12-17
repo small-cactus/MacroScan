@@ -13,6 +13,14 @@ enum CameraCaptureStyle: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var title: LocalizedStringKey {
+        switch self {
+        case .food: return "Food"
+        case .barcode: return "Barcode"
+        case .circle: return "Circle"
+        }
+    }
+
     var symbolName: String {
         switch self {
         case .food: return "camera.viewfinder"
@@ -45,9 +53,9 @@ enum CameraFlashSetting: CaseIterable {
 
     var accessibilityLabel: String {
         switch self {
-        case .off: return "Flash Off"
-        case .auto: return "Flash Auto"
-        case .on: return "Flash On"
+        case .off: return String(localized: "Flash Off")
+        case .auto: return String(localized: "Flash Auto")
+        case .on: return String(localized: "Flash On")
         }
     }
 
@@ -732,20 +740,20 @@ struct CameraView: View {
 
     private var tipTitle: String {
         switch captureStyle {
-        case .food: return "Best results for food photos"
-        case .barcode: return "Barcode + label scan"
-        case .circle: return "Circle to Scan"
+        case .food: return String(localized: "Best results for food photos")
+        case .barcode: return String(localized: "Barcode + label scan")
+        case .circle: return String(localized: "Circle to Scan")
         }
     }
 
     private var tipMessage: String {
         switch captureStyle {
         case .food:
-            return "Shoot from a 45° angle in bright light so portion depth and ingredients stay clear."
+            return String(localized: "Shoot from a 45° angle in bright light so portion depth and ingredients stay clear.")
         case .barcode:
-            return "Hold the package barcode steady in the frame, then tap shutter to attach the label."
+            return String(localized: "Hold the package barcode steady in the frame, then tap shutter to attach the label.")
         case .circle:
-            return "Take a photo of a shared table or buffet — next you can circle only what you ate."
+            return String(localized: "Take a photo of a shared table or buffet — next you can circle only what you ate.")
         }
     }
 
@@ -866,7 +874,7 @@ struct CameraView: View {
                     HStack(spacing: 5) {
                         Image(systemName: style.symbolName)
                             .font(.system(size: 12, weight: .semibold))
-                        Text(style.rawValue)
+                        Text(style.title)
                             .roundedFont(13, weight: .bold)
                     }
                     .foregroundStyle(active ? Color.black : Color.white.opacity(0.88))
@@ -914,7 +922,7 @@ struct CameraView: View {
         .buttonStyle(.plain)
         .disabled(!canCapture)
         .opacity(canCapture ? 1.0 : 0.4)
-        .accessibilityLabel(captureStyle == .barcode ? "Scan package barcode" : "Take Photo")
+        .accessibilityLabel(captureStyle == .barcode ? String(localized: "Scan package barcode") : String(localized: "Take Photo"))
     }
 
     // MARK: - Actions

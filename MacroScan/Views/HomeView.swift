@@ -68,16 +68,16 @@ struct HomeView: View {
     }
 
     private var selectedDayLabel: String {
-        if isViewingToday { return "Today" }
+        if isViewingToday { return String(localized: "Today") }
         let cal = Calendar.current
         if let yesterday = cal.date(byAdding: .day, value: -1, to: Date()),
            AppDateKey.key(for: yesterday) == selectedDayKey {
-            return "Yesterday"
+            return String(localized: "Yesterday")
         }
         if let match = weekDays.first(where: { $0.dateKey == selectedDayKey }) {
             return Self.shortWeekdayFormatter.string(from: match.date)
         }
-        return "Today"
+        return String(localized: "Today")
     }
 
     private var activeTotals: MacroTotals {
@@ -317,7 +317,7 @@ struct HomeView: View {
                 }
             }
         } message: {
-            Text(journal.firstFailedJob?.message ?? "Please try again.")
+            Text(journal.firstFailedJob?.message ?? String(localized: "Please try again."))
         }
         .onChange(of: journal.activePreviewJob?.job.id) { id in
             if id != nil { selectedDayKey = journal.todayKey }
@@ -430,7 +430,8 @@ struct HomeView: View {
             .buttonBorderShape(.capsule)
             .controlSize(.regular)
             .tint(.primary)
-            .accessibilityLabel("\(journal.streak) day streak")
+            .accessibilityLabel(String(localized: "Day streak"))
+            .accessibilityValue(journal.streak.formatted())
         } else {
             Button {
                 Haptics.selection()
@@ -530,11 +531,11 @@ struct HomeView: View {
         let showRemaining = hasCalorieGoal && (projecting || !activeDayMeals.isEmpty)
         let primaryNumber = showRemaining ? abs(calorieGoal - calories) : calories
         let caption = showRemaining
-            ? (calories > calorieGoal ? "calories over" : "calories left")
-            : (projecting ? "calories" : "calories logged")
+            ? (calories > calorieGoal ? String(localized: "calories over") : String(localized: "calories left"))
+            : (projecting ? String(localized: "calories") : String(localized: "calories logged"))
 
         return CalorieReadout(
-            label: projecting ? "If added" : selectedDayLabel,
+            label: projecting ? String(localized: "If added") : selectedDayLabel,
             amount: primaryNumber, goal: calorieGoal, caption: caption,
             progress: calorieRatio, preview: caloriePreviewProgress,
             readoutOpacity: readoutOpacity
@@ -556,7 +557,7 @@ struct HomeView: View {
         NutrientPages(selection: $macroPage, height: 126) {
             HStack(spacing: 8) {
                 macroCard(
-                    name: "Protein",
+                    name: String(localized: "Protein"),
                     icon: MacroPalette.proteinIcon,
                     color: MacroPalette.protein,
                     eaten: eatenProtein,
@@ -564,7 +565,7 @@ struct HomeView: View {
                     goal: journal.goals?.proteins ?? 0
                 )
                 macroCard(
-                    name: "Carbs",
+                    name: String(localized: "Carbs"),
                     icon: MacroPalette.carbsIcon,
                     color: MacroPalette.carbs,
                     eaten: eatenCarbs,
@@ -572,7 +573,7 @@ struct HomeView: View {
                     goal: journal.goals?.carbohydrates ?? 0
                 )
                 macroCard(
-                    name: "Fat",
+                    name: String(localized: "Fat"),
                     icon: MacroPalette.fatIcon,
                     color: MacroPalette.fat,
                     eaten: eatenFat,
@@ -586,19 +587,19 @@ struct HomeView: View {
                 let fiber = eatenFiber + (previewMeal?.fiber ?? 0)
                 let sodium = eatenSodium + (previewMeal?.sodium ?? 0)
                 metricCard(
-                    valueText: "\(projecting ? fiber : eatenFiber)g",
-                    caption: "Fiber", icon: "leaf.arrow.circlepath", color: MacroPalette.protein,
+                    valueText: String(localized: "\(projecting ? fiber : eatenFiber)g"),
+                    caption: String(localized: "Fiber"), icon: "leaf.arrow.circlepath", color: MacroPalette.protein,
                     ratio: Double(eatenFiber) / 30, preview: Double(fiber) / 30
                 )
                 metricCard(
-                    valueText: "\(Self.formatNumber(projecting ? sodium : eatenSodium))mg",
-                    caption: "Sodium", icon: "drop.triangle.fill", color: MacroPalette.fat,
+                    valueText: String(localized: "\(Self.formatNumber(projecting ? sodium : eatenSodium))mg"),
+                    caption: String(localized: "Sodium"), icon: "drop.triangle.fill", color: MacroPalette.fat,
                     ratio: Double(eatenSodium) / 2300, preview: Double(sodium) / 2300
                 )
                 let displayedCount = count + (projecting ? 1 : 0)
                 metricCard(
-                    valueText: "\(displayedCount)",
-                    caption: displayedCount == 1 ? "Meal" : "Meals",
+                    valueText: displayedCount.formatted(),
+                    caption: displayedCount == 1 ? String(localized: "Meal") : String(localized: "Meals"),
                     icon: "fork.knife", color: .primary,
                     ratio: Double(count) / 3, preview: previewMeal == nil ? nil : Double(count + 1) / 3
                 )
@@ -618,13 +619,13 @@ struct HomeView: View {
         let amount = eaten + (projecting ? previewAdd : 0)
         let isOver = hasGoal && amount > goal
         let displayValue = hasGoal ? abs(goal - amount) : amount
-        let labelText = hasGoal ? (isOver ? "\(name) over" : "\(name) left") : name
+        let labelText = hasGoal ? (isOver ? String(localized: "\(name) over") : String(localized: "\(name) left")) : name
         let ratio = hasGoal ? max(0.0, Double(eaten) / Double(goal)) : (eaten > 0 ? 0.35 : 0.0)
         let previewProg: Double? = previewAdd > 0
             ? (hasGoal ? Double(eaten + previewAdd) / Double(goal) : ratio + 0.35)
             : nil
 
-        return metricCard(valueText: "\(displayValue)g", caption: labelText, icon: icon,
+        return metricCard(valueText: String(localized: "\(displayValue)g"), caption: labelText, icon: icon,
                           color: color, ratio: ratio, preview: previewProg)
     }
 
@@ -663,9 +664,14 @@ struct HomeView: View {
                     .contentTransition(.opacity)
                     .font(.system(size: 12.5, weight: .medium, design: .rounded))
                     .foregroundStyle(MacroPalette.caption)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 4)
+                    .frame(height: 30, alignment: .top)
             }
         }
+        .padding(.top, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .macroCard(24)
         .accessibilityElement(children: .combine)
@@ -673,7 +679,7 @@ struct HomeView: View {
 
     private var pendingTray: some View {
         let jobs = journal.pendingJobs
-        let label = jobs.count == 1 ? "Analyzing meal" : "Analyzing \(jobs.count) meals"
+        let label = jobs.count == 1 ? String(localized: "Analyzing meal") : String(localized: "Analyzing \(jobs.count) meals")
         return VStack(spacing: 0) {
             Button {
                 Haptics.play(expandedQueue ? .settle : .unfold)
@@ -699,7 +705,7 @@ struct HomeView: View {
             }
             .buttonStyle(ResponsivePress())
             .accessibilityLabel(label)
-            .accessibilityHint(expandedQueue ? "Hide scans" : "Show scans and cancellation controls")
+            .accessibilityHint(expandedQueue ? String(localized: "Hide scans") : String(localized: "Show scans and cancellation controls"))
 
             if expandedQueue {
                 Divider().padding(.horizontal, 16)
@@ -897,13 +903,13 @@ struct HomeView: View {
 
     private static let shortWeekdayFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.dateFormat = "EEE"
+        f.setLocalizedDateFormatFromTemplate("EEE")
         return f
     }()
 
     private static let dayNumberFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.dateFormat = "d"
+        f.setLocalizedDateFormatFromTemplate("d")
         return f
     }()
 
@@ -983,7 +989,7 @@ struct MealPreviewSheet: View {
                                 Text("\(meal.calories.formatted()) calories")
                                     .roundedFont(16, weight: .semibold)
                                     .lineLimit(1).minimumScaleFactor(0.8)
-                                Image(systemName: "chevron.right").font(.caption2.bold())
+                                Image(systemName: "chevron.forward").font(.caption2.bold())
                             }
                             .foregroundStyle(MacroPalette.caption)
                         }
@@ -1007,30 +1013,30 @@ struct MealPreviewSheet: View {
             .buttonStyle(ResponsivePress())
 
             HStack(spacing: 8) {
-                nutrient("Protein", meal.protein, MacroPalette.proteinIcon, MacroPalette.protein)
-                nutrient("Carbs", meal.carbs, MacroPalette.carbsIcon, MacroPalette.carbs)
-                nutrient("Fat", meal.fat, MacroPalette.fatIcon, MacroPalette.fat)
+                nutrient(String(localized: "Protein"), meal.protein, MacroPalette.proteinIcon, MacroPalette.protein)
+                nutrient(String(localized: "Carbs"), meal.carbs, MacroPalette.carbsIcon, MacroPalette.carbs)
+                nutrient(String(localized: "Fat"), meal.fat, MacroPalette.fatIcon, MacroPalette.fat)
             }
 
             if calorieGoal > 0 {
                 let before = calorieGoal - eatenCalories
                 let after = before - meal.calories
                 HStack(spacing: 8) {
-                    Text(after < 0 ? "Over goal" : "Calories left")
+                    Text(after < 0 ? String(localized: "Over goal") : String(localized: "Calories left"))
                         .foregroundStyle(MacroPalette.caption)
                     Spacer(minLength: 0)
                     if before >= 0 && after >= 0 {
                         Text(before.formatted()).foregroundStyle(MacroPalette.caption)
-                        Image(systemName: "arrow.right").font(.footnote).foregroundStyle(MacroPalette.caption)
+                        Image(systemName: "arrow.forward").font(.footnote).foregroundStyle(MacroPalette.caption)
                     }
-                    Text(after < 0 ? "\(abs(after).formatted()) cal" : after.formatted())
+                    Text(after < 0 ? String(localized: "\(abs(after).formatted()) cal") : after.formatted())
                         .fontWeight(.bold)
                 }
                 .roundedFont(16, weight: .medium)
                 .monospacedDigit()
                 .padding(.horizontal, 4)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(after < 0 ? "\(abs(after)) calories over goal after adding" : "\(before) calories left now, \(after) after adding")
+                .accessibilityLabel(after < 0 ? String(localized: "\(abs(after)) calories over goal after adding") : String(localized: "\(before) calories left now, \(after) after adding"))
             }
 
             HStack(spacing: 10) {
@@ -1102,10 +1108,10 @@ struct TypeMealSheet: View {
     @FocusState private var isFocused: Bool
 
     private let suggestions = [
-        "2 eggs & avocado toast",
-        "Chicken burrito bowl",
-        "Iced oat latte",
-        "Greek yogurt & berries"
+        String(localized: "2 eggs & avocado toast"),
+        String(localized: "Chicken burrito bowl"),
+        String(localized: "Iced oat latte"),
+        String(localized: "Greek yogurt & berries")
     ]
 
     private var canSubmit: Bool {
@@ -1211,7 +1217,7 @@ private struct HomeStreakSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let dayLabels = ["M", "T", "W", "T", "F", "S", "S"]
+        let dayLabels = Calendar.autoupdatingCurrent.veryShortStandaloneWeekdaySymbols
         let completed = journal.weekCompleted
         let weekday = Calendar.current.component(.weekday, from: Date())
         let todayIndex = (weekday + 5) % 7
@@ -1238,10 +1244,12 @@ private struct HomeStreakSheet: View {
                     .foregroundStyle(.primary)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(journal.streak) day streak")
+                    Text(journal.streak == 1 ? String(localized: "Day streak") + " · 1" : String(localized: "\(journal.streak) day streak"))
                         .font(.system(size: 26, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                    Text("\(journal.entries.count) meals logged · \(journal.uniqueFoodCount) unique foods")
+                    Text(verbatim: [String(localized: "Meals logged") + " " + journal.entries.count.formatted(),
+                                    String(localized: "Unique foods") + " " + journal.uniqueFoodCount.formatted()]
+                            .joined(separator: " · "))
                         .font(.system(size: 13.5, weight: .medium, design: .rounded))
                         .foregroundStyle(MacroPalette.caption)
                 }
@@ -1267,7 +1275,7 @@ private struct HomeStreakSheet: View {
                                     .frame(width: 34, height: 34)
                             }
                         }
-                        Text(dayLabels[idx])
+                        Text(dayLabels[(idx + 1) % dayLabels.count])
                             .font(.system(size: 12, weight: isToday ? .bold : .medium, design: .rounded))
                             .foregroundStyle(isToday ? Color.primary : MacroPalette.caption)
                     }
@@ -1289,9 +1297,9 @@ struct MealMacroAmounts: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            macroAmount("Protein", MacroPalette.proteinIcon, MacroPalette.protein, meal.protein)
-            macroAmount("Carbs", MacroPalette.carbsIcon, MacroPalette.carbs, meal.carbs)
-            macroAmount("Fat", MacroPalette.fatIcon, MacroPalette.fat, meal.fat)
+            macroAmount(String(localized: "Protein"), MacroPalette.proteinIcon, MacroPalette.protein, meal.protein)
+            macroAmount(String(localized: "Carbs"), MacroPalette.carbsIcon, MacroPalette.carbs, meal.carbs)
+            macroAmount(String(localized: "Fat"), MacroPalette.fatIcon, MacroPalette.fat, meal.fat)
         }
     }
 

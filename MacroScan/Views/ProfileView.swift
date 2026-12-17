@@ -126,6 +126,10 @@ struct ProfileView: View {
 
     // MARK: - Account Sections
 
+    private var visibleName: String {
+        displayName == "Guest" ? String(localized: "Guest") : displayName
+    }
+
     private var displayName: String {
         let trimmed = journal.profile?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty || (trimmed == "MacroScan" && journal.profile?.appleLinked != true) ? "Guest" : trimmed
@@ -191,7 +195,7 @@ struct ProfileView: View {
                     .frame(minHeight: 44)
                 HStack(spacing: 5) {
                     if subscription.isUnlimited { Image(systemName: "crown.fill") }
-                    Text(journal.isFirstDayAccess && !subscription.isUnlimited ? "First day · Unlimited scans" : subscription.planLabel)
+                    Text(journal.isFirstDayAccess && !subscription.isUnlimited ? String(localized: "First day · Unlimited scans") : subscription.planLabel)
                 }
                 .font(.system(.subheadline, design: .rounded, weight: .medium))
                 .foregroundStyle(MacroPalette.caption)
@@ -226,7 +230,7 @@ struct ProfileView: View {
                 editingName = true
             } label: {
                 HStack(spacing: 8) {
-                    Text(displayName)
+                    Text(visibleName)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                     Image(systemName: "pencil")
@@ -238,7 +242,7 @@ struct ProfileView: View {
             }
             .buttonStyle(ResponsivePress())
             .accessibilityLabel("Change name")
-            .accessibilityValue(displayName)
+            .accessibilityValue(visibleName)
         }
     }
 
@@ -257,7 +261,7 @@ struct ProfileView: View {
                     Text("Daily goals")
                         .font(.system(.headline, design: .rounded))
                     if !textSize.isAccessibilitySize { Spacer() }
-                    Label(goals == nil ? "Set goals" : "Edit", systemImage: goals == nil ? "plus" : "pencil")
+                    Label(goals == nil ? String(localized: "Set goals") : String(localized: "Edit"), systemImage: goals == nil ? "plus" : "pencil")
                         .font(.system(.subheadline, design: .rounded, weight: .semibold))
                         .foregroundStyle(Color(uiColor: .systemBackground))
                         .fixedSize(horizontal: true, vertical: false)
@@ -277,9 +281,9 @@ struct ProfileView: View {
                         }
                     }
                     HStack(spacing: 8) {
-                        goal("Protein", goals.proteins, MacroPalette.proteinIcon, MacroPalette.protein)
-                        goal("Carbs", goals.carbohydrates, MacroPalette.carbsIcon, MacroPalette.carbs)
-                        goal("Fat", goals.fats, MacroPalette.fatIcon, MacroPalette.fat)
+                        goal(String(localized: "Protein"), goals.proteins, MacroPalette.proteinIcon, MacroPalette.protein)
+                        goal(String(localized: "Carbs"), goals.carbohydrates, MacroPalette.carbsIcon, MacroPalette.carbs)
+                        goal(String(localized: "Fat"), goals.fats, MacroPalette.fatIcon, MacroPalette.fat)
                     }
                 }
             }
@@ -297,7 +301,7 @@ struct ProfileView: View {
         VStack(spacing: 4) {
             HStack(spacing: 5) {
                 Image(systemName: icon).foregroundStyle(color)
-                Text(grams > 0 ? "\(grams)g" : "–").monospacedDigit()
+                Text(grams > 0 ? String(localized: "\(grams)g") : String(localized: "–")).monospacedDigit()
             }
             .font(.system(.headline, design: .rounded))
             Text(label)
@@ -312,11 +316,11 @@ struct ProfileView: View {
 
     private var activityTotals: some View {
         HStack(alignment: .top, spacing: 0) {
-            metricColumn(journal.streak, label: "Day streak", showFlame: true)
+            metricColumn(journal.streak, label: String(localized: "Day streak"), showFlame: true)
             Divider().frame(height: 32)
-            metricColumn(journal.entries.count, label: "Meals logged")
+            metricColumn(journal.entries.count, label: String(localized: "Meals logged"))
             Divider().frame(height: 32)
-            metricColumn(journal.uniqueFoodCount, label: "Unique foods")
+            metricColumn(journal.uniqueFoodCount, label: String(localized: "Unique foods"))
         }
         .padding(.vertical, 4)
     }
@@ -358,7 +362,8 @@ struct ProfileView: View {
             }
             weekRhythmStrip(completed)
             if journal.isStreakContinuable {
-                Text("Log today to keep your \(journal.streak)-day streak going")
+                Text(journal.streak == 1 ? String(localized: "Log a meal")
+                     : String(localized: "Log today to keep your \(journal.streak)-day streak going"))
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(MacroPalette.caption)
             }
@@ -405,7 +410,9 @@ struct ProfileView: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(date.formatted(.dateTime.weekday(.wide).month().day()))
-                .accessibilityValue((isToday ? "Today, " : "") + (done ? "Logged" : "Not logged"))
+                .accessibilityValue(isToday
+                    ? (done ? String(localized: "Today, logged") : String(localized: "Today, not logged"))
+                    : (done ? String(localized: "Logged") : String(localized: "Not logged")))
             }
         }
     }
@@ -485,12 +492,12 @@ struct ProfileView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Unlimited scans")
                         .font(.system(.headline, design: .rounded))
-                    Text(trial ?? "View plans")
+                    Text(trial ?? String(localized: "View plans"))
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.76))
                 }
                 if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
-                Text(trial == nil ? "Upgrade" : "FREE")
+                Text(trial == nil ? String(localized: "Upgrade") : String(localized: "FREE"))
                     .font(.system(.subheadline, design: .rounded, weight: .heavy))
                     .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 15).frame(minHeight: 36)
@@ -530,7 +537,7 @@ struct ProfileView: View {
     }
 
     private var scannerSection: some View {
-        settingsGroup("Scanner") {
+        settingsGroup(String(localized: "Scanner")) {
             HStack(spacing: 8) {
                 Image(systemName: journal.scanMode.symbolName).foregroundStyle(journal.scanMode.accentColor).frame(width: 24)
 
@@ -604,7 +611,7 @@ struct ProfileView: View {
     }
 
     private var dailyGoalsSection: some View {
-        settingsGroup("Daily goals") {
+        settingsGroup(String(localized: "Daily goals")) {
             Button {
                 Haptics.selection()
                 showGoalsEditor = true
@@ -620,7 +627,7 @@ struct ProfileView: View {
                             .monospacedDigit()
                     }
                     Spacer()
-                    Image(systemName: "chevron.right")
+                    Image(systemName: "chevron.forward")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.tertiary)
                 }
@@ -639,7 +646,7 @@ struct ProfileView: View {
                         Text("Run Goal Setup")
                             .foregroundStyle(.primary)
                         Spacer()
-                        Image(systemName: "chevron.right")
+                        Image(systemName: "chevron.forward")
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(.tertiary)
                     }
@@ -651,11 +658,11 @@ struct ProfileView: View {
     }
 
     private var appAndPrivacySection: some View {
-        settingsGroup("App & privacy") {
+        settingsGroup(String(localized: "App & privacy")) {
             Menu {
                 Picker("Appearance", selection: $appearance) {
                     ForEach(AppAppearance.allCases, id: \.self) { style in
-                        Text(style.rawValue).tag(style)
+                        Text(style.localizedLabel).tag(style)
                     }
                 }
                 .pickerStyle(.inline)
@@ -664,7 +671,7 @@ struct ProfileView: View {
                     Image(systemName: "circle.lefthalf.filled").frame(width: 24)
                     Text("Appearance")
                     Spacer()
-                    Text(appearance.rawValue).foregroundStyle(MacroPalette.caption)
+                    Text(appearance.localizedLabel).foregroundStyle(MacroPalette.caption)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption.weight(.semibold)).foregroundStyle(MacroPalette.caption)
                 }
@@ -672,7 +679,7 @@ struct ProfileView: View {
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("Appearance")
-            .accessibilityValue(appearance.rawValue)
+            .accessibilityValue(appearance.localizedLabel)
             .onChange(of: appearance) { _ in Haptics.selection() }
 
             NavigationLink {
@@ -689,7 +696,7 @@ struct ProfileView: View {
                     Image(systemName: "hand.raised.fill").foregroundStyle(.primary).frame(width: 24)
                     Text("Privacy & Data")
                     Spacer()
-                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.tertiary)
                 }
                 .contentShape(Rectangle())
             }
@@ -704,7 +711,7 @@ struct ProfileView: View {
                     Image(systemName: "questionmark").foregroundStyle(.primary).frame(width: 24)
                     Text("Help & Support")
                     Spacer()
-                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.tertiary)
                 }
                 .contentShape(Rectangle())
             }
@@ -717,7 +724,7 @@ struct ProfileView: View {
                     Image(systemName: "info").foregroundStyle(.primary).frame(width: 24)
                     Text("About MacroScan")
                     Spacer()
-                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.tertiary)
                 }
                 .contentShape(Rectangle())
             }
@@ -729,15 +736,15 @@ struct ProfileView: View {
 
     private var formattedGoalsSummary: String {
         guard let g = journal.goals, g.hasCalorieGoal else {
-            return "Not set"
+            return String(localized: "Not set")
         }
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         let calText = formatter.string(from: NSNumber(value: g.calories)) ?? "\(g.calories)"
-        var parts = ["\(calText) cal"]
-        if g.proteins > 0 { parts.append("\(g.proteins)g P") }
-        if g.carbohydrates > 0 { parts.append("\(g.carbohydrates)g C") }
-        if g.fats > 0 { parts.append("\(g.fats)g F") }
+        var parts = [String(localized: "\(calText) cal")]
+        if g.proteins > 0 { parts.append(String(localized: "\(g.proteins)g P")) }
+        if g.carbohydrates > 0 { parts.append(String(localized: "\(g.carbohydrates)g C")) }
+        if g.fats > 0 { parts.append(String(localized: "\(g.fats)g F")) }
         return parts.joined(separator: " · ")
     }
 
@@ -768,8 +775,8 @@ struct ProfileView: View {
         }.value
         guard !Task.isCancelled, !isDeletingAccount, photo == item else { return }
         guard let jpeg else {
-            accountAlertTitle = "Photo unavailable"
-            accountAlertMessage = "Try another photo or download it to this iPhone first."
+            accountAlertTitle = String(localized: "Photo unavailable")
+            accountAlertMessage = String(localized: "Try another photo or download it to this iPhone first.")
             return
         }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { journal.setAvatar(jpeg) }
@@ -785,7 +792,7 @@ struct ProfileView: View {
                 try await journal.deleteAccountAndReset()
                 Haptics.success()
             } catch {
-                accountAlertTitle = "Could Not Delete Account"
+                accountAlertTitle = String(localized: "Could Not Delete Account")
                 accountAlertMessage = error.localizedDescription
             }
         }
@@ -895,9 +902,9 @@ struct DailyGoalsPanel: View {
                     .padding(.horizontal, 16)
 
                     HStack(spacing: 9) {
-                        field("Protein", .protein, $proteinText, MacroPalette.proteinIcon, MacroPalette.protein)
-                        field("Carbs", .carbs, $carbsText, MacroPalette.carbsIcon, MacroPalette.carbs)
-                        field("Fat", .fat, $fatText, MacroPalette.fatIcon, MacroPalette.fat)
+                        field(String(localized: "Protein"), .protein, $proteinText, MacroPalette.proteinIcon, MacroPalette.protein)
+                        field(String(localized: "Carbs"), .carbs, $carbsText, MacroPalette.carbsIcon, MacroPalette.carbs)
+                        field(String(localized: "Fat"), .fat, $fatText, MacroPalette.fatIcon, MacroPalette.fat)
                     }
                     VStack(spacing: 12) {
                         GeometryReader { geo in
@@ -923,10 +930,10 @@ struct DailyGoalsPanel: View {
                                     }
                                     Divider()
                                 }
-                                preset("Cut", DailyGoals(calories: 1800, proteins: 150, carbohydrates: 175, fats: 55))
-                                preset("Maintain", .default)
-                                preset("Active", DailyGoals(calories: 2400, proteins: 175, carbohydrates: 270, fats: 70))
-                                preset("Bulk", DailyGoals(calories: 2800, proteins: 190, carbohydrates: 340, fats: 75))
+                                preset(String(localized: "Cut"), DailyGoals(calories: 1800, proteins: 150, carbohydrates: 175, fats: 55))
+                                preset(String(localized: "Maintain"), .default)
+                                preset(String(localized: "Active"), DailyGoals(calories: 2400, proteins: 175, carbohydrates: 270, fats: 70))
+                                preset(String(localized: "Bulk"), DailyGoals(calories: 2800, proteins: 190, carbohydrates: 340, fats: 75))
                             } label: {
                                 HStack(spacing: 4) {
                                     Text("Presets")
@@ -947,7 +954,10 @@ struct DailyGoalsPanel: View {
 
     private func digits(_ text: Binding<String>) -> Binding<String> {
         Binding(get: { text.wrappedValue }, set: { input in
-            text.wrappedValue = String(input.filter { $0.isASCII && $0.isNumber }.prefix(5))
+            text.wrappedValue = input.compactMap { character -> String? in
+                guard character.isWholeNumber, let digit = character.wholeNumberValue, (0...9).contains(digit) else { return nil }
+                return String(digit)
+            }.prefix(5).joined()
         })
     }
 
@@ -962,7 +972,7 @@ struct DailyGoalsPanel: View {
                 .font(.title3.bold()).frame(width: 46, height: 46)
                 .macroSurface(in: Circle(), fallback: Color.primary.opacity(0.065))
         }
-        .accessibilityLabel(change > 0 ? "Add 50 calories" : "Subtract 50 calories")
+        .accessibilityLabel(change > 0 ? String(localized: "Add 50 calories") : String(localized: "Subtract 50 calories"))
         .buttonStyle(ResponsivePress())
     }
 
@@ -1111,24 +1121,24 @@ private struct ProfileSupportDetailView: View {
 
     private let faqs: [FAQItem] = [
         FAQItem(
-            question: "How does Preview Before Logging work?",
-            answer: "By default, scanning food shows how it affects today’s remaining calories and macros before saving it. Tap Add to Today to log it, or wait for the 15-second auto-add timer. Meals that already look eaten are logged automatically with an Undo option."
+            question: String(localized: "How does Preview Before Logging work?"),
+            answer: String(localized: "By default, scanning food shows how it affects today’s remaining calories and macros before saving it. Tap Add to Today to log it, or wait for the 15-second auto-add timer. Meals that already look eaten are logged automatically with an Undo option.")
         ),
         FAQItem(
-            question: "How accurate is MacroScan?",
-            answer: "Estimates depend on portion size, lighting, and hidden ingredients. For packaged foods, scan the barcode or nutrition label. Deep Search compares foods against USDA FoodData Central."
+            question: String(localized: "How accurate is MacroScan?"),
+            answer: String(localized: "Estimates depend on portion size, lighting, and hidden ingredients. For packaged foods, scan the barcode or nutrition label. Deep Search compares foods against USDA FoodData Central.")
         ),
         FAQItem(
-            question: "What if an estimate or portion is off?",
-            answer: "Tap Fix on any preview or logged meal and describe what changed—like “half the rice” or “no dressing.” MacroScan recomputes the meal in place."
+            question: String(localized: "What if an estimate or portion is off?"),
+            answer: String(localized: "Tap Fix on any preview or logged meal and describe what changed—like “half the rice” or “no dressing.” MacroScan recomputes the meal in place.")
         ),
         FAQItem(
-            question: "Is there a daily scan limit?",
-            answer: "After first-day access, the free plan includes three daily scans, including up to one Accurate and one Deep Search scan. MacroScan Unlimited removes daily limits."
+            question: String(localized: "Is there a daily scan limit?"),
+            answer: String(localized: "After first-day access, the free plan includes three daily scans, including up to one Accurate and one Deep Search scan. MacroScan Unlimited removes daily limits.")
         ),
         FAQItem(
-            question: "Where is my meal history stored?",
-            answer: "Your meal history and goals are stored locally on your iPhone. You can delete individual meals or clear history anytime."
+            question: String(localized: "Where is my meal history stored?"),
+            answer: String(localized: "Your meal history and goals are stored locally on your iPhone. You can delete individual meals or clear history anytime.")
         )
     ]
 
@@ -1164,7 +1174,7 @@ private struct ProfileSupportDetailView: View {
                 } label: {
                     HStack(spacing: 12) {
                         ProfileIconBadge(symbol: copiedDiagnostics ? "checkmark" : "doc.on.doc.fill", color: Color.primary.opacity(0.08), foreground: .primary)
-                        Text(copiedDiagnostics ? "Diagnostics Copied" : "Copy Diagnostics")
+                        Text(copiedDiagnostics ? String(localized: "Diagnostics Copied") : String(localized: "Copy Diagnostics"))
                             .foregroundStyle(.primary)
                         Spacer()
                     }
@@ -1226,9 +1236,9 @@ private struct ProfileAboutDetailView: View {
     private var versionDisplay: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0"
         if let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, !build.isEmpty {
-            return "Version \(version) (\(build))"
+            return String(localized: "Version \(version) (\(build))")
         }
-        return "Version \(version)"
+        return String(localized: "Version \(version)")
     }
 
     var body: some View {

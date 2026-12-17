@@ -13,27 +13,34 @@ struct PlanOption: Identifiable {
     var displayPrice: String { product.displayPrice }
 
     var periodPriceText: String {
-        "\(displayPrice)/\(isYearly ? "year" : "month")"
+        isYearly ? String(localized: "\(displayPrice)/year") : String(localized: "\(displayPrice)/month")
     }
 
     var trialPillText: String? {
-        trialDuration.map { "Free for \($0)" }
+        trialDuration.map { String(localized: "Free for \($0)") }
     }
 
     static func freeTrial(_ product: Product) async -> String? {
         guard let subscription = product.subscription,
               let offer = subscription.introductoryOffer, offer.paymentMode == .freeTrial,
               await subscription.isEligibleForIntroOffer else { return nil }
-        let value = offer.period.value * offer.periodCount
-        let unit: String
-        switch offer.period.unit {
-        case .day: unit = "day"
-        case .week: unit = "week"
-        case .month: unit = "month"
-        case .year: unit = "year"
+        return duration(for: offer.period, count: offer.periodCount)
+    }
+
+    static func duration(for period: Product.SubscriptionPeriod, count: Int, locale: Locale = .current) -> String? {
+        let value = period.value * count
+        let formatter = DateComponentsFormatter()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = locale
+        formatter.calendar = calendar
+        formatter.unitsStyle = .full
+        switch period.unit {
+        case .day: return formatter.string(from: DateComponents(day: value))
+        case .week: return formatter.string(from: DateComponents(weekOfMonth: value))
+        case .month: return formatter.string(from: DateComponents(month: value))
+        case .year: return formatter.string(from: DateComponents(year: value))
         @unknown default: return nil
         }
-        return "\(value) \(unit)\(value == 1 ? "" : "s")"
     }
 }
 
@@ -51,6 +58,7 @@ final class SubscriptionManager: ObservableObject {
     ]
 
     @Published var options: [PlanOption] = []
+    @Published private(set) var initialStoreCheckComplete = false
     @Published var isLoadingOffers = false
     @Published var isPurchasing = false
     @Published var isRestoring = false
@@ -62,6 +70,7 @@ final class SubscriptionManager: ObservableObject {
     @Published var alertMessage: String?
 
     private var onPaywallDismiss: ((Bool) -> Void)?
+    private var hasShownOnboardingOffer = false
     private var entitlementRevision = 0
     private var expirationTask: Task<Void, Never>?
     private var updatesTask: Task<Void, Never>?
@@ -76,9 +85,9 @@ final class SubscriptionManager: ObservableObject {
     }
 
     var planLabel: String {
-        if isUnlimited { return "MacroScan Unlimited" }
-        if isPlus { return "MacroScan Plus" }
-        return "MacroScan Free"
+        if isUnlimited { return String(localized: "MacroScan Unlimited") }
+        if isPlus { return String(localized: "MacroScan Plus") }
+        return String(localized: "MacroScan Free")
     }
 
     init() {
@@ -100,6 +109,7 @@ final class SubscriptionManager: ObservableObject {
         Task {
             await refreshEntitlements()
             await loadOffers()
+            initialStoreCheckComplete = true
         }
     }
 
@@ -110,11 +120,17 @@ final class SubscriptionManager: ObservableObject {
 
     func presentPaywall(placement: String = "fortune", onDismiss: ((Bool) -> Void)? = nil) {
         guard !isUnlimited, !paywallPresented else { return }
+        if placement == "onboarding" {
+            guard initialStoreCheckComplete, !hasShownOnboardingOffer, !isPlus, !options.isEmpty,
+                  !isPurchasing, !isRestoring, alertMessage == nil else { return }
+            hasShownOnboardingOffer = true
+        }
         self.paywallPlacement = placement
         self.onPaywallDismiss = onDismiss
         LocalMetrics.record(.paywall)
         self.paywallPresented = true
-        Task { await loadOffers() }
+        // Onboarding already waited for the initial StoreKit results.
+        if placement != "onboarding" { Task { await loadOffers() } }
     }
 
     func dismissPaywall(didPurchase: Bool = false) {
@@ -226,11 +242,11 @@ final class SubscriptionManager: ObservableObject {
                     dismissPaywall(didPurchase: true)
                 } else {
                     LocalMetrics.record(.purchaseFailed)
-                    alertMessage = "Could not verify this App Store purchase."
+                    alertMessage = String(localized: "Could not verify this App Store purchase.")
                 }
             case .pending:
                 LocalMetrics.record(.purchasePending)
-                alertMessage = "Purchase is pending approval."
+                alertMessage = String(localized: "Purchase is pending approval.")
             case .userCancelled:
                 LocalMetrics.record(.purchaseCancelled)
             @unknown default:
@@ -238,7 +254,7 @@ final class SubscriptionManager: ObservableObject {
             }
         } catch {
             LocalMetrics.record(.purchaseFailed)
-            alertMessage = "Purchase could not be completed. Please try again."
+            alertMessage = String(localized: "Purchase could not be completed. Please try again.")
         }
     }
 
@@ -255,14 +271,14 @@ final class SubscriptionManager: ObservableObject {
                 Haptics.success()
                 if paywallPresented { dismissPaywall(didPurchase: true) }
                 LocalMetrics.record(.restored)
-                alertMessage = "Your MacroScan subscription has been restored."
+                alertMessage = String(localized: "Your MacroScan subscription has been restored.")
             } else {
                 LocalMetrics.record(.restoreEmpty)
-                alertMessage = "No active MacroScan subscription was found."
+                alertMessage = String(localized: "No active MacroScan subscription was found.")
             }
         } catch {
             LocalMetrics.record(.restoreFailed)
-            alertMessage = "Could not restore purchases. Check your App Store account and try again."
+            alertMessage = String(localized: "Could not restore purchases. Check your App Store account and try again.")
         }
     }
 

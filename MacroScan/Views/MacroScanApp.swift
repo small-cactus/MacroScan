@@ -14,9 +14,9 @@ enum AppTab: String, Hashable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .home: return "Home"
-        case .insights: return "Insights"
-        case .profile: return "Profile"
+        case .home: return String(localized: "Home")
+        case .insights: return String(localized: "Insights")
+        case .profile: return String(localized: "Profile")
         }
     }
 
@@ -46,6 +46,14 @@ enum AppAppearance: String, CaseIterable {
     case system = "System"
 
     static let preferenceKey = "ms_appearance"
+
+    var localizedLabel: String {
+        switch self {
+        case .light: return String(localized: "Light")
+        case .dark: return String(localized: "Dark")
+        case .system: return String(localized: "System")
+        }
+    }
 
     var scheme: ColorScheme? {
         switch self {
@@ -103,6 +111,7 @@ struct RootTabContainer: View {
     @State private var photoLoadFailed = false
     @State private var loadingPhotos = 0
 
+    @State private var onboardingOfferPending = false
     @State private var forcedWelcome = false
     @State private var forcedOnboardingStep: OnboardingStep = .welcome
     @State private var bypassOnboardingForRoute = false
@@ -137,7 +146,9 @@ struct RootTabContainer: View {
     var body: some View {
         Group {
             if shouldShowWelcome {
-                WelcomeOnboardingView(initialStep: forcedOnboardingStep, onComplete: {
+                WelcomeOnboardingView(initialStep: forcedOnboardingStep, onComplete: { [firstSetup = !journal.isOnboarded] in
+                    // The guest profile is already saved when this callback runs.
+                    onboardingOfferPending = firstSetup
                     forcedWelcome = false
                     forcedOnboardingStep = .welcome
                 })
@@ -172,7 +183,7 @@ struct RootTabContainer: View {
             .macroPanel([.height(304), .large])
         }
         .fullScreenCover(isPresented: $subscription.paywallPresented) {
-            PaywallView()
+            PaywallView(hasFirstDayAccess: journal.isFirstDayAccess)
                 .environmentObject(subscription)
         }
         .fullScreenCover(isPresented: $cameraPresented, onDismiss: submitPendingScan) {
@@ -239,6 +250,7 @@ struct RootTabContainer: View {
             if phase != .active { journal.reviewCandidate = nil }
             if phase == .active {
                 journal.refreshUsage()
+                journal.refreshMealReminders()
                 Task { await subscription.refreshEntitlements() }
             }
         }
@@ -258,6 +270,27 @@ struct RootTabContainer: View {
             LocalMetrics.record(.reviewRequested)
             requestReview()
         }
+        .task(id: onboardingOfferPending) {
+            // Never surprise someone with a late paywall if the store is offline.
+            guard onboardingOfferPending else { return }
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            onboardingOfferPending = false
+        }
+        .task(id: canOfferAfterSetup) {
+            guard canOfferAfterSetup else { return }
+            defer { onboardingOfferPending = false }
+            // StoreKit may not have been reachable at launch. Retry only during the offer window.
+            guard !subscription.isUnlimited, !subscription.isPlus else { return }
+            if subscription.options.isEmpty {
+                await subscription.loadOffers()
+                guard !Task.isCancelled, !subscription.options.isEmpty else { return }
+            }
+            do { try await Task.sleep(for: .milliseconds(reduceMotion ? 160 : 420)) } catch { return }
+            guard canOfferAfterSetup, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }),
+                let root = scene.keyWindow?.rootViewController, root.presentedViewController == nil else { return }
+            subscription.presentPaywall(placement: "onboarding")
+        }
         .task(id: shouldOfferUpgrade) {
             guard shouldOfferUpgrade else { return }
             do { try await Task.sleep(for: .milliseconds(550)) } catch { return }
@@ -267,6 +300,7 @@ struct RootTabContainer: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             homeDay = journal.todayKey
+            journal.refreshMealReminders()
         }
         .onChange(of: selectedTab) { tab in
             LocalMetrics.visit(tab)
@@ -312,6 +346,11 @@ struct RootTabContainer: View {
         !photoLoadFailed && pendingCircle == nil && pendingScan == nil && !showPhotoPicker && loadingPhotos == 0 && circleImageWrapper == nil && !showTypeMealSheet &&
         !subscription.paywallPresented && subscription.alertMessage == nil && !subscription.isPurchasing &&
         !subscription.isRestoring && journal.jobs.isEmpty && inspectedPreviewMeal == nil && !showPreviewFixAlert
+    }
+
+    private var canOfferAfterSetup: Bool {
+        onboardingOfferPending && subscription.initialStoreCheckComplete && isIdle &&
+        selectedTab == .home && journal.reviewCandidate == nil && !shouldOfferUpgrade
     }
 
     private var shouldOfferUpgrade: Bool {
@@ -544,6 +583,8 @@ struct RootTabContainer: View {
                                         .scaleEffect(isSelected && !reduceMotion ? 1.05 : 1)
                                         .animation(motion.release, value: isSelected)
                                     Text(tab.title)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
                                         .font(.system(size: 11, weight: isSelected ? .bold : .medium, design: .rounded))
                                 }
                                 .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(colorScheme == .dark ? 0.65 : 0.45))
@@ -622,7 +663,7 @@ struct RootTabContainer: View {
             .buttonBorderShape(.circle)
             .tint(MacroPalette.actionFill)
             .glassEffectID("orb-trigger", in: glassMorphNS)
-            .accessibilityLabel(scanMenuExpanded ? "Close scan actions" : "Add meal")
+            .accessibilityLabel(scanMenuExpanded ? Text("Close scan actions") : Text("Add meal"))
         } else {
             Button {
                 toggleScanMenu()
@@ -632,14 +673,14 @@ struct RootTabContainer: View {
                     .background(Circle().fill(MacroPalette.actionFill))
             }
             .buttonStyle(ResponsivePress(scale: 0.94))
-            .accessibilityLabel(scanMenuExpanded ? "Close scan actions" : "Add meal")
+            .accessibilityLabel(scanMenuExpanded ? Text("Close scan actions") : Text("Add meal"))
         }
     }
 
     @ViewBuilder
     private func scanActionOrb(
         symbol: String,
-        title: String,
+        title: LocalizedStringKey,
         id: String,
         action: @escaping () -> Void
     ) -> some View {

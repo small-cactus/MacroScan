@@ -33,6 +33,46 @@ final class Checks: XCTestCase {
     XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 2)
   }
 
+  func testLocalWeightInput() {
+    for text in ["70.25", "70,25", "٧٠٫٢٥", "۷۰٫۲۵", "７０.２５", "७०.२५", "৭০.২৫"] {
+      XCTAssertEqual(WeightUnit.kg.parse(text), 70.25, text)
+    }
+    for text in ["", "-70", "0", "70.123", "৭০.২.৫", "1,2.3", "½", "1e2"] {
+      XCTAssertNil(WeightUnit.kg.parse(text), text)
+    }
+  }
+
+  func testLocalizedResources() throws {
+    let bundle = Bundle.main
+    let languages = Set("""
+      ar bn ca cs da de el en es fi fr gu he hi hr hu id it ja kn ko ml mr ms nb nl or pa pl pt ro ru sk sl sv ta te th tr uk ur vi zh-Hans zh-Hant
+      """.split(separator: " ").map(String.init))
+    XCTAssertTrue(languages.isSubset(of: Set(bundle.localizations)))
+    func strings(_ language: String, _ table: String) throws -> [String: String] {
+      let path = bundle.bundleURL.appendingPathComponent("\(language).lproj/\(table).strings")
+      let data = try Data(contentsOf: path)
+      return try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String])
+    }
+    let marker = try NSRegularExpression(pattern: #"%([0-9]+\$)?(lld|@|%)"#)
+    func markers(_ text: String) -> [String] {
+      marker.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        .map { (text as NSString).substring(with: $0.range) }.sorted()
+    }
+    for table in ["InfoPlist", "Localizable"] {
+      let english = try strings("en", table)
+      XCTAssertNotNil(english[table == "InfoPlist" ? "NSCameraUsageDescription" : "Continue free"])
+      for language in languages.subtracting(["en"]) {
+        let translated = try strings(language, table)
+        XCTAssertEqual(Set(english.keys), Set(translated.keys), language)
+        for (key, source) in english {
+          let value = try XCTUnwrap(translated[key], "\(language) · \(key)")
+          XCTAssertFalse(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          XCTAssertEqual(markers(source), markers(value), "\(language) · \(key)")
+        }
+      }
+    }
+  }
+
   func testReview() {
     func qualifies(_ meals: Int = 5, _ days: Int = 3, _ v: String? = nil, _ interval: Double = 120)
       -> Bool
@@ -62,29 +102,121 @@ final class Checks: XCTestCase {
     XCTAssertNil(UserDefaults.standard.dictionary(forKey: "ms_local_counts"))
   }
 
-  func testReminders() async throws {
+  func testMealReminderSchedule() throws {
     var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = TimeZone(identifier: "America/New_York")!
-    let now = calendar.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 23))!
-    let dates = MealReminders.schedule(from: now, calendar: calendar)
-    XCTAssertEqual(dates.map(\.day), [8, 10])
-    XCTAssertEqual(dates.map(\.hour), [19, 19])
+    calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+    let evening = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 23)))
+    let plan = MealReminders.schedule(lastMeal: evening, now: evening, calendar: calendar)
+    XCTAssertEqual(plan.map(\.meal), [.breakfast, .lunch, .dinner])
+    XCTAssertEqual(plan.map(\.date.day), [8, 9, 10])
+    XCTAssertEqual(plan.map(\.date.hour), [8, 12, 18])
+    XCTAssertEqual(plan.map(\.date.minute), [0, 30, 30])
+    XCTAssertTrue(plan.allSatisfy { $0.date.timeZone == nil && $0.date.calendar == nil })
+    let breakfast = try XCTUnwrap(plan.first.flatMap { calendar.date(from: $0.date) })
+    XCTAssertEqual(breakfast.timeIntervalSince(evening), 8 * 3600) // Spring forward
+    let relaunch = MealReminders.schedule(lastMeal: evening, now: breakfast, calendar: calendar)
+    XCTAssertEqual(relaunch.map(\.date), plan.dropFirst().map(\.date))
+    XCTAssertTrue(MealReminders.schedule(lastMeal: evening, now: evening.addingTimeInterval(4 * 86400), calendar: calendar).isEmpty)
+    XCTAssertTrue(MealReminders.schedule(lastMeal: breakfast, now: evening, calendar: calendar).isEmpty)
+
+    let fall = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 10, day: 31, hour: 23)))
+    let fallPlan = MealReminders.schedule(lastMeal: fall, now: fall, calendar: calendar)
+    let fallBreakfast = try XCTUnwrap(fallPlan.first.flatMap { calendar.date(from: $0.date) })
+    XCTAssertEqual(fallBreakfast.timeIntervalSince(fall), 10 * 3600) // Fall back
+
+    let recent = breakfast.addingTimeInterval(-15 * 60)
+    let afterBreakfast = MealReminders.schedule(lastMeal: recent, now: recent, calendar: calendar)
+    XCTAssertEqual(afterBreakfast.map(\.meal), [.lunch, .dinner, .breakfast])
+    XCTAssertEqual(afterBreakfast.map(\.date.day), [8, 9, 10])
+
+    // A meal logged at 11:30 Eastern suppresses lunch there, but is breakfast in California.
+    let meal = breakfast.addingTimeInterval(3.5 * 3600)
+    let east = MealReminders.schedule(lastMeal: meal, now: meal, calendar: calendar)
+    XCTAssertEqual(east.map(\.meal), [.dinner, .breakfast, .lunch])
+    calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+    let west = MealReminders.schedule(lastMeal: meal, now: meal, calendar: calendar)
+    XCTAssertEqual(west.map(\.meal), [.lunch, .dinner, .breakfast])
+  }
+
+  func testReminders() async throws {
     let service = MealReminders()
-    service.update(enabled: true)
-    service.update(enabled: true)
-    try await Task.sleep(for: .seconds(2))
     let center = UNUserNotificationCenter.current()
+    let now = Date()
+    service.update(lastMeal: now.addingTimeInterval(-3600))
+    await service.update(lastMeal: now).value
+    await service.update(lastMeal: now).value
     let pending = await center.pendingNotificationRequests()
-    XCTAssertEqual(Set(pending.map(\.identifier)), ["meal.tomorrow", "meal.return"])
-    XCTAssertTrue(
-      pending.allSatisfy {
-        $0.content.sound == nil && $0.content.interruptionLevel == .passive
-          && $0.trigger?.repeats == false
-      })
-    service.update(enabled: false)
-    try await Task.sleep(for: .milliseconds(500))
+    XCTAssertEqual(pending.count, 3)
+    XCTAssertEqual(Set(pending.map(\.identifier)), ["meal.breakfast", "meal.lunch", "meal.dinner"])
+    XCTAssertTrue(pending.allSatisfy {
+      $0.content.sound == nil && $0.content.interruptionLevel == .passive
+        && $0.trigger?.repeats == false && !$0.content.body.isEmpty
+    })
+    for slot in MealReminders.Meal.allCases {
+      let request = pending.first { $0.identifier == slot.id }
+      let trigger = request?.trigger as? UNCalendarNotificationTrigger
+      XCTAssertEqual(trigger?.dateComponents.hour, slot.time.hour)
+      XCTAssertEqual(trigger?.dateComponents.minute, slot.time.minute)
+      XCTAssertEqual(request?.content.body, slot.message)
+    }
+    service.update(lastMeal: now)
+    await service.update(lastMeal: nil).value
     let cleared = await center.pendingNotificationRequests()
     XCTAssertTrue(cleared.isEmpty)
+  }
+
+  func testTrialDurationsUseTheSelectedLanguage() {
+    let english = Locale(identifier: "en_US")
+    let spanish = Locale(identifier: "es_ES")
+    XCTAssertEqual(PlanOption.duration(for: .weekly, count: 1, locale: english), "1 week")
+    XCTAssertEqual(PlanOption.duration(for: .weekly, count: 2, locale: spanish), "2 semanas")
+    XCTAssertEqual(PlanOption.duration(for: .monthly, count: 2, locale: spanish), "2 meses")
+    XCTAssertEqual(PlanOption.duration(for: .yearly, count: 1, locale: spanish), "1 año")
+    XCTAssertEqual(PlanOption.duration(for: .everyThreeDays, count: 1, locale: english), "3 days")
+  }
+
+  func testOnboardingOfferRequiresAFreeUserAndAvailablePlansAndOnlyShowsOnce() async throws {
+    guard Bundle.main.bundleIdentifier?.hasPrefix("local.review.Checks-") == true else {
+      throw XCTSkip("Run through the isolated simulator test host")
+    }
+    let session = try SKTestSession(configurationFileNamed: "MacroScan")
+    session.resetToDefaultState()
+    session.clearTransactions()
+    session.disableDialogs = true
+    defer { session.clearTransactions() }
+    let manager = SubscriptionManager()
+    manager.presentPaywall(placement: "onboarding")
+    XCTAssertFalse(manager.paywallPresented)
+    for _ in 0..<100 {
+      if manager.initialStoreCheckComplete { break }
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    XCTAssertTrue(manager.initialStoreCheckComplete)
+    let options = manager.options
+    XCTAssertFalse(options.isEmpty)
+    manager.options = []
+    manager.presentPaywall(placement: "onboarding")
+    XCTAssertFalse(manager.paywallPresented)
+    manager.options = options
+    for id in [SubscriptionManager.plusID, SubscriptionManager.monthlyID] {
+      manager.activeProductID = id
+      manager.presentPaywall(placement: "onboarding")
+      XCTAssertFalse(manager.paywallPresented)
+    }
+    manager.activeProductID = nil
+    manager.isRestoring = true
+    manager.presentPaywall(placement: "onboarding")
+    XCTAssertFalse(manager.paywallPresented)
+    manager.isRestoring = false
+    manager.presentPaywall(placement: "onboarding")
+    XCTAssertTrue(manager.paywallPresented)
+    XCTAssertEqual(manager.paywallPlacement, "onboarding")
+    manager.dismissPaywall()
+    manager.presentPaywall(placement: "onboarding")
+    XCTAssertFalse(manager.paywallPresented)
+    manager.presentPaywall(placement: "last-scan")
+    XCTAssertTrue(manager.paywallPresented)
+    XCTAssertEqual(manager.paywallPlacement, "last-scan")
   }
 
   func testCodes() async throws {
@@ -122,7 +254,7 @@ final class Checks: XCTestCase {
     await manager.loadOffers()
     let monthly = try XCTUnwrap(manager.options.first(where: { !$0.isYearly }))
     let yearly = try XCTUnwrap(manager.options.first(where: { $0.isYearly }))
-    XCTAssertEqual(monthly.trialDuration, "1 week")
+    XCTAssertEqual(monthly.trialDuration, PlanOption.duration(for: .weekly, count: 1))
     XCTAssertEqual(yearly.savingsPercent, 44)
     XCTAssertNil(yearly.trialDuration)
     manager.presentPaywall(placement: "last-scan")
@@ -131,7 +263,7 @@ final class Checks: XCTestCase {
     XCTAssertFalse(manager.paywallPresented)
     XCTAssertNotNil(manager.jwsToken)
     await manager.restore()
-    XCTAssertEqual(manager.alertMessage, "Your MacroScan subscription has been restored.")
+    XCTAssertEqual(manager.alertMessage, String(localized: "Your MacroScan subscription has been restored.", bundle: .main))
     XCTAssertTrue(manager.isUnlimited)
     try session.expireSubscription(productIdentifier: monthly.id)
     try await Task.sleep(for: .seconds(3))
@@ -154,7 +286,7 @@ final class Checks: XCTestCase {
     manager.presentPaywall(placement: "last-scan")
     await manager.purchase(monthly)
     XCTAssertFalse(manager.isUnlimited)
-    XCTAssertEqual(manager.alertMessage, "Purchase is pending approval.")
+    XCTAssertEqual(manager.alertMessage, String(localized: "Purchase is pending approval.", bundle: .main))
     XCTAssertTrue(manager.paywallPresented)
     let pending = try XCTUnwrap(session.allTransactions().last)
     try session.approveAskToBuyTransaction(identifier: UInt(pending.identifier))
