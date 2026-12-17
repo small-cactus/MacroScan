@@ -65,7 +65,12 @@ final class Checks: XCTestCase {
     }
     for table in ["InfoPlist", "Localizable"] {
       let english = try strings("en", table)
-      XCTAssertNotNil(english[table == "InfoPlist" ? "NSCameraUsageDescription" : "Upgrade for FREE"])
+      if table == "InfoPlist" {
+        XCTAssertNotNil(english["NSCameraUsageDescription"])
+      } else {
+        XCTAssertEqual(english["Trial"], "Trial")
+        XCTAssertEqual(english["Continue for %@"], "Continue for %@")
+      }
       for language in languages.subtracting(["en"]) {
         let translated = try strings(language, table)
         XCTAssertEqual(Set(english.keys), Set(translated.keys), language)

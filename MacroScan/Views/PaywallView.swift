@@ -323,7 +323,7 @@ struct PaywallView: View {
 
                 Group {
                     if let trialText = option.trialPillText {
-                        planBadgePill(String(localized: "FREE"), selected: isSelected)
+                        planBadgePill(String(localized: "Trial"), selected: isSelected)
                             .accessibilityLabel(Text(trialText))
                     } else if option.isYearly, let savings = option.savingsPercent {
                         planBadgePill(String(localized: "Save \((Double(savings) / 100).formatted(.percent))"), selected: isSelected)
@@ -396,7 +396,8 @@ struct PaywallView: View {
     private var ctaTitle: String {
         guard let selected = selectedOption else { return String(localized: "Continue") }
         if selected.isTrialEligible {
-            return String(localized: "Upgrade for FREE")
+            let zeroPrice = Decimal.zero.formatted(selected.product.priceFormatStyle)
+            return String(localized: "Continue for \(zeroPrice)")
         }
         return String(localized: "Unlock Unlimited")
     }
