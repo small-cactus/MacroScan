@@ -642,6 +642,8 @@ struct CalorieReadout: View {
 
 struct AutoAddCountdownButton: View {
     static let height: CGFloat = 60
+    private static let diameter: CGFloat = 40
+    private static let inset = (height - diameter) / 2
     let jobId: String
     var paused: Bool = false
     let onConfirm: () -> Void
@@ -669,34 +671,17 @@ struct AutoAddCountdownButton: View {
         Button {
             triggerConfirm()
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: Self.inset) {
                 Text("Add to Today")
                     .font(.system(size: 16.5, weight: .bold, design: .rounded))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity)
 
-                ZStack {
-                    Circle()
-                        .stroke(
-                            (colorScheme == .dark ? Color.black : Color.white).opacity(0.26),
-                            lineWidth: 2.5
-                        )
-                    Circle()
-                        .trim(from: 0, to: CGFloat(progress))
-                        .stroke(
-                            colorScheme == .dark ? Color.black : Color.white,
-                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
-                        )
-                        .rotationEffect(.degrees(-90))
-                        .animation(reduceMotion ? nil : .linear(duration: 0.05), value: progress)
-
-                    Text("\(secondsLeft)s")
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
-                }
-                .frame(width: 40, height: 40)
-                .fixedSize()
+                countdown
             }
-            .minimumScaleFactor(0.8)
+            // Keep the ring concentric with the capsule's trailing end.
+            .padding(.horizontal, Self.inset)
             .foregroundStyle(colorScheme == .dark ? Color(red: 0.08, green: 0.08, blue: 0.09) : Color.white)
             .frame(maxWidth: .infinity)
             .frame(height: Self.height)
@@ -731,6 +716,33 @@ struct AutoAddCountdownButton: View {
                 triggerConfirm()
             }
         }
+    }
+
+    private var countdown: some View {
+        let stroke: CGFloat = 2.5
+        let ink: Color = colorScheme == .dark ? .black : .white
+        return ZStack {
+            Circle().strokeBorder(ink.opacity(0.26), lineWidth: stroke)
+            Circle()
+                .inset(by: stroke / 2)
+                .trim(from: 0, to: CGFloat(progress))
+                .stroke(ink, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(reduceMotion ? nil : .linear(duration: 0.05), value: progress)
+
+            HStack(spacing: 0.5) {
+                Text("\(secondsLeft)")
+                    .font(.system(size: 14, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                // Center the lowercase unit against the height of the numerals.
+                Text("s")
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .offset(y: -1)
+            }
+            .fixedSize()
+        }
+        .frame(width: Self.diameter, height: Self.diameter)
+        .accessibilityHidden(true)
     }
 
     private func triggerConfirm() {
