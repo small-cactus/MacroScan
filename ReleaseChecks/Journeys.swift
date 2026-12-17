@@ -293,6 +293,24 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(app.buttons["Lose Weight"].isSelected)
   }
 
+  func testOnboardingFlickCarriesPastFingerTravel() {
+    let app = launch("age")
+    let age = app.otherElements["Age"]
+    XCTAssertTrue(age.waitForExistence(timeout: 6))
+    let center = age.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    center.withOffset(CGVector(dx: 0, dy: 70)).press(
+      forDuration: 0.07, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -70)),
+      withVelocity: XCUIGestureVelocity(rawValue: 1200), thenHoldForDuration: 0)
+    // The finger travels fewer than two rows. The old braking stopped at 29.
+    // Allow variation in the simulator's delivered velocity and frame rate.
+    let passed = NSPredicate { _, _ in
+      let value = age.value as? String ?? ""
+      return (Int(value.prefix(while: { $0.isNumber })) ?? 0) >= 31
+    }
+    XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: passed, object: nil)],
+                                  timeout: 4), .completed)
+  }
+
   func testOnboardingTouchTargets() {
     let app = launch("age", dark: true)
     func control(_ title: String) -> XCUIElement {

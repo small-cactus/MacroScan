@@ -940,7 +940,7 @@ private struct ScaleScroll: UIViewRepresentable {
             showsHorizontalScrollIndicator = false
             showsVerticalScrollIndicator = false
             contentInsetAdjustmentBehavior = .never
-            decelerationRate = .fast
+            decelerationRate = .normal
             delegate = self
             let font = UIFont.monospacedDigitSystemFont(ofSize: 56, weight: .bold)
             let rounded = UIFont(descriptor: font.fontDescriptor.withDesign(.rounded) ?? font.fontDescriptor, size: 56)
@@ -1020,13 +1020,16 @@ private struct ScaleScroll: UIViewRepresentable {
         func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
                                        targetContentOffset: UnsafeMutablePointer<CGPoint>) {
             let point = targetContentOffset.pointee
-            // A fine adjustment should stay under the finger. Ease momentum back
-            // in for a deliberate flick so long weight ranges remain reachable.
-            let travel = min(1, max(0, (abs(velocity.x) - 0.35) / 1.15))
-            let projectedX = contentOffset.x + (point.x - contentOffset.x) * travel
-            let next = number(at: horizontal ? projectedX : point.y)
-            if horizontal { targetContentOffset.pointee.x = position(of: next) }
-            else { targetContentOffset.pointee.y = position(of: next) }
+            // Preserve UIKit's normal glide on a flick. Blend out its projected
+            // travel for small corrections, then snap to one complete unit.
+            let speed = abs(horizontal ? velocity.x : velocity.y)
+            let t = min(1, max(0, (speed - 0.18) / 0.42))
+            let coast = t * t * (3 - 2 * t)
+            let start = horizontal ? contentOffset.x : contentOffset.y
+            let distance = (horizontal ? point.x : point.y) - start
+            let target = position(of: number(at: start + distance * coast))
+            if horizontal { targetContentOffset.pointee.x = target }
+            else { targetContentOffset.pointee.y = target }
         }
 
         func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
