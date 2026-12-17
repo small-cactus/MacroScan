@@ -61,6 +61,25 @@ private struct DayBucket: Identifiable, Equatable {
     var isLogged: Bool { mealCount > 0 || calories > 0 }
 }
 
+private struct NutritionPeriod {
+    let days: [DayBucket]
+    let focused: DayBucket?
+    let logged: [DayBucket]
+
+    init(days: [DayBucket], selection: String?) {
+        self.days = days
+        focused = days.first { $0.dateKey == selection }
+        logged = days.filter(\.isLogged)
+    }
+
+    func amount(_ key: KeyPath<DayBucket, Double>) -> Int {
+        if let focused { return Int(focused[keyPath: key].rounded()) }
+        guard !logged.isEmpty else { return 0 }
+        let total = logged.reduce(0.0) { $0 + $1[keyPath: key] }
+        return Int((total / Double(logged.count)).rounded())
+    }
+}
+
 private struct HistoryDayGroup: Identifiable {
     let dateKey: String
     let dayDate: Date
@@ -86,6 +105,7 @@ struct InsightsView: View {
     @State private var showGoalsSheet = false
 
     // History state
+    @FocusState private var searchingMeals: Bool
     @State private var searchText = ""
     @State private var selectedFilter: HistoryFilter = .all
     @State private var selectedFilterDate: Date?
@@ -142,42 +162,6 @@ struct InsightsView: View {
                 mealCount: dayMeals.count
             )
         }
-    }
-
-    private var loggedDays: [DayBucket] {
-        timeframeDays.filter(\.isLogged)
-    }
-
-    private var dailyAvgCalories: Int {
-        guard !loggedDays.isEmpty else { return 0 }
-        let sum = loggedDays.reduce(0.0) { $0 + $1.calories }
-        return Int(round(sum / Double(loggedDays.count)))
-    }
-
-    private var avgProtein: Int {
-        guard !loggedDays.isEmpty else { return 0 }
-        return Int(round(loggedDays.reduce(0.0) { $0 + $1.protein } / Double(loggedDays.count)))
-    }
-
-    private var avgCarbs: Int {
-        guard !loggedDays.isEmpty else { return 0 }
-        return Int(round(loggedDays.reduce(0.0) { $0 + $1.carbs } / Double(loggedDays.count)))
-    }
-
-    private var avgFat: Int {
-        guard !loggedDays.isEmpty else { return 0 }
-        return Int(round(loggedDays.reduce(0.0) { $0 + $1.fat } / Double(loggedDays.count)))
-    }
-
-    private var focusedDay: DayBucket? {
-        guard let selectedDayKey else { return nil }
-        return timeframeDays.first { $0.dateKey == selectedDayKey }
-    }
-
-    private var chartYMax: Double {
-        let maxDay = timeframeDays.map(\.calories).max() ?? 0
-        let baseline = max(maxDay, Double(calGoal), 800)
-        return ceil((baseline * 1.24) / 500.0) * 500.0
     }
 
     private var filteredHistoryMeals: [MealEntry] {
@@ -357,13 +341,16 @@ struct InsightsView: View {
                 Button("Clear All", role: .destructive) {
                     journal.clearJournal()
                     selectedDayKey = nil
-                    selectedFilterDate = nil
-                    searchText = ""
+                    clearHistoryFilters()
                     Haptics.warning()
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("This permanently deletes all logged meals from this iPhone. Your daily goals will be kept.")
+            }
+            .onChange(of: selectedFilter) { _ in
+                searchingMeals = false
+                Haptics.selection()
             }
             .onChange(of: initialSection) { _ in
                 Haptics.selection()
@@ -378,26 +365,18 @@ struct InsightsView: View {
     // MARK: - Overview (Calm, Simple, Glanceable)
 
     private var overviewContent: some View {
-        VStack(spacing: 14) {
+        let period = NutritionPeriod(days: timeframeDays, selection: selectedDayKey)
+        return VStack(spacing: 14) {
             WeightTrend()
-            calorieSummaryCard
-            macroSplitCard
+            calorieSummaryCard(period)
+            dailyMacros(period)
         }
         .padding(.horizontal, 18)
     }
 
-    private var calorieSummaryCard: some View {
-        let headerValue: String = if let focused = focusedDay {
-            focused.isLogged ? InsightsFormatters.number(Int(round(focused.calories))) : "0"
-        } else {
-            loggedDays.isEmpty ? "0" : InsightsFormatters.number(dailyAvgCalories)
-        }
-
-        let headerCaption: String = if let focused = focusedDay {
-            InsightsFormatters.calloutDate(focused.date)
-        } else {
-            "Daily average"
-        }
+    private func calorieSummaryCard(_ period: NutritionPeriod) -> some View {
+        let headerValue = InsightsFormatters.number(period.amount(\.calories))
+        let headerCaption = period.focused.map { InsightsFormatters.calloutDate($0.date) } ?? "Daily average"
 
         return VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top) {
@@ -448,7 +427,7 @@ struct InsightsView: View {
                 .macroSurface(in: Capsule(), fallback: Color.primary.opacity(0.06))
             }
 
-            if loggedDays.isEmpty {
+            if period.logged.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "chart.bar")
                         .font(.system(size: 26, weight: .light))
@@ -460,7 +439,7 @@ struct InsightsView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 150)
             } else {
-                simpleCalorieChart
+                simpleCalorieChart(period.days)
                     .frame(height: 175)
             }
         }
@@ -468,8 +447,10 @@ struct InsightsView: View {
         .macroCard(22)
     }
 
-    private var simpleCalorieChart: some View {
-        Chart {
+    private func simpleCalorieChart(_ days: [DayBucket]) -> some View {
+        let maximum = max(days.map(\.calories).max() ?? 0, Double(calGoal), 800)
+        let chartYMax = ceil((maximum * 1.24) / 500.0) * 500.0
+        return Chart {
             if calGoal > 0 {
                 RuleMark(y: .value("Goal", Double(calGoal)))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
@@ -483,7 +464,7 @@ struct InsightsView: View {
                     }
             }
 
-            ForEach(timeframeDays) { day in
+            ForEach(days) { day in
                 let isSelected = selectedDayKey == day.dateKey
                 let isDimmed = selectedDayKey != nil && !isSelected
                 BarMark(
@@ -535,296 +516,250 @@ struct InsightsView: View {
                         }
                         let relX = location.x - originX
                         guard relX >= 0, let date: Date = proxy.value(atX: relX, as: Date.self) else { return }
-                        guard Calendar.current.startOfDay(for: date) <= Calendar.current.startOfDay(for: Date()) else { return }
                         let key = AppDateKey.key(for: date)
-                        withAnimation(motion.control) {
-                            selectedDayKey = (selectedDayKey == key) ? nil : key
-                        }
-                        Haptics.selection()
+                        guard days.contains(where: { $0.dateKey == key }) else { return }
+                        selectDay(key)
                     }
             }
         }
     }
 
-    private var macroSplitCard: some View {
-        let pCal = Double(avgProtein * 4)
-        let cCal = Double(avgCarbs * 4)
-        let fCal = Double(avgFat * 9)
-        let total = pCal + cCal + fCal
-        let pShare = total > 0 ? pCal / total : 0
-        let cShare = total > 0 ? cCal / total : 0
-        let fShare = total > 0 ? fCal / total : 0
+    private func selectDay(_ key: String) {
+        withAnimation(motion.control) {
+            selectedDayKey = selectedDayKey == key ? nil : key
+        }
+        Haptics.selection()
+    }
 
-        return VStack(alignment: .leading, spacing: 16) {
+    private func dailyMacros(_ period: NutritionPeriod) -> some View {
+        let subtitle = period.focused.map { InsightsFormatters.daySectionTitle($0.date) }
+            ?? (period.logged.isEmpty ? "No meals" : "Average · \(period.logged.count) \(period.logged.count == 1 ? "day" : "days")")
+        return VStack(alignment: .leading, spacing: 18) {
             HStack {
-                Text("Daily macros")
-                    .font(.system(size: 16.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(.primary)
-                Spacer()
-                Text("\(loggedDays.count) logged \(loggedDays.count == 1 ? "day" : "days")")
-                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                Text("Daily macros").font(.system(.headline, design: .rounded))
+                Spacer(minLength: 8)
+                Text(subtitle).font(.subheadline.weight(.medium))
                     .foregroundStyle(MacroPalette.caption)
+                    .multilineTextAlignment(.trailing)
             }
-
-            // Single clean proportional bar
-            GeometryReader { geo in
-                let w = max(0, geo.size.width - 8)
-                HStack(spacing: 4) {
-                    if total > 0 {
-                        if pShare > 0 {
-                            Capsule().fill(MacroPalette.protein).frame(width: max(6, w * pShare))
-                        }
-                        if cShare > 0 {
-                            Capsule().fill(MacroPalette.carbs).frame(width: max(6, w * cShare))
-                        }
-                        if fShare > 0 {
-                            Capsule().fill(MacroPalette.fat).frame(width: max(6, w * fShare))
-                        }
-                    } else {
-                        Capsule().fill(Color.primary.opacity(0.08))
-                    }
-                }
-            }
-            .frame(height: 10)
-
-            // 3 crisp spacious columns (zero dense progress-bar rows)
-            HStack(spacing: 10) {
-                macroSummaryColumn(
-                    title: "Protein",
-                    icon: MacroPalette.proteinIcon,
-                    color: MacroPalette.protein,
-                    grams: avgProtein,
-                    goal: activeGoals.proteins
-                )
-                macroSummaryColumn(
-                    title: "Carbs",
-                    icon: MacroPalette.carbsIcon,
-                    color: MacroPalette.carbs,
-                    grams: avgCarbs,
-                    goal: activeGoals.carbohydrates
-                )
-                macroSummaryColumn(
-                    title: "Fat",
-                    icon: MacroPalette.fatIcon,
-                    color: MacroPalette.fat,
-                    grams: avgFat,
-                    goal: activeGoals.fats
-                )
-            }
+            macroRow("Protein", MacroPalette.proteinIcon, MacroPalette.protein, \.protein, activeGoals.proteins, period)
+            macroRow("Carbs", MacroPalette.carbsIcon, MacroPalette.carbs, \.carbs, activeGoals.carbohydrates, period)
+            macroRow("Fat", MacroPalette.fatIcon, MacroPalette.fat, \.fat, activeGoals.fats, period)
         }
         .padding(16)
         .macroCard(22)
     }
 
-    private func macroSummaryColumn(title: String, icon: String, color: Color, grams: Int, goal: Int) -> some View {
-        let pct = goal > 0 ? Int(round(Double(grams) / Double(goal) * 100)) : 0
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(color)
-                Text(title)
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(MacroPalette.caption)
+    private func macroRow(_ title: String, _ icon: String, _ tint: Color, _ key: KeyPath<DayBucket, Double>,
+                          _ goal: Int, _ period: NutritionPeriod) -> some View {
+        let grams = period.amount(key)
+        let peak = max(period.days.map { $0[keyPath: key] }.max() ?? 0, Double(goal), 1)
+        return HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(.subheadline, design: .rounded, weight: .semibold))
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text("\(grams)g").font(.system(.title3, design: .rounded, weight: .bold))
+                        .contentTransition(.numericText())
+                    if goal > 0 {
+                        Text("/ \(goal)g").font(.system(.subheadline, design: .rounded))
+                            .foregroundStyle(MacroPalette.caption)
+                    }
+                }
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
             }
-
-            Text("\(grams)g")
-                .font(.system(size: 20, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.primary)
-
-            if goal > 0 {
-                Text("\(pct)% of \(goal)g")
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.62) : .secondary)
-                    .lineLimit(1)
+            .frame(minWidth: 116, alignment: .leading)
+            .layoutPriority(1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(goal > 0 ? "\(grams) grams of \(goal)" : "\(grams) grams")
+            GeometryReader { proxy in
+                let step = proxy.size.width / CGFloat(period.days.count)
+                HStack(alignment: .bottom, spacing: 0) {
+                    ForEach(period.days) { day in
+                        let selected = day.dateKey == selectedDayKey
+                        let ratio = max(0, day[keyPath: key]) / peak
+                        Capsule()
+                            .fill(day.isLogged || selected ? tint : Color.secondary)
+                            .opacity(selected ? 1 : !day.isLogged ? 0.28 : period.focused == nil ? 0.88 : 0.35)
+                            .frame(width: min(10, step * 0.68), height: max(3, proxy.size.height * ratio))
+                            .frame(width: step)
+                    }
+                }
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .contentShape(Rectangle())
+                .onTapGesture { point in
+                    guard step > 0 else { return }
+                    let index = min(max(Int(point.x / step), 0), period.days.count - 1)
+                    selectDay(period.days[index].dateKey)
+                }
             }
+            .frame(height: 36)
+            .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .macroSurface(in: RoundedRectangle(cornerRadius: 16), fallback: colorScheme == .dark
-            ? Color.white.opacity(0.06) : MacroPalette.canvas(for: colorScheme))
     }
 
-    // MARK: - History Section (Same Flush-Left Compact Food Cards as Home!)
+    // MARK: - History
+
+    private var hasHistoryFilters: Bool {
+        selectedFilterDate != nil || selectedFilter != .all
+    }
+
+    private func clearHistoryFilters() {
+        searchingMeals = false
+        searchText = ""
+        selectedFilter = .all
+        selectedFilterDate = nil
+    }
 
     private var historyContent: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(MacroPalette.caption)
-                    TextField("Search meals", text: $searchText, prompt: Text("Search meals").foregroundColor(MacroPalette.caption))
-                        .font(.system(size: 15, weight: .regular, design: .rounded))
-                        .textInputAutocapitalization(.never)
-                        .disableAutocorrection(true)
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 15))
-                                .foregroundStyle(MacroPalette.caption)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 42)
-                .macroSurface(in: Capsule())
-
-                Button {
-                    Haptics.selection()
-                    showDatePickerSheet = true
-                } label: {
-                    Image(systemName: selectedFilterDate != nil ? "calendar.badge.checkmark" : "calendar")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 42, height: 42)
-                        .macroSurface(in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 18)
-
-            // Monochrome filter strip with soft trailing fade
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(HistoryFilter.allCases) { filter in
-                        let selected = selectedFilter == filter
-                        Button {
-                            withAnimation(motion.control) {
-                                selectedFilter = filter
-                            }
-                            Haptics.selection()
-                        } label: {
-                            Text(filter.rawValue)
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                .foregroundStyle(selected ? (colorScheme == .dark ? .black : .white) : .primary)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .background {
-                                    if selected {
-                                        Capsule().fill(Color.primary)
-                                    } else {
-                                        Color.clear.macroSurface(in: Capsule())
-                                    }
-                                }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 18)
-            }
-            .mask(
-                HStack(spacing: 0) {
-                    Rectangle().fill(Color.black)
-                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 24)
-                }
-            )
-
-            if let date = selectedFilterDate {
+        let groups = groupedHistoryDays
+        let searching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let filtered = searching || hasHistoryFilters
+        return VStack(spacing: 18) {
+            historySearch
+            if hasHistoryFilters {
                 HStack {
-                    Text("Filtered to \(InsightsFormatters.calloutDate(date))")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    Spacer()
-                    Button("Clear") { selectedFilterDate = nil }
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                }
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .macroCard(14)
-                .padding(.horizontal, 18)
-            }
-
-            if groupedHistoryDays.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "tray")
-                        .font(.system(size: 28, weight: .light))
-                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.54) : Color.secondary.opacity(0.6))
-                    Text("No meals logged yet")
-                        .font(.system(size: 15.5, weight: .bold, design: .rounded))
-                    Text("Meals you scan or log will appear here.")
-                        .font(.system(size: 13.5, design: .rounded))
+                    Text([selectedFilter == .all ? nil : selectedFilter.rawValue,
+                          selectedFilterDate.map(InsightsFormatters.calloutDate)]
+                        .compactMap { $0 }.joined(separator: " · "))
                         .foregroundStyle(MacroPalette.caption)
+                    Spacer()
+                    Button("Clear filters") {
+                        selectedFilter = .all
+                        selectedFilterDate = nil
+                    }
+                    .buttonStyle(.plain)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 36)
-                .macroCard(20)
-                .padding(.horizontal, 18)
+                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                .padding(.horizontal, 6)
+            }
+            if groups.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: filtered ? "magnifyingglass" : "clock.arrow.circlepath")
+                        .font(.largeTitle.weight(.light))
+                        .foregroundStyle(MacroPalette.caption)
+                    Text(filtered ? "No matching meals" : "No meals logged yet")
+                        .font(.system(.headline, design: .rounded))
+                    if filtered {
+                        Button("Show all meals") { clearHistoryFilters() }
+                            .buttonStyle(.plain)
+                            .font(.subheadline.weight(.medium))
+                    }
+                }
+                .padding(.vertical, 50)
             } else {
-                LazyVStack(spacing: 16) {
-                    ForEach(groupedHistoryDays) { group in
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
+                LazyVStack(spacing: 24) {
+                    ForEach(groups) { group in
+                        VStack(spacing: 10) {
+                            HStack(alignment: .firstTextBaseline) {
                                 Text(InsightsFormatters.daySectionTitle(group.dayDate))
-                                    .font(.system(size: 15.5, weight: .bold, design: .rounded))
-                                Spacer()
-                                Text("\(InsightsFormatters.number(group.totalCalories)) calories")
-                                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                                    .monospacedDigit()
+                                    .font(.system(.title3, design: .rounded, weight: .bold))
+                                    .accessibilityAddTraits(.isHeader)
+                                Spacer(minLength: 6)
+                                Text("\(InsightsFormatters.number(group.totalCalories)) cal")
+                                    .font(.system(.subheadline, design: .rounded, weight: .medium))
                                     .foregroundStyle(MacroPalette.caption)
+                                    .monospacedDigit()
+                                    .accessibilityLabel("\(group.totalCalories) calories\(filtered ? " in matching meals" : "")")
                             }
                             .padding(.horizontal, 4)
 
-                            VStack(spacing: 10) {
+                            VStack(spacing: 16) {
                                 ForEach(group.meals) { meal in
-                                    historyCompactMealCard(meal).transition(motion.row)
+                                    historyMealRow(meal).transition(motion.row)
                                 }
                             }
+                            .padding(12)
+                            .macroCard(24)
                         }
                     }
                 }
-                .padding(.horizontal, 18)
             }
+        }
+        .padding(.horizontal, 18)
+    }
+
+    private var historySearch: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(MacroPalette.caption)
+                TextField("Search meals", text: $searchText, prompt: Text("Search meals").foregroundColor(MacroPalette.caption))
+                    .focused($searchingMeals)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                        searchingMeals = false
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(MacroPalette.caption)
+                            .frame(width: 38, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
+                }
+            }
+            .font(.system(.body, design: .rounded))
+            .padding(.leading, 14)
+            .padding(.trailing, 6)
+            .frame(minHeight: 46)
+            .macroSurface(in: Capsule())
+
+            Menu {
+                Picker("Source", selection: $selectedFilter) {
+                    ForEach(HistoryFilter.allCases) { filter in
+                        Text(filter.rawValue).tag(filter)
+                    }
+                }
+                .pickerStyle(.inline)
+                Divider()
+                Button {
+                    searchingMeals = false
+                    showDatePickerSheet = true
+                } label: {
+                    Label("Filter by date", systemImage: "calendar")
+                }
+            } label: {
+                Image(systemName: hasHistoryFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 46, height: 46)
+                    .macroGlass(in: Circle(), interactive: true)
+            }
+            .tint(.primary)
+            .accessibilityLabel("Filter meals")
         }
     }
 
-    private func historyCompactMealCard(_ meal: MealEntry) -> some View {
-        let goals = journal.goals
-        return Button {
+    private func historyMealRow(_ meal: MealEntry) -> some View {
+        Button {
             Haptics.selection()
             selectedMealForDetail = meal
         } label: {
-            HStack(spacing: 0) {
-                HomeMealThumb(meal: meal, fallback: journal.thumbnail(for: meal.scanId), size: 88, cornerRadius: 0)
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(meal.displayTitle)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Image(systemName: "flame.fill")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.primary)
-                        Text("\(InsightsFormatters.number(meal.calories)) calories")
-                            .font(.system(size: 15.5, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.primary)
-                        Spacer(minLength: 4)
+            HStack(spacing: 12) {
+                HomeMealThumb(meal: meal, fallback: journal.thumbnail(for: meal.scanId), size: 60, cornerRadius: 14)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(meal.displayTitle)
+                            .font(.system(.body, design: .rounded, weight: .semibold))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
                         Text(InsightsFormatters.time(meal.parsedDate))
-                            .font(.system(size: 12, weight: .medium, design: .rounded))
-                            .monospacedDigit()
+                            .font(.system(.caption, design: .rounded, weight: .medium))
                             .foregroundStyle(MacroPalette.caption)
+                            .fixedSize()
                     }
-
-                    HStack(spacing: 14) {
-                        historyMacroPct(icon: MacroPalette.proteinIcon, color: MacroPalette.protein, grams: meal.protein, goal: goals?.proteins ?? 0)
-                        historyMacroPct(icon: MacroPalette.carbsIcon, color: MacroPalette.carbs, grams: meal.carbs, goal: goals?.carbohydrates ?? 0)
-                        historyMacroPct(icon: MacroPalette.fatIcon, color: MacroPalette.fat, grams: meal.fat, goal: goals?.fats ?? 0)
-                    }
+                    MealMacroAmounts(meal: meal)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
             }
-            .macroCard(20)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(ResponsivePress())
         .contextMenu {
@@ -846,19 +781,6 @@ struct InsightsView: View {
             } label: {
                 Label("Delete Meal", systemImage: "trash")
             }
-        }
-    }
-
-    private func historyMacroPct(icon: String, color: Color, grams: Int, goal: Int) -> some View {
-        let text = goal > 0 ? "\(Int(round(Double(grams) / Double(goal) * 100)))%" : "\(grams)g"
-        return HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(color)
-            Text(text)
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(MacroPalette.caption)
         }
     }
 }

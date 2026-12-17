@@ -793,11 +793,7 @@ struct HomeView: View {
                         .font(.system(.headline, design: .rounded))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    HStack(spacing: 12) {
-                        macroAmount("Protein", MacroPalette.proteinIcon, MacroPalette.protein, meal.protein)
-                        macroAmount("Carbs", MacroPalette.carbsIcon, MacroPalette.carbs, meal.carbs)
-                        macroAmount("Fat", MacroPalette.fatIcon, MacroPalette.fat, meal.fat)
-                    }
+                    MealMacroAmounts(meal: meal)
                     Text(Self.formatTime(meal.parsedDate))
                         .font(.system(.caption, design: .rounded, weight: .medium))
                         .foregroundStyle(MacroPalette.caption)
@@ -810,17 +806,6 @@ struct HomeView: View {
             .contentShape(RoundedRectangle(cornerRadius: 24))
         }
         .buttonStyle(ResponsivePress())
-    }
-
-    private func macroAmount(_ name: String, _ symbol: String, _ color: Color, _ grams: Int) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: symbol).foregroundStyle(color)
-            Text("\(grams)g").monospacedDigit()
-        }
-        .font(.system(.subheadline, design: .rounded, weight: .semibold))
-        .lineLimit(1).minimumScaleFactor(0.72)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), \(grams) grams")
     }
 
     // MARK: - Clean Empty Container ("History will appear here")
@@ -1296,6 +1281,29 @@ private struct HomeStreakSheet: View {
         }
         .padding(.horizontal, 20)
 
+    }
+}
+
+struct MealMacroAmounts: View {
+    let meal: MealEntry
+
+    var body: some View {
+        HStack(spacing: 12) {
+            macroAmount("Protein", MacroPalette.proteinIcon, MacroPalette.protein, meal.protein)
+            macroAmount("Carbs", MacroPalette.carbsIcon, MacroPalette.carbs, meal.carbs)
+            macroAmount("Fat", MacroPalette.fatIcon, MacroPalette.fat, meal.fat)
+        }
+    }
+
+    private func macroAmount(_ name: String, _ symbol: String, _ color: Color, _ grams: Int) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).foregroundStyle(color)
+            Text("\(grams)g").monospacedDigit()
+        }
+        .font(.system(.subheadline, design: .rounded, weight: .semibold))
+        .lineLimit(1).minimumScaleFactor(0.72)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name), \(grams) grams")
     }
 }
 
