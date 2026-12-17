@@ -80,6 +80,7 @@ struct RootTabContainer: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: AppTab = .home
     @State private var homeDay = AppDateKey.key(for: Date())
     @State private var insightsSection: InsightsSection = .analytics
@@ -227,6 +228,19 @@ struct RootTabContainer: View {
             }
             journal.refreshUsage()
         }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                journal.refreshUsage()
+                Task { await subscription.refreshEntitlements() }
+            }
+        }
+        .task(id: shouldOfferUpgrade) {
+            guard shouldOfferUpgrade else { return }
+            do { try await Task.sleep(for: .milliseconds(550)) } catch { return }
+            guard shouldOfferUpgrade else { return }
+            journal.exhaustedDay = nil
+            subscription.presentPaywall(placement: "last-scan")
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             homeDay = journal.todayKey
         }
@@ -266,6 +280,18 @@ struct RootTabContainer: View {
               !showPhotoPicker, circleImageWrapper == nil, !subscription.paywallPresented,
               let review = journal.activePreviewJob, dismissedFloatingPreviewJobId != review.job.id else { return nil }
         return review
+    }
+
+    private var isIdle: Bool {
+        scenePhase == .active && !shouldShowWelcome && !scanMenuExpanded && !cameraPresented &&
+        !showPhotoPicker && loadingPhotos == 0 && circleImageWrapper == nil && !showTypeMealSheet &&
+        !subscription.paywallPresented && subscription.alertMessage == nil && !subscription.isPurchasing &&
+        !subscription.isRestoring && journal.jobs.isEmpty && inspectedPreviewMeal == nil && !showPreviewFixAlert
+    }
+
+    private var shouldOfferUpgrade: Bool {
+        journal.exhaustedDay == AppDateKey.utcDayString() && isIdle &&
+        journal.exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus)
     }
 
     private var mainAppShell: some View {
@@ -648,6 +674,11 @@ struct RootTabContainer: View {
 
     private func toggleScanMenu() {
         let willOpen = !scanMenuExpanded
+        if willOpen && journal.exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) {
+            journal.exhaustedDay = nil
+            subscription.presentPaywall(placement: "no-scans-fortune")
+            return
+        }
         Haptics.play(willOpen ? .unfold : .settle)
         if willOpen {
             homeDay = journal.todayKey
@@ -814,6 +845,7 @@ struct RootTabContainer: View {
                 openSettingsOnProfile = true
             }
         case "paywall":
+            guard !journal.isFirstDayAccess, !subscription.isUnlimited else { return }
             forcedWelcome = false
             bypassOnboardingForRoute = true
             DispatchQueue.main.async {

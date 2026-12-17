@@ -53,7 +53,7 @@ struct ProfileView: View {
                 }
                 VStack(spacing: 16) {
                     identitySection.padding(.vertical, 6)
-                    if !subscription.isUnlimited {
+                    if !subscription.isUnlimited && !journal.isFirstDayAccess {
                         unlimitedPromoSection.transition(AppMotion(reduceMotion).row)
                     }
                     goalsCard
@@ -1124,7 +1124,7 @@ private struct ProfileSupportDetailView: View {
         ),
         FAQItem(
             question: "Is there a daily scan limit?",
-            answer: "After first-day access, the free plan includes five daily scans, including up to one Accurate and one Deep Search scan. MacroScan Unlimited removes daily limits."
+            answer: "After first-day access, the free plan includes three daily scans, including up to one Accurate and one Deep Search scan. MacroScan Unlimited removes daily limits."
         ),
         FAQItem(
             question: "Where is my meal history stored?",

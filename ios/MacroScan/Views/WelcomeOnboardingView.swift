@@ -107,7 +107,6 @@ struct WelcomeOnboardingView: View {
     var onComplete: (() -> Void)? = nil
 
     @EnvironmentObject private var journal: JournalStore
-    @EnvironmentObject private var subscription: SubscriptionManager
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -715,14 +714,14 @@ struct WelcomeOnboardingView: View {
         case .pace:
             step = .loading
         case .blueprint:
-            finishOnboardingSilently(with: activeBlueprintGoals, showPaywall: true)
+            finishOnboarding(with: activeBlueprintGoals)
         default:
             break
         }
     }
 
     /// Works 100% anonymously without ever asking for an Apple ID!
-    private func finishOnboardingSilently(with goals: DailyGoals, showPaywall: Bool) {
+    private func finishOnboarding(with goals: DailyGoals) {
         journal.saveGoals(goals)
         if journal.profile == nil {
             journal.saveProfile(name: "Guest", appleLinked: false)
@@ -732,17 +731,7 @@ struct WelcomeOnboardingView: View {
             journal.logWeight(Double(useMetric ? weightKgInt : weightLbsInt), in: unit, on: Date())
         }
         Haptics.success()
-        Task {
-            if let result = try? await MacroScanAPI.shared.startSession(appleIdentityToken: nil),
-               let intro = result.introUntil {
-                await MainActor.run {
-                    journal.introUntilMs = intro
-                }
-            }
-        }
-        if showPaywall && !subscription.isUnlimited {
-            subscription.presentPaywall(placement: "onboarding")
-        }
+        journal.refreshUsage()
         onComplete?()
     }
 

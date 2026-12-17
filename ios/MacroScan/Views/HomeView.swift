@@ -304,7 +304,7 @@ struct HomeView: View {
             }
         }
         .alert("Scan Couldn't Finish", isPresented: failedJobAlertBinding) {
-            if let failed = journal.firstFailedJob,
+            if !journal.isFirstDayAccess, !subscription.isUnlimited, let failed = journal.firstFailedJob,
                isQuotaError(code: failed.code, message: failed.message) {
                 Button("Upgrade") {
                     journal.cancelJob(id: failed.id)
@@ -390,7 +390,7 @@ struct HomeView: View {
             }
         }
 
-        if !subscription.isUnlimited {
+        if !subscription.isUnlimited && !journal.isFirstDayAccess {
             Divider()
             Button {
                 Haptics.selection()

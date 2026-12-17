@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import StoreKit
 import UIKit
 
 enum MacroScanAPIError: LocalizedError {
@@ -98,18 +99,21 @@ actor MacroScanAPI {
 
     // MARK: - Session & Account
 
-    func startSession(appleIdentityToken: String? = nil) async throws -> (token: String, introUntil: Double?) {
-        let payload: [String: Any] = if let appleIdentityToken {
-            ["apple": appleIdentityToken]
-        } else {
-            ["guest": true]
+    private var sessionRequest: Task<String, Error>?
+
+    private func startGuest() async throws -> String {
+        var payload: [String: Any] = ["guest": true]
+        // Never refresh interactively. A verified download survives reinstall without a login.
+        if let receipt = try? await AppTransaction.shared, case .verified = receipt {
+            payload["appTransaction"] = receipt.jwsRepresentation
         }
         let resp: SessionResponse = try await post(path: "/session", body: payload, token: nil, timeout: 15)
         guard let token = resp.token, !token.isEmpty else {
             throw MacroScanAPIError.service(code: nil, message: "Unable to start a session.")
         }
         saveToken(token)
-        return (token, resp.introUntil)
+        if let end = resp.introUntil { UserDefaults.standard.set(end, forKey: "ms_intro_until") }
+        return token
     }
 
     func ensureSession(requiresApple: Bool, rejected: String? = nil) async throws -> String {
@@ -119,13 +123,21 @@ actor MacroScanAPI {
         if requiresApple {
             throw MacroScanAPIError.service(code: "sign_in", message: "Sign in again with Apple in Profile.")
         }
-        if readToken() != nil { deleteToken() }
-        return try await startSession(appleIdentityToken: nil).token
+        if let pending = sessionRequest { return try await pending.value }
+        let pending = Task { try await startGuest() }
+        sessionRequest = pending
+        defer { sessionRequest = nil }
+        return try await pending.value
     }
 
-    func readUsage() async -> UsageCounts? {
-        guard let token = readToken() else { return nil }
-        return try? await post(path: "/usage", body: [:], token: token, timeout: 12)
+    func readUsage(requiresApple: Bool) async -> UsageCounts? {
+        guard let token = try? await ensureSession(requiresApple: requiresApple) else { return nil }
+        do {
+            return try await post(path: "/usage", body: [:], token: token, timeout: 12)
+        } catch let error as MacroScanAPIError where error.code == "sign_in" {
+            guard let renewed = try? await ensureSession(requiresApple: requiresApple, rejected: token) else { return nil }
+            return try? await post(path: "/usage", body: [:], token: renewed, timeout: 12)
+        } catch { return nil }
     }
 
     func deleteRemoteAccount(requiresApple: Bool) async throws {
@@ -216,6 +228,7 @@ actor MacroScanAPI {
         if !(200...299).contains(http.statusCode) {
             let errCode = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
             let friendly: String = switch errCode {
+            case "app_verification": "Could not verify the app download. Check your App Store connection and try again."
             case "busy": "The scan service is busy. Please try again shortly."
             case "upgrade": "You’ve reached your scan limit for today."
             case "sign_in": "Please sign in again from Profile."
