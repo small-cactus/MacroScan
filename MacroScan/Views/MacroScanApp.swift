@@ -156,11 +156,11 @@ struct RootTabContainer: View {
                 })
                 .id(forcedOnboardingStep)
                 .environment(\.planRingNamespace, reduceMotion ? nil : planNS)
-                .transition(.asymmetric(insertion: motion.setup, removal: .opacity))
+                .transition(motion.setup)
                 .zIndex(1)
             } else {
                 mainAppShell
-                    .transition(.asymmetric(insertion: .opacity, removal: motion.journal))
+                    .transition(motion.journal)
                     .opacity(hasLaunched ? 1 : 0.52)
                     .offset(y: hasLaunched || reduceMotion ? 0 : 9)
                     .animation(reduceMotion ? motion.fade : .easeOut(duration: 0.34), value: hasLaunched)
