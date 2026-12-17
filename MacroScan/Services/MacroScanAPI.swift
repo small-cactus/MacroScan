@@ -47,11 +47,17 @@ struct ScanAPIResponse: Decodable {
 
 private struct ScanEvent<Result: Decodable>: Decodable {
     var stage: String?
+    var title: String?
     var result: Result?
     var error: String?
 }
 
-typealias ScanProgress = @MainActor @Sendable (ScanStage) -> Void
+enum ScanUpdate: Sendable {
+    case stage(ScanStage)
+    case title(String)
+}
+
+typealias ScanProgress = @MainActor @Sendable (ScanUpdate) -> Void
 
 private struct ErrorBody: Decodable {
     let error: String?
@@ -219,14 +225,13 @@ actor MacroScanAPI {
         if let barcode, !barcode.isEmpty { body["barcode"] = barcode }
         if let transactionJWS, !transactionJWS.isEmpty { body["transaction"] = transactionJWS }
 
-        let report: ScanProgress? = mode == .fast ? nil : progress
         let timeout = mode.requestTimeout
         let token = try await ensureSession(requiresApple: requiresApple)
         do {
-            return try await post(path: "/scan", body: body, token: token, timeout: timeout, progress: report)
+            return try await post(path: "/scan", body: body, token: token, timeout: timeout, progress: progress)
         } catch let err as MacroScanAPIError where err.code == "sign_in" {
             let renewed = try await ensureSession(requiresApple: requiresApple, rejected: token)
-            return try await post(path: "/scan", body: body, token: renewed, timeout: timeout, progress: report)
+            return try await post(path: "/scan", body: body, token: renewed, timeout: timeout, progress: progress)
         }
     }
 
@@ -253,7 +258,8 @@ actor MacroScanAPI {
         do {
             if let progress {
                 req.setValue("application/x-ndjson", forHTTPHeaderField: "Accept")
-                await progress(.analyze)
+                req.setValue("1", forHTTPHeaderField: "X-Scan-Title")
+                if body["mode"] as? String != "fast" { await progress(.stage(.analyze)) }
                 let (bytes, headers) = try await session.bytes(for: req)
                 response = headers
                 if let http = headers as? HTTPURLResponse, (200...299).contains(http.statusCode),
@@ -264,7 +270,8 @@ actor MacroScanAPI {
                         let event = try decoder.decode(ScanEvent<T>.self, from: Data(line.utf8))
                         if let code = event.error { throw serviceError(code == "busy" ? code : "analysis_failed") }
                         if let result = event.result { return result }
-                        if let stage = event.stage.flatMap(ScanStage.init(rawValue:)) { await progress(stage) }
+                        if let stage = event.stage.flatMap(ScanStage.init(rawValue:)) { await progress(.stage(stage)) }
+                        if let title = event.title { await progress(.title(title)) }
                     }
                     throw serviceError("analysis_failed")
                 }

@@ -192,6 +192,24 @@ final class ScanChecks: XCTestCase {
     XCTAssertEqual(meal.nutrients.details?.bestSummary, "Assumed a cup of cooked rice.")
   }
 
+  func testProvisionalTitlePrecedesNutritionWithoutChangingJournal() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    for mode in ScanMode.allCases {
+      journal.enqueueMeal(ScanInput(image: photo, hint: "title", mode: mode), subscription: plan)
+      try await waitUntil { journal.pendingJobs.first?.provisionalTitle == "鮭ごはん" }
+      XCTAssertTrue(journal.entries.isEmpty)
+      XCTAssertNil(journal.activePreviewJob)
+      let result = try await preview(journal)
+      XCTAssertEqual(result.displayTitle, "Salmon bowl")
+      journal.discardPreview(jobId: result.scanId)
+    }
+    journal.enqueueMeal(ScanInput(image: photo, hint: "title"), subscription: plan)
+    try await waitUntil { journal.pendingJobs.first?.provisionalTitle != nil }
+    journal.cancelAllJobs()
+    try await Task.sleep(for: .milliseconds(600))
+    XCTAssertTrue(journal.jobs.isEmpty && journal.entries.isEmpty)
+  }
+
   func testPhotoAllModesMasksAndProgress() async throws {
     let (journal, plan, photo) = try setupJournal()
     for mode in ScanMode.allCases {

@@ -128,7 +128,7 @@ async function serve(req, res) {
     return reply({ error: "invalid_input" }, 400);
   if (data.barcode && data.barcode !== "4006381333931") return reply({ error: "invalid_input" }, 400);
   const stream = req.headers.accept === "application/x-ndjson";
-  if ((data.mode === "fast") === stream) return reply({ error: "invalid_input" }, 400);
+  if (!stream || req.headers["x-scan-title"] !== "1") return reply({ error: "invalid_input" }, 400);
   const result = estimate(data, scenario);
   if (data.image && !scenario && !data.barcode && data.selection === "all" && data.mode === "fast") {
     result.menuCrop = [20, 25, 80, 75];
@@ -145,10 +145,18 @@ async function serve(req, res) {
   if (scenario === "disconnect") return res.destroy();
   if (!stream || scenario === "legacy") return reply(result);
   res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" });
-  for (const stage of ["inspect", "usda", "future-tool", "web", "web", "compare", "portions"]) {
+  const stages = data.mode === "fast" ? [] : ["inspect", "usda", "future-tool", "web", "web", "compare", "portions"];
+  for (const stage of stages) {
     if (res.destroyed) return;
     res.write(JSON.stringify({ stage }) + "\n");
     await sleep(scenario === "visible" ? 550 : 12);
+  }
+  if (scenario === "title") {
+    const title = Buffer.from(JSON.stringify({title:"鮭ごはん"}) + "\n");
+    res.write(title.subarray(0, title.indexOf("鮭") + 1));
+    await sleep(15);
+    res.write(title.subarray(title.indexOf("鮭") + 1));
+    await sleep(450);
   }
   if (scenario === "incomplete") return res.end();
   if (scenario === "malformed") return res.end("{bad}\n");

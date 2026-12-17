@@ -438,8 +438,22 @@ struct ScanJob: Identifiable, Equatable {
     var originalImageBase64: String?
     var correctingPreviewID: String?
 
+    private(set) var provisionalTitle: String?
     private(set) var trail: [ScanStage] = []
     var currentStage: ScanStage { trail.last ?? .analyze }
+
+    mutating func receive(_ update: ScanUpdate) {
+        guard status == .scanning else { return }
+        switch update {
+        case .stage(let stage):
+            record(stage)
+        case .title(let raw):
+            guard provisionalTitle == nil, raw.utf16.count <= 200 else { return }
+            let title = MealCopy.clean(raw)
+            guard !title.isEmpty, title.count <= 80 else { return }
+            provisionalTitle = title
+        }
+    }
 
     mutating func record(_ stage: ScanStage) {
         guard status == .scanning, trail.last != stage else { return }
@@ -450,6 +464,7 @@ struct ScanJob: Identifiable, Equatable {
 
     static func == (lhs: ScanJob, rhs: ScanJob) -> Bool {
         lhs.id == rhs.id && lhs.label == rhs.label && lhs.status == rhs.status && lhs.trail == rhs.trail
+            && lhs.provisionalTitle == rhs.provisionalTitle
             && lhs.thumbnail === rhs.thumbnail
     }
 }

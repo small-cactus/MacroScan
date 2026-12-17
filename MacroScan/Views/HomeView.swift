@@ -694,7 +694,7 @@ struct HomeView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(ResponsivePress())
-            .accessibilityLabel(featured.map { [$0.mode.label, $0.currentStage.title, jobs.count > 1 ? label : ""].filter { !$0.isEmpty }.joined(separator: ", ") } ?? label)
+            .accessibilityLabel(featured.map { [$0.provisionalTitle ?? "", $0.mode.label, $0.currentStage.title, jobs.count > 1 ? label : ""].filter { !$0.isEmpty }.joined(separator: ", ") } ?? label)
             .accessibilityHint(expandedQueue ? String(localized: "Hide scans") : String(localized: "Show scans and cancellation controls"))
 
             if expandedQueue {
@@ -705,7 +705,7 @@ struct HomeView: View {
                             HStack(spacing: 12) {
                                 ScanActivityIcon(job: job, size: 36, showsRing: false)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(job.label).font(.subheadline).lineLimit(1)
+                                    Text(job.provisionalTitle ?? job.label).font(.subheadline).lineLimit(1)
                                     Text(job.currentStage.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 Spacer(minLength: 0)
@@ -717,7 +717,7 @@ struct HomeView: View {
                                         .foregroundStyle(MacroPalette.caption).frame(width: 44, height: 44)
                                 }
                                 .buttonStyle(ResponsivePress())
-                                .accessibilityLabel("Cancel scan for \(job.label)")
+                                .accessibilityLabel("Cancel scan for \(job.provisionalTitle ?? job.label)")
                             }
                             .padding(.horizontal, 12).frame(height: 52)
                             .transition(motion.row)
@@ -908,13 +908,22 @@ private struct ScanTrail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(job.currentStage.title)
+            Text(job.provisionalTitle ?? job.currentStage.title)
                 .font(.system(.subheadline, design: .rounded, weight: .semibold))
                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 .minimumScaleFactor(0.8)
-                .id(job.currentStage)
+                .id(job.provisionalTitle ?? job.currentStage.title)
                 .transition(stepTransition)
             ViewThatFits(in: .horizontal) {
+                if job.provisionalTitle != nil {
+                    HStack(spacing: 5) {
+                        Image(systemName: job.currentStage.symbol)
+                        Text(job.currentStage.title)
+                        if count > 1 { Text(verbatim: "+\(count - 1)") }
+                    }
+                    .font(.system(.caption2, design: .rounded, weight: .medium))
+                    .fixedSize()
+                }
                 if !typeSize.isAccessibilitySize {
                     breadcrumbs(limit: 3)
                     breadcrumbs(limit: 2)
@@ -924,6 +933,7 @@ private struct ScanTrail: View {
             .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(reduced ? nil : AppMotion(false).control, value: job.provisionalTitle)
         .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.92), value: job.trail)
     }
 }

@@ -477,10 +477,10 @@ final class JournalStore: ObservableObject {
                 mode: input.mode,
                 transactionJWS: transaction,
                 requiresApple: requiresApple
-            ) { [weak self] stage in
+            ) { [weak self] update in
                 guard !Task.isCancelled, let self,
                       let index = self.jobs.firstIndex(where: { $0.id == jobId }) else { return }
-                self.jobs[index].record(stage)
+                self.jobs[index].receive(update)
             }
             if let preparedBase64 {
                 let thumb = await Task.detached(priority: .userInitiated) {
