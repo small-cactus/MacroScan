@@ -1,4 +1,5 @@
 import PhotosUI
+import StoreKit
 import SwiftUI
 import UIKit
 
@@ -80,6 +81,7 @@ struct RootTabContainer: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Environment(\.requestReview) private var requestReview
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: AppTab = .home
     @State private var homeDay = AppDateKey.key(for: Date())
@@ -221,6 +223,7 @@ struct RootTabContainer: View {
             Text(subscription.alertMessage ?? "")
         }
         .onAppear {
+            LocalMetrics.record(.launch)
             Haptics.prepare()
             if !didHandleLaunchArguments {
                 didHandleLaunchArguments = true
@@ -228,11 +231,32 @@ struct RootTabContainer: View {
             }
             journal.refreshUsage()
         }
+        .onChange(of: cameraPresented) { if $0 { LocalMetrics.record(.camera) } }
+        .onChange(of: showPhotoPicker) { if $0 { LocalMetrics.record(.gallery) } }
+        .onChange(of: showTypeMealSheet) { if $0 { LocalMetrics.record(.typed) } }
+        .onChange(of: insightsSection) { if $0 == .history { LocalMetrics.record(.history) } }
         .onChange(of: scenePhase) { phase in
+            if phase != .active { journal.reviewCandidate = nil }
             if phase == .active {
                 journal.refreshUsage()
                 Task { await subscription.refreshEntitlements() }
             }
+        }
+        .task(id: journal.reviewCandidate) {
+            guard let id = journal.reviewCandidate else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            guard journal.reviewCandidate == id else { return }
+            journal.reviewCandidate = nil
+            guard isIdle, selectedTab == .home, homeDay == journal.todayKey,
+                  !journal.exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus),
+                  journal.entries.contains(where: { $0.scanId == id }),
+                  ReviewTiming.eligible(journal.entries),
+                  let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                    .first(where: { $0.activationState == .foregroundActive }),
+                  let root = scene.keyWindow?.rootViewController, root.presentedViewController == nil else { return }
+            ReviewTiming.markRequested()
+            LocalMetrics.record(.reviewRequested)
+            requestReview()
         }
         .task(id: shouldOfferUpgrade) {
             guard shouldOfferUpgrade else { return }
@@ -245,6 +269,7 @@ struct RootTabContainer: View {
             homeDay = journal.todayKey
         }
         .onChange(of: selectedTab) { tab in
+            LocalMetrics.visit(tab)
             if tab == .home { homeDay = journal.todayKey }
         }
         .onOpenURL { url in
@@ -284,7 +309,7 @@ struct RootTabContainer: View {
 
     private var isIdle: Bool {
         scenePhase == .active && !shouldShowWelcome && !scanMenuExpanded && !cameraPresented &&
-        !showPhotoPicker && loadingPhotos == 0 && circleImageWrapper == nil && !showTypeMealSheet &&
+        !photoLoadFailed && pendingCircle == nil && pendingScan == nil && !showPhotoPicker && loadingPhotos == 0 && circleImageWrapper == nil && !showTypeMealSheet &&
         !subscription.paywallPresented && subscription.alertMessage == nil && !subscription.isPurchasing &&
         !subscription.isRestoring && journal.jobs.isEmpty && inspectedPreviewMeal == nil && !showPreviewFixAlert
     }

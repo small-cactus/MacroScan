@@ -88,7 +88,7 @@ private struct OnboardingPaceOption: Identifiable, Hashable {
     ]
 }
 
-enum OnboardingStep: Hashable {
+enum OnboardingStep: String, Hashable {
     case welcome
     case gender
     case age
@@ -110,6 +110,7 @@ struct WelcomeOnboardingView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Environment(\.scenePhase) private var phase
     @State private var step: OnboardingStep
     @State private var advancing = true
     private var motion: AppMotion { AppMotion(reduceMotion) }
@@ -226,6 +227,9 @@ struct WelcomeOnboardingView: View {
             }
         }
         .fontDesign(.rounded)
+        .onAppear { LocalMetrics.reach(step) }
+        .onChange(of: step) { LocalMetrics.reach($0) }
+        .onChange(of: phase) { if $0 == .background { LocalMetrics.reach(step, paused: true) } }
     }
 
     private var welcomeTitle: some View {
@@ -722,6 +726,7 @@ struct WelcomeOnboardingView: View {
 
     /// Works 100% anonymously without ever asking for an Apple ID!
     private func finishOnboarding(with goals: DailyGoals) {
+        LocalMetrics.record(.onboardingComplete)
         journal.saveGoals(goals)
         if journal.profile == nil {
             journal.saveProfile(name: "Guest", appleLinked: false)

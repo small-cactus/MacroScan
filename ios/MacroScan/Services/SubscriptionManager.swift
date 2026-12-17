@@ -105,6 +105,7 @@ final class SubscriptionManager: ObservableObject {
         guard !isUnlimited, !paywallPresented else { return }
         self.paywallPlacement = placement
         self.onPaywallDismiss = onDismiss
+        LocalMetrics.record(.paywall)
         self.paywallPresented = true
         Task { await loadOffers() }
     }
@@ -188,6 +189,7 @@ final class SubscriptionManager: ObservableObject {
 
     func purchase(_ option: PlanOption) async {
         guard !isPurchasing, !isRestoring, !isUnlimited else { return }
+        LocalMetrics.record(.purchaseStarted)
         isPurchasing = true
         defer { isPurchasing = false }
 
@@ -203,24 +205,29 @@ final class SubscriptionManager: ObservableObject {
                     }
                     await tx.finish()
                     Haptics.success()
+                    LocalMetrics.record(.purchased)
                     dismissPaywall(didPurchase: true)
                 } else {
+                    LocalMetrics.record(.purchaseFailed)
                     alertMessage = "Could not verify this App Store purchase."
                 }
             case .pending:
+                LocalMetrics.record(.purchasePending)
                 alertMessage = "Purchase is pending approval."
             case .userCancelled:
-                break
+                LocalMetrics.record(.purchaseCancelled)
             @unknown default:
                 break
             }
         } catch {
+            LocalMetrics.record(.purchaseFailed)
             alertMessage = "Purchase could not be completed. Please try again."
         }
     }
 
     func restore() async {
         guard !isRestoring, !isPurchasing else { return }
+        LocalMetrics.record(.restoreStarted)
         isRestoring = true
         defer { isRestoring = false }
 
@@ -230,11 +237,14 @@ final class SubscriptionManager: ObservableObject {
             if activeProductID != nil {
                 Haptics.success()
                 if paywallPresented { dismissPaywall(didPurchase: true) }
+                LocalMetrics.record(.restored)
                 alertMessage = "Your MacroScan subscription has been restored."
             } else {
+                LocalMetrics.record(.restoreEmpty)
                 alertMessage = "No active MacroScan subscription was found."
             }
         } catch {
+            LocalMetrics.record(.restoreFailed)
             alertMessage = "Could not restore purchases. Check your App Store account and try again."
         }
     }

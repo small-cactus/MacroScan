@@ -19,6 +19,9 @@ final class JournalStore: ObservableObject {
     @Published var hasEverScanned: Bool = false
     @Published var introUntilMs: Double = 0
     @Published var usage: UsageCounts?
+    @Published var reviewCandidate: String?
+    private let reminders = MealReminders()
+    private let diskQueue = DispatchQueue(label: "journal.persistence", qos: .utility)
     @Published var exhaustedDay: String?
     private var usageRevision = 0
     private var introExpiry: Task<Void, Never>?
@@ -199,6 +202,7 @@ final class JournalStore: ObservableObject {
         let kg = unit.kilograms(value)
         let now = Date()
         guard (0.1...1000).contains(kg), Calendar.current.isDate(date, inSameDayAs: now) else { return false }
+        LocalMetrics.record(.weightSaved)
         weights[AppDateKey.key(for: now)] = kg
         weightUnit = unit
         defaults.set(unit.rawValue, forKey: "ms_weight_unit")
@@ -343,6 +347,10 @@ final class JournalStore: ObservableObject {
             originalDescription: input.description,
             originalImageBase64: input.base64JPEG
         )
+        reviewCandidate = nil
+        if input.barcode != nil { LocalMetrics.record(.barcode) }
+        if input.selection != "all" { LocalMetrics.record(.circle) }
+        LocalMetrics.record(.scanStarted)
         jobs.insert(job, at: 0)
 
         let task = Task<Void, Never> {
@@ -457,6 +465,7 @@ final class JournalStore: ObservableObject {
 
             hasEverScanned = true
             defaults.set(true, forKey: "ms_has_ever_scanned")
+            LocalMetrics.record(.scanSucceeded)
             completedScan(input.mode, unlimited: subscription.isUnlimited, plus: subscription.isPlus)
 
             let shouldPreview = input.preview && previewBeforeLogging && replacesId == nil && !looksEaten
@@ -498,6 +507,7 @@ final class JournalStore: ObservableObject {
     }
 
     func discardPreview(jobId: String) {
+        LocalMetrics.record(.previewDiscarded)
         cancelJob(id: jobId)
     }
 
@@ -517,7 +527,10 @@ final class JournalStore: ObservableObject {
 
     func removeMeal(_ meal: MealEntry) {
         thumbnails.removeObject(forKey: meal.scanId as NSString)
+        LocalMetrics.record(.deleted)
         entries.removeAll { $0.scanId == meal.scanId }
+        if reviewCandidate == meal.scanId { reviewCandidate = nil }
+        if entries.isEmpty { reminders.update(enabled: false) }
         if recentAutoLoggedId == meal.scanId { recentAutoLoggedId = nil }
         for job in jobs where job.id == meal.scanId || job.replacesId == meal.scanId {
             cancelJob(id: job.id)
@@ -533,6 +546,8 @@ final class JournalStore: ObservableObject {
 
     func clearJournal() {
         cancelAllJobs()
+        reviewCandidate = nil
+        reminders.update(enabled: false)
         thumbnails.removeAllObjects()
         entries = []
         recentAutoLoggedId = nil
@@ -597,6 +612,8 @@ final class JournalStore: ObservableObject {
     func deleteAccountAndReset() async throws {
         cancelAllJobs()
         try await MacroScanAPI.shared.deleteRemoteAccount(requiresApple: profile?.appleLinked == true)
+        reviewCandidate = nil
+        reminders.update(enabled: false)
         thumbnails.removeAllObjects()
         entries = []
         goals = nil
@@ -617,7 +634,9 @@ final class JournalStore: ObservableObject {
         for key in ["ms_profile", "ms_goals", "ms_openai_consent", "ms_analysis_enabled", "ms_has_ever_scanned", "ms_intro_until"] {
             defaults.removeObject(forKey: key)
         }
-        try? FileManager.default.removeItem(at: journalFileURL)
+        LocalMetrics.reset()
+        let url = journalFileURL
+        diskQueue.sync { try? FileManager.default.removeItem(at: url) }
     }
 
     // MARK: - Private Helpers
@@ -636,6 +655,7 @@ final class JournalStore: ObservableObject {
     private func updateJob(_ id: String, status: ScanJobStatus, label: String? = nil, imageBase64: String? = nil) {
         guard let idx = jobs.firstIndex(where: { $0.id == id }) else { return }
         var job = jobs[idx]
+        if case .failed = status { LocalMetrics.record(.scanFailed) }
         job.status = status
         if let label { job.label = label }
         if let imageBase64 { job.originalImageBase64 = imageBase64 }
@@ -664,6 +684,11 @@ final class JournalStore: ObservableObject {
         entries.sort { $0.parsedDate > $1.parsedDate }
         saveJournalToDisk()
         Haptics.play(.saved)
+        LocalMetrics.record(replacesId == nil ? .mealSaved : .corrected)
+        if replacesId == nil {
+            reminders.update(enabled: true)
+            reviewCandidate = ReviewTiming.eligible(entries) ? saved.scanId : nil
+        }
     }
 
     private func loadState() {
@@ -711,7 +736,7 @@ final class JournalStore: ObservableObject {
     private func saveJournalToDisk() {
         let snapshot = entries
         let url = journalFileURL
-        Task.detached(priority: .utility) {
+        diskQueue.async {
             if let data = try? JSONEncoder().encode(snapshot) {
                 try? data.write(to: url, options: .atomic)
             }
