@@ -451,10 +451,10 @@ final class Journeys: XCTestCase {
   func testPracticeRetryAndReturn() {
     let app = launch("welcome", dark: true, large: true)
     tap(app.buttons["Continue"])
-    XCTAssertTrue(app.staticTexts["Before we start"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["How accurate is a scan?"].waitForExistence(timeout: 5))
     tap(app.buttons["Continue"])
     tap(app.buttons["Back"])
-    XCTAssertTrue(app.staticTexts["Before we start"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["How accurate is a scan?"].waitForExistence(timeout: 5))
     tap(app.buttons["Continue"])
     tap(app.buttons["Take practice photo"])
     let retry = app.buttons["Try again"]
@@ -468,11 +468,26 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(app.buttons["Take practice photo"].waitForExistence(timeout: 5))
   }
 
+  func testPracticeServingChangeUsesLocalReviewOnly() {
+    let app = launch("welcome")
+    tap(app.buttons["Continue"])
+    tap(app.buttons["Continue"])
+    tap(app.buttons["Take practice photo"])
+    tap(app.buttons["Fix estimate"])
+    tap(app.buttons["½×"])
+    tap(app.buttons["Apply"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 361").waitForExistence(timeout: 5))
+    tap(app.buttons["Not now"])
+    XCTAssertTrue(app.staticTexts["Choose your gender"].waitForExistence(timeout: 5))
+  }
+
   func testWelcomeBackAndForward() {
     let app = launch("welcome")
     tap(app.buttons["Continue"])
-    XCTAssertTrue(app.staticTexts["Before we start"].waitForExistence(timeout: 6))
-    capture("Privacy and accuracy")
+    XCTAssertTrue(app.staticTexts["How accurate is a scan?"].waitForExistence(timeout: 6))
+    XCTAssertTrue(app.staticTexts["What about food labels?"].exists)
+    XCTAssertFalse(app.staticTexts["Before we start"].exists)
+    capture("Accuracy")
     tap(app.buttons["Continue"])
     let shutter = app.buttons["Take practice photo"]
     XCTAssertTrue(shutter.waitForExistence(timeout: 6))

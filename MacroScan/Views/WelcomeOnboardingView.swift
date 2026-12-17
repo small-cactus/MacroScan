@@ -121,7 +121,7 @@ private struct OnboardingPaceOption: Identifiable, Hashable {
 
 enum OnboardingStep: String, Hashable {
     case welcome
-    case privacy
+    case accuracy
     case practice
     case gender
     case age
@@ -175,9 +175,9 @@ struct WelcomeOnboardingView: View {
     /// never shrinks progress — and picking Maintain smoothly INCREASES progress by skipping Pace!
     private var questionSequence: [OnboardingStep] {
         if goal == .maintain {
-            return [.privacy, .practice, .gender, .age, .body, .activity, .goal, .blueprint]
+            return [.accuracy, .practice, .gender, .age, .body, .activity, .goal, .blueprint]
         }
-        return [.privacy, .practice, .gender, .age, .body, .activity, .goal, .pace, .blueprint]
+        return [.accuracy, .practice, .gender, .age, .body, .activity, .goal, .pace, .blueprint]
     }
 
     private var progressFraction: Double {
@@ -227,7 +227,7 @@ struct WelcomeOnboardingView: View {
 
     private var continueIndex: Int {
         switch step {
-        case .privacy: 7
+        case .accuracy: 8
         case .practice: 5
         case .age: 3
         case .body: 4
@@ -341,9 +341,9 @@ struct WelcomeOnboardingView: View {
 
             Group {
                 switch step {
-                case .privacy:
+                case .accuracy:
                     GeometryReader { geo in
-                        FirstScanNote(compact: geo.size.height < 610)
+                        AccuracyStep(compact: geo.size.height < 650)
                     }
                 case .practice: PracticeScan(captured: $practiced, advance: advance)
                 case .gender: genderStep
@@ -369,7 +369,7 @@ struct WelcomeOnboardingView: View {
         Button {
             Haptics.play(.settle)
             advancing = false
-            withAnimation(step == .privacy ? motion.setupHandoff : motion.handoff) {
+            withAnimation(step == .accuracy ? motion.setupHandoff : motion.handoff) {
                 goBack()
             }
         } label: {
@@ -745,10 +745,10 @@ struct WelcomeOnboardingView: View {
     private func goBack() {
         visit += 1
         switch step {
-        case .privacy: step = .welcome
+        case .accuracy: step = .welcome
         case .practice:
             practiced = false
-            step = .privacy
+            step = .accuracy
         case .gender:
             practiced = false
             step = .practice
@@ -765,8 +765,8 @@ struct WelcomeOnboardingView: View {
     private func goNext() {
         if step != .blueprint { visit += 1 }
         switch step {
-        case .welcome: step = .privacy
-        case .privacy: step = .practice
+        case .welcome: step = .accuracy
+        case .accuracy: step = .practice
         case .practice: step = .gender
         case .gender: step = .age
         case .age: step = .body
@@ -805,41 +805,110 @@ struct WelcomeOnboardingView: View {
 
 }
 
-private struct FirstScanNote: View {
+// Signed kcal differences (estimate minus reference), sorted by value.
+// December 2026 development comparison of Accurate on Nutrition5k. 32 inputs
+// included depth-derived mass, 16 were image only. This is a sample, not a
+// per-meal guarantee or a fixed correction applied to future meals.
+enum PracticeBenchmark {
+    static let differences: [Double] = [
+        -354.33, -323.40, -166.94, -144.52, -124.22, -110.42, -104.52, -96.34,
+        -73.20, -72.03, -60.96, -52.53, -50.47, -47.99, -44.73, -43.15,
+        -31.63, -26.54, -22.50, -21.58, -18.62, -15.66, -13.44, -11.37,
+        -10.92, -1.63, 0.20, 2.92, 4.16, 25.72, 36.80, 49.70,
+        64.22, 70.75, 72.19, 81.57, 89.82, 123.34, 124.51, 136.71,
+        145.12, 146.85, 157.79, 165.49, 166.72, 178.84, 200.00, 274.69
+    ]
+}
+
+private struct AccuracyStep: View {
     let compact: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealed = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: compact ? 14 : 20) {
-                Text("Before we start")
-                    .font(.largeTitle.bold()).tracking(-0.8)
+            VStack(alignment: .leading, spacing: compact ? 10 : 15) {
+                Text("How accurate is a scan?")
+                    .font(compact ? .title.bold() : .largeTitle.bold())
+                    .tracking(-0.8)
                     .accessibilityAddTraits(.isHeader)
                     .setupEntrance(1)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("We don’t show ads or sell your data.").font(.headline)
-                    Text("Your journal lives on this phone. When you scan a meal, we send the photo through Cloudflare to OpenAI for analysis.")
-                        .foregroundStyle(.primary.opacity(0.8))
+                Text("We tested Accurate mode on 48 Nutrition5k photos. We compared each scan with calories calculated from weighed ingredients.")
+                    .setupEntrance(2)
+                VStack(spacing: 7) {
+                    chart
+                    Text("Each bar is one meal. Above zero means we estimated too high.")
+                        .font(.footnote)
+                        .foregroundStyle(.primary.opacity(0.72))
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .setupEntrance(2)
-                Text("How close are the estimates?")
-                    .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    .padding(.top, compact ? 8 : 18)
-                    .setupEntrance(3)
-                Text("We tried Accurate mode on 48 meal photos from Nutrition5k. On average, we came in 6 calories high.")
+                .setupEntrance(3)
+                Text("Overall, we averaged 6 calories high. Counting misses in both directions, we were off by 91 calories per meal on average.")
+                    .fontWeight(.semibold)
                     .setupEntrance(4)
-                Text("A high estimate can cancel out a low one. Looking at each meal separately, we were off by 91 calories on average.")
+                Text("We use those misses to improve how our models estimate portions.")
                     .setupEntrance(5)
-                Text("We compare our estimates with weighed meals to improve how our models judge portions. We also check USDA nutrition data when it’s available.")
-                    .foregroundStyle(.primary.opacity(0.8))
-                    .setupEntrance(6)
+                VStack(alignment: .leading, spacing: compact ? 6 : 9) {
+                    Text("What about food labels?")
+                        .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    Text(verbatim: String(localized: "In a study of 24 U.S. snacks, the median calorie count was 4.3% above the label."))
+                    Text(verbatim: String(localized: "The FDA allows a tested batch to average up to 20% more calories than the label says."))
+                }
+                .padding(.top, compact ? 3 : 9)
+                .setupEntrance(6)
+                HStack(spacing: 18) {
+                    source("Nutrition5k", "https://github.com/google-research-datasets/Nutrition5k")
+                    source("PubMed", "https://pubmed.ncbi.nlm.nih.gov/23505182/")
+                    source("FDA", "https://www.govinfo.gov/content/pkg/CFR-2025-title21-vol2/pdf/CFR-2025-title21-vol2-sec101-9.pdf#page=27")
+                }
+                .font(.footnote.weight(.medium))
+                .setupEntrance(7)
             }
-            .font(compact ? .callout : .body)
-            .lineSpacing(compact ? 2 : 3)
+            .font(compact ? .subheadline : .body)
+            .lineSpacing(compact ? 1 : 2)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, compact ? 6 : 18)
+            .padding(.vertical, compact ? 4 : 8)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .onAppear { revealed = true }
+    }
+
+    private func source(_ name: String, _ path: String) -> some View {
+        Link(destination: URL(string: path)!) {
+            HStack(spacing: 3) {
+                Text(verbatim: name)
+                Image(systemName: "arrow.up.right").imageScale(.small)
+            }
+            .frame(minHeight: 44)
+        }
+    }
+
+    private var chart: some View {
+        let values = PracticeBenchmark.differences
+        let peak = values.map(abs).max() ?? 1
+        return HStack(spacing: 2.5) {
+            ForEach(values.indices, id: \.self) { index in
+                let delta = values[index]
+                let length = CGFloat(abs(delta) / peak) * (compact ? 29 : 41)
+                Capsule()
+                    .fill(delta < 0 ? MacroPalette.carbs : MacroPalette.protein)
+                    .frame(height: max(1.5, length))
+                    .offset(y: delta < 0 ? length / 2 : -length / 2)
+                    .scaleEffect(x: 1, y: revealed || reduceMotion ? 1 : 0)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.32).delay(0.2 + Double(index) * 0.009),
+                               value: revealed)
+            }
+        }
+        .frame(height: compact ? 94 : 120)
+        .background { Rectangle().fill(.primary.opacity(0.2)).frame(height: 1) }
+        .overlay(alignment: .topTrailing) { Text(verbatim: "+275") }
+        .overlay(alignment: .bottomLeading) { Text(verbatim: "−354") }
+        .environment(\.layoutDirection, .leftToRight)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .font(.caption.monospacedDigit().weight(.semibold))
+        .foregroundStyle(.primary.opacity(0.75))
+        .accessibilityHidden(true)
     }
 }
 
@@ -913,12 +982,6 @@ private struct PracticeScan: View {
                 preview
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(AppMotion(reduceMotion).review)
-            } else {
-                Text("Tap the shutter to practice. Nothing gets saved.")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary.opacity(0.75))
-                    .padding(.horizontal, 14)
-                    .setupEntrance(4)
             }
         }
         .minimumScaleFactor(0.7)
