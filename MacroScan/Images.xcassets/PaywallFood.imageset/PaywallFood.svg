@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="508" height="660" viewBox="0 0 508 660">
+  <defs>
+    <linearGradient id="stalk" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#d3dc38"/><stop offset=".48" stop-color="#87a517"/><stop offset="1" stop-color="#476710"/>
+    </linearGradient>
+    <radialGradient id="floret" cx=".29" cy=".2" r=".8">
+      <stop stop-color="#bbe132"/><stop offset=".54" stop-color="#74ac15"/><stop offset="1" stop-color="#42770d"/>
+    </radialGradient>
+    <radialGradient id="bud" cx=".3" cy=".27" r=".74">
+      <stop stop-color="#90c422"/><stop offset="1" stop-color="#365e08"/>
+    </radialGradient>
+    <linearGradient id="cheeseTop" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#eed336"/><stop offset="1" stop-color="#e0ae03"/>
+    </linearGradient>
+    <linearGradient id="cheeseFace" x1="0" y1="1" x2=".8" y2=".5">
+      <stop stop-color="#f4df78"/><stop offset=".45" stop-color="#ecc025"/><stop offset="1" stop-color="#dfa600"/>
+    </linearGradient>
+    <linearGradient id="hole" x1=".25" y1="0" x2=".65" y2="1">
+      <stop stop-color="#af6500"/><stop offset="1" stop-color="#edb809"/>
+    </linearGradient>
+    <linearGradient id="carrot" x1="0" y1="0" x2=".2" y2="1">
+      <stop stop-color="#ffc23f"/><stop offset=".45" stop-color="#efa80c"/><stop offset="1" stop-color="#d58b00"/>
+    </linearGradient>
+    <radialGradient id="berry" cx=".3" cy=".26" r=".76">
+      <stop stop-color="#ff7740"/><stop offset=".56" stop-color="#ef4c23"/><stop offset="1" stop-color="#dc3015"/>
+    </radialGradient>
+  </defs>
+  <!-- Broccoli -->
+  <g transform="translate(113 79) scale(1.11) rotate(-26) translate(-125 -83)">
+    <path fill="url(#stalk)" d="M105 138 Q109 110 80 75 L112 62 126 83 151 59 171 77 Q141 93 148 138 Q126 154 105 138Z"/>
+    <ellipse cx="130" cy="54" rx="33" ry="35" fill="url(#floret)"/>
+    <ellipse cx="160" cy="74" rx="32" ry="33" fill="url(#bud)"/>
+    <ellipse cx="92" cy="69" rx="32" ry="35" fill="url(#floret)"/>
+    <ellipse cx="123" cy="79" rx="29" ry="31" fill="url(#floret)"/>
+  </g>
+  <!-- Cheese -->
+  <g transform="translate(360 194) scale(1.12 1.04) translate(-350 -208)">
+    <path fill="url(#cheeseTop)" d="M245 185 Q246 180 260 173 L367 119 Q390 107 405 118 Q445 152 469 196 L470 220 243 203Z"/>
+    <path fill="url(#cheeseFace)" d="M244 185 Q329 196 469 197 Q476 197 469 219 L456 287 Q454 305 435 302 L237 280 Q222 278 226 260Z"/>
+    <ellipse cx="363" cy="164" rx="20" ry="12" fill="#e9a300" transform="rotate(15 363 164)"/>
+    <ellipse cx="304" cy="232" rx="18" ry="18" fill="url(#hole)"/>
+    <ellipse cx="400" cy="249" rx="20" ry="25" fill="url(#hole)" transform="rotate(42 400 249)"/>
+  </g>
+  <!-- Carrot -->
+  <g transform="translate(132 338) rotate(32) scale(1.1 1.05) translate(-127 -334)">
+    <rect x="4" y="320" width="74" height="25" rx="12" fill="url(#stalk)" transform="rotate(-17 70 332)"/>
+    <rect x="6" y="318" width="76" height="24" rx="12" fill="url(#stalk)" transform="rotate(17 70 332)"/>
+    <path fill="url(#carrot)" d="M61 336 Q61 286 105 294 Q154 298 227 332 Q257 348 229 355 Q160 365 98 364 Q62 364 61 336Z"/>
+  </g>
+  <!-- Egg and strawberry are seen through the plan card -->
+  <g transform="translate(0 -53) rotate(25 139 551)">
+    <ellipse fill="#fff9ed" cx="139" cy="551" rx="68" ry="87"/>
+    <circle fill="#f2ab00" cx="137" cy="564" r="41"/>
+  </g>
+  <g transform="translate(0 -32) rotate(22 397 511)">
+    <path fill="url(#berry)" d="M332 486 Q336 438 402 449 Q472 447 462 506 Q451 552 415 582 Q394 599 373 577 Q330 531 332 486Z"/>
+    <path fill="#689319" d="M390 448 Q368 426 349 444 L366 459 336 475 383 472 405 492 410 469 446 471 427 450 440 439 407 443 400 416Z"/>
+    <g fill="#ffc660">
+      <ellipse cx="361" cy="492" rx="3" ry="6"/><ellipse cx="388" cy="505" rx="3" ry="6"/>
+      <ellipse cx="423" cy="493" rx="3" ry="6"/><ellipse cx="411" cy="532" rx="3" ry="6"/>
+      <ellipse cx="379" cy="538" rx="3" ry="6"/>
+    </g>
+  </g>
+</svg>

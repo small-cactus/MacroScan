@@ -42,6 +42,11 @@ final class Checks: XCTestCase {
     }
   }
 
+  func testPaywallResources() {
+    XCTAssertNotNil(UIImage(named: "UnlimitedWordmark"))
+    XCTAssertNotNil(UIImage(named: "PaywallFood"))
+  }
+
   func testLocalizedResources() throws {
     let bundle = Bundle.main
     let languages = Set("""
@@ -60,7 +65,7 @@ final class Checks: XCTestCase {
     }
     for table in ["InfoPlist", "Localizable"] {
       let english = try strings("en", table)
-      XCTAssertNotNil(english[table == "InfoPlist" ? "NSCameraUsageDescription" : "Continue free"])
+      XCTAssertNotNil(english[table == "InfoPlist" ? "NSCameraUsageDescription" : "Upgrade for FREE"])
       for language in languages.subtracting(["en"]) {
         let translated = try strings(language, table)
         XCTAssertEqual(Set(english.keys), Set(translated.keys), language)
@@ -255,6 +260,12 @@ final class Checks: XCTestCase {
     let monthly = try XCTUnwrap(manager.options.first(where: { !$0.isYearly }))
     let yearly = try XCTUnwrap(manager.options.first(where: { $0.isYearly }))
     XCTAssertEqual(monthly.trialDuration, PlanOption.duration(for: .weekly, count: 1))
+    XCTAssertTrue(monthly.startsFreeMonthly)
+    XCTAssertFalse(yearly.startsFreeMonthly)
+    XCTAssertEqual(monthly.dailyEquivalent, monthly.product.price * 12 / 365)
+    XCTAssertEqual(yearly.dailyEquivalent, yearly.product.price / 365)
+    XCTAssertTrue(monthly.dailyPriceText.contains(monthly.dailyEquivalent.formatted(monthly.product.priceFormatStyle)))
+    XCTAssertTrue(yearly.dailyPriceText.contains(yearly.dailyEquivalent.formatted(yearly.product.priceFormatStyle)))
     XCTAssertEqual(yearly.savingsPercent, 44)
     XCTAssertNil(yearly.trialDuration)
     manager.presentPaywall(placement: "last-scan")
@@ -270,7 +281,7 @@ final class Checks: XCTestCase {
     await manager.refreshEntitlements()
     XCTAssertFalse(manager.isUnlimited)
     await manager.loadOffers()
-    XCTAssertTrue(manager.options.allSatisfy { !$0.isTrialEligible })
+    XCTAssertTrue(manager.options.allSatisfy { !$0.isTrialEligible && !$0.startsFreeMonthly })
     await manager.purchase(yearly)
     XCTAssertTrue(manager.isUnlimited)
     XCTAssertEqual(manager.activeProductID, yearly.id)

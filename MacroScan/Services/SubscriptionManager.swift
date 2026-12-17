@@ -16,6 +16,20 @@ struct PlanOption: Identifiable {
         isYearly ? String(localized: "\(displayPrice)/year") : String(localized: "\(displayPrice)/month")
     }
 
+    // Compare both plans over the same 365-day year. StoreKit still bills the full period.
+    var dailyEquivalent: Decimal { product.price * (isYearly ? 1 : 12) / 365 }
+
+    var dailyPriceText: String {
+        let style = product.priceFormatStyle
+        var amount = dailyEquivalent.formatted(style)
+        if amount == Decimal.zero.formatted(style), dailyEquivalent > 0 {
+            amount = dailyEquivalent.formatted(style.precision(.fractionLength(2...5)))
+        }
+        return String(localized: "≈ \(amount)/day")
+    }
+
+    var startsFreeMonthly: Bool { !isYearly && isTrialEligible }
+
     var trialPillText: String? {
         trialDuration.map { String(localized: "Free for \($0)") }
     }

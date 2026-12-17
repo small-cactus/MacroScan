@@ -118,9 +118,7 @@ private actor PatternPlayer {
     }
 }
 
-struct MacroHeader<Actions: View>: View {
-    @ViewBuilder let actions: () -> Actions
-
+struct MacroWordmark: View {
     var body: some View {
         HStack(spacing: 8) {
             Image("MacroScanIcon").renderingMode(.template).resizable().scaledToFit()
@@ -130,6 +128,16 @@ struct MacroHeader<Actions: View>: View {
                 .tracking(-0.7)
                 .lineLimit(1).minimumScaleFactor(0.58)
                 .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
+struct MacroHeader<Actions: View>: View {
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        HStack(spacing: 8) {
+            MacroWordmark()
             Spacer(minLength: 0)
             HStack(spacing: 8) { actions() }.fixedSize()
         }
