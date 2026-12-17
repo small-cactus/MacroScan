@@ -30,7 +30,7 @@ struct PaywallView: View {
     private var secondaryInk: Color {
         colorScheme == .dark
             ? Color.white.opacity(0.68)
-            : Color(red: 0.16, green: 0.15, blue: 0.12).opacity(0.62)
+            : Color(red: 0.20, green: 0.19, blue: 0.15)
     }
 
     private var isAlertPresented: Binding<Bool> {
@@ -47,15 +47,15 @@ struct PaywallView: View {
             ZStack {
                 sunlitBackdrop
 
-                // 4 Individually Floating 3D Foods — sized and layered to match the reference scale,
-                // with lower foods softly glowing right through the translucent frosted plan card.
-                FloatingFoodStage(
-                    size: geo.size,
-                    isCompactHeight: isCompactHeight,
-                    reduceMotion: reduceMotion,
-                    colorScheme: colorScheme
-                )
-                .allowsHitTesting(false)
+                if geo.size.height > 655 {
+                    FloatingFoodStage(
+                        size: geo.size,
+                        isCompactHeight: isCompactHeight,
+                        reduceMotion: reduceMotion,
+                        colorScheme: colorScheme
+                    )
+                    .allowsHitTesting(false)
+                }
 
                 VStack(spacing: 0) {
                     topHeader
@@ -64,7 +64,7 @@ struct PaywallView: View {
                     unlimitedCapsule
                         .padding(.top, isCompactHeight ? 12 : 16)
 
-                    Spacer(minLength: isCompactHeight ? 12 : 80)
+                    Spacer(minLength: isCompactHeight ? 8 : 42)
 
                     headlineView
                         .padding(.bottom, isCompactHeight ? 12 : 16)
@@ -72,9 +72,11 @@ struct PaywallView: View {
                     planSelectorCard
                         .padding(.horizontal, 18)
 
-                    ctaButton
-                        .padding(.horizontal, 18)
-                        .padding(.top, isCompactHeight ? 12 : 16)
+                    if selectedOption != nil {
+                        ctaButton
+                            .padding(.horizontal, 18)
+                            .padding(.top, isCompactHeight ? 12 : 16)
+                    }
 
                     footerView
                         .padding(.horizontal, 22)
@@ -391,7 +393,7 @@ struct PaywallView: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 18)
-            .opacity(isSelected ? 1.0 : 0.66)
+            .opacity(isSelected ? 1 : 0.90)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -411,8 +413,8 @@ struct PaywallView: View {
             )
             : LinearGradient(
                 colors: [
-                    Color(red: 0.60, green: 0.51, blue: 0.43),
-                    Color(red: 0.52, green: 0.44, blue: 0.37)
+                    Color(white: 0.31),
+                    Color(white: 0.24)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -451,7 +453,7 @@ struct PaywallView: View {
             )
     }
 
-    // MARK: - 7. Tall Luminous Milky-Ivory Frosted Liquid Glass CTA Pill
+    // MARK: - Purchase
 
     private var ctaButton: some View {
         let isDisabled = selectedOption == nil || subscription.isPurchasing || subscription.isRestoring
@@ -464,46 +466,20 @@ struct PaywallView: View {
             Group {
                 if subscription.isPurchasing {
                     ProgressView()
-                        .tint(Color(red: 0.07, green: 0.07, blue: 0.06))
+                        .tint(.white)
                 } else {
                     Text(ctaTitle)
                         .font(.system(size: 20, weight: .bold, design: .rounded))
                         .tracking(-0.3)
-                        .foregroundStyle(Color(red: 0.07, green: 0.07, blue: 0.06))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
             }
+            .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 64)
-            .background {
-                ZStack {
-                    Capsule().fill(.ultraThinMaterial)
-                    Capsule().fill(
-                        colorScheme == .dark
-                            ? Color(red: 0.99, green: 0.94, blue: 0.72).opacity(0.95)
-                            : Color(red: 1.0, green: 0.99, blue: 0.87).opacity(0.76)
-                    )
-                }
-            }
-            .overlay(
-                Capsule()
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(colorScheme == .dark ? 0.35 : 0.82),
-                                Color.white.opacity(0.10)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1.0
-                    )
-            )
-            .macroGlass(
-                in: Capsule(),
-                interactive: true,
-                tint: Color(red: 1.0, green: 0.97, blue: 0.74).opacity(colorScheme == .dark ? 0.20 : 0.32),
-                fallbackOpacity: 0.30
-            )
+            .frame(height: 60)
+            .background(Capsule().fill(Color(white: 0.07)))
             .opacity(isDisabled && !subscription.isPurchasing ? 0.65 : 1.0)
         }
         .buttonStyle(ResponsivePress())
@@ -522,16 +498,14 @@ struct PaywallView: View {
 
     private var footerView: some View {
         VStack(spacing: 4) {
-            Text(
-                selectedOption?.isTrialEligible == true
-                    ? "No payment due now"
-                    : "Cancel anytime in App Store Settings"
-            )
+            Text(selectedOption == nil ? "You can close this screen and keep using your journal."
+                : selectedOption?.isTrialEligible == true ? "No payment due now" : "Cancel anytime in App Store Settings")
+            .multilineTextAlignment(.center)
             .font(.system(size: 16, weight: .medium, design: .rounded))
             .foregroundStyle(primaryInk.opacity(0.86))
 
             Text(billingDisclosureText)
-                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .font(.system(size: 13, weight: .medium, design: .rounded))
                 .foregroundStyle(secondaryInk)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -543,7 +517,8 @@ struct PaywallView: View {
                     Task { await subscription.restore() }
                 } label: {
                     Text(subscription.isRestoring ? "Restoring…" : "Restore")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .frame(minWidth: 54, minHeight: 44)
                 }
                 .buttonStyle(.plain)
                 .disabled(subscription.isRestoring || subscription.isPurchasing)
@@ -555,7 +530,8 @@ struct PaywallView: View {
                     openURL(Self.termsURL)
                 } label: {
                     Text("Terms")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .frame(minWidth: 54, minHeight: 44)
                 }
                 .buttonStyle(.plain)
 
@@ -566,18 +542,18 @@ struct PaywallView: View {
                     openURL(Self.privacyURL)
                 } label: {
                     Text("Privacy")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .frame(minWidth: 54, minHeight: 44)
                 }
                 .buttonStyle(.plain)
             }
-            .foregroundStyle(primaryInk.opacity(0.68))
-            .padding(.top, 1)
+            .foregroundStyle(primaryInk.opacity(0.86))
         }
     }
 
     private var billingDisclosureText: String {
         guard let selected = selectedOption else {
-            return "Auto-renewing subscription. Cancel anytime in Settings."
+            return ""
         }
         if let duration = selected.trialDuration {
             return "Free for \(duration), then auto-renews at \(selected.periodPriceText). Cancel anytime."
@@ -595,7 +571,7 @@ struct PaywallView: View {
     }
 }
 
-// MARK: - 4 Individually Floating 3D Food Cutouts (Mockup-Matched Scale & Glass Peek-Through)
+// MARK: - Food artwork
 
 private struct FloatingFoodStage: View {
     let size: CGSize
@@ -605,8 +581,6 @@ private struct FloatingFoodStage: View {
 
     @State private var broccoliFloat = false
     @State private var salmonFloat = false
-    @State private var avocadoFloat = false
-    @State private var strawberryFloat = false
 
     private func uplightColor(boost: Double = 1.0) -> Color {
         let base = colorScheme == .dark ? 0.24 : 0.56
@@ -620,7 +594,6 @@ private struct FloatingFoodStage: View {
         let scale: CGFloat = isCompactHeight ? 0.80 : 1.0
 
         ZStack {
-            // 1. Broccoli — upper-left, razor-sharp 3D render matching salmon clarity
             Image("PaywallBroccoli")
                 .resizable()
                 .scaledToFit()
@@ -630,10 +603,9 @@ private struct FloatingFoodStage: View {
                 .shadow(color: uplightColor(boost: 0.9), radius: 16, x: 0, y: 10)
                 .position(
                     x: w * 0.25,
-                    y: h * (isCompactHeight ? 0.34 : 0.355)
+                    y: h * (isCompactHeight ? 0.275 : 0.30)
                 )
 
-            // 2. Salmon — hero focal point upper-right, cleanly ABOVE headline (ZERO text collision!)
             Image("PaywallSalmon")
                 .resizable()
                 .scaledToFit()
@@ -643,36 +615,9 @@ private struct FloatingFoodStage: View {
                 .shadow(color: uplightColor(boost: 1.15), radius: 20, x: 0, y: 12)
                 .position(
                     x: w * 0.68,
-                    y: h * (isCompactHeight ? 0.39 : 0.405)
+                    y: h * (isCompactHeight ? 0.31 : 0.34)
                 )
 
-            // 3. Avocado — tucked cleanly behind the center-left of the Plan Card (ZERO sliver peeking above top edge!)
-            Image("PaywallAvocado")
-                .resizable()
-                .scaledToFit()
-                .frame(width: min(w * 0.26, h * 0.120) * scale)
-                .blur(radius: 3.2)
-                .rotationEffect(.degrees(avocadoFloat ? -18 : -24))
-                .offset(y: avocadoFloat ? -4 : 4)
-                .shadow(color: uplightColor(boost: 0.85), radius: 16, x: 0, y: 8)
-                .position(
-                    x: w * 0.24,
-                    y: h * (isCompactHeight ? 0.725 : 0.735)
-                )
-
-            // 4. Strawberry — warmly glowing RIGHT BEHIND the translucent right side of the Plan Card
-            Image("PaywallStrawberry")
-                .resizable()
-                .scaledToFit()
-                .frame(width: min(w * 0.30, h * 0.140) * scale)
-                .blur(radius: 2.8)
-                .rotationEffect(.degrees(strawberryFloat ? 12 : 6))
-                .offset(y: strawberryFloat ? -4 : 4)
-                .shadow(color: uplightColor(boost: 0.8), radius: 16, x: 0, y: 8)
-                .position(
-                    x: w * 0.76,
-                    y: h * (isCompactHeight ? 0.70 : 0.71)
-                )
         }
         .onAppear {
             startAnimationsIfAllowed()
@@ -681,8 +626,6 @@ private struct FloatingFoodStage: View {
             if reduced {
                 broccoliFloat = false
                 salmonFloat = false
-                avocadoFloat = false
-                strawberryFloat = false
             } else {
                 startAnimationsIfAllowed()
             }
@@ -697,12 +640,6 @@ private struct FloatingFoodStage: View {
         }
         withAnimation(.easeInOut(duration: 4.1).repeatForever(autoreverses: true)) {
             salmonFloat = true
-        }
-        withAnimation(.easeInOut(duration: 3.7).repeatForever(autoreverses: true)) {
-            avocadoFloat = true
-        }
-        withAnimation(.easeInOut(duration: 4.5).repeatForever(autoreverses: true)) {
-            strawberryFloat = true
         }
     }
 }
