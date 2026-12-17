@@ -84,7 +84,7 @@
     "react-native-screens": "3.31.1",
     "react-native-sheet-transitions": "^0.1.2",
     "react-native-shimmer-placeholder": "^2.0.9",
-    "react-native-store-review": "^0.4.3",
+    "react-native-store-review": "^0.5.0",
     "react-native-svg": "15.2.0",
     "react-native-vector-icons": "^10.0.3",
     "react-native-view-shot": "3.8.0",
