@@ -2,6 +2,7 @@ import AVFoundation
 import PhotosUI
 import SwiftUI
 import UIKit
+import Vision
 
 // MARK: - Camera Capture Style
 
@@ -59,6 +60,39 @@ enum CameraFlashSetting: CaseIterable {
     }
 }
 
+enum PackageBarcode {
+    static func validated(_ value: String?, compressed: Bool = false) -> String? {
+        guard var code = value, [8, 12, 13, 14].contains(code.utf8.count),
+              code.utf8.allSatisfy({ (48...57).contains($0) }), code.contains(where: { $0 != "0" }) else { return nil }
+        if compressed {
+            // Expand UPC-E to a full UPC-A before checking its digit or querying the catalog.
+            let d = Array(code)
+            guard d.count == 8, d[0] == "0" || d[0] == "1" else { return nil }
+            switch d[6] {
+            case "0", "1", "2": code = "\(String(d[0...2]))\(d[6])0000\(String(d[3...5]))\(d[7])"
+            case "3": code = "\(String(d[0...3]))00000\(String(d[4...5]))\(d[7])"
+            case "4": code = "\(String(d[0...4]))00000\(d[5])\(d[7])"
+            default: code = "\(String(d[0...5]))0000\(d[6])\(d[7])"
+            }
+        }
+        let checksum = code.utf8.reversed().enumerated().reduce(0) { sum, digit in
+            sum + Int(digit.element - 48) * (digit.offset.isMultiple(of: 2) ? 1 : 3)
+        }
+        return checksum.isMultiple(of: 10) ? code : nil
+    }
+
+    static func readPhoto(_ data: Data) async -> String? {
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.ean8, .ean13, .upce, .code128]
+        do { try VNImageRequestHandler(data: data, options: [:]).perform([request]) }
+        catch { return nil }
+        let codes = Set((request.results ?? []).compactMap {
+            validated($0.payloadStringValue, compressed: $0.symbology == .upce)
+        })
+        return codes.count == 1 ? codes.first : nil
+    }
+}
+
 // MARK: - AVFoundation Camera Controller
 
 final class CameraSessionController: NSObject, ObservableObject {
@@ -88,25 +122,40 @@ final class CameraSessionController: NSObject, ObservableObject {
     private var photoCompletion: ((UIImage?) -> Void)?
     private var barcodeResetWorkItem: DispatchWorkItem?
 
-    var isBarcodeModeActive: Bool = false
+    private var active = false
+    private var requestingAccess = false
+    var isBarcodeModeActive = false {
+        didSet {
+            if oldValue != isBarcodeModeActive { clearBarcode() }
+        }
+    }
+
+    private func clearBarcode() {
+        barcodeResetWorkItem?.cancel()
+        barcodeResetWorkItem = nil
+        detectedBarcode = nil
+    }
 
     func start() {
         #if targetEnvironment(simulator)
         authState = .unavailable
         return
         #else
+        active = true
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             DispatchQueue.main.async { self.authState = .authorized }
             configureAndRun()
         case .notDetermined:
+            guard !requestingAccess else { return }
+            requestingAccess = true
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-                guard let self else { return }
                 DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.requestingAccess = false
+                    guard self.active else { return }
                     self.authState = granted ? .authorized : .denied
-                }
-                if granted {
-                    self.configureAndRun()
+                    if granted { self.configureAndRun() }
                 }
             }
         case .denied, .restricted:
@@ -118,6 +167,8 @@ final class CameraSessionController: NSObject, ObservableObject {
     }
 
     func stop() {
+        active = false
+        clearBarcode()
         sessionQueue.async { [weak self] in
             guard let self, self.session.isRunning else { return }
             self.session.stopRunning()
@@ -166,9 +217,12 @@ final class CameraSessionController: NSObject, ObservableObject {
             return false
         }
 
-        if session.canAddOutput(photoOutput) {
-            session.addOutput(photoOutput)
+        guard session.canAddOutput(photoOutput) else {
+            session.inputs.forEach { session.removeInput($0) }
+            session.commitConfiguration()
+            return false
         }
+        session.addOutput(photoOutput)
 
         if session.canAddOutput(metadataOutput) {
             session.addOutput(metadataOutput)
@@ -241,6 +295,10 @@ final class CameraSessionController: NSObject, ObservableObject {
 
         sessionQueue.async { [weak self] in
             guard let self else { return }
+            guard self.isConfigured, self.session.isRunning else {
+                DispatchQueue.main.async { self.isCapturing = false; completion(nil) }
+                return
+            }
             self.photoCompletion = completion
             let settings = AVCapturePhotoSettings()
             if self.photoOutput.supportedFlashModes.contains(requestedFlash) {
@@ -277,10 +335,13 @@ extension CameraSessionController: AVCaptureMetadataOutputObjectsDelegate {
         didOutput metadataObjects: [AVMetadataObject],
         from connection: AVCaptureConnection
     ) {
-        guard let readable = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
-              let raw = readable.stringValue else { return }
-        let digits = raw.filter(\.isNumber)
-        guard digits.count >= 8 && digits.count <= 14 else { return }
+        guard active, isBarcodeModeActive else { return }
+        let codes = Set(metadataObjects.compactMap { object -> String? in
+            guard let code = object as? AVMetadataMachineReadableCodeObject else { return nil }
+            return PackageBarcode.validated(code.stringValue, compressed: code.type == .upce)
+        })
+        if codes.count > 1 { clearBarcode(); return }
+        guard let digits = codes.first else { return }
 
         if detectedBarcode != digits {
             detectedBarcode = digits
@@ -292,7 +353,7 @@ extension CameraSessionController: AVCaptureMetadataOutputObjectsDelegate {
             self?.detectedBarcode = nil
         }
         barcodeResetWorkItem = reset
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: reset)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: reset)
     }
 }
 
@@ -354,6 +415,9 @@ struct CameraView: View {
     @State private var shutterPressed = false
     @State private var flashPulseOpacity: Double = 0
     @State private var isLoadingLibraryPhoto = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var visible = false
+    @State private var unreadableBarcode = false
     @State private var photoFailed = false
 
     private let zoomPresets: [Double] = [0.5, 1.0, 2.0]
@@ -435,11 +499,22 @@ struct CameraView: View {
         .preferredColorScheme(.dark)
         .statusBarHidden(false)
         .onAppear {
+            visible = true
             controller.isBarcodeModeActive = (captureStyle == .barcode)
             controller.start()
         }
         .onDisappear {
+            visible = false
             controller.stop()
+        }
+        .onChange(of: scenePhase) { phase in
+            if visible && phase == .active { controller.start() }
+            if phase == .background { controller.stop() }
+        }
+        .alert("Couldn’t read one barcode", isPresented: $unreadableBarcode) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Choose a clear photo with one package barcode, or switch to Food to scan the label.")
         }
         .onChange(of: captureStyle) { newStyle in
             controller.isBarcodeModeActive = (newStyle == .barcode)
@@ -805,6 +880,11 @@ struct CameraView: View {
         .macroGlass(in: Capsule())
     }
 
+    private var canCapture: Bool {
+        controller.authState == .authorized && !controller.isCapturing && !isLoadingLibraryPhoto &&
+            (captureStyle != .barcode || controller.detectedBarcode != nil)
+    }
+
     private var shutterButton: some View {
         Button {
             triggerCapture()
@@ -826,15 +906,15 @@ struct CameraView: View {
             }
         }
         .buttonStyle(.plain)
-        .disabled(controller.authState != .authorized || controller.isCapturing)
-        .opacity(controller.authState == .authorized ? 1.0 : 0.4)
-        .accessibilityLabel("Take Photo")
+        .disabled(!canCapture)
+        .opacity(canCapture ? 1.0 : 0.4)
+        .accessibilityLabel(captureStyle == .barcode ? "Scan package barcode" : "Take Photo")
     }
 
     // MARK: - Actions
 
     private func triggerCapture() {
-        guard controller.authState == .authorized, !controller.isCapturing else { return }
+        guard canCapture else { return }
         Haptics.play(.shutter)
         shutterPressed = !reduceMotion
         withAnimation(.easeOut(duration: 0.12)) {
@@ -847,11 +927,12 @@ struct CameraView: View {
             }
         }
 
-        let capturedBarcode = controller.detectedBarcode
+        let capturedBarcode = captureStyle == .barcode ? controller.detectedBarcode : nil
         let mode = selectedMode
         let useCircle = (captureStyle == .circle)
 
         controller.capturePhoto { image in
+            guard visible else { return }
             guard let image else { photoFailed = true; return }
             closeView()
             onCapture(image, capturedBarcode, mode, useCircle)
@@ -859,6 +940,7 @@ struct CameraView: View {
     }
 
     private func loadPickedPhoto(_ item: PhotosPickerItem) {
+        let needsBarcode = captureStyle == .barcode
         isLoadingLibraryPhoto = true
         let mode = selectedMode
         let useCircle = (captureStyle == .circle)
@@ -872,10 +954,13 @@ struct CameraView: View {
             }
             if let data = try? await item.loadTransferable(type: Data.self),
                let uiImage = UIImage(data: data) {
+                let barcode = needsBarcode ? await PackageBarcode.readPhoto(data) : nil
+                guard visible else { return }
+                if needsBarcode && barcode == nil { unreadableBarcode = true; return }
                 await MainActor.run {
                     Haptics.selection()
                     closeView()
-                    onCapture(uiImage, nil, mode, useCircle)
+                    onCapture(uiImage, barcode, mode, useCircle)
                 }
             } else {
                 photoFailed = true
