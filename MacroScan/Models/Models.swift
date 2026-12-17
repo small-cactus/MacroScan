@@ -439,7 +439,6 @@ struct ScanJob: Identifiable, Equatable {
     var originalImageBase64: String?
     var correctingPreviewID: String?
 
-    let startedAt = Date()
     private(set) var trail: [ScanStage] = []
     var currentStage: ScanStage { trail.last ?? .analyze }
 

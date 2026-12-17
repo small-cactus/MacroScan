@@ -691,7 +691,7 @@ struct HomeView: View {
                         .rotationEffect(.degrees(expandedQueue ? 180 : 0))
                 }
                 .padding(.leading, 8).padding(.trailing, 17)
-                .frame(maxWidth: !expandedQueue ? 304 : nil,
+                .frame(maxWidth: !expandedQueue ? 268 : nil,
                        minHeight: 62)
                 .contentShape(Capsule())
             }
@@ -705,7 +705,7 @@ struct HomeView: View {
                     VStack(spacing: 0) {
                         ForEach(jobs) { job in
                             HStack(spacing: 12) {
-                                ScanActivityIcon(job: job, size: 36)
+                                ScanActivityIcon(job: job, size: 36, showsRing: false)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(job.label).font(.subheadline).lineLimit(1)
                                     Text(job.currentStage.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -958,36 +958,43 @@ private struct ScanTrail: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.92), value: job.trail)
-        if !typeSize.isAccessibilitySize {
-            Text(job.startedAt, style: .timer)
-                .monospacedDigit()
-                .font(.system(.caption, design: .rounded, weight: .medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(width: 40, alignment: .trailing)
-                .multilineTextAlignment(.trailing)
-        }
     }
 }
 
 private struct ScanActivityIcon: View {
     let job: ScanJob
-    var size: CGFloat = 46
+    var size: CGFloat = 40
+    var showsRing = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var spinning = false
+
+    private var shouldSpin: Bool {
+        showsRing && !reduceMotion && scenePhase == .active
+    }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: size * 0.32, style: .continuous)
+        let side = showsRing ? size - 8 : size
         ZStack {
             if let image = job.thumbnail {
                 Image(uiImage: image).resizable().scaledToFill()
+                    .frame(width: side, height: side)
+                    .clipShape(Circle())
             } else {
-                Color.secondary.opacity(0.1)
                 Image(systemName: job.currentStage.symbol).font(.body.weight(.medium))
+            }
+            if showsRing {
+                Circle().strokeBorder(Color.secondary.opacity(0.18), lineWidth: 2)
+                Circle().inset(by: 1).trim(from: 0, to: 0.32)
+                    .stroke(Color.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(spinning ? 360 : 0))
+                    .animation(spinning ? .linear(duration: 1.2).repeatForever(autoreverses: false) : nil,
+                               value: spinning)
             }
         }
         .frame(width: size, height: size)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(.primary.opacity(0.09), lineWidth: 0.75))
+        .onAppear { spinning = shouldSpin }
+        .onChange(of: shouldSpin) { spinning = $0 }
         .accessibilityHidden(true)
     }
 }
