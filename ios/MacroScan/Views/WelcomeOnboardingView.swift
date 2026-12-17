@@ -596,53 +596,53 @@ struct WelcomeOnboardingView: View {
 
     private var blueprintStep: some View {
         let plan = activeBlueprintGoals
-        return ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Your daily plan").roundedFont(32, weight: .bold).tracking(-0.6)
-                Text(goal == .maintain || goal == nil ? "Maintain weight" :
-                     "\(goal == .gain ? "Gain" : "Lose") \(selectedPace.label)")
-                    .font(.headline).foregroundStyle(MacroPalette.caption)
-                HStack(spacing: 20) {
-                    MacroRingView(progress: 1, size: 84, lineWidth: 8, color: .primary) {
-                        Image(systemName: "flame.fill").font(.largeTitle)
-                    }
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(plan.calories.formatted())
-                            .roundedFont(50, weight: .bold)
-                            .minimumScaleFactor(0.7).lineLimit(1)
-                        Text("calories per day").font(.headline).foregroundStyle(MacroPalette.caption)
-                    }
-                }
-                .padding(.vertical, 26)
-                .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .combine)
+        let objective = goal == .maintain || goal == nil ? "Maintain weight" :
+            "\(goal == .gain ? "Gain" : "Lose") \(selectedPace.label)"
+        return GeometryReader { geo in
+            let diameter = max(178, min(geo.size.width * 0.71, geo.size.height * 0.42))
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Your daily plan").roundedFont(32, weight: .bold).tracking(-0.6)
+                    Text(objective)
+                        .font(.headline).foregroundStyle(MacroPalette.caption)
+                        .padding(.top, 8)
 
-                VStack(spacing: 0) {
-                    planRow("Protein", plan.proteins, MacroPalette.proteinIcon, MacroPalette.protein)
-                    Divider()
-                    planRow("Carbs", plan.carbohydrates, MacroPalette.carbsIcon, MacroPalette.carbs)
-                    Divider()
-                    planRow("Fat", plan.fats, MacroPalette.fatIcon, MacroPalette.fat)
+                    Spacer(minLength: 24)
+                    PlanEnergyRing(plan: plan, diameter: diameter)
+                        .frame(maxWidth: .infinity)
+                    Spacer(minLength: 24)
+
+                    HStack(spacing: 10) {
+                        planTarget("Protein", plan.proteins, MacroPalette.proteinIcon, MacroPalette.protein)
+                        planTarget("Carbs", plan.carbohydrates, MacroPalette.carbsIcon, MacroPalette.carbs)
+                        planTarget("Fat", plan.fats, MacroPalette.fatIcon, MacroPalette.fat)
+                    }
+                    Text("You can adjust these targets in Insights.")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(MacroPalette.caption)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 20)
+                        .padding(.bottom, 22)
                 }
-                .padding(.horizontal, 18)
-                .macroCard(26)
-                Text("These are starting targets. You can adjust them anytime in Insights.")
-                    .font(.subheadline).foregroundStyle(MacroPalette.caption)
-                    .lineSpacing(2).padding(.top, 6)
+                .frame(minHeight: geo.size.height)
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 
-    private func planRow(_ title: String, _ grams: Int, _ symbol: String, _ color: Color) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol).foregroundStyle(color)
-                .frame(width: 38, height: 38).background(color.opacity(0.12), in: Circle())
-            Text(title)
-            Spacer()
-            Text("\(grams) g").monospacedDigit()
+    private func planTarget(_ title: String, _ grams: Int, _ symbol: String, _ color: Color) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol).font(.title2.weight(.semibold)).foregroundStyle(color)
+                .frame(height: 30).padding(.bottom, 4)
+            Text("\(grams)g").font(.title2.bold()).monospacedDigit()
+            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(MacroPalette.caption)
         }
-        .font(.headline).padding(.vertical, 13)
-        .accessibilityElement(children: .combine)
+        .lineLimit(1).minimumScaleFactor(0.66)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+        .macroCard(24)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(grams) grams per day")
     }
 
     private func optionCard(title: String, symbol: String?, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -980,6 +980,55 @@ private struct HorizontalMeasureRuler: View {
         return Capsule()
             .fill(Color.primary.opacity(opacity))
             .frame(width: width, height: height)
+    }
+}
+
+// MARK: - Daily targets
+
+private struct PlanEnergyRing: View {
+    let plan: DailyGoals
+    let diameter: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drawn = false
+
+    var body: some View {
+        // Normalize after rounding grams so the last arc ends exactly at twelve.
+        let protein = CGFloat(plan.proteins * 4)
+        let carbs = CGFloat(plan.carbohydrates * 4)
+        let total = max(1, protein + carbs + CGFloat(plan.fats * 9))
+        let first = protein / total
+        let second = (protein + carbs) / total
+        ZStack {
+            ZStack {
+                segment(0, first, MacroPalette.protein)
+                segment(first, second, MacroPalette.carbs)
+                segment(second, 1, MacroPalette.fat)
+            }
+            .rotationEffect(.degrees(-90))
+            .accessibilityHidden(true)
+            VStack(spacing: 3) {
+                Image(systemName: "flame.fill").font(.system(size: diameter * 0.105))
+                    .accessibilityHidden(true)
+                Text(plan.calories.formatted())
+                    .roundedFont(diameter * 0.205, weight: .bold)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                Text("calories per day")
+                    .roundedFont(diameter * 0.068, weight: .semibold)
+                    .foregroundStyle(MacroPalette.caption)
+            }
+            .frame(width: diameter * 0.75)
+            .accessibilityElement(children: .combine)
+        }
+        .frame(width: diameter, height: diameter)
+        .onAppear { drawn = true }
+    }
+
+    private func segment(_ start: CGFloat, _ end: CGFloat, _ color: Color) -> some View {
+        Circle()
+            .inset(by: diameter * 0.034)
+            .trim(from: start + 0.015, to: drawn || reduceMotion ? end - 0.015 : start + 0.015)
+            .stroke(color, style: StrokeStyle(lineWidth: diameter * 0.068, lineCap: .round))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.58).delay(0.12 + Double(start) * 0.16), value: drawn)
     }
 }
 
