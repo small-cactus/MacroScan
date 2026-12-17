@@ -78,7 +78,6 @@ struct InsightsView: View {
     @Binding var initialSection: InsightsSection
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var detailNS
     @Namespace private var rangeNS
     @State private var pendingFix: MealEntry?
     private var motion: AppMotion { AppMotion(reduceMotion) }
@@ -325,7 +324,6 @@ struct InsightsView: View {
                         journal.repeatMeal(target)
                     }
                 )
-                .zoomFrom(meal.scanId, in: detailNS, reduced: reduceMotion)
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
             }
@@ -836,7 +834,6 @@ struct InsightsView: View {
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(ResponsivePress())
-        .zoomSource(meal.scanId, in: detailNS)
         .contextMenu {
             Button {
                 journal.repeatMeal(meal)

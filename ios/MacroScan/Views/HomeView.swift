@@ -8,8 +8,6 @@ struct HomeView: View {
     @Binding var selectedTab: AppTab
     let reviewMeal: MealEntry?
     let reviewPaused: Bool
-    let mealNS: Namespace.ID
-    @Namespace private var detailNS
     @Environment(\.scenePhase) private var scenePhase
     @State private var dimProjection = false
     private var motion: AppMotion { AppMotion(reduceMotion) }
@@ -37,7 +35,6 @@ struct HomeView: View {
         selectedTab: Binding<AppTab>,
         reviewMeal: MealEntry?,
         reviewPaused: Bool,
-        mealNS: Namespace.ID,
         dismissedPreviewJobId: Binding<String?>,
         onOpenCamera: @escaping () -> Void,
         onOpenManual: @escaping () -> Void = {},
@@ -47,7 +44,6 @@ struct HomeView: View {
         self._selectedTab = selectedTab
         self.reviewMeal = reviewMeal
         self.reviewPaused = reviewPaused
-        self.mealNS = mealNS
         self._dismissedPreviewJobId = dismissedPreviewJobId
         self.onOpenCamera = onOpenCamera
         self.onOpenManual = onOpenManual
@@ -280,7 +276,6 @@ struct HomeView: View {
                     journal.repeatMeal(target)
                 }
             )
-            .zoomFrom(ctx.meal.scanId, in: detailNS, reduced: reduceMotion)
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(32)
         }
@@ -677,7 +672,6 @@ struct HomeView: View {
                 HStack(spacing: 11) {
                     if let first = jobs.first {
                         ScanActivityIcon(job: first)
-                            .mealTransfer(first.id, in: mealNS, reduced: reduceMotion)
                             .id(first.id)
                             .transition(motion.blurFade)
                     }
@@ -741,7 +735,6 @@ struct HomeView: View {
         } label: {
             HStack(spacing: 10) {
                 HomeMealThumb(meal: meal, fallback: job.thumbnail, size: 46, cornerRadius: 11)
-                    .mealTransfer(job.id, in: mealNS, reduced: reduceMotion)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(meal.displayTitle)
@@ -788,7 +781,6 @@ struct HomeView: View {
         } label: {
             HStack(spacing: 0) {
                 HomeMealThumb(meal: meal, fallback: journal.thumbnail(for: meal.scanId), size: 108, cornerRadius: 0)
-                    .mealTransfer(meal.scanId, in: mealNS, reduced: reduceMotion)
 
                 VStack(alignment: .leading, spacing: 7) {
                     Text(meal.displayTitle)
@@ -844,7 +836,6 @@ struct HomeView: View {
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(ResponsivePress())
-        .zoomSource(meal.scanId, in: detailNS)
     }
 
     private func macroShareChip(icon: String, color: Color, grams: Int, goal: Int) -> some View {
@@ -976,14 +967,6 @@ struct HomeView: View {
     }
 }
 
-private extension View {
-    @ViewBuilder
-    func mealTransfer(_ id: String, in namespace: Namespace.ID, reduced: Bool) -> some View {
-        if reduced { self }
-        else { matchedGeometryEffect(id: id, in: namespace, properties: .position) }
-    }
-}
-
 private struct ScanActivityIcon: View {
     let job: ScanJob
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1014,7 +997,6 @@ private struct ScanActivityIcon: View {
 struct MealPreviewSheet: View {
     @EnvironmentObject var journal: JournalStore
 
-    let mealNS: Namespace.ID
     let job: ScanJob
     let meal: MealEntry
     let onConfirm: () -> Void
@@ -1042,7 +1024,6 @@ struct MealPreviewSheet: View {
                 } label: {
                     HStack(spacing: 14) {
                         HomeMealThumb(meal: meal, fallback: job.thumbnail, size: 76, cornerRadius: 20)
-                            .mealTransfer(job.id, in: mealNS, reduced: reduceMotion)
                         VStack(alignment: .leading, spacing: 5) {
                             Text(meal.displayTitle)
                                 .roundedFont(19, weight: .bold)

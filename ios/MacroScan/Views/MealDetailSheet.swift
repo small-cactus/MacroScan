@@ -173,10 +173,8 @@ struct MealDetailSheet: View {
                 Color.primary.opacity(0.06)
                     .frame(height: 239)
                     .overlay {
-                        if let image = decodedHeroImage {
+                        if let image = decodedHeroImage ?? journal.thumbnail(for: previewJobId ?? meal.scanId) {
                             Image(uiImage: image).resizable().scaledToFill()
-                        } else {
-                            Image(systemName: "fork.knife").font(.largeTitle).foregroundStyle(.secondary)
                         }
                     }
                     .clipped()

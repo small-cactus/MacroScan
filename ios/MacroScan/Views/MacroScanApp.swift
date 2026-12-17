@@ -93,7 +93,6 @@ struct RootTabContainer: View {
 
     @Namespace private var tabSelectionNS
     @Namespace private var presentationNS
-    @Namespace private var mealNS
     @Namespace private var glassMorphNS
 
     #if DEBUG
@@ -265,7 +264,6 @@ struct RootTabContainer: View {
                         selectedTab: $selectedTab,
                         reviewMeal: review?.meal,
                         reviewPaused: paused,
-                        mealNS: mealNS,
                         dismissedPreviewJobId: $dismissedFloatingPreviewJobId,
                         onOpenCamera: {
                             cameraPresented = true
@@ -345,7 +343,6 @@ struct RootTabContainer: View {
                     }
 
                 MealPreviewSheet(
-                    mealNS: mealNS,
                     job: active.job,
                     meal: active.meal,
                     onConfirm: {
@@ -377,7 +374,6 @@ struct RootTabContainer: View {
                 )
                 .environmentObject(journal)
                 .id(active.job.id)
-                .zoomSource(active.job.id, in: presentationNS)
                 // A full-height host reaches below the home indicator. Only the
                 // card receives the common inset, so its three margins match.
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -418,7 +414,6 @@ struct RootTabContainer: View {
                         previewFixHint = ""
                     }
                 )
-                .zoomFrom(ctx.jobId, in: presentationNS, reduced: reduceMotion)
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
             }
