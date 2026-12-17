@@ -461,16 +461,6 @@ final class JournalStore: ObservableObject {
         if Task.isCancelled { return }
 
         do {
-            // Display work runs alongside analysis and cannot delay the result.
-            let eligible = input.selection == "all" && input.barcode == nil && input.hint == nil && replacesId == nil
-            let segmentation = Task(priority: .utility) { [weak self] in
-                guard eligible, let preparedBase64,
-                      let cutout = await MealSegmenter.shared.segment(preparedBase64),
-                      !Task.isCancelled, let self,
-                      let index = self.jobs.firstIndex(where: { $0.id == jobId && $0.status == .scanning }) else { return }
-                self.jobs[index].cutout = cutout
-            }
-            defer { segmentation.cancel() }
             // Thumbnail decoding can run while the request is in flight.
             let transaction = subscription.jwsToken
             let requiresApple = profile?.appleLinked == true
@@ -518,13 +508,10 @@ final class JournalStore: ObservableObject {
                 return
             }
             let artwork: MealArtwork?
-            if eligible, let preparedBase64 {
-                let cutout = jobs.first(where: { $0.id == jobId })?.cutout
-                artwork = await Task.detached(priority: .utility) { () -> MealArtwork? in
-                    if let menu = MealArtwork.fromMenu(result, original: preparedBase64) { return menu }
-                    guard result.orderScreenshot != true, let cutout,
-                          let jpeg = cutout.jpegData(compressionQuality: 0.84) else { return nil }
-                    return MealArtwork(kind: .cutout, jpeg: jpeg, selected: false)
+            if input.selection == "all", input.barcode == nil, input.hint == nil, replacesId == nil,
+               result.menuPhoto != nil || result.menuCrop != nil, let preparedBase64 {
+                artwork = await Task.detached(priority: .utility) {
+                    MealArtwork.fromMenu(result, original: preparedBase64)
                 }.value
                 guard !Task.isCancelled, let index = jobs.firstIndex(where: { $0.id == jobId }) else { return }
                 if artwork?.selected == true {
@@ -791,7 +778,6 @@ final class JournalStore: ObservableObject {
         var job = jobs[idx]
         if case .failed = status { LocalMetrics.record(.scanFailed) }
         job.status = status
-        if status != .scanning { job.cutout = nil }
         if let label { job.label = label }
         if let imageBase64 { job.originalImageBase64 = imageBase64 }
         // Keep the meal being reviewed stable when other scans finish out of order.

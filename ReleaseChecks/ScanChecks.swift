@@ -57,15 +57,21 @@ final class ScanChecks: XCTestCase {
     XCTAssertTrue(journal.entries.isEmpty)
   }
 
-  func testFoodSegmentation() async throws {
-    let image = try XCTUnwrap(UIImage(named:"WelcomeBowl"))
-    let input = try XCTUnwrap(MacroScanAPI.prepareJPEG(from: image, maxSide: 768))
-    for _ in 1...2 {
-      let start = Date()
-      let result = await MealSegmenter.shared.segment(input)
-      print("Segmentation ms", Int(Date().timeIntervalSince(start)*1000))
-      let photo = try XCTUnwrap(result)
-      XCTAssertEqual(photo.size.width / photo.size.height, image.size.width / image.size.height, accuracy: 0.01)
+  func testRetiredArtworkRestoresOriginalWithoutLosingJournal() throws {
+    XCTAssertNil(Bundle.main.url(forResource: "FoodMask", withExtension: "mlmodelc"))
+    let photo = try XCTUnwrap(UIImage(named: "WelcomeBowl"))
+    let original = try XCTUnwrap(MacroScanAPI.prepareJPEG(from: photo, maxSide: 512))
+    let meal = MealEntry(scanId: "existing", date: MealEntry.isoString(), productName: "Rice",
+                         imageUri: original, nutrients: FoodNutrients())
+    let encoded = try JSONEncoder().encode(meal)
+    var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    for selected in [true, false] {
+      legacy["artwork"] = ["kind": "cutout", "jpeg": original, "selected": selected] as [String: Any]
+      let archive = try JSONSerialization.data(withJSONObject: [legacy, legacy])
+      let entries = try JSONDecoder().decode([MealEntry].self, from: archive)
+      XCTAssertEqual(entries, [meal, meal])
+      XCTAssertNotNil(entries.first?.decodedImage())
+      XCTAssertFalse(String(decoding: try JSONEncoder().encode(entries), as: UTF8.self).contains("cutout"))
     }
   }
 
@@ -208,6 +214,7 @@ final class ScanChecks: XCTestCase {
           XCTAssertNil(journal.thumbnail(for: meal.scanId))
           XCTAssertNil(journal.activePreviewJob?.job.thumbnail)
         } else {
+          XCTAssertNil(meal.artwork)
           XCTAssertNotNil(journal.thumbnail(for: meal.scanId))
           XCTAssertNotNil(journal.activePreviewJob?.job.thumbnail)
         }

@@ -431,7 +431,6 @@ struct ScanJob: Identifiable, Equatable {
     let id: String
     var label: String
     var thumbnail: UIImage?
-    var cutout: UIImage?
     var status: ScanJobStatus
     var replacesId: String?
     var mode: ScanMode
@@ -451,7 +450,7 @@ struct ScanJob: Identifiable, Equatable {
 
     static func == (lhs: ScanJob, rhs: ScanJob) -> Bool {
         lhs.id == rhs.id && lhs.label == rhs.label && lhs.status == rhs.status && lhs.trail == rhs.trail
-            && lhs.thumbnail === rhs.thumbnail && lhs.cutout === rhs.cutout
+            && lhs.thumbnail === rhs.thumbnail
     }
 }
 

@@ -4,13 +4,13 @@ import XCTest
 final class Journeys: XCTestCase {
   private func launch(
     _ route: String, dark: Bool = false, large: Bool = false, camera: String? = nil,
-    prior: Bool = false
+    prior: Bool = false, mode: String = "fast"
   ) -> XCUIApplication {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = [
       "--route", route, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-      "-ms_appearance", dark ? "Dark" : "Light", "-ms_scan_mode", "fast",
+      "-ms_appearance", dark ? "Dark" : "Light", "-ms_scan_mode", mode,
     ]
     if large {
       app.launchArguments += [
@@ -181,6 +181,20 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Undo log"])
     XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 6))
     XCTAssertFalse(button(app, containing: "Salmon bowl").exists)
+  }
+
+  func testCameraPhotoHasNoArtworkButton() {
+    // Only the Fast fixture simulates a menu screenshot.
+    let app = launch("camera", camera: "frame", mode: "accurate")
+    tap(app.buttons["Take Photo"])
+    tap(button(app, containing: "Salmon bowl"))
+    XCTAssertTrue(app.buttons["detail.confirm"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["detail.photo"].exists)
+    capture("Original camera photo")
+    tap(app.buttons["detail.confirm"])
+    tap(button(app, containing: "Salmon bowl, Protein"))
+    XCTAssertTrue(app.buttons["Undo log"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["detail.photo"].exists)
   }
 
   func testChooseOriginalInPhotoDetail() {
