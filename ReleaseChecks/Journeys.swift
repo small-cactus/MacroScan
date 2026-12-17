@@ -293,7 +293,7 @@ final class Journeys: XCTestCase {
     }
 
     let age = control("Age")
-    offset(age, -90, 68).tap()
+    offset(age, -90, 74).tap()
     XCTAssertEqual(age.value as? String, "27 years old")
     tap(app.buttons["Continue"])
     let metric = app.buttons["Metric"]
@@ -304,17 +304,40 @@ final class Journeys: XCTestCase {
     }
     let height = control("Height")
     let weight = control("Weight")
-    offset(height, 44, 64).tap()
+    offset(height, 20, 64).tap()
+    XCTAssertEqual(height.value as? String, "5′ 9″")
+    offset(height, 0, 58).press(
+      forDuration: 0.12, thenDragTo: offset(height, -48, 58), withVelocity: .slow,
+      thenHoldForDuration: 0.15)
+    XCTAssertEqual(height.value as? String, "5′ 10″")
+    offset(height, height.frame.width / 2 - 26, -24).tap()
     XCTAssertEqual(height.value as? String, "5′ 11″")
-    offset(weight, -54, 64).tap()
+    offset(weight, -108, 64).tap()
     XCTAssertEqual(weight.value as? String, "162 lb")
     offset(metric, 0, -20).tap()
     XCTAssertEqual(height.value as? String, "180 cm")
     XCTAssertEqual(weight.value as? String, "73 kg")
+    offset(height, 0, -24).press(
+      forDuration: 0.12, thenDragTo: offset(height, -44, -24), withVelocity: .slow,
+      thenHoldForDuration: 0.15)
+    XCTAssertEqual(height.value as? String, "181 cm")
+    offset(height, 26 - height.frame.width / 2, -24).tap()
+    XCTAssertEqual(height.value as? String, "180 cm")
     tap(app.buttons["US"])
     XCTAssertEqual(weight.value as? String, "162 lb")
-    offset(weight, 0, -24).press(forDuration: 0.15, thenDragTo: offset(weight, -80, -24))
-    XCTAssertNotEqual(weight.value as? String, "162 lb")
+    tap(metric)
+    offset(weight, weight.frame.width / 2 - 26, -24).tap()
+    XCTAssertEqual(weight.value as? String, "74 kg")
+    offset(weight, 0, -24).press(
+      forDuration: 0.12, thenDragTo: offset(weight, 36, -24), withVelocity: .slow,
+      thenHoldForDuration: 0.15)
+    XCTAssertEqual(weight.value as? String, "73 kg")
+    tap(app.buttons["US"])
+    XCTAssertEqual(weight.value as? String, "161 lb")
+    offset(weight, 0, -24).press(
+      forDuration: 0.12, thenDragTo: offset(weight, -36, -24), withVelocity: .slow,
+      thenHoldForDuration: 0.15)
+    XCTAssertEqual(weight.value as? String, "162 lb")
     XCTAssertEqual(height.value as? String, "5′ 11″")
     capture("Rulers")
     tap(app.buttons["Back"])

@@ -423,7 +423,7 @@ struct WelcomeOnboardingView: View {
             MeasurementControl(
                 title: "Height", readout: heightReadout,
                 value: heightBinding, range: useMetric ? 130...220 : 51...87,
-                major: useMetric ? 10 : 12, spacing: useMetric ? 18 : 22
+                major: useMetric ? 10 : 12, spacing: useMetric ? 44 : 48
             )
             .setupEntrance(2)
 
@@ -432,7 +432,7 @@ struct WelcomeOnboardingView: View {
             MeasurementControl(
                 title: "Weight", readout: weightReadout,
                 value: weightBinding, range: useMetric ? 36...165 : 79...364,
-                major: 10, spacing: 18
+                major: 10, spacing: 36
             )
             .setupEntrance(3)
 
@@ -780,14 +780,16 @@ private struct VerticalScrollNumberPicker: View {
                 Spacer()
                 Divider()
             }
-            .frame(width: 224, height: ScaleScroll.rowHeight)
+            .frame(width: 268, height: ScaleScroll.rowHeight)
+            .mask(LinearGradient(colors: [.clear, .black, .black, .clear],
+                                 startPoint: .leading, endPoint: .trailing))
             ScaleScroll(selection: $selection, range: range, style: .age)
                 .mask(LinearGradient(colors: [.clear, .black, .black, .black, .clear],
                                      startPoint: .top, endPoint: .bottom))
             GeometryReader { geometry in
-                Text(unitLabel).roundedFont(15, weight: .semibold).foregroundStyle(MacroPalette.caption)
+                Text(unitLabel).roundedFont(16, weight: .medium).foregroundStyle(MacroPalette.caption)
                     .lineLimit(2).minimumScaleFactor(0.75)
-                    .frame(width: max(0, geometry.size.width / 2 - 46), alignment: .leading)
+                    .frame(width: max(0, geometry.size.width / 2 - 49), alignment: .leading)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                     .offset(y: 9)
             }
@@ -825,6 +827,7 @@ private struct MeasurementControl: View {
                 .contentTransition(.numericText())
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: range)
                 .lineLimit(1).minimumScaleFactor(0.65)
+                .padding(.horizontal, 56)
             Spacer(minLength: 44)
         }
         .frame(maxWidth: .infinity)
@@ -836,6 +839,14 @@ private struct MeasurementControl: View {
                 .mask(LinearGradient(colors: [.clear, .black, .black, .black, .black, .black, .clear],
                                      startPoint: .leading, endPoint: .trailing))
         }
+        .overlay(alignment: .top) {
+            HStack {
+                stepButton(-1)
+                Spacer()
+                stepButton(1)
+            }
+            .padding(.top, 29)
+        }
         .overlay(alignment: .bottom) {
             Capsule().frame(width: 3, height: 48).allowsHitTesting(false)
         }
@@ -843,17 +854,35 @@ private struct MeasurementControl: View {
         .accessibilityLabel(title)
         .accessibilityValue(readout)
         .accessibilityAdjustableAction { direction in
-            let next = value + (direction == .increment ? 1 : -1)
-            guard range.contains(next) else { return }
-            value = next
-            Haptics.selection()
+            step(direction == .increment ? 1 : -1)
         }
+    }
+
+    private func stepButton(_ amount: Int) -> some View {
+        Button { step(amount) } label: {
+            Image(systemName: amount > 0 ? "plus" : "minus")
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 36, height: 36)
+                .background(Color.primary.opacity(0.07), in: Circle())
+                .frame(width: 52, height: 52)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ResponsivePress(scale: 0.92))
+        .disabled(!range.contains(value + amount))
+        .opacity(range.contains(value + amount) ? 1 : 0.3)
+    }
+
+    private func step(_ amount: Int) {
+        let next = value + amount
+        guard range.contains(next) else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { value = next }
+        Haptics.selection()
     }
 }
 
 // Share UIKit's momentum and touch interruption between the wheel and both rulers.
 private struct ScaleScroll: UIViewRepresentable {
-    static let rowHeight: CGFloat = 68
+    static let rowHeight: CGFloat = 74
 
     enum Style {
         case age
@@ -873,8 +902,9 @@ private struct ScaleScroll: UIViewRepresentable {
     func updateUIView(_ view: NumberScroll, context: Context) {
         view.changed = { selection = $0 }
         view.reduceMotion = reduceMotion
-        if view.value != selection, !view.isTracking, !view.isDecelerating {
-            view.select(selection, animated: false)
+        if view.value != selection, !view.isTracking {
+            // A one-step tap takes priority over a previous flick.
+            view.select(selection, animated: !reduceMotion)
         }
     }
 
@@ -912,8 +942,8 @@ private struct ScaleScroll: UIViewRepresentable {
             contentInsetAdjustmentBehavior = .never
             decelerationRate = .fast
             delegate = self
-            let font = UIFont.monospacedDigitSystemFont(ofSize: 52, weight: .bold)
-            let rounded = UIFont(descriptor: font.fontDescriptor.withDesign(.rounded) ?? font.fontDescriptor, size: 52)
+            let font = UIFont.monospacedDigitSystemFont(ofSize: 56, weight: .bold)
+            let rounded = UIFont(descriptor: font.fontDescriptor.withDesign(.rounded) ?? font.fontDescriptor, size: 56)
             for number in range {
                 let mark: UIView
                 if horizontal {
@@ -990,7 +1020,11 @@ private struct ScaleScroll: UIViewRepresentable {
         func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
                                        targetContentOffset: UnsafeMutablePointer<CGPoint>) {
             let point = targetContentOffset.pointee
-            let next = number(at: horizontal ? point.x : point.y)
+            // A fine adjustment should stay under the finger. Ease momentum back
+            // in for a deliberate flick so long weight ranges remain reachable.
+            let travel = min(1, max(0, (abs(velocity.x) - 0.35) / 1.15))
+            let projectedX = contentOffset.x + (point.x - contentOffset.x) * travel
+            let next = number(at: horizontal ? projectedX : point.y)
             if horizontal { targetContentOffset.pointee.x = position(of: next) }
             else { targetContentOffset.pointee.y = position(of: next) }
         }
@@ -1018,9 +1052,9 @@ private struct ScaleScroll: UIViewRepresentable {
                 let distance = abs(label.center.y - bounds.midY) / spacing
                 guard distance < 4 else { continue }
                 let emphasis = 1 / (1 + 2 * distance * distance)
-                let scale = 0.5 + 0.5 * emphasis
+                let scale = 0.46 + 0.54 * emphasis
                 label.transform = CGAffineTransform(scaleX: scale, y: scale)
-                label.alpha = 0.13 + 0.87 * emphasis
+                label.alpha = 0.22 + 0.78 * emphasis
             }
         }
     }
