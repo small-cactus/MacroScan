@@ -232,6 +232,19 @@ final class Checks: XCTestCase {
       manager.presentPaywall(placement: "onboarding")
       XCTAssertFalse(manager.paywallPresented)
     }
+    #if INTERNAL_TESTFLIGHT
+    manager.previewPaywall()
+    XCTAssertTrue(manager.paywallPresented)
+    XCTAssertEqual(manager.paywallPlacement, "testflight")
+    XCTAssertTrue(manager.isUnlimited)
+    manager.dismissPaywall()
+    XCTAssertTrue(manager.isUnlimited)
+    manager.activeProductID = nil
+    manager.previewPaywall()
+    XCTAssertTrue(manager.paywallPresented)
+    manager.dismissPaywall()
+    XCTAssertFalse(manager.isUnlimited)
+    #endif
     manager.activeProductID = nil
     manager.isRestoring = true
     manager.presentPaywall(placement: "onboarding")

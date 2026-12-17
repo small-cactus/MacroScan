@@ -132,6 +132,16 @@ final class SubscriptionManager: ObservableObject {
         expirationTask?.cancel()
     }
 
+    #if INTERNAL_TESTFLIGHT
+    // Use the real StoreKit sheet, even during the first day or an active sandbox plan.
+    func previewPaywall() {
+        guard !paywallPresented, !isRestoring, !isPurchasing else { return }
+        paywallPlacement = "testflight"
+        paywallPresented = true
+        Task { await loadOffers() }
+    }
+    #endif
+
     func presentPaywall(placement: String = "fortune", onDismiss: ((Bool) -> Void)? = nil) {
         guard !isUnlimited, !paywallPresented else { return }
         if placement == "onboarding" {

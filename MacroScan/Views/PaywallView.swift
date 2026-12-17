@@ -377,7 +377,7 @@ struct PaywallView: View {
     // MARK: - Purchase
 
     private var ctaButton: some View {
-        let isDisabled = selectedOption == nil || subscription.isPurchasing || subscription.isRestoring
+        let isDisabled = selectedOption == nil || subscription.isPurchasing || subscription.isRestoring || subscription.isUnlimited
 
         return Button {
             guard let option = selectedOption else { return }

@@ -27,6 +27,9 @@ struct ProfileView: View {
     @State private var editingName = false
     @FocusState private var isNameFocused: Bool
 
+    #if INTERNAL_TESTFLIGHT
+    @State private var previewWelcome = false
+    #endif
     @State private var showGoalsEditor = false
     @State private var showDeleteConfirmation = false
     @State private var isDeletingAccount = false
@@ -53,6 +56,20 @@ struct ProfileView: View {
                 }
                 VStack(spacing: 16) {
                     identitySection.padding(.vertical, 6)
+                    #if INTERNAL_TESTFLIGHT
+                    HStack(spacing: 12) {
+                        Text(verbatim: "TestFlight").foregroundStyle(.secondary)
+                        Spacer()
+                        Button { previewWelcome = true } label: { Text(verbatim: "Welcome") }
+                        Button { subscription.previewPaywall() } label: { Text(verbatim: "Paywall") }
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .font(.subheadline.weight(.semibold))
+                    .fullScreenCover(isPresented: $previewWelcome) {
+                        WelcomeLanding { previewWelcome = false }
+                    }
+                    #endif
                     if !subscription.isUnlimited && !journal.isFirstDayAccess {
                         unlimitedPromoSection.transition(AppMotion(reduceMotion).row)
                     }

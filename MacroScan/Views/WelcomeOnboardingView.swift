@@ -227,32 +227,15 @@ struct WelcomeOnboardingView: View {
                     }
                 }
                 .transition(motion.blurFade)
+            } else if step == .welcome {
+                WelcomeLanding(onContinue: advance)
+                    .transition(motion.page(forward: false))
             } else {
                 VStack(spacing: 0) {
-                    if step == .welcome {
-                        welcomeTitle
-                            .transition(motion.page(forward: false))
-                    } else {
-                        guidedStepShell
-                            .transition(motion.page(forward: true))
-                    }
-
-                    liquidGlassPrimaryButton(title: String(localized: "Continue"), enabled: canContinueCurrentStep) {
-                        guard canContinueCurrentStep else { return }
-                        if step != .blueprint { Haptics.play(.unfold) }
-                        advancing = true
-                        withAnimation(motion.handoff) { goNext() }
-                    }
-                    .padding(.horizontal, 22)
-                    .padding(.top, 10)
-                    .padding(.bottom, 18)
+                    guidedStepShell.transition(motion.page(forward: true))
+                    OnboardingContinueButton(enabled: canContinueCurrentStep, action: advance)
                 }
-                .background {
-                    MacroCanvasBackground()
-                    if step == .welcome {
-                        WelcomePhoto().ignoresSafeArea().transition(motion.blurFade)
-                    }
-                }
+                .background(MacroCanvasBackground())
                 .transition(motion.blurFade)
             }
         }
@@ -262,26 +245,11 @@ struct WelcomeOnboardingView: View {
         .onChange(of: phase) { if $0 == .background { LocalMetrics.reach(step, paused: true) } }
     }
 
-    private var welcomeTitle: some View {
-        VStack(spacing: 12) {
-            Spacer(minLength: 0)
-            HStack(spacing: 10) {
-                Image("MacroScanIcon").renderingMode(.template).resizable().scaledToFit()
-                    .frame(width: 58, height: 58).accessibilityHidden(true)
-                Text(verbatim: "macroscan")
-                    .roundedFont(41, weight: .bold)
-                    .tracking(-1.2)
-                    .lineLimit(1).minimumScaleFactor(0.72)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            Text("Take a photo to see calories and macros.")
-                .font(.system(.body, design: .rounded, weight: .medium))
-                .foregroundStyle(.primary.opacity(0.72))
-                .multilineTextAlignment(.center)
-                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        }
-        .padding(.horizontal, 22)
-        .padding(.bottom, 24)
+    private func advance() {
+        guard canContinueCurrentStep else { return }
+        if step != .blueprint { Haptics.play(.unfold) }
+        advancing = true
+        withAnimation(motion.handoff) { goNext() }
     }
 
     // MARK: - Guided steps
@@ -341,34 +309,6 @@ struct WelcomeOnboardingView: View {
         }
         .buttonStyle(ResponsivePress())
         .accessibilityLabel("Back")
-    }
-
-    @ViewBuilder
-    private func liquidGlassPrimaryButton(title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        if #available(iOS 26.0, *) {
-            Button(action: action) {
-                Text(title)
-                    .roundedFont(17.5, weight: .bold)
-                    .foregroundStyle(colorScheme == .dark ? .black : .white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-            }
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.capsule)
-            .tint(enabled ? (colorScheme == .dark ? .white : .black) : Color.primary.opacity(0.22))
-            .disabled(!enabled)
-        } else {
-            Button(action: action) {
-                Text(title)
-                    .roundedFont(17.5, weight: .bold)
-                    .foregroundStyle(colorScheme == .dark ? .black : .white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 56)
-                    .background(Capsule().fill(enabled ? Color.primary : Color.primary.opacity(0.18)))
-            }
-            .buttonStyle(ResponsivePress())
-            .disabled(!enabled)
-        }
     }
 
     // MARK: - Step 1: Gender
@@ -1061,12 +1001,103 @@ private struct PlanEnergyRing: View {
 
 // MARK: - Welcome
 
+private struct OnboardingContinueButton: View {
+    @Environment(\.colorScheme) private var colorScheme
+    var enabled = true
+    let action: () -> Void
+
+    var body: some View {
+        button
+            .padding(.horizontal, 22)
+            .padding(.top, 10)
+            .padding(.bottom, 18)
+    }
+
+    @ViewBuilder private var button: some View {
+        if #available(iOS 26.0, *) {
+            Button(action: action) {
+                Text("Continue")
+                    .roundedFont(17.5, weight: .bold)
+                    .foregroundStyle(colorScheme == .dark ? .black : .white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.capsule)
+            .tint(enabled ? (colorScheme == .dark ? .white : .black) : Color.primary.opacity(0.22))
+            .disabled(!enabled)
+        } else {
+            Button(action: action) {
+                Text("Continue")
+                    .roundedFont(17.5, weight: .bold)
+                    .foregroundStyle(colorScheme == .dark ? .black : .white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 56)
+                    .background(Capsule().fill(enabled ? Color.primary : Color.primary.opacity(0.18)))
+            }
+            .buttonStyle(ResponsivePress())
+            .disabled(!enabled)
+        }
+    }
+
+}
+
+struct WelcomeLanding: View {
+    @Environment(\.colorScheme) private var scheme
+    let onContinue: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            WelcomePhoto()
+                .ignoresSafeArea(edges: .top)
+                .padding(.bottom, -40)
+            VStack(spacing: 0) {
+                welcomeTitle
+                OnboardingContinueButton(action: onContinue)
+            }
+            .frame(maxWidth: .infinity)
+            .background {
+                RoundedRectangle(cornerRadius: 40, style: .continuous)
+                    .fill(MacroPalette.canvas(for: scheme))
+                    .padding(.bottom, -50)
+                    .ignoresSafeArea(edges: .bottom)
+                    .shadow(color: .black.opacity(0.12), radius: 16, y: -4)
+            }
+            .layoutPriority(1)
+        }
+        .background(MacroPalette.canvas(for: scheme).ignoresSafeArea())
+        .fontDesign(.rounded)
+    }
+
+    private var welcomeTitle: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                Image("MacroScanIcon").renderingMode(.template).resizable().scaledToFit()
+                    .frame(width: 58, height: 58).accessibilityHidden(true)
+                Text(verbatim: "macroscan")
+                    .roundedFont(41, weight: .bold)
+                    .tracking(-1.2)
+                    .lineLimit(1).minimumScaleFactor(0.72)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Text("Take a photo to see calories and macros.")
+                .font(.system(.body, design: .rounded, weight: .medium))
+                .foregroundStyle(.primary.opacity(0.72))
+                .multilineTextAlignment(.center)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 26)
+        .padding(.bottom, 20)
+    }
+
+}
+
 private struct WelcomePhoto: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @State private var selection: Food = .toast
-    @State private var settled = false
 
     private enum Food: String, CaseIterable {
         case toast = "Avocado toast"
@@ -1103,80 +1134,76 @@ private struct WelcomePhoto: View {
         GeometryReader { geo in
             let width = geo.size.width
             let height = width * 1408 / 768
-            let visible = settled || reduceMotion
-            let canvas = MacroPalette.canvas(for: scheme)
-            ZStack(alignment: .top) {
-                canvas
+            let crop = max(0, min((height - geo.size.height) * 0.3, height * 0.148 - geo.safeAreaInsets.top - 42))
+            ZStack(alignment: .topLeading) {
                 Image("WelcomeFood").resizable()
                     .frame(width: width, height: height)
+                    .offset(y: -crop)
                     .accessibilityHidden(true)
-                LinearGradient(stops: [
-                    .init(color: scheme == .dark ? .black.opacity(0.34) : .white.opacity(0.76), location: 0),
-                    .init(color: .clear, location: 0.115),
-                    .init(color: .clear, location: 0.46),
-                    .init(color: canvas.opacity(0.55), location: 0.59),
-                    .init(color: canvas, location: 0.72)
-                ], startPoint: .top, endPoint: .bottom)
-                .frame(height: geo.size.height)
-                .allowsHitTesting(false)
+                LinearGradient(colors: [scheme == .dark ? .black.opacity(0.62) : .white.opacity(0.82), .clear],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 92)
+                    .allowsHitTesting(false)
                 ForEach(Food.allCases, id: \.self) { food in
-                    let point = CGPoint(x: food.center.x * width, y: food.center.y * height)
+                    let point = CGPoint(x: food.center.x * width, y: food.center.y * height - crop)
+                    let leading = food == .bread
+                    let available = leading ? point.x : width - point.x
                     let selected = selection == food
                     Button {
                         guard !selected else { return }
                         Haptics.tick()
                         withAnimation(AppMotion(reduceMotion).control) { selection = food }
                     } label: {
-                        Circle().fill(.white)
-                            .frame(width: 12, height: 12)
-                            .background(Circle().fill(.white.opacity(0.3)).padding(selected ? -7 : -4))
-                            .shadow(color: .black.opacity(0.38), radius: 5, y: 1)
-                            .frame(width: 48, height: 48)
-                            .contentShape(Circle())
+                        HStack(spacing: 0) {
+                            Circle().fill(.white)
+                                .frame(width: 10, height: 10)
+                                .padding(5)
+                                .background(.white.opacity(0.32), in: Circle())
+                            Rectangle().fill(.white.opacity(0.9)).frame(width: 18, height: 1.5)
+                            estimate(food, selected: selected)
+                                .environment(\.layoutDirection, layoutDirection)
+                        }
+                        .environment(\.layoutDirection, leading ? .rightToLeft : .leftToRight)
+                        .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(ResponsivePress())
-                    .position(point)
+                    .frame(width: available - 6, alignment: leading ? .trailing : .leading)
+                    .position(x: point.x + (leading ? -1 : 1) * (available / 2 - 13), y: point.y)
                     .accessibilityLabel("\(food.localizedLabel), \(food.calories) calories")
                     .accessibilityAddTraits(selected ? .isSelected : [])
-                    if selected {
-                        estimate(food)
-                            .environment(\.layoutDirection, layoutDirection)
-                            .frame(width: min(168, width * 0.49))
-                            .position(x: point.x + (food == .bread ? -1 : 1) * (min(84, width * 0.245) + 20), y: point.y)
-                            .transition(AppMotion(reduceMotion).blurFade)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
                 }
-                .opacity(visible ? 1 : 0)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.38).delay(0.18), value: settled)
             }
-            // Keep the tap targets anchored to the photograph in both reading directions.
             .environment(\.layoutDirection, .leftToRight)
-            .frame(width: width, height: geo.size.height, alignment: .top)
+            .frame(width: width, height: geo.size.height, alignment: .topLeading)
             .clipped()
         }
-        .onAppear { settled = true }
     }
 
-    private func estimate(_ food: Food) -> some View {
+    private func estimate(_ food: Food, selected: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(food.localizedLabel).font(.system(.body, design: .rounded, weight: .semibold))
-            Text("\(food.calories) calories")
-                .font(.system(.subheadline, design: .rounded, weight: .medium))
-                .foregroundStyle(.primary.opacity(0.72))
-        }
-        .lineLimit(2).minimumScaleFactor(0.8)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .padding(.horizontal, 16).padding(.vertical, 11)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-            MacroSurface(shape: shape, tint: .black.opacity(0.55)) { _ in
-                shape.fill(.regularMaterial)
-                    .overlay(shape.fill(scheme == .dark ? .black.opacity(0.38) : .white.opacity(0.54)))
+            Text(food.localizedLabel)
+                .font(.system(.subheadline, design: .rounded, weight: .bold))
+            if selected {
+                HStack(spacing: 4) {
+                    Image(systemName: "flame.fill").foregroundStyle(.orange)
+                    Text("\(food.calories) calories")
+                }
+                .font(.system(.footnote, design: .rounded, weight: .semibold))
+                .transition(AppMotion(reduceMotion).blurFade)
             }
         }
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        .foregroundStyle(selected ? Color.black : .white)
+        .lineLimit(2).minimumScaleFactor(0.8)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+            shape.fill(.regularMaterial)
+                .overlay(shape.fill(selected ? .white.opacity(0.82) : .black.opacity(0.70)))
+                .overlay(shape.strokeBorder(.white.opacity(0.38), lineWidth: 1))
+        }
     }
 }
 
