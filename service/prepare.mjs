@@ -38,4 +38,20 @@ splice('  const plus = product === "macroscan_plus";\n  const unlimited = !!prod
   '  if (!refund) return fail("upgrade", 402);', ""
 ].join("\n"));
 splice("    if (!ok)\n      await statement(", '\n  }\n}\n__name(handler', "    if (!ok) await refund();");
+// Integrate the source modules into the offline export without a bundler.
+// Keep the pinned export's schema, validation, lookup, Apple and USDA code.
+const source = name => readFileSync(new URL(name, import.meta.url), "utf8")
+  .replace(/^import .*;$/gm, "").replace(/^export /gm, "");
+splice("// tools.mjs", "// scan-profile.json", "");
+splice("async function analyze(", "// worker.mjs", [
+  'import { Buffer } from "node:buffer";',
+  source("evidence.mjs"), source("estimator.mjs"),
+  "function analyze(input, key, fetcher = fetch, profile = defaultProfile, images) {",
+  "  const config = {...profile, prompts:profile.prompts ?? defaultProfile.prompts};",
+  "  return estimate(input, key, fetcher, config, {validate, directions, lookup, packaged, portionTool, scalePortions, formatResult}, images);",
+  "}", ""
+].join("\n"));
+const route = "await analyze(data, env.OPENAI_API_KEY, void 0, activeProfile(account.profile))";
+if (!code.includes(route)) throw Error("Missing scan route");
+code = code.replace(route, route.slice(0,-1) + ", env.IMAGES)");
 writeFileSync(process.argv[3], code, {flag: "wx"});

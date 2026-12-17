@@ -1,0 +1,318 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, appendFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { estimate, limits } from "../estimator.mjs";
+import { photoView } from "../evidence.mjs";
+
+const banana = [173944, "Bananas, raw", 89, 1.09, 22.84, 0.33, 2.6, 1];
+const nutrients = ["calories", "proteins", "carbohydrates", "fats", "fiber", "sodium"];
+const deps = {
+  validate: () => true,
+  directions: { all: "All", include: "Masked meal only" },
+  lookup: (q) => (/banana/.test(q) ? [banana] : []),
+  portionTool: { type: "function", name: "scale_portions" },
+  scalePortions: ({ portions }, records) => ({
+    totals: Object.fromEntries(
+      nutrients.map((n, i) => [
+        n,
+        portions.reduce((sum, p) => sum + (records.get(p.id)[i + 2] * p.grams) / 100, 0),
+      ]),
+    ),
+    ids: portions.map((p) => p.id),
+  }),
+  formatResult: (d, refs) =>
+    d.found ? { food: { ...d, sources: d.references.map((id) => refs.get(id)).filter(Boolean) } } : { food: null },
+};
+const route = { model: "fixture", effort: "medium", maxOutput: 3400 };
+const profile = {
+  version: "test",
+  routes: { fastText: route, fast: route, accurate: route, search: { ...route, effort: "high" } },
+  schema: { required: [], properties: { ingredients: {} } },
+  prompts: { text: "Text", photo: "Photo", correction: "Replace" },
+};
+const fruit = { name: "Raw banana", id: null, grams: 125, description: "125 g" };
+const meal = {
+  found: true,
+  name: "Banana",
+  serving: "125 g",
+  calories: 119,
+  proteins: 1,
+  carbohydrates: 31,
+  fats: 0,
+  fiber: 2,
+  sodium: 1,
+  uncertainty: 15,
+  basis: "components",
+  ingredients: [fruit],
+  references: [],
+  looksEaten: false,
+  summary: "",
+  category: "Fruit",
+  type: "Raw",
+  prepTime: "",
+};
+const complete = (...output) => Response.json({ status: "completed", output });
+const result = (data) =>
+  complete({ type: "message", content: [{ type: "output_text", text: JSON.stringify({ ...meal, ...data }) }] });
+const view = { left: 2, top: 5, right: 38, bottom: 47, rotate: 90, enhance: true };
+const investigate = (foods, call_id = "one", question = "edible serving weight") =>
+  complete({
+    type: "function_call",
+    name: "investigate",
+    call_id,
+    arguments: JSON.stringify({ foods, question, view }),
+  });
+const web = () =>
+  complete(
+    { type: "web_search_call", status: "completed" },
+    {
+      type: "message",
+      content: [
+        {
+          type: "output_text",
+          text: "125 g",
+          annotations: [
+            { type: "url_citation", url: "javascript:bad" },
+            { type: "url_citation", url: "https://example.org/food?utm_medium=link", title: "Food" },
+          ],
+        },
+      ],
+    },
+  );
+const image = "/9j/YQ==",
+  tiles = Array(4).fill(image);
+const scan = (input, provider) =>
+  estimate(
+    input,
+    "fixture",
+    async (url, options) => {
+      assert.equal(url, "https://api.openai.com/v1/responses");
+      const body = JSON.parse(options.body);
+      assert.equal(body.store, false);
+      return provider(body);
+    },
+    profile,
+    deps,
+  );
+
+test("Fast precise weighed staples cost zero requests, and raw and cooked are distinct", async () => {
+  const res = await scan({ mode: "fast", description: "125g raw banana" }, assert.fail);
+  assert.equal(res.food.calories, 111);
+  assert.equal(res.food.carbohydrates, 28.6);
+  assert.equal(res.food.sources.length, 1);
+  for (const description of ["125g cooked banana", "125g raw banana + milk", "125g raw banana split in half"]) {
+    let calls = 0;
+    await scan({ mode: "fast", description }, (body) => {
+      calls++;
+      assert.ok(!body.tools);
+      return result({ basis: "mixed" });
+    });
+    assert.equal(calls, 1);
+  }
+});
+
+test("Fast photo uses one model call and scales exact matches only", async () => {
+  let calls = 0;
+  const res = await scan({ mode: "fast", image }, (body) => {
+    calls++;
+    assert.equal(body.tools, undefined);
+    assert.equal(body.input[0].content[1].detail, "auto");
+    return result({});
+  });
+  assert.equal(calls, 1);
+  assert.equal(res.food.calories, 111);
+  for (const sample of [
+    { basis: "label" },
+    { ingredients: [fruit, { ...fruit, name: "unknown dressing" }] },
+    { ingredients: [{ ...fruit, grams: 0 }] },
+  ]) {
+    const v = await scan({ mode: "fast", image }, () => result(sample));
+    assert.equal(v.food.calories, 119);
+    assert.equal(v.food.sources.length, 0);
+  }
+});
+
+test("Fast preloads USDA for text, respects corrections, ignores fabricated citations", async () => {
+  const res = await scan({ mode: "fast", description: "125g raw banana", hint: "actually half" }, (body) => {
+    assert.match(body.instructions, /Replace/);
+    const { usda } = JSON.parse(body.input[0].content[0].text);
+    assert.deepEqual(usda, [banana]);
+    return result({ basis: "mixed", looksEaten: true, references: [999] });
+  });
+  assert.equal(res.looksEaten, true);
+  assert.deepEqual(res.food.sources, []);
+});
+
+for (const mode of ["accurate", "search"]) {
+  test(mode + " researches USDA, bounded public web, masked detail and sources", async () => {
+    const bodies = [];
+    const res = await scan({ mode, image, tiles, selection: "include", hint: "Private note" }, (body) => {
+      bodies.push(body);
+      if (bodies.length === 1) return investigate(["banana raw", "Private note"]);
+      if (bodies.length === 2) return web();
+      return result({ basis: "mixed", references: [173944, -2, 983] });
+    });
+    const [initial, browser, final] = bodies;
+    assert.match(initial.instructions, /Masked meal only/);
+    assert.equal(initial.tool_choice, "required");
+    assert.equal(initial.tools[0].name, "investigate");
+    assert.equal(browser.tools[0].type, "web_search");
+    assert.ok(browser.max_tool_calls <= limits[mode].web);
+    assert.match(browser.input, /Bananas, raw/);
+    assert.doesNotMatch(JSON.stringify(browser), /Private note|base64|\/9j/);
+    assert.equal(final.input.at(-1).output.at(-1).type, "input_image");
+    assert.deepEqual(res.tools, ["lookup_foods", "web_search", "inspect_photo"]);
+    assert.equal(res.food.sources.length, 2);
+    assert.equal(res.food.sources[1].url, "https://example.org/food");
+  });
+}
+
+test("Ultra allows more research but forces a final answer on the last turn", async () => {
+  assert.ok(limits.search.ms > limits.accurate.ms && limits.search.web > limits.accurate.web);
+  for (const mode of ["accurate", "search"]) {
+    let calls = 0,
+      webCalls = 0;
+    await scan({ mode, description: "banana" }, (body) => {
+      if (body.tools?.[0].type === "web_search") {
+        webCalls++;
+        return web();
+      }
+      if (++calls <= limits[mode].rounds) return investigate(["banana"], String(calls));
+      assert.ok(!body.tools);
+      return result({});
+    });
+    assert.equal(calls, limits[mode].rounds + 1);
+    assert.equal(webCalls, 1);
+  }
+});
+
+test("Unavailable web cannot fabricate sources, a non-food gets no lookup", async () => {
+  let calls = 0;
+  const res = await scan({ mode: "accurate", description: "banana" }, () => {
+    if (++calls === 1) return investigate(["banana"]);
+    if (calls === 2) throw Error("offline");
+    return result({ basis: "mixed", references: [-2] });
+  });
+  assert.deepEqual(res.food.sources, []);
+  assert.deepEqual(res.tools, ["lookup_foods"]);
+  let turn = 0;
+  const none = await scan({ mode: "search", image }, () =>
+    ++turn === 1 ? investigate([]) : result({ found: false }),
+  );
+  assert.equal(none.food, null);
+  assert.equal(turn, 2);
+});
+
+test("Only declared calls are accepted, and only once per ID", async () => {
+  await assert.rejects(
+    scan({ mode: "fast", image }, () => investigate([])),
+    /bad_tool/,
+  );
+  await assert.rejects(
+    scan({ mode: "search", image }, () => investigate([])),
+    /bad_tool/,
+  );
+  await assert.rejects(
+    scan({ mode: "accurate", image }, () => investigate(["banana"], "id", "private query")),
+    /bad_tool/,
+  );
+});
+
+test("Crop coordinates, rotation, enhancement, fallback tiles and duplicate views", async () => {
+  const options = [],
+    seen = new Set();
+  const transform = {
+    input() {
+      return this;
+    },
+    transform(op) {
+      options.push(op);
+      return this;
+    },
+    output() {
+      return { response: () => new Response(new Uint8Array([255, 216, 255, 1])) };
+    },
+  };
+  const input = { image, tiles };
+  assert.equal((await photoView(input, view, transform, seen)).length, 2);
+  assert.deepEqual(options[0].trim, { mode: "area", left: "2p", top: "5p", width: "36p", height: "42p" });
+  assert.equal(options[1].rotate, 90);
+  assert.equal(options[1].contrast, 1.2);
+  assert.deepEqual(await photoView(input, view, transform, seen), []);
+  assert.deepEqual(await photoView(input, { ...view, right: 1 }, transform, seen), []);
+  assert.equal((await photoView(input, { ...view, right: 95, bottom: 80 }, {}, seen)).length, 8);
+});
+
+test(
+  "Pinned offline export uses real schema, USDA, product units and both tool paths",
+  { skip: !process.env.SCAN_EXPORT },
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), "scan-fixture-"));
+    try {
+      const file = join(dir, "fixture.mjs");
+      execFileSync(process.execPath, [
+        fileURLToPath(new URL("../prepare.mjs", import.meta.url)),
+        process.env.SCAN_EXPORT,
+        file,
+      ]);
+      appendFileSync(file, "\nexport { analyze, staples };\n");
+      const { analyze, staples } = await import(pathToFileURL(file));
+      for (const [query, id] of staples) {
+        const res = await analyze({ mode: "fast", description: "125 g " + query }, "", assert.fail);
+        assert.ok(res.food.details.sources[0].url.includes("/" + id + "/"), query);
+      }
+      for (const mode of ["accurate", "search"]) {
+        let count = 0;
+        const res = await analyze({ mode, image, tiles }, "", async (url, options) => {
+          const body = JSON.parse(options.body);
+          if (++count === 1) return investigate(["banana raw"]);
+          if (count === 2) return web();
+          if (count === 3)
+            return complete({
+              type: "function_call",
+              name: "scale_portions",
+              call_id: "calc",
+              arguments: JSON.stringify({ portions: [{ id: 173944, grams: 125 }] }),
+            });
+          assert.equal(JSON.parse(body.input.at(-1).output).totals.calories, 111.25);
+          return result({ ingredients: [{ ...fruit, id: 173944 }], references: [173944] });
+        });
+        assert.equal(res.food.calories.amount, 111);
+        assert.equal(res.food.details.sources.length, 1);
+      }
+      const res = await analyze({ mode: "fast", barcode: "0123456789012", image }, "", async (url) => {
+        if (url.startsWith("https://world.openfoodfacts.org/"))
+          return Response.json({
+            product: {
+              product_name: "Test",
+              nutriments: { "energy-kcal_100g": 80, sodium_100g: 0.2, proteins_100g: 0 },
+            },
+          });
+        return result({ ingredients: [{ ...fruit, id: 0, grams: 50 }] });
+      });
+      assert.equal(res.food.calories.amount, 40);
+      assert.equal(res.food.proteins.amount, 0);
+      assert.equal(res.food.sodium.amount, 100);
+      assert.equal(res.food.fiber.amount, 2);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  },
+);
+
+test("A stalled optional follow-up reserves a final synthesis without tools", async () => {
+  let count = 0;
+  const answer = await scan({ mode: "accurate", description: "banana" }, (body) => {
+    if (++count === 1) return investigate(["banana"]);
+    if (count === 2) return web();
+    if (count === 3) throw new DOMException("timeout", "TimeoutError");
+    assert.equal(body.tools, undefined);
+    return result({ basis: "mixed" });
+  });
+  assert.equal(count, 4);
+  assert.equal(answer.food.name, "Banana");
+});
