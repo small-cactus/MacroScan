@@ -264,11 +264,71 @@ final class Journeys: XCTestCase {
     XCTAssertFalse(app.staticTexts["Your daily plan"].exists)
   }
 
+  func testSetupAnswerRows() {
+    let app = launch("activity", large: true)
+    for title in ["Intense daily training", "Lose Weight", "1.5 lb / week"] {
+      let answer = app.buttons[title]
+      XCTAssertTrue(answer.waitForExistence(timeout: 5))
+      XCTAssertGreaterThanOrEqual(answer.frame.height.rounded(), 68)
+      answer.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.91)).tap()
+      XCTAssertTrue(answer.isSelected)
+      if title != "1.5 lb / week" { tap(app.buttons["Continue"]) }
+    }
+    tap(app.buttons["Back"])
+    XCTAssertTrue(app.buttons["Lose Weight"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Lose Weight"].isSelected)
+  }
+
+  func testOnboardingTouchTargets() {
+    let app = launch("age", dark: true)
+    func control(_ title: String) -> XCUIElement {
+      let element = app.descendants(matching: .any).matching(
+        NSPredicate(format: "label == %@", title)).firstMatch
+      XCTAssertTrue(element.waitForExistence(timeout: 5))
+      return element
+    }
+    func offset(_ element: XCUIElement, _ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+      element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        .withOffset(CGVector(dx: x, dy: y))
+    }
+
+    let age = control("Age")
+    offset(age, -90, 68).tap()
+    XCTAssertEqual(age.value as? String, "27 years old")
+    tap(app.buttons["Continue"])
+    let metric = app.buttons["Metric"]
+    XCTAssertTrue(metric.waitForExistence(timeout: 6))
+    for button in [app.buttons["US"], metric, app.buttons["Back"], app.buttons["Continue"]] {
+      XCTAssertGreaterThanOrEqual(button.frame.height.rounded(), 48)
+      XCTAssertGreaterThanOrEqual(button.frame.width.rounded(), 48)
+    }
+    let height = control("Height")
+    let weight = control("Weight")
+    offset(height, 44, 64).tap()
+    XCTAssertEqual(height.value as? String, "5′ 11″")
+    offset(weight, -54, 64).tap()
+    XCTAssertEqual(weight.value as? String, "162 lb")
+    offset(metric, 0, -20).tap()
+    XCTAssertEqual(height.value as? String, "180 cm")
+    XCTAssertEqual(weight.value as? String, "73 kg")
+    tap(app.buttons["US"])
+    XCTAssertEqual(weight.value as? String, "162 lb")
+    offset(weight, 0, -24).press(forDuration: 0.15, thenDragTo: offset(weight, -80, -24))
+    XCTAssertNotEqual(weight.value as? String, "162 lb")
+    XCTAssertEqual(height.value as? String, "5′ 11″")
+    capture("Rulers")
+    tap(app.buttons["Back"])
+    XCTAssertEqual(control("Age").value as? String, "27 years old")
+  }
+
   func testWelcomeBackAndForward() {
     let app = launch("welcome")
     tap(app.buttons["Continue"])
     XCTAssertTrue(app.staticTexts["Choose your gender"].waitForExistence(timeout: 6))
-    tap(app.buttons["Female"])
+    let answer = app.buttons["Female"]
+    XCTAssertGreaterThanOrEqual(answer.frame.height.rounded(), 68)
+    answer.coordinate(withNormalizedOffset: CGVector(dx: 0.76, dy: 0.06)).tap()
+    XCTAssertTrue(answer.isSelected)
     tap(app.buttons["Continue"])
     XCTAssertTrue(app.staticTexts["How old are you?"].waitForExistence(timeout: 4))
     tap(app.buttons["Back"])

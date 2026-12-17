@@ -151,6 +151,7 @@ struct WelcomeOnboardingView: View {
 
     // Guided user inputs
     @State private var gender: OnboardingGender? = nil
+    @Namespace private var unitSelection
     @State private var ageInt: Int = 26
     @State private var useMetric = Locale.current.measurementSystem == .metric
     @State private var heightInchesInt: Int = 69   // 5' 9"
@@ -292,8 +293,9 @@ struct WelcomeOnboardingView: View {
 
     private var guidedStepShell: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
+            HStack(spacing: 10) {
                 backButton
+                    .padding(.leading, -5)
 
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -308,8 +310,8 @@ struct WelcomeOnboardingView: View {
                 .frame(height: 8)
             }
             .padding(.horizontal, 20)
-            .padding(.top, 12)
-            .padding(.bottom, 16)
+            .padding(.top, 7)
+            .padding(.bottom, 11)
             .setupEntrance(0)
 
             Group {
@@ -317,7 +319,9 @@ struct WelcomeOnboardingView: View {
                 case .gender: genderStep
                 case .age: ageStep
                 case .body: bodyStep
-                case .activity: activityStep
+                case .activity:
+                    ScrollView(showsIndicators: false) { activityStep }
+                        .scrollBounceBehavior(.basedOnSize)
                 case .goal: goalStep
                 case .pace: paceStep
                 case .blueprint: blueprintStep
@@ -341,7 +345,7 @@ struct WelcomeOnboardingView: View {
         } label: {
             Image(systemName: "chevron.backward")
                 .font(.system(size: 18, weight: .semibold))
-                .frame(width: 44, height: 44)
+                .frame(width: 54, height: 54)
                 .contentShape(Rectangle())
         }
         .buttonStyle(ResponsivePress())
@@ -373,7 +377,7 @@ struct WelcomeOnboardingView: View {
         }
     }
 
-    // MARK: - Step 2: Age (ZERO Container — Custom Smooth Vertical Scroll Picker, Not a Rolling Wheel!)
+    // MARK: - Step 2: Age
 
     private var ageStep: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -390,138 +394,120 @@ struct WelcomeOnboardingView: View {
                 unitLabel: String(localized: "years old")
             )
             .frame(maxWidth: .infinity)
-            .frame(height: 320)
+            .frame(maxHeight: 352)
             .setupEntrance(2)
 
             Spacer(minLength: 4)
         }
     }
 
-    // MARK: - Step 3: Height & Weight (Horizontal Measure Ruler Sliders with Large Deadzones!)
+    // MARK: - Step 3: Height and weight
 
     private var bodyStep: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .center) {
-                Text("Height & weight")
-                    .roundedFont(30, weight: .bold)
-                    .tracking(-0.6)
-                    .lineLimit(1).minimumScaleFactor(0.64)
-
-                Spacer()
-
-                HStack(spacing: 2) {
-                    unitPill(String(localized: "US"), active: !useMetric) {
-                        if useMetric {
-                            Haptics.selection()
-                            heightInchesInt = max(48, min(86, Int(round(Double(heightCmInt) / 2.54))))
-                            weightLbsInt = max(80, min(360, Int(round(Double(weightKgInt) / 0.453592))))
-                            useMetric = false
-                        }
-                    }
-                    unitPill(String(localized: "Metric"), active: useMetric) {
-                        if !useMetric {
-                            Haptics.selection()
-                            heightCmInt = max(125, min(220, Int(round(Double(heightInchesInt) * 2.54))))
-                            weightKgInt = max(36, min(165, Int(round(Double(weightLbsInt) * 0.453592))))
-                            useMetric = true
-                        }
-                    }
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    measurementTitle.fixedSize()
+                    Spacer(minLength: 0)
+                    unitSwitch
                 }
-                .padding(3)
-                .macroSurface(in: Capsule(), fallback: Color.primary.opacity(0.07))
+                VStack(alignment: .leading, spacing: 10) {
+                    measurementTitle
+                    unitSwitch
+                }
             }
             .setupEntrance(1)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
 
-            // Height Horizontal Measure Ruler
-            VStack(spacing: 10) {
-                Text("Height")
-                    .roundedFont(14, weight: .semibold)
-                    .foregroundStyle(MacroPalette.caption)
-
-                Text(heightReadout)
-                    .font(.system(size: 46, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .foregroundStyle(.primary)
-
-                if useMetric {
-                    HorizontalMeasureRuler(
-                        value: $heightCmInt,
-                        range: 130...220,
-                        majorStep: 10,
-                        mediumStep: 5,
-                        tickSpacing: 18
-                    )
-                    .frame(height: 68)
-                } else {
-                    HorizontalMeasureRuler(
-                        value: $heightInchesInt,
-                        range: 52...84,
-                        majorStep: 12,
-                        mediumStep: 6,
-                        tickSpacing: 22
-                    )
-                    .frame(height: 68)
-                }
-            }
+            MeasurementControl(
+                title: "Height", readout: heightReadout,
+                value: heightBinding, range: useMetric ? 130...220 : 51...87,
+                major: useMetric ? 10 : 12, spacing: useMetric ? 18 : 22
+            )
             .setupEntrance(2)
 
-            Spacer(minLength: 16)
+            Spacer(minLength: 4)
 
-            // Weight Horizontal Measure Ruler
-            VStack(spacing: 10) {
-                Text("Weight")
-                    .roundedFont(14, weight: .semibold)
-                    .foregroundStyle(MacroPalette.caption)
-
-                Text(weightReadout)
-                    .font(.system(size: 46, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .foregroundStyle(.primary)
-
-                if useMetric {
-                    HorizontalMeasureRuler(
-                        value: $weightKgInt,
-                        range: 36...165,
-                        majorStep: 10,
-                        mediumStep: 5,
-                        tickSpacing: 18
-                    )
-                    .frame(height: 68)
-                } else {
-                    HorizontalMeasureRuler(
-                        value: $weightLbsInt,
-                        range: 80...350,
-                        majorStep: 10,
-                        mediumStep: 5,
-                        tickSpacing: 18
-                    )
-                    .frame(height: 68)
-                }
-            }
+            MeasurementControl(
+                title: "Weight", readout: weightReadout,
+                value: weightBinding, range: useMetric ? 36...165 : 79...364,
+                major: 10, spacing: 18
+            )
             .setupEntrance(3)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
         }
     }
 
-    private func unitPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private var measurementTitle: some View {
+        Text("Height & weight")
+            .roundedFont(26, weight: .bold)
+            .tracking(-0.6)
+    }
+
+    private var unitSwitch: some View {
+        HStack(spacing: 0) {
+            unitPill(String(localized: "US"), metric: false)
+            unitPill(String(localized: "Metric"), metric: true)
+        }
+        .background(Color.primary.opacity(0.075), in: Capsule())
+        .fixedSize()
+        .animation(reduceMotion ? nil : motion.control, value: useMetric)
+    }
+
+    private func unitPill(_ title: String, metric: Bool) -> some View {
+        let active = metric == useMetric
+        return Button {
+            guard !active else { return }
+            Haptics.selection()
+            useMetric = metric
+        } label: {
             Text(title)
-                .roundedFont(13, weight: .bold)
-                .foregroundStyle(active ? (colorScheme == .dark ? .black : .white) : .secondary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
+                .roundedFont(14, weight: .semibold)
+                .foregroundStyle(active ? (colorScheme == .dark ? .black : .white) : .primary)
+                .padding(.horizontal, 12)
+                .frame(minWidth: 54, minHeight: 48)
                 .background {
                     if active {
                         Capsule().fill(Color.primary)
+                            .matchedGeometryEffect(id: "units", in: unitSelection)
+                            .padding(3)
+                            .transition(.identity)
                     }
                 }
+                .contentShape(Rectangle())
         }
         .buttonStyle(ResponsivePress())
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    // Convert only an edited measurement. Flipping units twice must not round
+    // the user's original value, or change the other ruler.
+    private var heightBinding: Binding<Int> {
+        let metric = useMetric
+        return Binding(get: { metric ? heightCmInt : heightInchesInt }, set: { value in
+            if metric {
+                heightCmInt = value
+                heightInchesInt = Int((Double(value) / 2.54).rounded())
+            } else {
+                heightInchesInt = value
+                heightCmInt = min(220, max(130, Int((Double(value) * 2.54).rounded())))
+            }
+        })
+    }
+
+    private var weightBinding: Binding<Int> {
+        let metric = useMetric
+        return Binding(get: { metric ? weightKgInt : weightLbsInt }, set: { value in
+            if metric {
+                weightKgInt = value
+                weightLbsInt = Int((Double(value) / 0.453592).rounded())
+            } else {
+                weightLbsInt = value
+                weightKgInt = Int((Double(value) * 0.453592).rounded())
+            }
+        })
     }
 
     private var heightReadout: String {
@@ -684,11 +670,12 @@ struct WelcomeOnboardingView: View {
             }
         } label: {
             optionCardLabel(title: title, symbol: symbol, selected: selected)
-                .frame(minHeight: 62)
+                .frame(maxWidth: .infinity, minHeight: 68)
                 .background(selected ? Color.primary : MacroPalette.cardSurface(for: colorScheme),
                             in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .contentShape(Rectangle())
         }
-        .buttonStyle(ResponsivePress())
+        .buttonStyle(ResponsivePress(scale: 0.985))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -709,10 +696,17 @@ struct WelcomeOnboardingView: View {
 
             Spacer()
 
-            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 21))
-                .scaleEffect(selected || reduceMotion ? 1 : 0.88)
-                .foregroundStyle(selected ? (colorScheme == .dark ? .black : .white) : Color.primary.opacity(0.24))
+            ZStack {
+                Circle().strokeBorder(Color.primary.opacity(0.24), lineWidth: 1.6)
+                    .opacity(selected ? 0 : 1)
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 23, weight: .medium))
+                    .foregroundStyle(colorScheme == .dark ? .black : .white)
+                    .scaleEffect(selected || reduceMotion ? 1 : 0.65)
+                    .opacity(selected ? 1 : 0)
+            }
+            .frame(width: 23, height: 23)
+            .accessibilityHidden(true)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 14)
@@ -786,65 +780,160 @@ private struct VerticalScrollNumberPicker: View {
                 Spacer()
                 Divider()
             }
-            .frame(width: 224, height: AgeScroll.rowHeight)
-            AgeScroll(selection: $selection, range: range)
+            .frame(width: 224, height: ScaleScroll.rowHeight)
+            ScaleScroll(selection: $selection, range: range, style: .age)
                 .mask(LinearGradient(colors: [.clear, .black, .black, .black, .clear],
                                      startPoint: .top, endPoint: .bottom))
-            Text(unitLabel).roundedFont(15, weight: .semibold).foregroundStyle(MacroPalette.caption)
-                .fixedSize().offset(x: 78, y: 11)
-                .allowsHitTesting(false)
+            GeometryReader { geometry in
+                Text(unitLabel).roundedFont(15, weight: .semibold).foregroundStyle(MacroPalette.caption)
+                    .lineLimit(2).minimumScaleFactor(0.75)
+                    .frame(width: max(0, geometry.size.width / 2 - 46), alignment: .leading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .offset(y: 9)
+            }
+            .allowsHitTesting(false)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Age")
         .accessibilityValue("\(selection) \(unitLabel)")
         .accessibilityAdjustableAction { direction in
             let next = selection + (direction == .increment ? 1 : -1)
-            if range.contains(next) { selection = next }
+            guard range.contains(next) else { return }
+            selection = next
+            Haptics.selection()
         }
     }
 }
 
-private struct AgeScroll: UIViewRepresentable {
-    static let rowHeight: CGFloat = 64
+private struct MeasurementControl: View {
+    let title: LocalizedStringKey
+    let readout: String
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    let major: Int
+    let spacing: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(title)
+                .roundedFont(15, weight: .semibold)
+                .foregroundStyle(MacroPalette.caption)
+            Text(readout)
+                .font(.system(size: 46, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: range)
+                .lineLimit(1).minimumScaleFactor(0.65)
+            Spacer(minLength: 44)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 158)
+        .overlay {
+            // The scroll surface covers the readout too. The needle stays fixed.
+            ScaleScroll(selection: $value, range: range, style: .ruler(major: major, spacing: spacing))
+                .id(range)
+                .mask(LinearGradient(colors: [.clear, .black, .black, .black, .black, .black, .clear],
+                                     startPoint: .leading, endPoint: .trailing))
+        }
+        .overlay(alignment: .bottom) {
+            Capsule().frame(width: 3, height: 48).allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(readout)
+        .accessibilityAdjustableAction { direction in
+            let next = value + (direction == .increment ? 1 : -1)
+            guard range.contains(next) else { return }
+            value = next
+            Haptics.selection()
+        }
+    }
+}
+
+// Share UIKit's momentum and touch interruption between the wheel and both rulers.
+private struct ScaleScroll: UIViewRepresentable {
+    static let rowHeight: CGFloat = 68
+
+    enum Style {
+        case age
+        case ruler(major: Int, spacing: CGFloat)
+    }
+
     @Binding var selection: Int
     let range: ClosedRange<Int>
+    let style: Style
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
 
     func makeUIView(context: Context) -> NumberScroll {
-        let view = NumberScroll(range: range, value: selection)
-        view.changed = { selection = $0 }
-        return view
+        NumberScroll(range: range, value: selection, style: style, rtl: direction == .rightToLeft)
     }
 
     func updateUIView(_ view: NumberScroll, context: Context) {
         view.changed = { selection = $0 }
-        if view.value != selection, !view.isDragging, !view.isDecelerating {
-            view.move(to: selection, animated: false)
+        view.reduceMotion = reduceMotion
+        if view.value != selection, !view.isTracking, !view.isDecelerating {
+            view.select(selection, animated: false)
         }
     }
 
     final class NumberScroll: UIScrollView, UIScrollViewDelegate {
-        let range: ClosedRange<Int>
-        var value: Int
-        var changed: ((Int) -> Void)?
-        private var labels: [UILabel] = []
+        private let range: ClosedRange<Int>
+        private let horizontal: Bool
+        private let reverse: Bool
+        private let spacing: CGFloat
+        private let major: Int
+        private var marks: [UIView] = []
         private var lastSize = CGSize.zero
+        private var movingToTap = false
+        private(set) var value: Int
+        var reduceMotion = false
+        var changed: ((Int) -> Void)?
 
-        init(range: ClosedRange<Int>, value: Int) {
+        init(range: ClosedRange<Int>, value: Int, style: Style, rtl: Bool) {
             self.range = range
             self.value = value
+            switch style {
+            case .age:
+                horizontal = false
+                reverse = false
+                spacing = ScaleScroll.rowHeight
+                major = 5
+            case let .ruler(interval, distance):
+                horizontal = true
+                reverse = rtl
+                spacing = distance
+                major = interval
+            }
             super.init(frame: .zero)
+            showsHorizontalScrollIndicator = false
             showsVerticalScrollIndicator = false
             contentInsetAdjustmentBehavior = .never
             decelerationRate = .fast
             delegate = self
             let font = UIFont.monospacedDigitSystemFont(ofSize: 52, weight: .bold)
+            let rounded = UIFont(descriptor: font.fontDescriptor.withDesign(.rounded) ?? font.fontDescriptor, size: 52)
             for number in range {
-                let label = UILabel()
-                label.text = String(number)
-                label.font = UIFont(descriptor: font.fontDescriptor.withDesign(.rounded) ?? font.fontDescriptor, size: 52)
-                label.textAlignment = .center
-                addSubview(label)
-                labels.append(label)
+                let mark: UIView
+                if horizontal {
+                    let big = number.isMultiple(of: major)
+                    let middle = number.isMultiple(of: major / 2)
+                    mark = UIView(frame: CGRect(x: 0, y: 0, width: big ? 2.2 : 1.5,
+                                                height: big ? 34 : middle ? 24 : 14))
+                    mark.backgroundColor = UIColor.label.withAlphaComponent(big ? 0.55 : middle ? 0.34 : 0.2)
+                    mark.layer.cornerRadius = mark.bounds.width / 2
+                } else {
+                    let label = UILabel()
+                    label.text = String(number)
+                    label.font = rounded
+                    label.textAlignment = .center
+                    label.bounds.size = CGSize(width: 108, height: spacing)
+                    mark = label
+                }
+                mark.isUserInteractionEnabled = false
+                addSubview(mark)
+                marks.append(mark)
             }
             addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
         }
@@ -853,51 +942,80 @@ private struct AgeScroll: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            guard bounds.size != lastSize, bounds.height > 0 else { return }
+            guard bounds.size != lastSize, bounds.width > 0, bounds.height > 0 else { return }
             lastSize = bounds.size
-            let height = AgeScroll.rowHeight
-            contentSize = CGSize(width: bounds.width, height: bounds.height + CGFloat(range.count - 1) * height)
-            for (i, label) in labels.enumerated() {
-                label.bounds.size = CGSize(width: 108, height: height)
-                label.center = CGPoint(x: bounds.midX, y: bounds.height / 2 + CGFloat(i) * height)
+            let length = CGFloat(range.count - 1) * spacing
+            contentSize = CGSize(width: bounds.width + (horizontal ? length : 0),
+                                 height: bounds.height + (horizontal ? 0 : length))
+            for (number, mark) in zip(range, marks) {
+                let offset = position(of: number)
+                mark.center = horizontal
+                    ? CGPoint(x: bounds.width / 2 + offset, y: bounds.height - mark.bounds.height / 2)
+                    : CGPoint(x: bounds.width / 2, y: bounds.height / 2 + offset)
             }
-            move(to: value, animated: false)
+            select(value, animated: false)
             updateAppearance()
         }
 
-        func move(to number: Int, animated: Bool) {
-            let offset = CGFloat(number - range.lowerBound) * AgeScroll.rowHeight
-            setContentOffset(CGPoint(x: 0, y: offset), animated: animated)
+        private func position(of number: Int) -> CGFloat {
+            CGFloat(reverse ? range.upperBound - number : number - range.lowerBound) * spacing
         }
 
         private func number(at offset: CGFloat) -> Int {
-            let index = Int((offset / AgeScroll.rowHeight).rounded())
-            return min(range.upperBound, max(range.lowerBound, range.lowerBound + index))
+            let index = min(range.count - 1, max(0, Int((offset / spacing).rounded())))
+            return reverse ? range.upperBound - index : range.lowerBound + index
+        }
+
+        func select(_ number: Int, animated: Bool) {
+            value = number
+            let offset = position(of: number)
+            let point = horizontal ? CGPoint(x: offset, y: 0) : CGPoint(x: 0, y: offset)
+            movingToTap = animated && point != contentOffset
+            setContentOffset(point, animated: movingToTap)
         }
 
         @objc private func tapped(_ gesture: UITapGestureRecognizer) {
-            let target = number(at: gesture.location(in: self).y - bounds.height / 2)
-            move(to: target, animated: !UIAccessibility.isReduceMotionEnabled)
+            let location = gesture.location(in: self)
+            let target = number(at: horizontal ? location.x - bounds.width / 2 : location.y - bounds.height / 2)
+            // Commit at touch-up so an immediate Continue uses the tapped value.
+            // During a drag the readout tracks the finger without animation lag.
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { commit(target) }
+            select(target, animated: !reduceMotion)
+        }
+
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            movingToTap = false
         }
 
         func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
                                        targetContentOffset: UnsafeMutablePointer<CGPoint>) {
-            let next = number(at: targetContentOffset.pointee.y)
-            targetContentOffset.pointee.y = CGFloat(next - range.lowerBound) * AgeScroll.rowHeight
+            let point = targetContentOffset.pointee
+            let next = number(at: horizontal ? point.x : point.y)
+            if horizontal { targetContentOffset.pointee.x = position(of: next) }
+            else { targetContentOffset.pointee.y = position(of: next) }
+        }
+
+        func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+            movingToTap = false
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             updateAppearance()
-            let next = number(at: contentOffset.y)
+            guard !movingToTap, isDragging || isDecelerating || isTracking else { return }
+            commit(number(at: horizontal ? contentOffset.x : contentOffset.y))
+        }
+
+        private func commit(_ next: Int) {
             guard next != value else { return }
             value = next
             changed?(next)
-            Haptics.tick(major: next.isMultiple(of: 5))
+            Haptics.tick(major: next.isMultiple(of: major))
         }
 
         private func updateAppearance() {
-            for label in labels {
-                let distance = abs(label.center.y - bounds.midY) / AgeScroll.rowHeight
+            guard !horizontal else { return }
+            for label in marks {
+                let distance = abs(label.center.y - bounds.midY) / spacing
                 guard distance < 4 else { continue }
                 let emphasis = 1 / (1 + 2 * distance * distance)
                 let scale = 0.5 + 0.5 * emphasis
@@ -905,106 +1023,6 @@ private struct AgeScroll: UIViewRepresentable {
                 label.alpha = 0.13 + 0.87 * emphasis
             }
         }
-    }
-}
-
-// MARK: - Horizontal Measure Ruler Slider (Large Deadzones for Effortless Exact Precision!)
-
-private struct HorizontalMeasureRuler: View {
-    @Binding var value: Int
-    let range: ClosedRange<Int>
-    let majorStep: Int
-    let mediumStep: Int
-    /// Generous spacing per unit (large deadzone!) so landing on an exact number is effortless
-    var tickSpacing: CGFloat = 18
-
-    @State private var scrolledID: Int?
-
-    var body: some View {
-        GeometryReader { geo in
-            let sidePad = max(0, (geo.size.width - tickSpacing) / 2.0)
-
-            ZStack {
-                if #available(iOS 17.0, *) {
-                    ScrollViewReader { proxy in
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(alignment: .bottom, spacing: 0) {
-                                ForEach(Array(range), id: \.self) { tick in
-                                    rulerTick(tick: tick)
-                                        .frame(width: tickSpacing, height: 56, alignment: .bottom)
-                                        .id(tick)
-                                }
-                            }
-                            .scrollTargetLayout()
-                        }
-                        .contentMargins(.horizontal, sidePad, for: .scrollContent)
-                        .scrollTargetBehavior(.viewAligned)
-                        .scrollPosition(id: $scrolledID, anchor: .center)
-                        .onAppear {
-                            scrolledID = value
-                            DispatchQueue.main.async {
-                                proxy.scrollTo(value, anchor: .center)
-                            }
-                        }
-                        .onChange(of: scrolledID) { _, newValue in
-                            if let newValue, newValue != value {
-                                value = newValue
-                                Haptics.tick(major: newValue.isMultiple(of: majorStep))
-                            }
-                        }
-                        .onChange(of: value) { _, external in
-                            if scrolledID != external {
-                                scrolledID = external
-                                proxy.scrollTo(external, anchor: .center)
-                            }
-                        }
-                    }
-                } else {
-                    Slider(
-                        value: Binding(
-                            get: { Double(value) },
-                            set: { value = Int($0.rounded()) }
-                        ),
-                        in: Double(range.lowerBound)...Double(range.upperBound),
-                        step: 1
-                    )
-                    .tint(.primary)
-                }
-
-                // Crisp centered needle indicator
-                VStack(spacing: 0) {
-                    Capsule()
-                        .fill(Color.primary)
-                        .frame(width: 3, height: 48)
-                }
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .allowsHitTesting(false)
-            }
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0.0),
-                        .init(color: .black, location: 0.14),
-                        .init(color: .black, location: 0.86),
-                        .init(color: .clear, location: 1.0)
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
-        }
-    }
-
-    private func rulerTick(tick: Int) -> some View {
-        let isMajor = tick % majorStep == 0
-        let isMedium = !isMajor && tick % mediumStep == 0
-        let height: CGFloat = isMajor ? 34 : (isMedium ? 24 : 14)
-        let width: CGFloat = isMajor ? 2.2 : 1.5
-        let opacity: Double = isMajor ? 0.55 : (isMedium ? 0.34 : 0.18)
-
-        return Capsule()
-            .fill(Color.primary.opacity(opacity))
-            .frame(width: width, height: height)
     }
 }
 
@@ -1081,7 +1099,8 @@ private struct OnboardingContinueButton: View {
                     .roundedFont(17.5, weight: .bold)
                     .foregroundStyle(colorScheme == .dark ? .black : .white)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 52)
+                    .frame(height: 56)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.glassProminent)
             .buttonBorderShape(.capsule)
@@ -1093,7 +1112,8 @@ private struct OnboardingContinueButton: View {
                     .roundedFont(17.5, weight: .bold)
                     .foregroundStyle(colorScheme == .dark ? .black : .white)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 56)
+                    .frame(height: 62)
+                    .contentShape(Rectangle())
                     .background(Capsule().fill(enabled ? Color.primary : Color.primary.opacity(0.18)))
             }
             .buttonStyle(ResponsivePress())
