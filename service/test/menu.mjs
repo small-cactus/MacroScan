@@ -41,15 +41,26 @@ test("Replacement requires a confident single dish, a trusted source or a tight 
   }
   assert.equal(thumbnailBox({ ...display, scene: "poor" }), undefined);
   assert.equal(thumbnailBox({ ...display, thumbnail: { ...display.thumbnail, right: 1 } }), undefined);
-  assert.equal(await fetchPicture({ image: "https://invalid.example/" }, assert.fail), undefined);
   const record = photoMatch(display).record;
+  const requests = [];
+  const bytes = new Uint8Array(512);
+  bytes.set([0xff, 0xd8]);
+  const headers = { "content-type": "image/jpeg" };
   const verify = async (url, options) => {
-    assert.equal(url, record.image);
-    assert.equal(options.redirect, "error");
-    assert.deepEqual(Object.keys(options.headers), ["User-Agent"]);
-    return new Response("bad image", { headers: { "content-type": "image/jpeg" } });
+    requests.push({ url, options });
+    return new Response(bytes, { headers });
   };
-  assert.equal(await fetchPicture(record, verify), undefined);
+  assert.equal(await fetchPicture({ image: "https://invalid.example/" }, verify), undefined);
+  assert.equal(requests.length, 0);
+  assert.deepEqual(await fetchPicture(record, verify), { data: Buffer.from(bytes).toString("base64"), source: record.page });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, record.image);
+  assert.equal(requests[0].options.redirect, "manual");
+  assert.deepEqual(Object.keys(requests[0].options.headers), ["User-Agent"]);
+  const redirect = async () =>
+    new Response(bytes, { status: 302, headers: { ...headers, location: "https://invalid.example/" } });
+  assert.equal(await fetchPicture(record, redirect), undefined);
+  assert.equal(await fetchPicture(record, async () => new Response("bad image", { headers })), undefined);
   assert.equal(
     await fetchPicture(
       record,

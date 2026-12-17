@@ -289,7 +289,7 @@ export async function fetchPicture(record, fetcher, signal) {
   try {
     const timer = AbortSignal.timeout(1700);
     const res = await fetcher(record.image, {
-      redirect: "error",
+      redirect: "manual",
       headers: { "User-Agent": "MealAnalyzer/1.0" },
       signal: signal ? AbortSignal.any([timer, signal]) : timer,
     });
