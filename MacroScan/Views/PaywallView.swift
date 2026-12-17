@@ -2,12 +2,10 @@ import StoreKit
 import SwiftUI
 
 struct PaywallView: View {
-    @EnvironmentObject private var journal: JournalStore
     @EnvironmentObject private var subscription: SubscriptionManager
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
-    let hasFirstDayAccess: Bool
     @State private var selectedOptionID: String?
 
     private static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
@@ -85,7 +83,7 @@ struct PaywallView: View {
             unlimitedCapsule
                 .padding(.top, compact ? 8 : 16)
             HStack(spacing: 12) {
-                feature(String(localized: "Goal \("#1")"), caption: goalCaption, compact: compact)
+                feature(String(localized: "#1 app"), caption: String(localized: "for tracking macros"), compact: compact)
                 feature("USDA", caption: "FoodData Central", compact: compact)
             }
             .padding(.horizontal, compact ? 16 : 24)
@@ -158,21 +156,28 @@ struct PaywallView: View {
     }
 
     private var unlimitedCapsule: some View {
-        Image("UnlimitedWordmark")
-            .resizable()
-            .scaledToFit()
-            .scaleEffect(1.18)
-            .frame(maxWidth: 232)
-            .frame(height: 57)
-            .frame(maxWidth: 300)
-            .background(frost, in: Capsule())
-            .padding(.horizontal, 38)
-            .accessibilityLabel("Unlimited")
-    }
-
-    private var goalCaption: String {
-        guard let goal = journal.goals?.calories, goal > 0 else { return String(localized: "Log a meal") }
-        return String(localized: "\(goal) calories")
+        // The scan symbol ends at x=590 and the lettering begins at x=610
+        // in the 2172px artwork. Space them independently of the writing direction.
+        let artwork = Image("UnlimitedWordmark").resizable().scaledToFit()
+        return GeometryReader { proxy in
+            let width = proxy.size.width
+            let split = width * 600 / 2172
+            HStack(spacing: 9) {
+                artwork.frame(width: width, height: width / 3)
+                    .frame(width: split, alignment: .leading).clipped()
+                artwork.frame(width: width, height: width / 3)
+                    .frame(width: width - split, alignment: .trailing).clipped()
+            }
+            .position(x: width / 2, y: proxy.size.height / 2)
+            .environment(\.layoutDirection, .leftToRight)
+        }
+        .frame(maxWidth: 202)
+        .frame(height: 57)
+        .frame(maxWidth: 300)
+        .background(frost, in: Capsule())
+        .padding(.horizontal, 38)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Unlimited")
     }
 
     private func feature(_ title: String, caption: String, compact: Bool) -> some View {
@@ -201,25 +206,13 @@ struct PaywallView: View {
     }
 
     private func headlineView(compact: Bool) -> some View {
-        let title = switch subscription.paywallPlacement {
-        case "onboarding" where hasFirstDayAccess:
-            String(localized: "Your first day is free. Keep unlimited scans after today.")
-        case "last-scan", "no-scans-fortune":
-            String(localized: "You’ve used today’s scans. Go Unlimited or return tomorrow.")
-        case "feature-showcase":
-            String(localized: "Circle just your portion with Unlimited.")
-        case "mode-limit":
-            String(localized: "Keep using this mode with Unlimited or switch to Fast.")
-        default:
-            String(localized: "Unlock all features and unlimited meal scans")
-        }
-        return Text(title)
+        Text("Get unlimited scans and unlock all features")
             .font(.system(size: compact ? 18 : 21, weight: .bold, design: .rounded))
             .tracking(-0.4)
             .lineSpacing(1.5)
             .multilineTextAlignment(.center)
             .foregroundStyle(primaryInk)
-            .frame(maxWidth: 330)
+            .frame(maxWidth: compact ? 230 : 260)
             .padding(.horizontal, 22)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -306,39 +299,32 @@ struct PaywallView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
+                    Group {
                         if option.startsFreeMonthly {
                             Text("FREE")
-                                .fontWeight(.heavy)
+                        } else {
+                            Text(option.isYearly ? String(localized: "Yearly") : String(localized: "Monthly"))
                         }
-                        Text(option.isYearly ? String(localized: "Yearly") : String(localized: "Monthly"))
-                            .font(.system(size: option.startsFreeMonthly ? 14 : 18, weight: .semibold, design: .rounded))
-                            .strikethrough(option.startsFreeMonthly)
-                            .foregroundStyle(primaryInk.opacity(option.startsFreeMonthly ? 0.65 : 1))
                     }
-                    .font(.system(size: 18, design: .rounded))
+                    .font(.system(size: compact ? 19 : 22, weight: .bold, design: .rounded))
                     .lineLimit(1)
                     .minimumScaleFactor(0.72)
-                    Text(option.periodPriceText)
-                        .font(.system(size: compact ? 18 : 20, weight: .bold, design: .rounded))
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.78)
+                    Text(option.dailyPriceText)
+                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                        .foregroundStyle(secondaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
                 }
                 .foregroundStyle(primaryInk)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(spacing: 3) {
+                Group {
                     if let trialText = option.trialPillText {
                         planBadgePill(trialText, selected: isSelected)
                     } else if option.isYearly, let savings = option.savingsPercent {
                         planBadgePill(String(localized: "Save \((Double(savings) / 100).formatted(.percent))"), selected: isSelected)
                     }
-                    Text(option.dailyPriceText)
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundStyle(secondaryInk)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.74)
                 }
                 .frame(maxWidth: compact ? 118 : 142)
             }
@@ -408,7 +394,7 @@ struct PaywallView: View {
         if selected.isTrialEligible {
             return String(localized: "Upgrade for FREE")
         }
-        return String(localized: "Continue · \(selected.displayPrice)")
+        return String(localized: "Unlock Unlimited")
     }
 
     // MARK: - Footer
@@ -423,7 +409,7 @@ struct PaywallView: View {
             }
 
             Text(billingDisclosureText)
-                .font(.system(size: 13, weight: .medium, design: .rounded))
+                .font(.system(size: 15, weight: .medium, design: .rounded))
                 .frame(minHeight: 32)
                 .foregroundStyle(secondaryInk)
                 .multilineTextAlignment(.center)
@@ -470,14 +456,23 @@ struct PaywallView: View {
         }
     }
 
-    private var billingDisclosureText: String {
-        guard let selected = selectedOption else {
-            return ""
-        }
+    private var billingDisclosureText: AttributedString {
+        guard let selected = selectedOption else { return AttributedString() }
+        let price = selected.periodPriceText
+        let terms: String
         if let duration = selected.trialDuration {
-            return String(localized: "Free for \(duration), then auto-renews at \(selected.periodPriceText). Cancel anytime.")
+            terms = String(localized: "Free for \(duration), then auto-renews at \(price). Cancel anytime.")
+        } else {
+            terms = String(localized: "\(price), auto-renewing. Cancel anytime.")
         }
-        return String(localized: "\(selected.periodPriceText), auto-renewing. Cancel anytime.")
+
+        // Keep the actual renewal charge more prominent than the daily estimates.
+        var disclosure = AttributedString(terms)
+        if let range = disclosure.range(of: price) {
+            disclosure[range].font = .system(size: 19, weight: .bold, design: .rounded)
+            disclosure[range].foregroundColor = primaryInk
+        }
+        return disclosure
     }
 
     private func syncDefaultSelection() {

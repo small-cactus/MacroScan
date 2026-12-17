@@ -183,7 +183,7 @@ struct RootTabContainer: View {
             .macroPanel([.height(304), .large])
         }
         .fullScreenCover(isPresented: $subscription.paywallPresented) {
-            PaywallView(hasFirstDayAccess: journal.isFirstDayAccess)
+            PaywallView()
                 .environmentObject(subscription)
         }
         .fullScreenCover(isPresented: $cameraPresented, onDismiss: submitPendingScan) {
