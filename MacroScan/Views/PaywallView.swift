@@ -313,7 +313,8 @@ struct PaywallView: View {
                     Text(option.dailyPriceText)
                         .strikethrough(option.startsFreeMonthly)
                         .font(.system(size: 15, weight: .medium, design: .rounded))
-                        .foregroundStyle(secondaryInk)
+                        // The unselected row already fades as a whole.
+                        .foregroundStyle(Color(white: isSelected ? 0.36 : 0.24))
                         .lineLimit(1)
                         .minimumScaleFactor(0.72)
                 }
