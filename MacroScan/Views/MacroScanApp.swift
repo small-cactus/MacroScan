@@ -120,9 +120,8 @@ struct RootTabContainer: View {
     @State private var hasLaunched = false
     @State private var dismissedFloatingPreviewJobId: String?
     @State private var inspectedPreviewMeal: (meal: MealEntry, jobId: String)?
-    @State private var previewFixTarget: (meal: MealEntry, jobId: String)?
-    @State private var previewFixHint = ""
-    @State private var showPreviewFixAlert = false
+    @State private var previewFixTarget: MealCorrection?
+    @State private var pendingPreviewFix: MealCorrection?
 
     @State private var arrivingFromSetup = false
     @Namespace private var tabSelectionNS
@@ -364,7 +363,7 @@ struct RootTabContainer: View {
         scenePhase == .active && !shouldShowWelcome && !scanMenuExpanded && !cameraPresented &&
         !photoLoadFailed && pendingCircle == nil && pendingScan == nil && !showPhotoPicker && loadingPhotos == 0 && circleImageWrapper == nil && !showTypeMealSheet &&
         !subscription.paywallPresented && subscription.alertMessage == nil && !subscription.isPurchasing &&
-        !subscription.isRestoring && journal.jobs.isEmpty && inspectedPreviewMeal == nil && !showPreviewFixAlert
+        !subscription.isRestoring && journal.jobs.isEmpty && inspectedPreviewMeal == nil && previewFixTarget == nil && pendingPreviewFix == nil
     }
 
     private var canOfferAfterSetup: Bool {
@@ -380,7 +379,7 @@ struct RootTabContainer: View {
     private var mainAppShell: some View {
         let review = visibleReview
         let reviewing = review != nil
-        let paused = inspectedPreviewMeal != nil || previewFixTarget != nil ||
+        let paused = inspectedPreviewMeal != nil || previewFixTarget != nil || pendingPreviewFix != nil ||
             journal.firstFailedJob != nil || subscription.alertMessage != nil
         return ZStack(alignment: .bottom) {
             Group {
@@ -483,9 +482,8 @@ struct RootTabContainer: View {
                         }
                     },
                     onFix: {
-                        previewFixTarget = (active.meal, active.job.id)
-                        previewFixHint = ""
-                        showPreviewFixAlert = true
+                        previewFixTarget = MealCorrection(meal: active.meal, mode: active.meal.modeEnum,
+                                                          previewID: active.job.id)
                     },
                     onInspectDetails: {
                         inspectedPreviewMeal = (active.meal, active.job.id)
@@ -519,7 +517,8 @@ struct RootTabContainer: View {
             get: { inspectedPreviewMeal != nil },
             set: { if !$0 { inspectedPreviewMeal = nil } }
         ), onDismiss: {
-            if previewFixTarget != nil { showPreviewFixAlert = true }
+            previewFixTarget = pendingPreviewFix
+            pendingPreviewFix = nil
         }) {
             if let ctx = inspectedPreviewMeal {
                 MealDetailSheet(
@@ -537,30 +536,14 @@ struct RootTabContainer: View {
                     },
                     onFix: { target in
                         inspectedPreviewMeal = nil
-                        previewFixTarget = (target, ctx.jobId)
-                        previewFixHint = ""
+                        pendingPreviewFix = MealCorrection(meal: target, mode: target.modeEnum, previewID: ctx.jobId)
                     }
                 )
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
             }
         }
-        .alert("Fix Estimate", isPresented: $showPreviewFixAlert) {
-            TextField("e.g., half portion, oat milk, no mayo", text: $previewFixHint)
-            Button("Re-scan") {
-                if let target = previewFixTarget {
-                    let hint = previewFixHint.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !hint.isEmpty {
-                        let input = target.meal.correctionInput(hint: hint, mode: target.meal.modeEnum, preview: true)
-                        journal.enqueueMeal(input, subscription: subscription, correctingPreviewID: target.jobId)
-                    }
-                }
-                previewFixTarget = nil
-            }
-            Button("Cancel", role: .cancel) { previewFixTarget = nil }
-        } message: {
-            Text("Tell MacroScan what to adjust in this estimate.")
-        }
+        .mealCorrectionSheet($previewFixTarget)
     }
 
     private var liquidGlassBottomDock: some View {

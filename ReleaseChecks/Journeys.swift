@@ -260,13 +260,44 @@ final class Journeys: XCTestCase {
     tap(app.buttons["detail.discard"])
   }
 
+  func testCorrectionPortionAndCancel() {
+    let app = captureMeal()
+    tap(button(app, containing: "Salmon bowl"))
+    tap(app.scrollViews.buttons["Fix estimate"])
+    let rescan = app.buttons["Re-scan"]
+    XCTAssertTrue(rescan.waitForExistence(timeout: 6))
+    XCTAssertFalse(rescan.isEnabled)
+    capture("Fix estimate")
+    tap(app.buttons["½×"])
+    XCTAssertTrue(rescan.isEnabled)
+    XCTAssertEqual(app.staticTexts["correction.calories"].label, "273 calories")
+    capture("Change portion")
+    tap(app.buttons["1×"])
+    XCTAssertFalse(rescan.isEnabled)
+    tap(app.buttons["Cancel"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 546").waitForExistence(timeout: 6))
+    tap(app.buttons["Not now"])
+  }
+
+  func testSavedMealPortionCorrection() {
+    let app = captureMeal()
+    tap(button(app, containing: "Add to Today"))
+    tap(button(app, containing: "Salmon bowl, Protein"))
+    tap(app.scrollViews.buttons["Fix estimate"])
+    tap(app.buttons["½×"])
+    tap(app.buttons["Re-scan"])
+    XCTAssertTrue(button(app, containing: "Half salmon bowl, Protein").waitForExistence(timeout: 8))
+    XCTAssertFalse(button(app, containing: "Salmon bowl, Protein").exists)
+  }
+
   func testFailedPhotoCorrectionRestoresOriginal() {
     let app = captureMeal()
     tap(app.buttons["Fix estimate"])
-    let field = app.alerts.textFields.firstMatch
+    let field = app.textFields["correction.note"]
     XCTAssertTrue(field.waitForExistence(timeout: 4))
+    field.tap()
     field.typeText("reject")
-    tap(app.alerts.buttons["Re-scan"])
+    tap(app.buttons["Re-scan"])
     tap(app.alerts.buttons["OK"])
     XCTAssertTrue(button(app, containing: "Salmon bowl, 546").waitForExistence(timeout: 6))
     tap(app.buttons["Not now"])
@@ -275,10 +306,12 @@ final class Journeys: XCTestCase {
   func testPreviewCorrectionAndUndo() {
     let app = captureMeal(dark: true)
     tap(app.buttons["Fix estimate"])
-    let field = app.alerts.textFields.firstMatch
+    let field = app.textFields["correction.note"]
     XCTAssertTrue(field.waitForExistence(timeout: 4))
+    field.tap()
     field.typeText("half portion")
-    tap(app.alerts.buttons["Re-scan"])
+    capture("Correction note")
+    tap(app.buttons["Re-scan"])
     let corrected = button(app, containing: "Half salmon bowl")
     XCTAssertTrue(corrected.waitForExistence(timeout: 8))
     XCTAssertTrue(corrected.label.contains("273"))

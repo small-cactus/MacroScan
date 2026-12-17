@@ -131,9 +131,7 @@ struct InsightsView: View {
 
     // Detail & Fix state
     @State private var selectedMealForDetail: MealEntry?
-    @State private var fixTargetMeal: MealEntry?
-    @State private var fixNote = ""
-    @State private var fixMode: ScanMode = .accurate
+    @State private var correction: MealCorrection?
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -305,9 +303,7 @@ struct InsightsView: View {
             .sheet(item: $selectedMealForDetail, onDismiss: {
                 if let target = pendingFix {
                     pendingFix = nil
-                    fixNote = ""
-                    fixMode = target.modeEnum == .fast ? .accurate : target.modeEnum
-                    fixTargetMeal = target
+                    correction = MealCorrection(meal: target, mode: target.modeEnum == .fast ? .accurate : target.modeEnum)
                 }
             }) { meal in
                 MealDetailSheet(
@@ -329,30 +325,7 @@ struct InsightsView: View {
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
             }
-            .alert("Fix Estimate", isPresented: Binding(
-                get: { fixTargetMeal != nil },
-                set: { if !$0 { fixTargetMeal = nil } }
-            )) {
-                TextField("e.g., half portion, no dressing", text: $fixNote)
-                Button("Re-scan") {
-                    if let target = fixTargetMeal {
-                        let cleaned = fixNote.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let input = target.correctionInput(
-                            hint: cleaned.isEmpty ? "Recheck serving size and nutrition values." : cleaned,
-                            mode: fixMode, preview: false)
-                        journal.enqueueMeal(input, subscription: subscription, replacesId: target.scanId)
-                        Haptics.impact(.medium)
-                    }
-                    fixTargetMeal = nil
-                }
-                Button("Cancel", role: .cancel) { fixTargetMeal = nil }
-            } message: {
-                if let meal = fixTargetMeal {
-                    Text("Tell MacroScan what to adjust for \(meal.displayTitle).")
-                } else {
-                    Text("Tell MacroScan what to adjust in this estimate.")
-                }
-            }
+            .mealCorrectionSheet($correction)
             .alert("Clear Meal History?", isPresented: $showClearAllAlert) {
                 Button("Clear All", role: .destructive) {
                     journal.clearJournal()
@@ -791,9 +764,7 @@ struct InsightsView: View {
                 Label("Log Again Today", systemImage: "arrow.counterclockwise")
             }
             Button {
-                fixTargetMeal = meal
-                fixNote = ""
-                fixMode = meal.modeEnum == .fast ? .accurate : meal.modeEnum
+                correction = MealCorrection(meal: meal, mode: meal.modeEnum == .fast ? .accurate : meal.modeEnum)
             } label: {
                 Label("Fix Estimate", systemImage: "pencil")
             }

@@ -748,3 +748,199 @@ struct MealDetailSheet: View {
         shortDateFormatter.string(from: date)
     }
 }
+
+// MARK: - Meal corrections
+
+struct MealCorrection: Identifiable {
+    let meal: MealEntry
+    let mode: ScanMode
+    var previewID: String? = nil
+    var id: String { previewID ?? meal.scanId }
+
+    func hint(note: String, quarters: Int) -> String {
+        let cleaned = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard quarters != 4 else { return cleaned }
+        let multiplier = Double(quarters) / 4
+        let portion = "Scale the prior serving (\(meal.calories) kcal) by \(multiplier)x, then apply any ingredient changes."
+        return cleaned.isEmpty ? portion : portion + " " + cleaned
+    }
+}
+
+extension View {
+    func mealCorrectionSheet(_ target: Binding<MealCorrection?>) -> some View {
+        modifier(CorrectionPresenter(target: target))
+    }
+}
+
+private struct CorrectionPresenter: ViewModifier {
+    @EnvironmentObject private var journal: JournalStore
+    @EnvironmentObject private var subscription: SubscriptionManager
+    @Binding var target: MealCorrection?
+    @State private var submitted: (MealCorrection, String)?
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $target, onDismiss: {
+            // The editor must be gone before a quota sheet or a scan error can appear.
+            guard let (request, hint) = submitted else { return }
+            submitted = nil
+            let meal = request.meal
+            let input = meal.correctionInput(hint: hint, mode: request.mode, preview: request.previewID != nil)
+            journal.enqueueMeal(input, subscription: subscription,
+                                replacesId: request.previewID == nil ? meal.scanId : nil,
+                                correctingPreviewID: request.previewID)
+        }) { request in
+            CorrectionEditor(request: request) { hint in
+                guard submitted == nil else { return }
+                submitted = (request, hint)
+                target = nil
+            }
+        }
+    }
+}
+
+private struct CorrectionEditor: View {
+    let request: MealCorrection
+    let submit: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var editing: Bool
+    @State private var note = ""
+    @State private var quarters = 4
+    @State private var photo: UIImage?
+    private var meal: MealEntry { request.meal }
+    private var hint: String { request.hint(note: note, quarters: quarters) }
+    private var canSubmit: Bool { !hint.isEmpty && hint.utf16.count <= 400 }
+    private var calories: Int { Int((Double(meal.calories) * Double(quarters) / 4).rounded()) }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Text("Fix estimate")
+                    .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.subheadline.bold())
+                        .frame(width: 34, height: 34)
+                        .background(.primary.opacity(0.07), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(ResponsivePress())
+                .accessibilityLabel("Cancel")
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    mealSummary
+                    serving
+                    noteField
+                }
+                .padding(.vertical, 2)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+            Button {
+                guard canSubmit else { return }
+                editing = false
+                Haptics.play(.unfold)
+                submit(hint)
+            } label: {
+                Label("Re-scan", systemImage: "viewfinder")
+                    .font(.headline.bold())
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .foregroundStyle(MacroPalette.actionInk)
+                    .background(MacroPalette.actionFill, in: Capsule())
+                    .opacity(canSubmit ? 1 : 0.38)
+            }
+            .buttonStyle(ResponsivePress())
+            .disabled(!canSubmit)
+            .animation(AppMotion(reduceMotion).control, value: canSubmit)
+        }
+        .fontDesign(.rounded)
+        .padding(.horizontal, 20)
+        .padding(.top, 17)
+        .padding(.bottom, 14)
+        .macroPanel(typeSize.isAccessibilitySize ? [.large] : [.height(394), .large])
+        .task {
+            let entry = meal
+            let image = await Task.detached(priority: .userInitiated) {
+                entry.decodedImage()?.preparingThumbnail(of: CGSize(width: 216, height: 216))
+            }.value
+            guard !Task.isCancelled else { return }
+            photo = image
+        }
+    }
+
+    private var mealSummary: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                if let photo {
+                    Image(uiImage: photo).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "fork.knife").font(.title2)
+                }
+            }
+            .frame(width: 68, height: 68)
+            .background(.primary.opacity(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(meal.displayTitle).font(.headline).lineLimit(2)
+                HStack(spacing: 5) {
+                    Image(systemName: "flame.fill").foregroundStyle(MacroPalette.flame)
+                    Text("\(calories) calories")
+                        .monospacedDigit()
+                        .accessibilityIdentifier("correction.calories")
+                        .contentTransition(reduceMotion ? .opacity : .numericText())
+                }
+                .font(.title3.bold())
+                .animation(AppMotion(reduceMotion).control, value: quarters)
+            }
+        }
+    }
+
+    private var serving: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Serving size").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Picker("Serving size", selection: $quarters) {
+                Text(verbatim: "½×").tag(2)
+                Text(verbatim: "¾×").tag(3)
+                Text(verbatim: "1×").tag(4)
+                Text(verbatim: "1½×").tag(6)
+                Text(verbatim: "2×").tag(8)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: quarters) { _ in Haptics.selection() }
+        }
+    }
+
+    private var noteField: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField("e.g., half portion, oat milk, no mayo", text: $note, axis: .vertical)
+                    .lineLimit(1...4)
+                    .focused($editing)
+                    .accessibilityIdentifier("correction.note")
+                    .accessibilityLabel("Tell MacroScan what to adjust in this estimate.")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(minHeight: 54)
+            .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(.primary.opacity(editing ? 0.42 : 0), lineWidth: 1.5)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { editing = true }
+            .animation(AppMotion(reduceMotion).control, value: editing)
+            if hint.utf16.count > 340 {
+                Text(verbatim: "\(hint.utf16.count) / 400")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(canSubmit ? Color.secondary : .red)
+            }
+        }
+    }
+}

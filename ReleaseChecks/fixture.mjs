@@ -33,7 +33,7 @@ const rows = [
 ];
 
 function estimate(data, scenario) {
-  const half = data.hint === "half portion";
+  const half = data.hint === "half portion" || data.hint === "Scale the prior serving (546 kcal) by 0.5x, then apply any ingredient changes.";
   const food = journalCopy({
     name: half ? "Half salmon bowl" : scenario === "slow" ? "Late meal" : "Salmon bowl",
     serving: half ? "½ bowl (170 g)" : "1 bowl (340 g)",

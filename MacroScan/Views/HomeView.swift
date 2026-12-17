@@ -27,10 +27,8 @@ struct HomeView: View {
     @Binding var selectedDayKey: String
     @State private var macroPage: Int = 0
     @State private var expandedQueue = false
-    @State private var mealToFix: MealEntry?
-    @State private var fixPreviewJobId: String?
-    @State private var fixHintText = ""
-    @State private var showFixAlert = false
+    @State private var pendingFix: MealCorrection?
+    @State private var correction: MealCorrection?
 
     init(
         selectedTab: Binding<AppTab>,
@@ -258,7 +256,8 @@ struct HomeView: View {
         .background(MacroCanvasBackground())
         // Meal Detail Pop-Up Sheet (includes super-easy Undo button!)
         .sheet(item: $detailPresentation, onDismiss: {
-            if mealToFix != nil { showFixAlert = true }
+            correction = pendingFix
+            pendingFix = nil
         }) { ctx in
             MealDetailSheet(
                 meal: ctx.meal,
@@ -276,7 +275,7 @@ struct HomeView: View {
                     }
                 } : nil,
                 onFix: { target in
-                    scheduleFixPrompt(for: target, previewJobId: ctx.previewJobId)
+                    pendingFix = MealCorrection(meal: target, mode: journal.scanMode, previewID: ctx.previewJobId)
                 },
                 onDelete: ctx.isPreview ? nil : { target in
                     journal.removeMeal(target)
@@ -295,17 +294,7 @@ struct HomeView: View {
                 .environmentObject(journal)
                 .macroPanel([.height(264), .large])
         }
-        .alert("Fix Estimate", isPresented: $showFixAlert) {
-            TextField("e.g., half portion, oat milk, no mayo", text: $fixHintText)
-            Button("Re-scan") { submitFixEstimate() }
-            Button("Cancel", role: .cancel) { clearFixState() }
-        } message: {
-            if let meal = mealToFix {
-                Text("Tell MacroScan what to adjust for \(meal.displayTitle).")
-            } else {
-                Text("Tell MacroScan what to adjust in this estimate.")
-            }
-        }
+        .mealCorrectionSheet($correction)
         .alert("Scan Couldn't Finish", isPresented: failedJobAlertBinding) {
             if !journal.isFirstDayAccess, !subscription.isUnlimited, let failed = journal.firstFailedJob,
                isQuotaError(code: failed.code, message: failed.message) {
@@ -836,37 +825,6 @@ struct HomeView: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(MacroPalette.cardBorder(for: colorScheme), lineWidth: 0.5)
         )
-    }
-
-    // MARK: - Fix Estimate Actions
-
-    private func scheduleFixPrompt(for meal: MealEntry, previewJobId: String?) {
-        mealToFix = meal
-        fixPreviewJobId = previewJobId
-        fixHintText = ""
-    }
-
-    private func submitFixEstimate() {
-        let hint = fixHintText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let meal = mealToFix, !hint.isEmpty else {
-            clearFixState()
-            return
-        }
-
-        let targetPreviewJobId = fixPreviewJobId
-        clearFixState()
-
-        let input = meal.correctionInput(hint: hint, mode: journal.scanMode, preview: targetPreviewJobId != nil)
-        journal.enqueueMeal(input, subscription: subscription,
-                            replacesId: targetPreviewJobId == nil ? meal.scanId : nil,
-                            correctingPreviewID: targetPreviewJobId)
-        Haptics.impact(.medium)
-    }
-
-    private func clearFixState() {
-        mealToFix = nil
-        fixPreviewJobId = nil
-        fixHintText = ""
     }
 
     private func isQuotaError(code: String?, message: String) -> Bool {
