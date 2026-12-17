@@ -113,8 +113,9 @@ struct PaywallView: View {
 
     private var sunlitBackdrop: some View {
         LinearGradient(stops: [
-            .init(color: Color(white: 0.98), location: 0),
-            .init(color: Color(red: 0.96, green: 0.95, blue: 0.93), location: 0.40),
+            .init(color: Color(white: 0.93), location: 0),
+            .init(color: Color(white: 0.89), location: 0.20),
+            .init(color: Color(white: 0.90), location: 0.40),
             .init(color: Color(red: 1, green: 0.93, blue: 0.82), location: 0.70),
             .init(color: Color(red: 1, green: 0.82, blue: 0.56), location: 1)
         ], startPoint: .top, endPoint: .bottom)
