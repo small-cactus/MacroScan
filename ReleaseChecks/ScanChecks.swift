@@ -218,7 +218,17 @@ final class ScanChecks: XCTestCase {
         let image = try XCTUnwrap(meal.decodedImage())
         XCTAssertLessThanOrEqual(
           max(image.size.width, image.size.height), mode == .fast ? 1024 : 1536)
-        XCTAssertNotNil(journal.thumbnail(for: meal.scanId))
+        // The fixture returns a menu crop for the full Fast photo only.
+        // Both thumbnail paths must drop the original before showing the crop.
+        if mode == .fast && mask == "all" {
+          XCTAssertEqual(meal.artwork?.kind, .menu)
+          XCTAssertEqual(meal.artwork?.selected, true)
+          XCTAssertNil(journal.thumbnail(for: meal.scanId))
+          XCTAssertNil(journal.activePreviewJob?.job.thumbnail)
+        } else {
+          XCTAssertNotNil(journal.thumbnail(for: meal.scanId))
+          XCTAssertNotNil(journal.activePreviewJob?.job.thumbnail)
+        }
         XCTAssertEqual(
           journal.activePreviewJob?.job.trail,
           mode == .fast ? [.photo, .inspect] : [.photo, .analyze, .inspect, .usda, .web, .compare, .portions])
