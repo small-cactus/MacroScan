@@ -868,8 +868,8 @@ struct HomeView: View {
                 .font(.system(size: 15.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(MacroPalette.caption)
         }
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: 205)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .aspectRatio(2.65, contentMode: .fit)
         .macroCard(22)
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
