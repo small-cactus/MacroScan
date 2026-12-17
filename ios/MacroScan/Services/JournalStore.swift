@@ -177,13 +177,16 @@ final class JournalStore: ObservableObject {
 
     // MARK: - Persistence & Profile Updates
 
-    func logWeight(_ value: Double, in unit: WeightUnit, on date: Date) {
+    @discardableResult
+    func logWeight(_ value: Double, in unit: WeightUnit, on date: Date) -> Bool {
         let kg = unit.kilograms(value)
-        guard (0.1...1000).contains(kg), date <= Date() else { return }
-        weights[AppDateKey.key(for: date)] = kg
+        let now = Date()
+        guard (0.1...1000).contains(kg), Calendar.current.isDate(date, inSameDayAs: now) else { return false }
+        weights[AppDateKey.key(for: now)] = kg
         weightUnit = unit
         defaults.set(unit.rawValue, forKey: "ms_weight_unit")
         defaults.set(weights, forKey: "ms_weight_kg")
+        return true
     }
 
     func removeWeight(on date: Date) {
@@ -424,9 +427,7 @@ final class JournalStore: ObservableObject {
             return
         }
         #endif
-        var stamped = meal
-        stamped.date = MealEntry.isoString()
-        commitEntry(stamped, replacesId: nil)
+        commitEntry(meal, replacesId: nil)
         jobs.remove(at: idx)
     }
 
@@ -461,7 +462,6 @@ final class JournalStore: ObservableObject {
     func repeatMeal(_ meal: MealEntry) {
         var copy = meal
         copy.scanId = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
-        copy.date = MealEntry.isoString()
         commitEntry(copy, replacesId: nil)
         Haptics.success()
     }
@@ -582,10 +582,15 @@ final class JournalStore: ObservableObject {
     }
 
     private func commitEntry(_ meal: MealEntry, replacesId: String?) {
-        if let replacesId, let idx = entries.firstIndex(where: { $0.scanId == replacesId }) {
-            entries[idx] = meal
+        var saved = meal
+        if let replacesId {
+            guard let index = entries.firstIndex(where: { $0.scanId == replacesId }) else { return }
+            saved.date = entries[index].date
+            entries[index] = saved
         } else {
-            entries.insert(meal, at: 0)
+            // The local day at confirmation wins, including a scan that crossed midnight.
+            saved.date = MealEntry.isoString()
+            entries.insert(saved, at: 0)
         }
         entries.sort { $0.parsedDate > $1.parsedDate }
         saveJournalToDisk()

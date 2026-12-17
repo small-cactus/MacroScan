@@ -81,6 +81,7 @@ struct RootTabContainer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var selectedTab: AppTab = .home
+    @State private var homeDay = AppDateKey.key(for: Date())
     @State private var insightsSection: InsightsSection = .analytics
     @State private var openSettingsOnProfile = false
 
@@ -225,6 +226,12 @@ struct RootTabContainer: View {
             }
             journal.refreshUsage()
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            homeDay = journal.todayKey
+        }
+        .onChange(of: selectedTab) { tab in
+            if tab == .home { homeDay = journal.todayKey }
+        }
         .onOpenURL { url in
             handleIncomingURL(url)
         }
@@ -270,6 +277,7 @@ struct RootTabContainer: View {
                 case .home:
                     HomeView(
                         selectedTab: $selectedTab,
+                        selectedDayKey: $homeDay,
                         reviewMeal: review?.meal,
                         reviewPaused: paused,
                         dismissedPreviewJobId: $dismissedFloatingPreviewJobId,
@@ -634,6 +642,7 @@ struct RootTabContainer: View {
         let willOpen = !scanMenuExpanded
         Haptics.play(willOpen ? .unfold : .settle)
         if willOpen {
+            homeDay = journal.todayKey
             scanOrbOpens += 1
             showFirstViewLabels = scanOrbOpens <= 3
         }

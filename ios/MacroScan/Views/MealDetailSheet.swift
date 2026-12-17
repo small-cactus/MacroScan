@@ -633,7 +633,7 @@ struct MealDetailSheet: View {
                     HStack(spacing: 5) {
                         Image(systemName: "plus.circle.fill")
                             .font(.system(size: 14, weight: .semibold))
-                        Text("Log again")
+                        Text(Calendar.current.isDateInToday(meal.parsedDate) ? "Log again" : "Add to Today")
                             .font(.system(size: 14.5, weight: .semibold, design: .rounded))
                     }
                     .foregroundStyle(.primary)

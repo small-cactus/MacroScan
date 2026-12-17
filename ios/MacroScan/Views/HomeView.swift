@@ -23,7 +23,7 @@ struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var weekdayHighlight
     @State private var showStreakSheet = false
-    @State private var selectedDayKey: String = AppDateKey.key(for: Date())
+    @Binding var selectedDayKey: String
     @State private var macroPage: Int = 0
     @State private var expandedQueue = false
     @State private var mealToFix: MealEntry?
@@ -33,6 +33,7 @@ struct HomeView: View {
 
     init(
         selectedTab: Binding<AppTab>,
+        selectedDayKey: Binding<String>,
         reviewMeal: MealEntry?,
         reviewPaused: Bool,
         dismissedPreviewJobId: Binding<String?>,
@@ -42,6 +43,7 @@ struct HomeView: View {
         onOpenHistory: @escaping () -> Void = {}
     ) {
         self._selectedTab = selectedTab
+        self._selectedDayKey = selectedDayKey
         self.reviewMeal = reviewMeal
         self.reviewPaused = reviewPaused
         self._dismissedPreviewJobId = dismissedPreviewJobId
@@ -163,6 +165,7 @@ struct HomeView: View {
         let weekdayLabel: String
         let dayNumber: String
         let isToday: Bool
+        let isFuture: Bool
         let ratio: Double
         let hasMeals: Bool
 
@@ -188,6 +191,7 @@ struct HomeView: View {
                 weekdayLabel: Self.shortWeekdayFormatter.string(from: d),
                 dayNumber: Self.dayNumberFormatter.string(from: d),
                 isToday: key == journal.todayKey,
+                isFuture: d > today,
                 ratio: hasCalorieGoal ? (cals / goal) : (cals > 0 ? 1.0 : 0.0),
                 hasMeals: cals > 0
             )
@@ -276,6 +280,7 @@ struct HomeView: View {
                 },
                 onRepeat: ctx.isPreview ? nil : { target in
                     journal.repeatMeal(target)
+                    selectedDayKey = journal.todayKey
                 }
             )
             .presentationDragIndicator(.visible)
@@ -456,7 +461,7 @@ struct HomeView: View {
             ForEach(weekDays) { day in
                 let isSelected = selectedDayKey == day.dateKey
                 Button {
-                    guard !isSelected else { return }
+                    guard !isSelected, !day.isFuture else { return }
                     Haptics.tick(major: day.isToday)
                     withAnimation(motion.control) {
                         selectedDayKey = day.dateKey
@@ -510,7 +515,10 @@ struct HomeView: View {
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ResponsivePress())
+                .disabled(day.isFuture)
+                .accessibilityLabel(day.date.formatted(.dateTime.weekday(.wide).month().day()))
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
     }

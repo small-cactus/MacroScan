@@ -535,6 +535,7 @@ struct InsightsView: View {
                         }
                         let relX = location.x - originX
                         guard relX >= 0, let date: Date = proxy.value(atX: relX, as: Date.self) else { return }
+                        guard Calendar.current.startOfDay(for: date) <= Calendar.current.startOfDay(for: Date()) else { return }
                         let key = AppDateKey.key(for: date)
                         withAnimation(motion.control) {
                             selectedDayKey = (selectedDayKey == key) ? nil : key
@@ -881,6 +882,8 @@ private struct WeightTrend: View {
         var id: Date { date }
     }
     @State private var editor: EditDay?
+    @State private var deleting: WeightPoint?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var today = Calendar.current.startOfDay(for: Date())
 
     private var unit: WeightUnit { journal.weightUnit }
@@ -903,57 +906,71 @@ private struct WeightTrend: View {
             HStack {
                 Text("Weight").font(.system(.headline, design: .rounded))
                 Spacer()
+                let recorded = all.last?.date == today
                 Button {
                     Haptics.play(.unfold)
-                    editor = EditDay(date: today)
+                    editor = EditDay(date: Calendar.current.startOfDay(for: Date()))
                 } label: {
-                    Label("Log weight", systemImage: "plus").font(.subheadline.bold())
-                        .foregroundStyle(Color(uiColor: .systemBackground))
+                    Label(recorded ? "Edit today" : "Log weight", systemImage: recorded ? "pencil" : "plus")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(MacroPalette.actionInk)
                         .padding(.horizontal, 14).frame(minHeight: 38)
-                        .background(Color.primary, in: Capsule())
+                        .background(MacroPalette.actionFill, in: Capsule())
                 }
                 .buttonStyle(ResponsivePress())
             }
             if let focused {
-                HStack {
-                    Button {
-                        editor = EditDay(date: focused.date)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                Text(formatted(focused.value)).roundedFont(34, weight: .bold)
-                                    .monospacedDigit().contentTransition(.numericText())
-                                Text(unit.rawValue).font(.headline)
-                                Image(systemName: "pencil").font(.caption)
-                            }
-                            Text(InsightsFormatters.calloutDate(focused.date)).font(.caption)
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(formatted(focused.value))
+                                .roundedFont(36, weight: .bold)
+                                .monospacedDigit().contentTransition(.numericText())
+                            Text(unit.rawValue).font(.headline).foregroundStyle(MacroPalette.caption)
                         }
+                        Text(InsightsFormatters.calloutDate(focused.date))
+                            .font(.caption.weight(.medium)).foregroundStyle(MacroPalette.caption)
                     }
-                    .buttonStyle(ResponsivePress())
-                    .accessibilityHint("Change or delete this weight")
-                    Spacer()
+                    .contextMenu {
+                        Button("Delete measurement", role: .destructive) { deleting = focused }
+                    }
+                    Spacer(minLength: 0)
                     if let first = visible.first, first.date != focused.date {
                         let delta = focused.value - first.value
-                        VStack(alignment: .trailing, spacing: 4) {
-                            Text("\(delta > 0.049 ? "+" : "")\(formatted(delta)) \(unit.rawValue)")
-                                .font(.headline.monospacedDigit())
-                            Text("since \(InsightsFormatters.monthDay(first.date))").font(.caption)
+                        VStack(alignment: .trailing, spacing: 6) {
+                            HStack(spacing: 4) {
+                                Image(systemName: abs(delta) < 0.05 ? "arrow.right" : delta > 0 ? "arrow.up.right" : "arrow.down.right")
+                                Text("\(formatted(abs(delta))) \(unit.rawValue)")
+                            }
+                            .font(.system(.subheadline, design: .rounded, weight: .bold))
+                            .foregroundStyle(ink)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(ink.opacity(0.12), in: Capsule())
+                            Text("since \(InsightsFormatters.monthDay(first.date))")
+                                .font(.caption).foregroundStyle(MacroPalette.caption)
                         }
-                        .foregroundStyle(MacroPalette.caption)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Change since \(InsightsFormatters.monthDay(first.date)), \(formatted(delta)) \(unit.rawValue)")
                     }
                 }
+                .lineLimit(1).minimumScaleFactor(0.75)
                 plot(visible, from: start, focus: focused)
-                    .frame(height: 170)
+                    .frame(height: visible.count == 1 ? 96 : 156)
                     .accessibilityAction(named: "Previous measurement") { step(-1, from: focused, in: visible) }
                     .accessibilityAction(named: "Next measurement") { step(1, from: focused, in: visible) }
+                if visible.count == 1 {
+                    Text("Your trend starts with the next weigh-in.")
+                        .font(.footnote).foregroundStyle(MacroPalette.caption)
+                }
             } else {
                 VStack(spacing: 10) {
-                    Image(systemName: "chart.xyaxis.line").font(.largeTitle)
+                    Image(systemName: "scalemass.fill").font(.title2).foregroundStyle(ink)
+                        .frame(width: 48, height: 48).background(ink.opacity(0.10), in: Circle())
                     Text(all.isEmpty ? "Log your first weight to start your graph." : "No weights in this period. Try All.")
                         .font(.subheadline).multilineTextAlignment(.center)
                 }
                 .foregroundStyle(MacroPalette.caption)
-                .frame(maxWidth: .infinity, minHeight: 130)
+                .frame(maxWidth: .infinity, minHeight: 125)
             }
             Picker("Weight history", selection: $span) {
                 Text("7D").tag(7)
@@ -971,12 +988,23 @@ private struct WeightTrend: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             today = Calendar.current.startOfDay(for: Date())
         }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { today = Calendar.current.startOfDay(for: Date()) }
+        }
+        .confirmationDialog("Delete this measurement?", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), presenting: deleting) { point in
+            Button("Delete weight", role: .destructive) {
+                journal.removeWeight(on: point.date)
+                selected = nil
+            }
+        }
         .sheet(item: $editor) { point in
             WeightEditor(date: point.date, unit: unit) { date in
                 if let date, date < start { span = 0 }
                 selected = date
             }
-            .macroPanel([.height(journal.weights[AppDateKey.key(for: point.date)] == nil ? 274 : 312), .large])
+            .macroPanel([.height(journal.weights[AppDateKey.key(for: point.date)] == nil ? 235 : 278), .large])
         }
     }
 
@@ -995,38 +1023,53 @@ private struct WeightTrend: View {
         Haptics.tick()
     }
 
+    private var ink: Color {
+        scheme == .dark ? Color(red: 0.32, green: 0.87, blue: 0.77) : Color(red: 0.0, green: 0.48, blue: 0.43)
+    }
+
     private func plot(_ data: [WeightPoint], from start: Date, focus: WeightPoint) -> some View {
         let values = data.map(\.value)
         let low = values.min() ?? 0
         let high = values.max() ?? 0
         let pad = max(1, (high - low) * 0.22)
         let bottom = max(0, low - pad)
-        let ink = MacroPalette.carbs
         return Chart {
-            ForEach(data) { point in
-                AreaMark(x: .value("Date", point.date), yStart: .value("Baseline", bottom),
-                         yEnd: .value("Weight", point.value))
-                    .foregroundStyle(LinearGradient(colors: [ink.opacity(0.23), ink.opacity(0.01)],
-                                                    startPoint: .top, endPoint: .bottom))
-                    .accessibilityHidden(true)
-                LineMark(x: .value("Date", point.date), y: .value(unit.rawValue, point.value))
-                    .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                    .foregroundStyle(ink)
-                PointMark(x: .value("Date", point.date), y: .value(unit.rawValue, point.value))
-                    .symbolSize(point.date == focus.date ? 90 : (data.count > 40 ? 0 : 20))
-                    .foregroundStyle(ink)
+            if data.count > 1 {
+                ForEach(data) { point in
+                    AreaMark(x: .value("Date", point.date), yStart: .value("Baseline", bottom),
+                             yEnd: .value("Weight", point.value))
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(LinearGradient(colors: [ink.opacity(0.28), ink.opacity(0.015)],
+                                                        startPoint: .top, endPoint: .bottom))
+                        .accessibilityHidden(true)
+                    LineMark(x: .value("Date", point.date), y: .value(unit.rawValue, point.value))
+                        .interpolationMethod(.monotone)
+                        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                        .foregroundStyle(ink)
+                }
             }
-            RuleMark(x: .value("Selected", focus.date))
-                .foregroundStyle(ink.opacity(0.36))
-                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
-                .accessibilityHidden(true)
+            if selected != nil && focus.date != data.last?.date {
+                RuleMark(x: .value("Selected", focus.date))
+                    .foregroundStyle(ink.opacity(0.42))
+                    .lineStyle(StrokeStyle(lineWidth: 1))
+                    .accessibilityHidden(true)
+            }
+            PointMark(x: .value("Date", focus.date), y: .value(unit.rawValue, focus.value))
+                .symbol {
+                    Circle().fill(ink)
+                        .frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 2))
+                        .frame(width: 21, height: 21)
+                        .background(ink.opacity(0.2), in: Circle())
+                }
         }
-        .chartXScale(domain: start...today, range: .plotDimension(padding: 9))
+        .chartXScale(domain: start...today, range: .plotDimension(padding: 12))
         .chartYScale(domain: bottom...(high + pad))
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) {
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [3, 4]))
-                AxisValueLabel()
+            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) {
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6))
+                    .foregroundStyle(Color.primary.opacity(0.09))
+                AxisValueLabel().font(.caption2.monospacedDigit())
             }
         }
         .chartXAxis {
@@ -1065,11 +1108,12 @@ private struct WeightTrend: View {
 private struct WeightEditor: View {
     @EnvironmentObject private var journal: JournalStore
     @Environment(\.dismiss) private var dismiss
-    @State var date: Date
+    let date: Date
     @State var unit: WeightUnit
     var onChange: (Date?) -> Void
     @State private var input = ""
     @State private var confirming = false
+    @State private var dayChanged = false
     @FocusState private var focused: Bool
 
     private var existing: Double? { journal.weights[AppDateKey.key(for: date)] }
@@ -1082,7 +1126,6 @@ private struct WeightEditor: View {
                     Spacer()
                     PanelCloseButton()
                 }
-                DatePicker("Date", selection: $date, in: ...Date(), displayedComponents: .date)
                 HStack {
                     TextField("0.0", text: $input)
                         .font(.system(.largeTitle, design: .rounded, weight: .bold))
@@ -1099,7 +1142,10 @@ private struct WeightEditor: View {
                 }
                 Button {
                     guard let amount = unit.parse(input) else { return }
-                    journal.logWeight(amount, in: unit, on: date)
+                    guard journal.logWeight(amount, in: unit, on: date) else {
+                        dayChanged = true
+                        return
+                    }
                     onChange(Calendar.current.startOfDay(for: date))
                     Haptics.play(.saved)
                     dismiss()
@@ -1129,7 +1175,11 @@ private struct WeightEditor: View {
             fill()
             focused = true
         }
-        .onChange(of: date) { _ in fill() }
+        .alert("The day changed", isPresented: $dayChanged) {
+            Button("Close") { dismiss() }
+        } message: {
+            Text("Open the weight editor again to log today’s weight.")
+        }
         .onChange(of: unit) { next in
             let prior: WeightUnit = next == .kg ? .lb : .kg
             if let value = prior.parse(input) { input = display(prior.kilograms(value)) }
