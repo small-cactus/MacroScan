@@ -1198,16 +1198,18 @@ private struct IngredientLoop: Shape {
 private struct IngredientTrace: View {
     let diameter: CGSize
     let tilt: Double
+    let lifting: Bool
     @State private var drawn = false
 
     var body: some View {
         IngredientLoop()
-            .trim(from: 0, to: drawn ? 1 : 0)
+            .trim(from: lifting ? 1 : 0, to: drawn ? 1 : 0)
             .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
             .frame(width: diameter.width, height: diameter.height)
             .rotationEffect(.degrees(tilt))
             .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
-            .animation(.timingCurve(0.35, 0.01, 0.22, 1, duration: 0.62).delay(0.13), value: drawn)
+            .animation(.timingCurve(0.35, 0.01, 0.22, 1, duration: 0.58), value: drawn)
+            .animation(.easeInOut(duration: 0.39), value: lifting)
             .onAppear { drawn = true }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -1249,16 +1251,29 @@ private struct WelcomePhoto: View {
     ]
     private var foods: [Food] { Self.sequence[cue] }
     @State private var circled: Food?
+    @State private var nextCue: Int?
+    private var retiring: Food? {
+        guard let nextCue else { return nil }
+        return foods.first { !Self.sequence[nextCue].contains($0) }
+    }
     private var playing: Bool { phase == .active && !voiceOver && !reduceMotion && selection == nil }
 
     private func rotate(by increment: Int) {
-        let next = (cue + increment + Self.sequence.count) % Self.sequence.count
-        let incoming = Self.sequence[next].first { !foods.contains($0) }
-        withAnimation(reduceMotion ? nil : .easeIn(duration: 0.22)) {
-            selection = nil
-            circled = incoming
-            cue = next
+        selection = nil
+        nextCue = (cue + increment + Self.sequence.count) % Self.sequence.count
+    }
+
+    // Keep the same SwiftUI identity while the old ink unwinds. Removing the
+    // ForEach item first would also destroy the title anchor used by its arrow.
+    private func finishRotation() async {
+        guard let next = nextCue else { return }
+        if !reduceMotion && !voiceOver {
+            do { try await Task.sleep(for: .milliseconds(590)) } catch { return }
         }
+        guard !Task.isCancelled, nextCue == next else { return }
+        circled = Self.sequence[next].first { !foods.contains($0) }
+        cue = next
+        nextCue = nil
     }
 
     private func play() async {
@@ -1272,7 +1287,7 @@ private struct WelcomePhoto: View {
         } catch { return }
     }
 
-    private enum Food: CaseIterable {
+    private enum Food {
         case rice, salmon, avocado, edamame, cucumber, onion, sesame, scallion
 
         var name: String {
@@ -1355,21 +1370,23 @@ private struct WelcomePhoto: View {
                 }
                 if let circled, !reduceMotion {
                     let loop = circled.loop
-                    IngredientTrace(diameter: CGSize(width: width * loop.width, height: height * loop.height), tilt: loop.tilt)
-                        .position(x: origin.x + width * loop.center.x, y: origin.y + height * loop.center.y)
+                    let tight = size.height < 550 && (circled == .edamame || circled == .rice)
+                    let scale: CGFloat = tight ? 0.69 : 1
+                    IngredientTrace(diameter: CGSize(width: width * loop.width * scale, height: height * loop.height * scale),
+                                    tilt: loop.tilt, lifting: nextCue != nil)
+                        .position(x: origin.x + width * loop.center.x, y: origin.y + height * loop.center.y + (tight ? 9 : 0))
                         .id(circled)
-                        .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.91).combined(with: .opacity)))
+                        .transition(.identity)
                 }
                 ForEach(foods, id: \.self) { food in
                     let anchor = food.anchor(shortPhoto: size.height < 500)
                     let point = CGPoint(x: origin.x + width * anchor.x, y: origin.y + height * anchor.y)
-                    let focus = UnitPoint(x: anchor.x, y: anchor.y)
                     IngredientEntrance(immediate: reduceMotion || voiceOver || (!animateEntrance && circled == nil)) { drawn in
-                        annotation(food, point: point, size: size, revealed: drawn,
-                                   delay: circled == food ? 0.47 : food.delay)
+                        annotation(food, point: point, size: size, revealed: drawn && retiring != food,
+                                   delay: circled == food ? 0.34 : food.delay)
                     }
-                    .transition(.asymmetric(insertion: .identity, removal:
-                        .scale(scale: 0.38, anchor: focus).combined(with: AppMotion(reduceMotion).blurFade)))
+                    .allowsHitTesting(retiring != food)
+                    .transition(.identity)
                 }
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -1377,6 +1394,7 @@ private struct WelcomePhoto: View {
             .environment(\.layoutDirection, .leftToRight)
         }
         .task(id: playing) { await play() }
+        .task(id: nextCue) { await finishRotation() }
         .simultaneousGesture(DragGesture(minimumDistance: 32).onEnded { drag in
             guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
             rotate(by: drag.translation.width < 0 ? 1 : -1)
@@ -1410,7 +1428,7 @@ private struct WelcomePhoto: View {
                 .blur(radius: 30)
                 .position(center)
                 .opacity(visible ? 1 : 0)
-                .animation(.easeOut(duration: 0.22).delay(delay), value: revealed)
+                .animation(revealed ? .easeOut(duration: 0.22).delay(delay) : .easeIn(duration: 0.36).delay(0.19), value: revealed)
                 .allowsHitTesting(false)
 
             Button { select(food) } label: {
@@ -1441,7 +1459,8 @@ private struct WelcomePhoto: View {
                         .trim(from: 0, to: visible ? 1 : 0)
                         .stroke(ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                         .shadow(color: lightInk ? .black.opacity(0.48) : .white.opacity(0.74), radius: 2, y: 1)
-                        .animation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.35).delay(delay + 0.39), value: revealed)
+                        .animation(revealed ? .timingCurve(0.4, 0, 0.2, 1, duration: 0.35).delay(delay + 0.39)
+                                   : .easeInOut(duration: 0.31), value: revealed)
                 }
                 .allowsHitTesting(false)
             }
@@ -1461,8 +1480,8 @@ private struct WelcomePhoto: View {
         switch food {
         case .rice, .edamame, .sesame:
             start = CGPoint(x: name.maxX + 6, y: name.midY - 2)
-            first = CGPoint(x: edge + 26, y: start.y - 12)
-            last = CGPoint(x: edge + 30, y: tip.y - min(23, (tip.y - start.y) * 0.21))
+            first = CGPoint(x: edge + (food == .edamame ? 13 : 26), y: start.y - 12)
+            last = CGPoint(x: edge + (food == .edamame ? 7 : 30), y: tip.y - min(23, (tip.y - start.y) * 0.21))
         case .salmon:
             start = CGPoint(x: name.minX - 6, y: name.midY - 2)
             first = CGPoint(x: edge - 27, y: start.y - 13)
@@ -1524,10 +1543,11 @@ private struct WelcomePhoto: View {
                         PenStrokes(text: food.name)
                             .trim(from: 0, to: revealed ? 1 : 0)
                             .stroke(style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
-                            .animation(.timingCurve(0.24, 0.03, 0.61, 1, duration: 0.44).delay(delay), value: revealed)
+                            .animation(revealed ? .timingCurve(0.24, 0.03, 0.61, 1, duration: 0.44).delay(delay)
+                                       : .easeInOut(duration: 0.37).delay(0.18), value: revealed)
                         // Preserve every diacritic after the pen lifts, including bitmap fallback glyphs.
                         Rectangle().opacity(revealed ? 1 : 0)
-                            .animation(.linear(duration: 0.07).delay(delay + 0.39), value: revealed)
+                            .animation(.linear(duration: 0.07).delay(revealed ? delay + 0.39 : 0.13), value: revealed)
                     }
                 }
                 .rotationEffect(.degrees(food == .salmon ? 3 : -4))
@@ -1550,8 +1570,10 @@ private struct WelcomePhoto: View {
             }
             .frame(height: compact ? 32 : 39)
             .opacity(revealed ? 1 : 0)
-            .offset(y: revealed ? 0 : 5)
-            .animation(.easeOut(duration: 0.26).delay(delay + 0.33), value: revealed)
+            .scaleEffect(revealed ? 1 : 0.83, anchor: .top)
+            .offset(y: revealed ? 0 : (retiring == food ? -10 : 6))
+            .animation(revealed ? .easeOut(duration: 0.28).delay(delay + 0.33)
+                       : .easeIn(duration: 0.27).delay(0.07), value: revealed)
         }
         .lineLimit(1).minimumScaleFactor(0.65)
         .dynamicTypeSize(...DynamicTypeSize.large)
