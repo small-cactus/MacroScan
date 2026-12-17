@@ -165,6 +165,7 @@ struct AppMotion {
     var control: Animation { reduced ? fade : .spring(response: 0.30, dampingFraction: 0.88) }
     var tab: Animation { reduced ? fade : .easeInOut(duration: 0.22) }
     var handoff: Animation { reduced ? fade : .spring(response: 0.44, dampingFraction: 0.91) }
+    var setupHandoff: Animation { reduced ? fade : .timingCurve(0.22, 0.78, 0.20, 1, duration: 0.54) }
     var exit: Animation { reduced ? fade : .easeOut(duration: 0.21) }
     var fade: Animation { .easeInOut(duration: 0.16) }
 
@@ -681,6 +682,33 @@ struct NutrientPages<Primary: View, Secondary: View>: View {
     }
 }
 
+private struct PlanRingNamespace: EnvironmentKey {
+    static let defaultValue: Namespace.ID? = nil
+}
+
+extension EnvironmentValues {
+    var planRingNamespace: Namespace.ID? {
+        get { self[PlanRingNamespace.self] }
+        set { self[PlanRingNamespace.self] = newValue }
+    }
+}
+
+private struct PlanRingHandoff: ViewModifier {
+    @Environment(\.planRingNamespace) private var namespace
+
+    func body(content: Content) -> some View {
+        if let namespace {
+            content.matchedGeometryEffect(id: "dailyEnergy", in: namespace)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func planRingHandoff() -> some View { modifier(PlanRingHandoff()) }
+}
+
 struct CalorieReadout: View {
     let label: String
     let amount: Int
@@ -714,6 +742,7 @@ struct CalorieReadout: View {
                         .font(.system(size: 30, weight: .semibold))
                         .foregroundStyle(.primary)
                 }
+                .planRingHandoff()
             }
 
             VStack(spacing: 3) {

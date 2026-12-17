@@ -225,6 +225,7 @@ struct MealDetailSheet: View {
         let ratio = goal > 0 ? Double(meal.calories) / Double(goal) : (meal.calories > 0 ? 1.0 : 0)
         return CalorieReadout(label: String(localized: "This meal"), amount: meal.calories, goal: goal,
                               caption: String(localized: "calories"), progress: ratio)
+            .environment(\.planRingNamespace, nil)
     }
 
     // MARK: - Nutrition Tab

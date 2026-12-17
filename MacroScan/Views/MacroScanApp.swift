@@ -123,6 +123,7 @@ struct RootTabContainer: View {
     @State private var previewFixHint = ""
     @State private var showPreviewFixAlert = false
 
+    @Namespace private var planNS
     @Namespace private var tabSelectionNS
     @Namespace private var presentationNS
     @Namespace private var glassMorphNS
@@ -154,18 +155,19 @@ struct RootTabContainer: View {
                     forcedOnboardingStep = .welcome
                 })
                 .id(forcedOnboardingStep)
-                .transition(motion.setup)
+                .environment(\.planRingNamespace, reduceMotion ? nil : planNS)
+                .transition(.asymmetric(insertion: motion.setup, removal: .opacity))
                 .zIndex(1)
             } else {
                 mainAppShell
-                    .transition(motion.journal)
+                    .transition(.asymmetric(insertion: .opacity, removal: motion.journal))
                     .opacity(hasLaunched ? 1 : 0.52)
                     .offset(y: hasLaunched || reduceMotion ? 0 : 9)
                     .animation(reduceMotion ? motion.fade : .easeOut(duration: 0.34), value: hasLaunched)
             }
         }
         .background(MacroPalette.canvas(for: colorScheme).ignoresSafeArea())
-        .animation(motion.handoff, value: shouldShowWelcome)
+        .animation(motion.setupHandoff, value: shouldShowWelcome)
         .tint(.primary)
         .photosPicker(
             isPresented: $showPhotoPicker,
@@ -294,7 +296,7 @@ struct RootTabContainer: View {
                 await subscription.loadOffers()
                 guard !Task.isCancelled, !subscription.options.isEmpty else { return }
             }
-            do { try await Task.sleep(for: .milliseconds(reduceMotion ? 160 : 420)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds(reduceMotion ? 160 : 560)) } catch { return }
             guard canOfferAfterSetup, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive }),
                 let root = scene.keyWindow?.rootViewController, root.presentedViewController == nil else { return }
@@ -400,6 +402,7 @@ struct RootTabContainer: View {
                             selectedTab = .insights
                         }
                     )
+                    .environment(\.planRingNamespace, reduceMotion ? nil : planNS)
                 case .insights:
                     InsightsView(initialSection: $insightsSection)
                 case .profile:

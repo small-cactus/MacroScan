@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 import UIKit
 
@@ -230,7 +231,7 @@ struct WelcomeOnboardingView: View {
                 .transition(motion.blurFade)
             } else if step == .welcome {
                 WelcomeLanding(animateEntrance: advancing, onContinue: advance)
-                    .transition(motion.setup)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 1.045, anchor: .top).combined(with: .offset(y: -28)))
                     .zIndex(1)
             } else {
                 VStack(spacing: 0) {
@@ -238,9 +239,11 @@ struct WelcomeOnboardingView: View {
                     OnboardingContinueButton(enabled: canContinueCurrentStep, action: advance)
                 }
                 .background(MacroCanvasBackground())
-                .transition(motion.journal)
+                .transition(step == .gender && !reduceMotion ? .openQuestion : motion.journal)
+                .zIndex(step == .gender ? 2 : 0)
             }
         }
+        .background(MacroPalette.canvas(for: colorScheme).ignoresSafeArea())
         .fontDesign(.rounded)
         .onAppear { LocalMetrics.reach(step) }
         .onChange(of: step) { LocalMetrics.reach($0) }
@@ -251,7 +254,7 @@ struct WelcomeOnboardingView: View {
         guard canContinueCurrentStep else { return }
         if step != .blueprint { Haptics.play(.unfold) }
         advancing = true
-        withAnimation(motion.handoff) { goNext() }
+        withAnimation(step == .welcome || step == .blueprint ? motion.setupHandoff : motion.handoff) { goNext() }
     }
 
     // MARK: - Guided steps
@@ -300,7 +303,7 @@ struct WelcomeOnboardingView: View {
         Button {
             Haptics.play(.settle)
             advancing = false
-            withAnimation(motion.handoff) {
+            withAnimation(step == .gender ? motion.setupHandoff : motion.handoff) {
                 goBack()
             }
         } label: {
@@ -974,6 +977,7 @@ private struct PlanEnergyRing: View {
                 segment(second, 1, MacroPalette.fat)
             }
             .rotationEffect(.degrees(-90))
+            .planRingHandoff()
             .accessibilityHidden(true)
             VStack(spacing: 3) {
                 Image(systemName: "flame.fill").font(.system(size: diameter * 0.105))
@@ -1001,6 +1005,36 @@ private struct PlanEnergyRing: View {
             .trim(from: start + 0.015, to: drawn || reduceMotion ? end - 0.015 : start + 0.015)
             .stroke(color, style: StrokeStyle(lineWidth: diameter * 0.068, lineCap: .round))
             .animation(reduceMotion ? nil : .easeOut(duration: 0.58).delay(0.12 + Double(start) * 0.16), value: drawn)
+    }
+}
+
+// Grow the rounded edge of the welcome panel into the first question. The button
+// stays in its final position throughout, even if the user reverses immediately.
+private struct QuestionReveal: AnimatableModifier {
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .mask {
+                GeometryReader { proxy in
+                    let remaining = 1 - min(max(progress, 0), 1)
+                    RoundedRectangle(cornerRadius: 40 * remaining, style: .continuous)
+                        .padding(.bottom, -70)
+                        .offset(y: max(0, proxy.size.height - 232) * remaining)
+                }
+                .ignoresSafeArea()
+            }
+            .opacity(min(1, progress * 6))
+    }
+}
+
+private extension AnyTransition {
+    static var openQuestion: AnyTransition {
+        .modifier(active: QuestionReveal(progress: 0), identity: QuestionReveal(progress: 1))
     }
 }
 
@@ -1106,6 +1140,45 @@ struct WelcomeLanding: View {
     }
 }
 
+// Trace the actual glyphs in writing order. Core Text supplies the shaped runs,
+// including fallback fonts and joined glyphs for scripts such as Arabic.
+private struct PenStrokes: Shape {
+    let text: String
+    static let face = "BradleyHandITCTT-Bold"
+
+    func path(in rect: CGRect) -> Path {
+        let font = UIFont(name: Self.face, size: 29) ?? .systemFont(ofSize: 29)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        var ascent: CGFloat = 0, descent: CGFloat = 0
+        let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
+        guard width > 0, ascent + descent > 0 else { return Path() }
+        let scale = min(rect.width / width, rect.height / (ascent + descent))
+        let baseline = rect.midY + (ascent - descent) * scale / 2
+        var result = Path()
+        guard let runs = CTLineGetGlyphRuns(line) as? [CTRun] else { return result }
+        for run in runs {
+            let attributes = CTRunGetAttributes(run) as NSDictionary
+            guard let typeface = attributes[kCTFontAttributeName] as? UIFont else { continue }
+            let count = CTRunGetGlyphCount(run)
+            var glyphs = [CGGlyph](repeating: 0, count: count)
+            var positions = [CGPoint](repeating: .zero, count: count)
+            CTRunGetGlyphs(run, CFRange(), &glyphs)
+            CTRunGetPositions(run, CFRange(), &positions)
+            let rtl = CTRunGetStatus(run).contains(.rightToLeft)
+            for i in glyphs.indices {
+                let index = rtl ? count - i - 1 : i
+                let origin = positions[index]
+                var transform = CGAffineTransform(a: scale, b: 0, c: 0, d: -scale,
+                    tx: rect.midX + (origin.x - width / 2) * scale, ty: baseline - origin.y * scale)
+                if let outline = CTFontCreatePathForGlyph(typeface as CTFont, glyphs[index], &transform) {
+                    result.addPath(Path(outline))
+                }
+            }
+        }
+        return result
+    }
+}
+
 private struct WelcomePhoto: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1143,9 +1216,9 @@ private struct WelcomePhoto: View {
 
         var delay: Double {
             switch self {
-            case .rice: return 0.08
-            case .salmon: return 0.17
-            case .avocado: return 0.26
+            case .rice: return 0.03
+            case .salmon: return 0.25
+            case .avocado: return 0.48
             }
         }
     }
@@ -1223,9 +1296,6 @@ private struct WelcomePhoto: View {
             .accessibilityLabel("\(food.name), \(values.calories) calories")
             .accessibilityValue(spokenMacros(food))
             .accessibilityAddTraits(selection == food ? .isSelected : [])
-            .opacity(visible ? 1 : 0)
-            .offset(y: visible ? 0 : 8)
-            .animation(.easeOut(duration: 0.29).delay(food.delay), value: revealed)
             .position(center)
         }
         .overlayPreferenceValue(NameBounds.self) { anchor in
@@ -1235,7 +1305,7 @@ private struct WelcomePhoto: View {
                         .trim(from: 0, to: visible ? 1 : 0)
                         .stroke(ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                         .shadow(color: lightInk ? .black.opacity(0.48) : .white.opacity(0.74), radius: 2, y: 1)
-                        .animation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.42).delay(food.delay + 0.08), value: revealed)
+                        .animation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.35).delay(food.delay + 0.39), value: revealed)
                 }
                 .allowsHitTesting(false)
             }
@@ -1304,7 +1374,18 @@ private struct WelcomePhoto: View {
         return VStack(spacing: 2) {
             Text(food.name)
                 .fontDesign(nil)
-                .font(.custom("BradleyHandITCTT-Bold", size: compact ? 23 : 29, relativeTo: .title2))
+                .font(.custom(PenStrokes.face, size: compact ? 23 : 29, relativeTo: .title2))
+                .mask {
+                    ZStack {
+                        PenStrokes(text: food.name)
+                            .trim(from: 0, to: revealed ? 1 : 0)
+                            .stroke(style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+                            .animation(.timingCurve(0.24, 0.03, 0.61, 1, duration: 0.44).delay(food.delay), value: revealed)
+                        // Preserve every diacritic after the pen lifts, including bitmap fallback glyphs.
+                        Rectangle().opacity(revealed ? 1 : 0)
+                            .animation(.linear(duration: 0.07).delay(food.delay + 0.39), value: revealed)
+                    }
+                }
                 .rotationEffect(.degrees(food == .salmon ? 3 : -4))
                 .anchorPreference(key: NameBounds.self, value: .bounds) { $0 }
             ZStack {
@@ -1324,6 +1405,9 @@ private struct WelcomePhoto: View {
                 }
             }
             .frame(height: compact ? 32 : 39)
+            .opacity(revealed ? 1 : 0)
+            .offset(y: revealed ? 0 : 5)
+            .animation(.easeOut(duration: 0.26).delay(food.delay + 0.33), value: revealed)
         }
         .lineLimit(1).minimumScaleFactor(0.65)
         .dynamicTypeSize(...DynamicTypeSize.large)
