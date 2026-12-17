@@ -47,3 +47,9 @@ xcrun simctl spawn "$SIM" "$WORK/sim-extract" "$SAMPLE"
 ```
 
 Compare the output with the same inputs on the host. A successful exit alone does not check the spatial agreement of the maps.
+
+## Replaying the Fast comparison
+
+`fast-trial.mjs` preserves the v3 one-call prompt, compact schema and optional portion input outside the live Worker. It has no networking or key access. In a private test harness, intercept the offline candidate's plain Fast request for an unmasked public fixture. Pass that JSON body, a supported model name and optionally the corresponding rounded weight from the priors file to `fastTrial`. Omit the weight for the paired control. Use `expandTrialResult` on the decoded meal before the existing formatter. Keep the same model and image for tests of the weight signal. Live API use incurs charges and is separate from the offline checks.
+
+The measured-depth variant on the 156 overhead test dishes reduced mean calorie error with Sol from 87.0 to 67.7 kcal on 155 paired answers. Different views can reverse that benefit. Validate every camera geometry independently before enabling a hint. The current trials do not change customer scans.
