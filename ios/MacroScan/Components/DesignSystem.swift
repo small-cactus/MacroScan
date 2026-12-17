@@ -677,6 +677,8 @@ struct AutoAddCountdownButton: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity)
+                    // Balance the visual weight of the timer without moving the ring.
+                    .padding(.leading, Self.diameter / 2)
 
                 countdown
             }
