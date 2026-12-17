@@ -197,17 +197,37 @@ final class Journeys: XCTestCase {
     XCTAssertFalse(app.buttons["detail.photo"].exists)
   }
 
+  private func assertPhotoMenuClearOfPanel(_ app: XCUIApplication) {
+    let menu = app.buttons["detail.photo"]
+    let status = app.staticTexts["Preview · Auto-add paused"]
+    XCTAssertTrue(menu.waitForExistence(timeout: 5))
+    XCTAssertTrue(status.waitForExistence(timeout: 5))
+    XCTAssertTrue(menu.isHittable)
+    XCTAssertGreaterThanOrEqual(menu.frame.height.rounded(), 44)
+    // Status starts 20 pt inside the panel. Leave at least 9 pt above it,
+    // allowing for rounding to the accessibility frame.
+    XCTAssertGreaterThanOrEqual(status.frame.minY - menu.frame.maxY, 29)
+    XCTAssertGreaterThanOrEqual(app.frame.maxX - menu.frame.maxX, 13)
+  }
+
   func testChooseOriginalInPhotoDetail() {
     let app = captureMeal()
     tap(button(app, containing: "Salmon bowl"))
+    assertPhotoMenuClearOfPanel(app)
+    capture("Menu photo")
     tap(app.buttons["detail.photo"])
     tap(app.buttons["Original"])
+    assertPhotoMenuClearOfPanel(app)
     capture("Original photo")
     tap(app.buttons["detail.confirm"])
     tap(button(app, containing: "Salmon bowl, Protein"))
     let photo = app.buttons["detail.photo"]
     XCTAssertTrue(photo.waitForExistence(timeout: 5))
     XCTAssertTrue(photo.label.contains("Original"))
+    tap(photo)
+    tap(app.buttons["Menu photo"])
+    XCTAssertTrue(photo.label.contains("Menu photo"))
+    capture("Saved menu photo")
   }
 
   func testConfirmFromPhotoDetail() {
@@ -230,6 +250,8 @@ final class Journeys: XCTestCase {
   func testLargeTextPhotoDetails() {
     let app = captureMeal(dark: true, large: true)
     tap(button(app, containing: "Salmon bowl"))
+    assertPhotoMenuClearOfPanel(app)
+    capture("Large menu photo")
     tap(app.buttons["Ingredients"])
     XCTAssertTrue(app.staticTexts["ingredient.0"].waitForExistence(timeout: 5))
     app.swipeUp()

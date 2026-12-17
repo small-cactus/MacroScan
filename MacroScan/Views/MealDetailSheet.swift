@@ -132,6 +132,10 @@ struct MealDetailSheet: View {
         }
     }
 
+    // The rounded details panel covers the bottom of the image. Keep the
+    // entire 44-point photo control above that shared overlap.
+    private let photoOverlap: CGFloat = 28
+
     private var mealContent: some View {
         let impact = journal.impact(of: meal, preview: isPreview)
         return ScrollView(.vertical, showsIndicators: false) {
@@ -189,7 +193,7 @@ struct MealDetailSheet: View {
                 .macroSurface(in: RoundedRectangle(cornerRadius: 28),
                               fallback: MacroPalette.canvas(for: colorScheme), tint: .black.opacity(0.6))
                 .background(MacroPalette.canvas(for: colorScheme), in: RoundedRectangle(cornerRadius: 28))
-                .padding(.top, hasPhoto ? -28 : 0)
+                .padding(.top, hasPhoto ? -photoOverlap : 0)
             }
         }
     }
@@ -236,7 +240,8 @@ struct MealDetailSheet: View {
                                 .frame(minHeight: 44)
                             }
                             .accessibilityIdentifier("detail.photo")
-                            .padding(.trailing, 14).padding(.bottom, 8)
+                            .padding(.horizontal, 14)
+                            .padding(.bottom, photoOverlap + 10)
                         }
                     }
             }
