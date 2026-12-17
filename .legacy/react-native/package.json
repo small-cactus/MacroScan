@@ -26,7 +26,7 @@
     "@react-native-masked-view/masked-view": "^0.3.1",
     "@react-native-picker/picker": "2.7.5",
     "@react-navigation/bottom-tabs": "^6.5.20",
-    "@react-navigation/core": "^6.4.16",
+    "@react-navigation/core": "^7.25.1",
     "@react-navigation/native": "^6.1.17",
     "@react-navigation/native-stack": "^6.9.26",
     "@superwall/react-native-superwall": "^1.2.2",
