@@ -35,3 +35,15 @@ Use a new directory if any input, image processing or model changes. Timing colu
 The evaluator fits kernel ridge regression on training plates. Five-fold training errors choose regularization by nutrient. Vision uses revision 2 feature prints. RGB adds local color and texture statistics. Mono uses relative depth from a single image. Sensor uses the paired Intel RealSense map with 10,000 units per meter. Absolute depth thresholds depend on this rig. Never use them directly as an iPhone calibration or convert relative depth into grams.
 
 The reported errors are mean absolute differences in grams of edible mass, kcal and grams of protein, carbs and fat. The priors files contain rounded predictions only. A paired model experiment should feed just the predicted scalar for that image, with the same photo and prompt in each arm. Keep truth, dish ID and all other metadata out of requests. Report missing results separately. Verify unseen angles, plates, light, cuisines, leftovers and labels before using any weight model for real meals.
+
+## Optional iOS simulator check
+
+The default simulator graphics backend can produce an empty depth map. The benchmark uses CPU inference on the simulator and rejects constant or nonfinite maps. This never changes the app's simulator camera. To check a small separate sample, set SIM to an existing booted simulator and SAMPLE to an absolute directory containing the compiled model and an img subdirectory of public JPEGs. Leave features empty to prevent cached results from skipping inference.
+
+```sh
+xcrun --sdk iphonesimulator swiftc -O -target arm64-apple-ios17.0-simulator \
+  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" "$BENCH/Features.swift" -o "$WORK/sim-extract"
+xcrun simctl spawn "$SIM" "$WORK/sim-extract" "$SAMPLE"
+```
+
+Compare the output with the same inputs on the host. A successful exit alone does not check the spatial agreement of the maps.
