@@ -1,6 +1,8 @@
 # MacroScan
 
-MacroScan is an iPhone food journal. The repository is called NutriLens. The iOS bundle identifier is com.smallcactus.MacroScan. Use the checked-in iOS project. Regenerating it can discard hand-written Swift, target membership, entitlements and asset catalogs.
+MacroScan is a native SwiftUI food journal for iPhone. Open the checked-in `MacroScan.xcodeproj` at the repository root. The bundle identifier is `com.smallcactus.MacroScan`. Regenerating the project can discard hand-written Swift, target membership, entitlements and asset catalogs.
+
+Treat `.legacy/` as a reference archive. Exclude it from routine searches and edits unless the user asks about the old client. The archived React Native app, its workspace and its setup instructions do not build the current app.
 
 ## Commit and push every change
 
@@ -12,32 +14,32 @@ Design is priority #1. Beat Cal AI on every screen and interaction. Use the orig
 
 Maximize paywall conversion through design, positioning, timing and continuous measurement. Make the value immediately visible. Try the highest leverage ideas first, including contextual placements, an instantly recognizable hero, clear benefits, verified social proof, localized savings, a strong trial call to action, polished motion, and a fast purchase path. Change one variable at a time and measure impressions, eligible trial starts, paid conversion, retention, refunds and restore success by cohort. Count users separately from renewals. Use aggregate data. Never send a meal, photo or personal detail as analytics. Only display ratings, rankings, savings and prices that can be substantiated. Respect StoreKit eligibility, the visible close control, billing disclosures and restoration.
 
-- Preserve the original shipped React Native screens, photo-led Home, five-tab navigation, and Nutrition, Ingredients and Details cards. Correct clipping or flicker without changing the visual language. Avoid new SwiftUI screens or replacing the Superwall campaign.
+- Preserve the current SwiftUI design, Home, Insights and Profile tabs, and Nutrition, Ingredients and Details views. Correct clipping or flicker without changing the visual language.
 - Keep the gallery and camera accessible during concurrent scans. Only committed meals change totals. A correction replaces its original entry on the original date. A canceled scan or stale result must never reinsert deleted data.
 - The Worker owns model routing, prompts and response schemas. The app sends the chosen mode and renders normalized results. Read service/README.md before changing production settings.
 
 ## Start here
 
-1. Read git status and the relevant diffs. Preserve existing work. Use Node 22, npm, CocoaPods and an Xcode capable of compiling the iOS 26 SDK. The deployment target is iOS 16.4. Check available runtimes and devices with xcrun simctl list before creating anything.
-2. On a clean checkout, run npm ci --legacy-peer-deps at the root and npm ci --prefix service. The root postinstall applies scripts/patch-ios.cjs for the Expo JSI Swift compiler issue. Run pod install from ios after changing native dependencies. Open ios/MacroScan.xcworkspace, scheme MacroScan. This app needs a native build. Expo Go lacks the StoreKit and Superwall modules.
-3. Run npm start for Metro and build in Xcode for interactive work. For release checks use xcodebuild -workspace ios/MacroScan.xcworkspace -scheme MacroScan -configuration Release -destination "id=$SIM" -derivedDataPath "$DD" build after setting SIM to a compatible simulator UDID and DD to a temporary build directory. Test the release bundle too. Remove temporary builds, test installations, devices and runtimes created for the task when finished. Preserve existing user devices and data.
-4. Run node --test service/test/*.mjs from the root. Unit tests run locally. For local service work from service use a local Wrangler D1 database initialized with schema.sql. Use a local-only development secret and explicitly choose a development endpoint before issuing test requests. Never put a provider key in the app, a log, git or a screenshot. The production Worker has a separate OPENAI_API_KEY secret. Live tests consume tokens. Use public food fixtures and remove test sessions. Keep infrastructure on the authorized free tiers.
+1. Read git status and the relevant diffs. Preserve existing work. Use Xcode with the iOS 26 SDK or newer. The deployment target is iOS 16.4. Check installed runtimes and devices with `xcrun simctl list` before creating anything.
+2. Build with the MacroScan scheme. The Swift app needs no JavaScript dependencies or CocoaPods. For a Release build, set SIM to a compatible simulator UDID and DD to a temporary build directory. Run `xcodebuild -project MacroScan.xcodeproj -scheme MacroScan -configuration Release -destination "id=$SIM" -derivedDataPath "$DD" build`.
+3. Run `bash ReleaseChecks/run.sh "$SIM"` with a booted iPhone simulator and the Ruby xcodeproj gem. It uses a disposable copy and local StoreKit fixtures. Test the release bundle too. Remove temporary builds, test installations, devices and runtimes created for the task when finished. Preserve existing user devices and data.
+4. Use Node 22 for `node --test service/test/*.mjs`. The local service is an offline candidate. Follow `service/README.md` before service work. Keep production data and keys out of tests, the app, logs, git and screenshots. Use public food fixtures and remove test sessions. Keep infrastructure on the authorized free tiers.
 
 ## Code map
 
 | Area | Files |
 | --- | --- |
-| Entry and routes | App.js, ios/MacroScan/AppDelegate.swift |
-| Home, actions and cards | screens/FoodScanScreen.js, screens/AnimatedTextFoodScan.js, screens/ManualInputModal.js |
-| Active scan configuration | service/scan-profile.json, service/profile.mjs, service/profile-cli.mjs, D1 scan_profiles |
-| Camera, library, barcode, include and exclude masks | screens/CameraScreen.js, screens/FoodSelectionModal.js, src/inspection.js, screens/FoodScanScreen.js |
-| Journal, queue, day boundaries, goals | src/journal.js, src/meals.js, screens/HistoryScreen.js, screens/InsightsV2.js |
-| Identity, onboarding and consent | userContext.js, src/service.js, screens/SignUpScreen.js, screens/OnBoardingScreen.js, screens/PrivacyScreen.js |
-| Plans, eligibility, restore and placement | IAPContext.js, src/offers.js, service/worker.mjs |
-| Settings, profile and support | screens/SettingsScreen.js, FeaturesScreen.js, ProfileScreen.js, AboutScreen.js, SupportScreen.js, service/pages.mjs |
-| Cloudflare, D1 and analysis | service/wrangler.toml, schema.sql, worker.mjs, analysis.mjs, tools.mjs, portions.mjs, sr.json, terms.json, import-usda.py, test/ |
+| Entry, navigation and scan actions | MacroScan/Views/MacroScanApp.swift |
+| Home, Insights, History and weight | MacroScan/Views/HomeView.swift, MacroScan/Views/InsightsView.swift |
+| Camera, barcode, selection and meal details | MacroScan/Views/CameraView.swift, MacroScan/Views/CircleToScanView.swift, MacroScan/Views/MealDetailSheet.swift |
+| Onboarding, settings and profile | MacroScan/Views/WelcomeOnboardingView.swift, MacroScan/Views/ProfileView.swift |
+| Plans, eligibility, restore and paywall | MacroScan/Services/SubscriptionManager.swift, MacroScan/Views/PaywallView.swift |
+| Journal, quota, identity and scan requests | MacroScan/Services/JournalStore.swift, MacroScan/Services/MacroScanAPI.swift |
+| Reminders, local counters and reviews | MacroScan/Services/Engagement.swift |
+| Shared components and models | MacroScan/Components/DesignSystem.swift, MacroScan/Models/Models.swift |
+| Verification and access rules | ReleaseChecks/Checks.swift, service/README.md, service/access.mjs, service/test/ |
 
-Follow live imports from App.js. Legacy provider and screen files remain in the tree. The current service handles OpenAI Responses, barcode lookup and USDA matching. Deep Search uses a bundled USDA index in the Worker. The local journal uses @product_history and @user_goals in AsyncStorage. SecureStore stores a session token. D1 holds service accounts, sessions and usage, separate from the local journal. Keep the client, Apple products, Superwall placements, and server entitlement allowlist consistent. Changes to dashboard campaigns are separate from client releases.
+Keep migration support for existing users. Keep the client, Apple products and server entitlement allowlist consistent. Changes to dashboard campaigns are separate from client releases.
 
 ## Required QA for every change
 

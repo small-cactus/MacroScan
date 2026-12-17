@@ -1,13 +1,13 @@
 version: 2
 updates:
   - package-ecosystem: "npm"
-    directory: "/"
+    directory: "/.legacy/react-native"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
 
   - package-ecosystem: "npm"
-    directory: "/MacroScan"
+    directory: "/.legacy/react-native/MacroScan"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
