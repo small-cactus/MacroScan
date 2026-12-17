@@ -82,14 +82,20 @@ enum PackageBarcode {
     }
 
     static func readPhoto(_ data: Data) async -> String? {
-        let request = VNDetectBarcodesRequest()
-        request.symbologies = [.ean8, .ean13, .upce, .code128]
-        do { try VNImageRequestHandler(data: data, options: [:]).perform([request]) }
-        catch { return nil }
-        let codes = Set((request.results ?? []).compactMap {
-            validated($0.payloadStringValue, compressed: $0.symbology == .upce)
-        })
-        return codes.count == 1 ? codes.first : nil
+        // The default detector can fail to initialize on devices without its compute backend.
+        for revision in [VNDetectBarcodesRequest.defaultRevision, VNDetectBarcodesRequestRevision1] {
+            let request = VNDetectBarcodesRequest()
+            request.revision = revision
+            request.symbologies = [.ean8, .ean13, .upce, .code128]
+            do { try VNImageRequestHandler(data: data, options: [:]).perform([request]) }
+            catch { continue }
+            let codes = Set((request.results ?? []).compactMap {
+                validated($0.payloadStringValue, compressed: $0.symbology == .upce)
+            })
+            if codes.count > 1 { return nil }
+            if let code = codes.first { return code }
+        }
+        return nil
     }
 }
 
