@@ -195,6 +195,21 @@ struct AppMotion {
         )
     }
 
+    // Give the outgoing screen a shorter exit so its text clears before the next settles.
+    var setup: AnyTransition {
+        reduced ? .opacity : .asymmetric(
+            insertion: .offset(y: 22).combined(with: .opacity),
+            removal: .scale(scale: 1.025).combined(with: .opacity).animation(exit)
+        )
+    }
+
+    var journal: AnyTransition {
+        reduced ? .opacity : .asymmetric(
+            insertion: .offset(y: 16).combined(with: .scale(scale: 0.985)).combined(with: .opacity),
+            removal: .scale(scale: 0.985).combined(with: .opacity).animation(exit)
+        )
+    }
+
     func page(forward: Bool) -> AnyTransition {
         let distance: CGFloat = forward ? 12 : -12
         return reduced ? .opacity : .asymmetric(

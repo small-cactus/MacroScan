@@ -141,6 +141,7 @@ struct WelcomeOnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Environment(\.scenePhase) private var phase
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var step: OnboardingStep
     @State private var advancing = true
     private var motion: AppMotion { AppMotion(reduceMotion) }
@@ -228,15 +229,16 @@ struct WelcomeOnboardingView: View {
                 }
                 .transition(motion.blurFade)
             } else if step == .welcome {
-                WelcomeLanding(onContinue: advance)
-                    .transition(motion.page(forward: false))
+                WelcomeLanding(animateEntrance: advancing, onContinue: advance)
+                    .transition(motion.setup)
+                    .zIndex(1)
             } else {
                 VStack(spacing: 0) {
-                    guidedStepShell.transition(motion.page(forward: true))
+                    guidedStepShell
                     OnboardingContinueButton(enabled: canContinueCurrentStep, action: advance)
                 }
                 .background(MacroCanvasBackground())
-                .transition(motion.blurFade)
+                .transition(motion.journal)
             }
         }
         .fontDesign(.rounded)
@@ -288,7 +290,7 @@ struct WelcomeOnboardingView: View {
                 }
             }
             .id(step)
-            .transition(motion.page(forward: advancing))
+            .transition(motion.page(forward: layoutDirection == .leftToRight ? advancing : !advancing))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 22)
         }
@@ -984,6 +986,9 @@ private struct PlanEnergyRing: View {
                     .foregroundStyle(MacroPalette.caption)
             }
             .frame(width: diameter * 0.75)
+            .opacity(drawn || reduceMotion ? 1 : 0)
+            .offset(y: drawn || reduceMotion ? 0 : 8)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.34).delay(0.10), value: drawn)
             .accessibilityElement(children: .combine)
         }
         .frame(width: diameter, height: diameter)
@@ -1043,11 +1048,18 @@ private struct OnboardingContinueButton: View {
 
 struct WelcomeLanding: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var appeared = false
+    var animateEntrance = true
     let onContinue: () -> Void
+
+    private var revealed: Bool { appeared || reduceMotion || !animateEntrance }
 
     var body: some View {
         VStack(spacing: 0) {
-            WelcomePhoto()
+            WelcomePhoto(revealed: revealed)
+                .scaleEffect(revealed ? 1 : 1.045)
+                .animation(.timingCurve(0.18, 0.72, 0.18, 1, duration: 0.86), value: appeared)
                 .ignoresSafeArea(edges: .top)
                 .padding(.bottom, -40)
             VStack(spacing: 0) {
@@ -1063,7 +1075,10 @@ struct WelcomeLanding: View {
                     .shadow(color: .black.opacity(0.12), radius: 16, y: -4)
             }
             .layoutPriority(1)
+            .offset(y: revealed ? 0 : 24)
+            .animation(.spring(response: 0.54, dampingFraction: 0.94), value: appeared)
         }
+        .onAppear { appeared = true }
         .background(MacroPalette.canvas(for: scheme).ignoresSafeArea())
         .fontDesign(.rounded)
     }
@@ -1108,24 +1123,34 @@ private struct WelcomePhoto: View {
             }
         }
 
-        // Illustration of one serving. Tapping a label switches to its calorie estimate.
-        var nutrient: (symbol: String, color: Color, name: String, grams: Int, calories: Int) {
+        // Illustrative portions for the welcome photo, independent of logged meals.
+        var estimate: (protein: Int, carbs: Int, fat: Int, calories: Int) {
             switch self {
-            case .rice: return (MacroPalette.carbsIcon, MacroPalette.carbs, String(localized: "Carbs"), 34, 155)
-            case .salmon: return (MacroPalette.proteinIcon, MacroPalette.protein, String(localized: "Protein"), 37, 350)
-            case .avocado: return (MacroPalette.fatIcon, MacroPalette.fat, String(localized: "Fat"), 11, 120)
+            case .rice: return (4, 34, 0, 155)
+            case .salmon: return (37, 0, 22, 350)
+            case .avocado: return (2, 6, 11, 120)
             }
         }
 
-        // Coordinates are fractions of the source photograph, independent of language.
+        // The tip is fixed to the photograph, even when the viewport crops the edges.
         var anchor: CGPoint {
             switch self {
-            case .rice: return CGPoint(x: 0.41, y: 0.247)
-            case .salmon: return CGPoint(x: 0.565, y: 0.505)
-            case .avocado: return CGPoint(x: 0.294, y: 0.627)
+            case .rice: return CGPoint(x: 0.423, y: 0.252)
+            case .salmon: return CGPoint(x: 0.55, y: 0.516)
+            case .avocado: return CGPoint(x: 0.32, y: 0.655)
+            }
+        }
+
+        var delay: Double {
+            switch self {
+            case .rice: return 0.08
+            case .salmon: return 0.17
+            case .avocado: return 0.26
             }
         }
     }
+
+    let revealed: Bool
 
     var body: some View {
         GeometryReader { geo in
@@ -1140,48 +1165,11 @@ private struct WelcomePhoto: View {
                     .accessibilityHidden(true)
                 if scheme == .dark {
                     LinearGradient(colors: [.black.opacity(0.66), .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 120)
+                        .frame(height: 110)
                 }
                 ForEach(Food.allCases, id: \.self) { food in
                     let point = CGPoint(x: origin.x + width * food.anchor.x, y: origin.y + height * food.anchor.y)
-                    let right = food == .salmon
-                    let labelWidth = min(184, size.width * 0.43)
-                    let inset = labelWidth / 2 + 13
-                    let center = CGPoint(
-                        x: right ? size.width - inset : inset,
-                        y: labelHeight(food, point: point, height: size.height)
-                    )
-                    Path { path in
-                        path.move(to: point)
-                        path.addLine(to: center)
-                    }
-                    .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    .shadow(color: .black.opacity(0.32), radius: 2, y: 1)
-                    .allowsHitTesting(false)
-
-                    Button { select(food) } label: {
-                        Circle().fill(.white)
-                            .frame(width: 10, height: 10)
-                            .padding(5)
-                            .background(.white.opacity(0.34), in: Circle())
-                            .shadow(color: .black.opacity(0.28), radius: 5)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(ResponsivePress())
-                    .position(point)
-                    .accessibilityHidden(true)
-
-                    Button { select(food) } label: {
-                        estimate(food)
-                            .environment(\.layoutDirection, layoutDirection)
-                    }
-                    .buttonStyle(ResponsivePress())
-                    .accessibilityLabel("\(food.name), \(food.nutrient.calories) calories")
-                    .accessibilityValue("\(food.nutrient.name), \(food.nutrient.grams) grams")
-                    .accessibilityAddTraits(selection == food ? .isSelected : [])
-                    .frame(width: labelWidth)
-                    .position(center)
+                    annotation(food, point: point, size: size)
                 }
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -1190,11 +1178,101 @@ private struct WelcomePhoto: View {
         }
     }
 
-    private func labelHeight(_ food: Food, point: CGPoint, height: CGFloat) -> CGFloat {
+    private func annotation(_ food: Food, point: CGPoint, size: CGSize) -> some View {
+        let compact = size.height < 550
+        let width = min(184, size.width * 0.43)
+        let inset = width / 2 + 14
+        let center: CGPoint = switch food {
+        case .rice: CGPoint(x: inset, y: compact ? (size.height < 500 ? 62 : 84) : max(100, point.y - 91))
+        case .salmon: CGPoint(x: size.width - inset, y: point.y - size.height * 0.17)
+        case .avocado: CGPoint(x: inset, y: size.height - (compact ? 85 : 102))
+        }
+        let values = food.estimate
+        let visible = revealed || reduceMotion
+        let lightInk = food == .salmon
+        let ink = lightInk ? Color.white : Color(red: 0.12, green: 0.075, blue: 0.045)
+        return ZStack(alignment: .topLeading) {
+            Ellipse()
+                .fill(lightInk ? Color.black.opacity(0.66) : Color(red: 1, green: 0.947, blue: 0.876).opacity(0.83))
+                .frame(width: width + 82, height: lightInk ? 130 : 126)
+                .blur(radius: 30)
+                .position(center)
+                .opacity(visible ? 1 : 0)
+                .animation(.easeOut(duration: 0.22).delay(food.delay), value: revealed)
+                .allowsHitTesting(false)
+
+            Button { select(food) } label: {
+                Color.clear.frame(width: 44, height: 44).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .position(point)
+            .accessibilityHidden(true)
+
+            Button { select(food) } label: {
+                note(food, compact: compact)
+                    .foregroundStyle(ink)
+                    .shadow(color: lightInk ? .black.opacity(0.66) : .white.opacity(0.68), radius: 2, y: 1)
+                    .frame(width: width, height: compact ? 64 : 80)
+                    .contentShape(Rectangle())
+                    .environment(\.layoutDirection, layoutDirection)
+            }
+            .buttonStyle(ResponsivePress())
+            .accessibilityLabel("\(food.name), \(values.calories) calories")
+            .accessibilityValue(spokenMacros(food))
+            .accessibilityAddTraits(selection == food ? .isSelected : [])
+            .opacity(visible ? 1 : 0)
+            .offset(y: visible ? 0 : 8)
+            .animation(.easeOut(duration: 0.29).delay(food.delay), value: revealed)
+            .position(center)
+        }
+        .overlayPreferenceValue(NameBounds.self) { anchor in
+            if let anchor {
+                GeometryReader { proxy in
+                    arrow(food, name: proxy[anchor], to: point, edge: center.x + (lightInk ? -width : width) / 2)
+                        .trim(from: 0, to: visible ? 1 : 0)
+                        .stroke(ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                        .shadow(color: lightInk ? .black.opacity(0.48) : .white.opacity(0.74), radius: 2, y: 1)
+                        .animation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.42).delay(food.delay + 0.08), value: revealed)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private struct NameBounds: PreferenceKey {
+        static var defaultValue: Anchor<CGRect>? { nil }
+        static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+            value = nextValue() ?? value
+        }
+    }
+
+    // Start at the lettering and bow around the outside of the numbers, even in translation.
+    private func arrow(_ food: Food, name: CGRect, to tip: CGPoint, edge: CGFloat) -> Path {
+        let start, first, last: CGPoint
         switch food {
-        case .rice: return max(height < 540 ? 78 : 104, point.y - 78)
-        case .salmon: return point.y - min(86, height * 0.13)
-        case .avocado: return min(height - 84, point.y + 95)
+        case .rice:
+            start = CGPoint(x: name.maxX + 6, y: name.midY - 2)
+            first = CGPoint(x: edge + 26, y: start.y - 12)
+            last = CGPoint(x: edge + 30, y: tip.y - 23)
+        case .salmon:
+            start = CGPoint(x: name.minX - 6, y: name.midY - 2)
+            first = CGPoint(x: edge - 27, y: start.y - 13)
+            last = CGPoint(x: edge - 52, y: tip.y - 44)
+        case .avocado:
+            start = CGPoint(x: name.midX + name.width * 0.26, y: name.minY - 3)
+            first = CGPoint(x: start.x - 6, y: start.y - 13)
+            last = CGPoint(x: tip.x - 29, y: tip.y + 27)
+        }
+        let angle = atan2(last.y - tip.y, last.x - tip.x)
+        func wing(_ offset: CGFloat, _ distance: CGFloat) -> CGPoint {
+            CGPoint(x: tip.x + cos(angle + offset) * distance, y: tip.y + sin(angle + offset) * distance)
+        }
+        return Path { p in
+            p.move(to: start)
+            p.addCurve(to: tip, control1: first, control2: last)
+            p.move(to: wing(-0.54, 11))
+            p.addQuadCurve(to: tip, control: wing(-0.68, 5))
+            p.addQuadCurve(to: wing(0.54, 13), control: wing(0.39, 6))
         }
     }
 
@@ -1205,37 +1283,54 @@ private struct WelcomePhoto: View {
         }
     }
 
-    private func estimate(_ food: Food) -> some View {
-        let nutrient = food.nutrient
-        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
-        return VStack(alignment: .leading, spacing: 4) {
+    private func spokenMacros(_ food: Food) -> Text {
+        func amount(_ name: String, _ grams: Int) -> String {
+            String(localized: "\(name), \(grams) grams")
+        }
+        let values = food.estimate
+        return Text(verbatim: [
+            amount(String(localized: "Protein"), values.protein),
+            amount(String(localized: "Carbs"), values.carbs),
+            amount(String(localized: "Fat"), values.fat)
+        ].joined(separator: ", "))
+    }
+
+    private func note(_ food: Food, compact: Bool) -> some View {
+        let values = food.estimate
+        return VStack(spacing: 2) {
             Text(food.name)
-                .font(.system(.headline, design: .rounded, weight: .bold))
-            HStack(spacing: 5) {
+                .fontDesign(nil)
+                .font(.custom("BradleyHandITCTT-Bold", size: compact ? 23 : 29, relativeTo: .title2))
+                .rotationEffect(.degrees(food == .salmon ? 3 : -4))
+                .anchorPreference(key: NameBounds.self, value: .bounds) { $0 }
+            ZStack {
                 if selection == food {
-                    Image(systemName: "flame.fill").foregroundStyle(MacroPalette.flame)
-                    Text("\(nutrient.calories) calories")
+                    Text("\(values.calories) calories")
+                        .roundedFont(compact ? 16 : 19, weight: .bold)
+                        .transition(AppMotion(reduceMotion).blurFade)
                 } else {
-                    Image(systemName: nutrient.symbol).foregroundStyle(nutrient.color)
-                    Text("\(nutrient.grams)g").fixedSize()
-                    Text(nutrient.name)
-                        .foregroundStyle(.primary.opacity(0.7))
-                        .minimumScaleFactor(0.68)
+                    HStack(spacing: 5) {
+                        macro("Protein", values.protein, compact)
+                        Spacer(minLength: 0)
+                        macro("Carbs", values.carbs, compact)
+                        Spacer(minLength: 0)
+                        macro("Fat", values.fat, compact)
+                    }
+                    .transition(AppMotion(reduceMotion).blurFade)
                 }
             }
-            .font(.system(.subheadline, design: .rounded, weight: .semibold))
-            .transition(AppMotion(reduceMotion).blurFade)
+            .frame(height: compact ? 32 : 39)
         }
-        .foregroundStyle(.primary)
-        .lineLimit(1).minimumScaleFactor(0.72)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .padding(.horizontal, 15).padding(.vertical, 11)
-        .background {
-            shape.fill(.regularMaterial)
-                .overlay(shape.fill(scheme == .dark ? .black.opacity(0.45) : .white.opacity(0.72)))
-                .overlay(shape.strokeBorder(.white.opacity(0.48), lineWidth: 1))
+        .lineLimit(1).minimumScaleFactor(0.65)
+        .dynamicTypeSize(...DynamicTypeSize.large)
+    }
+
+    private func macro(_ title: LocalizedStringKey, _ grams: Int, _ compact: Bool) -> some View {
+        VStack(spacing: 0) {
+            Text("\(grams)g").roundedFont(compact ? 14 : 17, weight: .bold)
+            Text(title).roundedFont(compact ? 11 : 12, weight: .semibold)
         }
-        .shadow(color: .black.opacity(0.16), radius: 13, y: 5)
+        .frame(minWidth: compact ? 35 : 41)
     }
 }
 

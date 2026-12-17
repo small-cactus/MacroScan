@@ -116,6 +116,7 @@ struct RootTabContainer: View {
     @State private var forcedOnboardingStep: OnboardingStep = .welcome
     @State private var bypassOnboardingForRoute = false
     @State private var didHandleLaunchArguments = false
+    @State private var hasLaunched = false
     @State private var dismissedFloatingPreviewJobId: String?
     @State private var inspectedPreviewMeal: (meal: MealEntry, jobId: String)?
     @State private var previewFixTarget: (meal: MealEntry, jobId: String)?
@@ -144,7 +145,7 @@ struct RootTabContainer: View {
     }
 
     var body: some View {
-        Group {
+        ZStack {
             if shouldShowWelcome {
                 WelcomeOnboardingView(initialStep: forcedOnboardingStep, onComplete: { [firstSetup = !journal.isOnboarded] in
                     // The guest profile is already saved when this callback runs.
@@ -153,10 +154,17 @@ struct RootTabContainer: View {
                     forcedOnboardingStep = .welcome
                 })
                 .id(forcedOnboardingStep)
+                .transition(motion.setup)
+                .zIndex(1)
             } else {
                 mainAppShell
+                    .transition(motion.journal)
+                    .opacity(hasLaunched ? 1 : 0.52)
+                    .offset(y: hasLaunched || reduceMotion ? 0 : 9)
+                    .animation(reduceMotion ? motion.fade : .easeOut(duration: 0.34), value: hasLaunched)
             }
         }
+        .background(MacroPalette.canvas(for: colorScheme).ignoresSafeArea())
         .animation(motion.handoff, value: shouldShowWelcome)
         .tint(.primary)
         .photosPicker(
@@ -234,6 +242,7 @@ struct RootTabContainer: View {
             Text(subscription.alertMessage ?? "")
         }
         .onAppear {
+            hasLaunched = true
             LocalMetrics.record(.launch)
             Haptics.prepare()
             if !didHandleLaunchArguments {
