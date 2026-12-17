@@ -114,7 +114,9 @@ struct HomeView: View {
     }
 
     private var readoutOpacity: Double {
-        dimProjection && projectionCycleID != nil ? 0.54 : 1
+        guard dimProjection, projectionCycleID != nil else { return 1 }
+        // The review scrim also dims these values.
+        return colorScheme == .dark ? 0.72 : 0.54
     }
 
     // One clock for both nutrient pages and calories. No timer mutates the meal or totals.
@@ -500,8 +502,10 @@ struct HomeView: View {
                     .padding(.vertical, 6)
                     .background {
                         if isSelected {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.06))
+                            Color.clear
+                                .macroSurface(in: RoundedRectangle(cornerRadius: 14),
+                                              fallback: Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.06),
+                                              tint: .white.opacity(0.14))
                                 .matchedGeometryEffect(id: "day", in: weekdayHighlight)
                         }
                     }
@@ -1087,7 +1091,8 @@ struct MealPreviewSheet: View {
                         .lineLimit(1)
                         .padding(.horizontal, 20)
                         .frame(height: AutoAddCountdownButton.height)
-                        .macroSurface(in: Capsule(), fallback: Color(uiColor: .tertiarySystemFill))
+                        .macroSurface(in: Capsule(), fallback: Color(uiColor: .tertiarySystemFill),
+                                      tint: .white.opacity(0.12))
                 }
                 .accessibilityHint("Closes this estimate without adding it to your journal.")
                 AutoAddCountdownButton(jobId: job.id, paused: paused || dragOffset > 0, onConfirm: onConfirm)

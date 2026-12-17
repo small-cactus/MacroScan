@@ -147,7 +147,9 @@ struct MealDetailSheet: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 20)
                 .padding(.bottom, 26)
-                .macroSurface(in: RoundedRectangle(cornerRadius: 28), fallback: MacroPalette.canvas(for: colorScheme), tint: .black.opacity(0.78))
+                .macroSurface(in: RoundedRectangle(cornerRadius: 28),
+                              fallback: MacroPalette.canvas(for: colorScheme), tint: .black.opacity(0.6))
+                .background(MacroPalette.canvas(for: colorScheme), in: RoundedRectangle(cornerRadius: 28))
                 .padding(.top, hasPhoto ? -28 : 0)
             }
         }
@@ -667,7 +669,7 @@ struct MealDetailSheet: View {
                         .foregroundStyle(.primary)
                         .padding(.horizontal, 20)
                         .frame(height: AutoAddCountdownButton.height)
-                        .macroSurface(in: Capsule(), fallback: Color(.tertiarySystemFill))
+                        .macroSurface(in: Capsule(), fallback: Color(.tertiarySystemFill), tint: .white.opacity(0.12))
                 }
                 .buttonStyle(ResponsivePress())
                 .accessibilityHint("Closes this estimate without adding it to your journal.")

@@ -332,7 +332,7 @@ struct RootTabContainer: View {
 
             // Leave the dock available until the scan is ready for review.
             if let active = review {
-                Color.black.opacity(colorScheme == .dark ? 0.38 : 0.14)
+                Color.black.opacity(colorScheme == .dark ? 0.20 : 0.14)
                     .zIndex(2)
                     .ignoresSafeArea()
                     .transition(.opacity)
@@ -492,9 +492,9 @@ struct RootTabContainer: View {
                     }
                     .padding(4)
                     .frame(height: 66)
-                    .macroGlass(in: Capsule(), interactive: false)
+                    .macroGlass(in: Capsule(), tint: colorScheme == .dark ? .white.opacity(0.06) : nil)
 
-                    // Right: Black + White Plus Native iOS 26 Liquid Glass Scan Button
+                    // Give the primary action the strongest contrast in either appearance.
                     nativeGlassScanTrigger
                         .zoomSource("camera", in: presentationNS)
                 }
@@ -536,13 +536,13 @@ struct RootTabContainer: View {
             } label: {
                 Image(systemName: scanMenuExpanded ? "xmark" : "plus")
                     .font(.system(size: scanMenuExpanded ? 20 : 24, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(MacroPalette.actionInk)
                     .rotationEffect(.degrees(scanMenuExpanded ? 90 : 0))
                     .frame(width: 56, height: 56)
             }
             .buttonStyle(.glassProminent)
             .buttonBorderShape(.circle)
-            .tint(colorScheme == .dark ? Color(white: 0.16) : .black)
+            .tint(MacroPalette.actionFill)
             .glassEffectID("orb-trigger", in: glassMorphNS)
             .accessibilityLabel(scanMenuExpanded ? "Close scan actions" : "Add meal")
         } else {
@@ -551,10 +551,10 @@ struct RootTabContainer: View {
             } label: {
                 Image(systemName: scanMenuExpanded ? "xmark" : "plus")
                     .font(.system(size: scanMenuExpanded ? 20 : 24, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(MacroPalette.actionInk)
                     .rotationEffect(.degrees(scanMenuExpanded ? 90 : 0))
                     .frame(width: 66, height: 66)
-                    .background(Circle().fill(Color.black))
+                    .background(Circle().fill(MacroPalette.actionFill))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(scanMenuExpanded ? "Close scan actions" : "Add meal")

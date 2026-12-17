@@ -186,6 +186,8 @@ enum MacroPalette {
     }
 
     static let caption = adaptive(.secondaryLabel, UIColor(white: 0.96, alpha: 0.73))
+    static let actionFill = adaptive(.black, UIColor(white: 0.96, alpha: 1))
+    static let actionInk = adaptive(.white, UIColor(white: 0.07, alpha: 1))
     static let switchTint = adaptive(.black, .systemGreen)
     static let flame = adaptive(UIColor(red: 1, green: 0.42, blue: 0, alpha: 1), .systemOrange)
     static let protein = adaptive(UIColor(red: 0.16, green: 0.75, blue: 0.35, alpha: 1),
@@ -212,7 +214,7 @@ enum MacroPalette {
     }
 
     static func cardBorder(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05)
+        scheme == .dark ? Color.white.opacity(0.04) : Color.black.opacity(0.05)
     }
 
     static let paywallTopLight = Color(red: 0.945, green: 0.945, blue: 0.945)
@@ -315,8 +317,16 @@ struct MacroSurface<S: Shape, Fallback: View>: View {
         if #available(iOS 26.0, *), scheme == .dark, !reduceTransparency {
             Color.clear
                 .glassEffect(.regular.tint(tint), in: shape)
-                // Nested glass can be almost invisible over an opaque sheet.
-                .background(shape.fill(tint == nil ? Color.white.opacity(0.045) : Color.clear))
+                .background {
+                    // Glass over black has little to refract. Light the upper edge
+                    // of neutral cards without washing out tinted surfaces.
+                    if tint == nil {
+                        shape.fill(LinearGradient(
+                            colors: [.white.opacity(0.105), .white.opacity(0.04)],
+                            startPoint: .top, endPoint: .bottom
+                        ))
+                    }
+                }
         } else {
             fallback(scheme)
         }
@@ -436,7 +446,7 @@ struct MacroFloatingSheetSurfaceModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
-        let base = colorScheme == .dark ? Color(white: 0.105) : Color.white
+        let base = colorScheme == .dark ? Color(white: 0.155) : Color.white
         if #available(iOS 26.0, *) {
             let shape = ConcentricRectangle(uniformTopCorners: .fixed(34),
                                              uniformBottomCorners: .concentric(minimum: 24))
@@ -499,7 +509,8 @@ struct MacroRingView<Center: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var resolvedTrack: Color {
-        trackColor ?? (colorScheme == .dark ? Color.white.opacity(0.19) : Color.primary.opacity(0.09))
+        if let trackColor { return trackColor }
+        return colorScheme == .dark ? color.opacity(0.23) : Color.primary.opacity(0.09)
     }
 
     private var baseLap: Double {
@@ -526,7 +537,7 @@ struct MacroRingView<Center: View>: View {
             // Keep the arc mounted so it grows from the logged amount, then hands
             // off to the solid stroke on save. A second inset lap shows overages.
             let preview = max(progress, previewProgress ?? progress)
-            let ghost = color.opacity(colorScheme == .dark ? 0.48 : 0.34)
+            let ghost = color.opacity(colorScheme == .dark ? 0.57 : 0.34)
             Circle()
                 .trim(from: CGFloat(baseLap), to: CGFloat(min(1, preview)))
                 .stroke(ghost, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
