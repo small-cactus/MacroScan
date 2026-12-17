@@ -1,22 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, appendFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-
-test("Pinned Worker, full food index and HTTP contract", { skip: !process.env.SCAN_EXPORT }, async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "meal-contract-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const file = join(dir, "local.mjs");
-  const prepare = fileURLToPath(new URL("../prepare.mjs", import.meta.url));
-  execFileSync(process.execPath, [prepare, process.env.SCAN_EXPORT, file]);
-  appendFileSync(file, "\nexport {analyze,staples,sr_default,validate};\n");
-  const { analyze, staples, sr_default, validate, default: worker } = await import(pathToFileURL(file));
+import { analyze, validate } from "../analysis.mjs";
+import { staples } from "../estimator.mjs";
+import foods from "../sr.json" with { type: "json" };
+import worker from "../worker.mjs";
+test("Worker, full food index and HTTP contract", async (t) => {
   const names = ["calories", "proteins", "carbohydrates", "fats", "fiber", "sodium"];
-  const rows = new Map(sr_default.map((r) => [r[0], r]));
+  const rows = new Map(foods.map((r) => [r[0], r]));
   const cases = [...staples];
   const assertPortion = async (parts) => {
     const description = parts.map(([name, id, g]) => g + " g " + name).join(" + ");
@@ -178,9 +169,6 @@ test("Pinned Worker, full food index and HTTP contract", { skip: !process.env.SC
     assert.equal((await submit("fast", true, "100g raw banana")).last.food.calories.amount, 89);
     assert.equal((await submit("fast")).status, 402);
     assert.equal(requests, before);
-    assert.deepEqual(
-      [...Object.values(db.prepare("SELECT scans,accurate,searches FROM accounts").get())],
-      [3, 1, 1],
-    );
+    assert.deepEqual([...Object.values(db.prepare("SELECT scans,accurate,searches FROM accounts").get())], [3, 1, 1]);
   });
 });

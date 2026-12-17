@@ -6,7 +6,7 @@ MacroScan is a native SwiftUI food journal for iPhone. Open [MacroScan.xcodeproj
 
 - [MacroScan](MacroScan) contains the shipping Swift sources, asset catalog and app configuration. Start at [MacroScanApp.swift](MacroScan/Views/MacroScanApp.swift).
 - [ReleaseChecks](ReleaseChecks) runs a disposable simulator test host with local StoreKit fixtures.
-- [service](service/README.md) contains the scan access candidate and its local tests. Read its deployment notes before working on the backend.
+- [service](service/README.md) contains the Cloudflare Worker, scan estimator and local tests. Read its deployment notes before working on the backend.
 
 ## Checks
 
@@ -15,6 +15,7 @@ Run the Swift checks with a booted iPhone simulator and the Ruby `xcodeproj` gem
 ```sh
 xcrun simctl list devices booted
 bash ReleaseChecks/run.sh "$SIM"  # Set SIM to the booted iPhone UDID first.
+npm ci --prefix service --ignore-scripts
 node --test service/test/*.mjs
 ```
 

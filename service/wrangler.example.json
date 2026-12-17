@@ -1,0 +1,19 @@
+{
+  "name": "macroscan-service",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "EXISTING_DATABASE_NAME",
+      "database_id": "EXISTING_DATABASE_ID"
+    }
+  ],
+  "images": {
+    "binding": "IMAGES"
+  },
+  "send_metrics": false
+}

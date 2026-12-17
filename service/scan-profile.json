@@ -1,0 +1,169 @@
+{
+  "version": "sol-portions-v5",
+  "routes": {
+    "fastText": {
+      "model": "gpt-6-luna",
+      "effort": "none",
+      "maxOutput": 1400
+    },
+    "fast": {
+      "model": "gpt-6.2-sol",
+      "effort": "low",
+      "maxOutput": 1900
+    },
+    "accurate": {
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "maxOutput": 3600,
+      "toolRounds": 3
+    },
+    "search": {
+      "model": "gpt-6.2-sol",
+      "effort": "high",
+      "maxOutput": 5200,
+      "toolRounds": 4
+    }
+  },
+  "guidance": "Write for a compact food journal. Use a short common meal name, a category and a preparation or dish type. Give a concise portion with counts and estimated edible weight. Use one plain sentence to explain the most important assumption. List up to 8 major ingredients with short notes. Leave prep time empty unless supplied. Avoid ratings, advice and technical commentary.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "found": {
+        "type": "boolean"
+      },
+      "name": {
+        "type": "string",
+        "description": "Short common dish name. No serving amounts, adjectives about health, or claims."
+      },
+      "category": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "serving": {
+        "type": "string",
+        "description": "Portion count and estimated total edible weight, with main components where helpful."
+      },
+      "summary": {
+        "type": "string"
+      },
+      "prepTime": {
+        "type": "string",
+        "description": "Time explicitly supplied or printed, otherwise an empty string."
+      },
+      "calories": {
+        "type": "number",
+        "minimum": 0
+      },
+      "proteins": {
+        "type": "number",
+        "minimum": 0
+      },
+      "carbohydrates": {
+        "type": "number",
+        "minimum": 0
+      },
+      "fats": {
+        "type": "number",
+        "minimum": 0
+      },
+      "fiber": {
+        "type": "number",
+        "minimum": 0
+      },
+      "sodium": {
+        "type": "number",
+        "minimum": 0
+      },
+      "uncertainty": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100,
+        "description": "Approximate relative uncertainty as an integer percentage from 0 to 100. Use higher uncertainty for ambiguous visual estimates."
+      },
+      "ingredients": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "description"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 15
+      },
+      "references": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        },
+        "maxItems": 8,
+        "description": "Only matching numeric record IDs actually used for this estimate. Empty if no database match was used."
+      }
+    },
+    "required": [
+      "found",
+      "name",
+      "category",
+      "type",
+      "serving",
+      "summary",
+      "prepTime",
+      "calories",
+      "proteins",
+      "carbohydrates",
+      "fats",
+      "fiber",
+      "sodium",
+      "uncertainty",
+      "ingredients",
+      "references"
+    ],
+    "additionalProperties": false
+  },
+  "tool": {
+    "type": "function",
+    "name": "lookup_foods",
+    "strict": true,
+    "description": "Retrieve USDA food names and nutrients per 100 g. Use simple English food names with preparation, no portions.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "foods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 6
+        }
+      },
+      "required": [
+        "foods"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "prompts": {
+    "evidence": "Estimate the portion eaten. Prioritize explicit amounts and corrections, then legible product facts, then visual evidence. Use a typical portion only when size is genuinely unclear. State that assumption. Exclude bones, pits, peels left behind, packaging, utensils, background dishes and leftovers. Count a dip only to the extent likely consumed. Do not assume a drink type inside an opaque cup.",
+    "photo": "Identify foods from shape, cut surfaces, layers, texture, color and context. Check what lies under toppings. Distinguish bread, meat and vegetables by their edges and interiors. When multiple dishes fit, use a descriptive name supported by the image and flag the uncertain component. Estimate quantities from count, thickness and relative scale. Avoid exact weights from perspective alone. Count components once, including sauces and plausible cooking fats. Do not add oil or toppings already included in a prepared-food record.",
+    "text": "Use the stated quantity, brand and preparation. Parse fractions, counts, units and shared portions. A stated total weight is for the entire specified portion unless marked per item. Distinguish dry and cooked weights. Do not invent accompaniments.",
+    "label": "For a package, read serving size, servings per container and column headings first. Distinguish per serving, per container and per 100 g. Prefer readable label values over a conflicting database record. Use one labeled serving unless the consumed amount or package fraction is specified. Multiply exactly once. Keep kcal distinct from kJ and sodium mg distinct from salt g. Ignore percent daily values.",
+    "nutrition": "Return totals for the reported portion. Use kcal, grams of protein, total carbohydrates, fat and fiber, and milligrams of sodium. Check component sums and order of magnitude against the portion weight. Compare energy with 4 kcal/g protein, 4 kcal/g carbohydrate and 9 kcal/g fat as a rough check, allowing for fiber, alcohol and label rounding. Retain explicit label values. For estimates round kcal and sodium to whole units and grams to at most one decimal. Reflect ambiguous identity, hidden ingredients and portion uncertainty in uncertainty. Do not imply laboratory precision.",
+    "tools": "Inspect useful details together in one call. Crops overlap and belong to the original image. Never add a second serving for a close-up. For lookup_foods batch simple ingredient queries, naming preparation where it matters. Rows start with a record ID and name. Values per 100 g are kcal, protein g, carbs g, fat g, fiber g, sodium mg. Use only matches for the right food and preparation. Scale matched edible weights together with scale_portions. Its totals cover only the submitted components. A missing nutrient is unknown. Cite only IDs actually used. Stop when another call would not materially change the estimate.",
+    "correction": "Apply the correction to the existing meal. A new quantity replaces the previous quantity. Retain unchanged components. Recompute every total without adding a second meal.",
+    "fast": "Use the most defensible single estimate. Keep the serving and summary brief.",
+    "accurate": "Inspect uncertain ingredients and portion boundaries. Separate the main item, sides and sauces. Use a targeted lookup when it helps. Check that their edible weights plausibly fit the plate before totaling.",
+    "search": "Verify the main foods against USDA. Prefer a closely matching prepared dish or its components. If the main dish has no match, try one simpler ingredient query for the largest uncertain contributor. Skip further searches for minor garnishes. Reject unrelated matches and disclose material gaps in the summary. Never invent a citation."
+  }
+}

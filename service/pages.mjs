@@ -1,0 +1,43 @@
+const support = `
+<h1>MacroScan support</h1>
+<h2>How do I log a meal?</h2>
+<p>On Home, tap + to take a picture, pick a photo or describe a meal. Review the estimate before adding it. Use Profile settings to manage meal analysis.</p>
+<h2>How do I track a goal?</h2>
+<p>Open Insights to set your goals. Your totals reflect meals saved on this device. You can remove individual entries in History. Estimates can be inaccurate. Verify portions and nutrition labels before relying on them.</p>
+<h2>How do I restore a purchase?</h2>
+<p>Use the same Apple Account you used to subscribe, then choose Restore Purchases in Profile. You can <a href="https://apps.apple.com/account/subscriptions">manage your subscription with Apple</a>. Removing the app or closing your account does not cancel billing.</p>
+<h2>Need help?</h2>
+<p>Contact our team below. Include your app version and the steps that led to the issue. Please leave out passwords, receipts and private meal photos.</p>`;
+const privacy = `
+<h1>Privacy policy</h1>
+<p>Updated December 17, 2026 for the new MacroScan scanner.</p>
+<h2>Your journal</h2>
+<p>MacroScan saves meal history, photos, goals and preferences on your device. Your device\u2019s backup settings may also apply. We do not store a copy of your meal journal in our service database.</p>
+<h2>Meal analysis</h2>
+<p>To estimate nutrition, your selected photos, descriptions, corrections and barcode details go through Cloudflare to OpenAI. For localized food names, newer versions include the app language and device region setting. These are preferences, not GPS coordinates. On supported cameras the app may include an estimated weight. Detailed camera scans may also include rounded lens and exposure readings and a small distance grid. Cloudflare computes scale measurements and sends relevant summaries to OpenAI. The app omits location tags and camera identifiers. Please keep personal details out of photos, including those with a selection.</p>
+<p>Barcodes go to Open Food Facts. We use a local USDA food index. Detailed modes can look up public food names and nutrition references online without sending the photo or your notes to web search.</p>
+<p>We disable storage of model responses. OpenAI may retain inputs and outputs in abuse monitoring logs for up to 30 days, or longer when legally required. Read <a href="https://developers.openai.com/api/docs/guides/your-data/">OpenAI\u2019s data controls</a>. You can withdraw consent in Privacy &amp; Data to stop future analysis and revoke camera or photo access in iOS Settings.</p>
+<h2>Access and purchases</h2>
+<p>You may use a guest account or Sign in with Apple. If you share a name or email through Apple, the app stores it locally. Cloudflare processes network requests and hosts our database of pseudonymous account identifiers, expiring session records and usage counters. We use temporary rate limits to prevent abuse. We verify Apple\u2019s signed purchase details to provide access to paid features.</p>
+<p>Apple handles payments. Older releases use Superwall, which processes identifiers, device information, app interactions and subscription activity for offer delivery and analytics. See <a href="https://superwall.com/privacy">Superwall\u2019s privacy policy</a>. MacroScan does not sell your meal data.</p>
+<h2>Your choices</h2>
+<p>Keep your account until you choose Delete Account in Profile. Deletion removes the local journal, profile and corresponding service account and sessions. It does not erase records that Apple or other providers retain under their own policies. Deleting the app alone does not cancel a subscription. If you need help with an older account or have a privacy request, contact us below.</p>`;
+export function page(path) {
+  const content = path === "/privacy" ? privacy : path === "/support" ? support : null;
+  if (!content) return null;
+  return new Response(
+    `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MacroScan \xB7 ${path === "/privacy" ? "Privacy" : "Support"}</title>
+<style>body{font:17px/1.55 system-ui,sans-serif;color:#202023;margin:auto;padding:40px 24px;max-width:42rem}h1{font-size:2.3rem;letter-spacing:-.04em;line-height:1.1}h2{font-size:1.22rem;margin-top:2rem}a{color:#125ac9}footer{padding:1rem 0;border-top:1px solid #ccc;margin-top:2rem}nav a{margin-right:1rem}</style>
+<nav><strong>MacroScan</strong> &nbsp; <a href="/support">Support</a><a href="/privacy">Privacy</a></nav>
+<main>${content}</main><footer><a href="mailto:macroscan.help@gmail.com">macroscan.help@gmail.com</a></footer></html>`,
+    {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+        "Referrer-Policy": "no-referrer",
+      },
+    },
+  );
+}

@@ -1,9 +1,8 @@
 // Own the server and test subprocess together. The host exists only in a disposable copy.
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, realpathSync } from "node:fs";
-import { spawn, execFileSync } from "node:child_process";
-import { appendFileSync, unlinkSync } from "node:fs";
-import { pathToFileURL, fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
+
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import { journalCopy } from "../service/meal-copy.mjs";
@@ -23,23 +22,8 @@ if (
 )
   throw Error("Test isolation failed");
 
-// Use the real request validator and image inference pipeline when the
-// pinned export is available. Only the provider's answers are synthetic.
-let candidate;
-if (process.env.SCAN_EXPORT) {
-  const bundle = process.cwd() + "/candidate.mjs";
-  execFileSync(process.execPath, [
-    fileURLToPath(new URL("../service/prepare.mjs", import.meta.url)),
-    process.env.SCAN_EXPORT,
-    bundle,
-  ]);
-  try {
-    appendFileSync(bundle, "\nexport {validate, analyze};\n");
-    candidate = await import(pathToFileURL(bundle));
-  } finally {
-    unlinkSync(bundle);
-  }
-}
+// Exercise the shipping modules with synthetic provider responses.
+const candidate = await import("../service/analysis.mjs");
 const expired = new Set();
 
 const rows = [

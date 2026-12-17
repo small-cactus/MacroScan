@@ -35,3 +35,8 @@ DerivedData
 *.hmap
 *.xcuserstate
 project.xcworkspace/
+
+# Local Worker configuration and development state
+/service/wrangler.json
+/service/.wrangler/
+/service/.dev.vars*

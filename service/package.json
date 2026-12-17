@@ -1,0 +1,11 @@
+{
+  "name": "macroscan-service",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.mjs"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
+  }
+}

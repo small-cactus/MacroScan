@@ -5,12 +5,10 @@ Use Xcode with the iOS 26 SDK, the Ruby xcodeproj gem, Node 22 and a booted iPho
 ```bash
 xcrun simctl list devices booted
 export SIM="the-booted-iphone-udid"
-# Optional absolute path to the checksum-pinned offline export from service/README.md
-export SCAN_EXPORT="/absolute/path/to/worker.mjs"
 QA_RESULTS="$PWD/../MealChecks-$(uuidgen).xcresult" bash ReleaseChecks/full.sh "$SIM"
 ```
 
-The full command runs the service checks, hosted XCTest and XCUITest, then compiles the Release scheme. With the pinned export, simulated uploads use the Worker input validator. One test carries an oriented JPEG from the iOS decoder through the Worker estimator and back into a journal preview. Only the provider reply for that test is synthetic. Without the export, the iOS fixture supplies responses and the export-dependent Node checks skip. No API keys are required. Use a new absolute path for each optional result bundle.
+The full command runs the service checks, hosted XCTest and XCUITest, then compiles the Release scheme. Simulated uploads use the Worker input validator. One test carries an oriented JPEG from the iOS decoder through the Worker estimator and back into a journal preview. Only the provider reply for that test is synthetic. No API keys are required. Use a new absolute path for each optional result bundle.
 
 For faster runs use `bash ReleaseChecks/run.sh "$SIM" --unit` or `bash ReleaseChecks/run.sh "$SIM" --ui`. The UI suite taps the camera, checks shutter recovery after failure, edits a portion, handles rejection, waits for automatic logging, verifies Undo and examines ingredients at different text sizes. The disposable test project replaces the camera hardware boundary with a bundled image. The normal simulator camera stays black. A known breakfast and a 2,000-calorie goal make the preview math repeatable.
 

@@ -190,6 +190,12 @@ actor MacroScanAPI {
             "mode": mode.rawValue,
             "selection": selection
         ]
+        // Respect per-app language overrides. The region is a formatting
+        // preference, never a coordinate or an inferred place of capture.
+        body["language"] = Bundle.main.preferredLocalizations.first ?? "en"
+        if let region = Locale.current.region?.identifier, region.count == 2 {
+            body["region"] = region
+        }
         if let base64Image, !base64Image.isEmpty { body["image"] = base64Image }
         if let tiles, tiles.count == 4 { body["tiles"] = tiles }
         if let portionGrams, base64Image?.isEmpty == false, selection == "all",

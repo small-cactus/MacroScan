@@ -1,10 +1,16 @@
-# Scan service candidate
+# MacroScan scan service
 
-This checkout lacks the original Worker source tree and runbook. Keep the deployed service unchanged until the original source and deployment instructions can be reconciled. No secret or compiled provider code belongs in this repository.
+The canonical entry is worker.mjs. Its application modules and USDA SR Legacy reference data were reconciled against the live December 17 baseline (SHA-256 eb4a3cbe470198f9fd5dc7aedc10f84c631920fef4bab11618dfdc5288450e0e), its original deployment notes, and D1 revision 5. The Apple Root CA G3 certificate is public. The JWT dependency is installed from the lockfile. Never check in provider bundles, keys, personal data or customer requests.
 
-Use Node 22 for the local checks. Run `node --test service/test/*.mjs`. To build the offline candidate run `node service/prepare.mjs /path/to/exported-worker.mjs /tmp/candidate.mjs` with the JavaScript part of the Dec 17 Worker export. The adapter rejects other revisions and existing output files. The generated module includes the existing Apple certificate-chain and ES256 verification code. Never publish the bundle or point a local test at a production database.
+## Release
 
-For a coordinated rollout, merge access.mjs and the adapter changes into the canonical Worker and run its original tests. Check the database schema accepts the intro counter bucket, verify Apple download and subscription proofs in sandbox and production, and test existing guest and Apple sessions, expiry and account deletion with disposable data. New guest sessions require a signed app transaction. Older clients without this field cannot renew sessions under this policy. Verify a migration plan before deployment. Account deletion deletes server state, and changing Apple accounts gives a distinct identity. Never rely on an installation flag for billing.
+Use Node 22. From the repository root, run `npm ci --prefix service --ignore-scripts`, `node --test service/test/*.mjs`, then the iOS checks. The service tests exercise the same modules that run in production, with a disposable database and fixture provider responses. Use schema.sql only to initialize local D1. Do not run migrations on production for this release.
+
+Copy wrangler.example.json to ignored wrangler.json and fill in the existing D1 binding from the service settings. Use Wrangler 4 with usage reporting disabled. Check that the DB and OPENAI_API_KEY bindings are unchanged and that the Images free plan is active. Never enable paid transformations implicitly. From service run `wrangler versions upload --dry-run`. Record the current version using `wrangler deployments list`, then use `wrangler versions upload --keep-vars`. Verify bindings on the staged version and confirm no intervening deployment before running `wrangler versions deploy VERSION@100%`. Verify health, privacy, support, session, usage, local food math, streamed detailed analysis and deletion using a disposable account and public test images. For rollback redeploy the recorded previous version at 100 percent. Never change the D1 profile as a side effect of a code rollback.
+
+The newest D1 scan_profiles row selects the routes for each scan. The bundled scan-profile.json is the validated fallback. Check configuration changes with checkProfile before adding a new revision. D1 and subscription products are unchanged by this source reconciliation.
+
+Signed App Store downloads get a stable guest identity. Sessions from earlier versions continue working. When no verifiable AppTransaction is available, a new legacy guest can still use the regular daily allowance but receives no new introductory day. Unsigned sessions are not proof against reinstall. Deleting an account removes its server record. Test physical StoreKit receipt eligibility separately from session tests.
 
 The first 24 hours start with the first verified service session. Existing legacy Plus keeps 20 per UTC day. Free use gets three across all modes with the existing one Accurate and one Ultra Accurate sublimits. The separate intro counter prevents crossing the 24-hour boundary with the next allowance already used. Provider throttles still apply.
 
@@ -12,9 +18,9 @@ usage-report.sql is an on-demand snapshot from existing D1 quota state. It requi
 
 ## Estimation
 
-The offline adapter integrates estimator.mjs, portion-evidence.mjs and evidence.mjs with the pinned export's USDA index, portion arithmetic, validation, schema, Open Food Facts client and response formatter. Keep the wire mode `search` for saved meals, old app installs and quota accounting. Run the full offline suite with `SCAN_EXPORT=/path/to/exported-worker.mjs node --test service/test/*.mjs`. It validates the pinned checksum before loading the temporary module. Providers in these tests are fixtures.
+The Worker integrates estimator.mjs, portion-evidence.mjs and evidence.mjs with the bundled USDA index, portion arithmetic, validation, schema, Open Food Facts client and response formatter. Keep the wire mode `search` for saved meals, old app installs and quota accounting. The 44 supported app languages are allowlisted. The estimator receives only the selected app language and optional two-letter device region preference for localization. These are never authoritative brand evidence.
 
-Fast uses the local index for explicitly weighed staples and skips inference when all six nutrients are known. Other meals use one inference with local candidates when available. The full serving must match before database arithmetic can replace a model total. A legible label takes precedence. Never interpret missing values as zero.
+Fast uses the local index for explicitly weighed English staples in the English UI and skips inference when all six nutrients are known. Other meals use one inference with local candidates when available. The full serving must match before database arithmetic can replace a model total. A legible label takes precedence. Never interpret missing values as zero.
 
 Accurate and Ultra Accurate share one investigation tool and the same portion calculator. The pinned profile selects Sol medium and high respectively. The default budgets allow 3 or 7 investigation/calculation rounds, 3 or 9 hosted search tool calls and 95 or 205 seconds including synthesis. These are upper limits. A separate stateless browser receives only public USDA titles, public product names, fixed dish names and fixed questions. The estimator sees the evidence and chooses follow-ups. Without the optional Images binding, views use overlapping client quadrants. With it, the tool can crop arbitrary rectangles, rotate and improve contrast. Keep transformations off until cost limits are verified.
 
@@ -22,7 +28,7 @@ For plain 1× camera meals on supported LiDAR devices with iOS 17 or later, the 
 
 On eligible shots Fast uses a compact single inference. Detailed routes run one optional, stateless second visual opinion alongside the first food inquiry. The second pass sees the original image alone and returns bounded quantities and predefined categories. It receives no camera estimate, identifiers or search terms. Accurate first identifies foods independently. Ultra Accurate can use the camera estimate to guide its first close-up. For these shots request up to two and four hosted search calls respectively, accounting for the actual calls returned. A timeout or malformed second opinion leaves the first estimate usable.
 
-Before rollout, reconcile the original source and deployment instructions, test real model tool support, measure per-mode latency and cost with public fixtures, and compare calories and individual macros against weighed meals and printed labels. Do not use mock provider tests as accuracy or speed benchmarks.
+Before future rollouts test real model tool support, measure per-mode latency and cost with public fixtures, and compare calories and individual macros against weighed meals and printed labels. Do not use mock provider tests as accuracy or speed benchmarks.
 
 ## Optional activity stream
 

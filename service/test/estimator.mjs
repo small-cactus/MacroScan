@@ -1,11 +1,8 @@
 import { captureEvidence } from "../camera-geometry.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, appendFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { analyze } from "../analysis.mjs";
+import { staples } from "../estimator.mjs";
 import { estimate, limits } from "../estimator.mjs";
 import { photoView, parseView, imageTool } from "../image-tools.mjs";
 
@@ -247,64 +244,46 @@ test("Crop coordinates, rotation, enhancement, fallback tiles and duplicate view
   assert.equal((await photoView(input, { ...view, right: 95, bottom: 80 }, {}, seen)).length, 8);
 });
 
-test(
-  "Pinned offline export uses real schema, USDA, product units and both tool paths",
-  { skip: !process.env.SCAN_EXPORT },
-  async () => {
-    const dir = mkdtempSync(join(tmpdir(), "scan-fixture-"));
-    try {
-      const file = join(dir, "fixture.mjs");
-      execFileSync(process.execPath, [
-        fileURLToPath(new URL("../prepare.mjs", import.meta.url)),
-        process.env.SCAN_EXPORT,
-        file,
-      ]);
-      appendFileSync(file, "\nexport { analyze, staples };\n");
-      const { analyze, staples } = await import(pathToFileURL(file));
-      for (const [query, id] of staples) {
-        const res = await analyze({ mode: "fast", description: "125 g " + query }, "", assert.fail);
-        assert.ok(res.food.details.sources[0].url.includes("/" + id + "/"), query);
-      }
-      for (const mode of ["accurate", "search"]) {
-        let count = 0;
-        const res = await analyze({ mode, image, tiles }, "", async (url, options) => {
-          const body = JSON.parse(options.body);
-          assert.notEqual(body.text?.format.name, "portion_check");
-          if (++count === 1) return investigate(["banana raw"]);
-          if (count === 2) return web();
-          if (count === 3)
-            return complete({
-              type: "function_call",
-              name: "scale_portions",
-              call_id: "calc",
-              arguments: JSON.stringify({ portions: [{ id: 173944, grams: 125 }] }),
-            });
-          assert.equal(JSON.parse(body.input.at(-1).output).totals.calories, 111.25);
-          return result({ ingredients: [{ ...fruit, id: 173944 }], references: [173944] });
+test("Production modules use the checked schema, USDA, product units and both tool paths", async () => {
+  for (const [query, id] of staples) {
+    const res = await analyze({ mode: "fast", description: "125 g " + query }, "", assert.fail);
+    assert.ok(res.food.details.sources[0].url.includes("/" + id + "/"), query);
+  }
+  for (const mode of ["accurate", "search"]) {
+    let count = 0;
+    const res = await analyze({ mode, image, tiles }, "", async (url, options) => {
+      const body = JSON.parse(options.body);
+      assert.notEqual(body.text?.format.name, "portion_check");
+      if (++count === 1) return investigate(["banana raw"]);
+      if (count === 2) return web();
+      if (count === 3)
+        return complete({
+          type: "function_call",
+          name: "scale_portions",
+          call_id: "calc",
+          arguments: JSON.stringify({ portions: [{ id: 173944, grams: 125 }] }),
         });
-        assert.equal(res.food.calories.amount, 111);
-        assert.equal(res.food.details.sources.length, 1);
-      }
-      const res = await analyze({ mode: "fast", barcode: "0123456789012", image }, "", async (url) => {
-        if (url.startsWith("https://world.openfoodfacts.org/"))
-          return Response.json({
-            product: {
-              product_name: "Test",
-              nutriments: { "energy-kcal_100g": 80, sodium_100g: 0.2, proteins_100g: 0 },
-            },
-          });
-        return result({ ingredients: [{ ...fruit, id: 0, grams: 50 }] });
+      assert.equal(JSON.parse(body.input.at(-1).output).totals.calories, 111.25);
+      return result({ ingredients: [{ ...fruit, id: 173944 }], references: [173944] });
+    });
+    assert.equal(res.food.calories.amount, 111);
+    assert.equal(res.food.details.sources.length, 1);
+  }
+  const res = await analyze({ mode: "fast", barcode: "0123456789012", image }, "", async (url) => {
+    if (url.startsWith("https://world.openfoodfacts.org/"))
+      return Response.json({
+        product: {
+          product_name: "Test",
+          nutriments: { "energy-kcal_100g": 80, sodium_100g: 0.2, proteins_100g: 0 },
+        },
       });
-      assert.equal(res.food.calories.amount, 40);
-      assert.equal(res.food.proteins.amount, 0);
-      assert.equal(res.food.sodium.amount, 100);
-      assert.equal(res.food.fiber.amount, 2);
-    } finally {
-      rmSync(dir, { recursive: true });
-    }
-  },
-);
-
+    return result({ ingredients: [{ ...fruit, id: 0, grams: 50 }] });
+  });
+  assert.equal(res.food.calories.amount, 40);
+  assert.equal(res.food.proteins.amount, 0);
+  assert.equal(res.food.sodium.amount, 100);
+  assert.equal(res.food.fiber.amount, 2);
+});
 test("A stalled optional follow-up reserves a final synthesis without tools", async () => {
   let count = 0;
   const answer = await scan({ mode: "accurate", description: "banana" }, (body) => {

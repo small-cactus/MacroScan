@@ -769,6 +769,8 @@ struct InsightsView: View {
                         Text(meal.displayTitle)
                             .font(.system(.body, design: .rounded, weight: .semibold))
                             .lineLimit(2)
+                            .minimumScaleFactor(0.85)
+                            .allowsTightening(true)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                         Text(InsightsFormatters.time(meal.parsedDate))

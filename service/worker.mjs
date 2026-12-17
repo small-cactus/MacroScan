@@ -1,0 +1,202 @@
+import { createRemoteJWKSet, jwtVerify, compactVerify, decodeProtectedHeader } from "jose";
+import { X509Certificate } from "node:crypto";
+import { Buffer } from "node:buffer";
+import { activeProfile } from "./profile.mjs";
+import { analyze, validate } from "./analysis.mjs";
+import { page } from "./pages.mjs";
+import { reserve, dayMs, downloadIdentity } from "./access.mjs";
+import { streamScan } from "./progress.mjs";
+const bundle = "com.smallcactus.MacroScan";
+const keys = createRemoteJWKSet(new URL("https://appleid.apple.com/auth/keys"));
+const root = new X509Certificate(
+  "-----BEGIN CERTIFICATE-----\nMIICQzCCAcmgAwIBAgIILcX8iNLFS5UwCgYIKoZIzj0EAwMwZzEbMBkGA1UEAwwS\nQXBwbGUgUm9vdCBDQSAtIEczMSYwJAYDVQQLDB1BcHBsZSBDZXJ0aWZpY2F0aW9u\nIEF1dGhvcml0eTETMBEGA1UECgwKQXBwbGUgSW5jLjELMAkGA1UEBhMCVVMwHhcN\nMTQwNDMwMTgxOTA2WhcNMzkwNDMwMTgxOTA2WjBnMRswGQYDVQQDDBJBcHBsZSBS\nb290IENBIC0gRzMxJjAkBgNVBAsMHUFwcGxlIENlcnRpZmljYXRpb24gQXV0aG9y\naXR5MRMwEQYDVQQKDApBcHBsZSBJbmMuMQswCQYDVQQGEwJVUzB2MBAGByqGSM49\nAgEGBSuBBAAiA2IABJjpLz1AcqTtkyJygRMc3RCV8cWjTnHcFBbZDuWmBSp3ZHtf\nTjjTuxxEtX/1H7YyYl3J6YRbTzBPEVoA/VhYDKX1DyxNB0cTddqXl5dvMVztK517\nIDvYuVTZXpmkOlEKMaNCMEAwHQYDVR0OBBYEFLuw3qFYM4iapIqZ3r6966/ayySr\nMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMAoGCCqGSM49BAMDA2gA\nMGUCMQCD6cHEFl4aXTQY2e3v9GwOAEZLuN+yRhHFD/3meoyhpmvOwgPUnPWTxnS4\nat+qIxUCMG1mihDK1A3UT82NQz60imOlM27jbdoXt2QfyFMm+YhidDkLF1vLUagM\n6BgD56KyKA==\n-----END CERTIFICATE-----\n",
+);
+
+const hash = async (s) =>
+  Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))).toString("hex");
+const json = (body, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+const fail = (error, status) => json({ error }, status);
+const products = [
+  "macroscan_unlimited",
+  "unlimited_yearly",
+  "macroscan_plusplus_yearly",
+  "macroscan_plusplus",
+  "macroscan_plus",
+];
+async function applePayload(token, now) {
+  if (!token || typeof token !== "string" || token.length > 18e3) return null;
+  try {
+    const { x5c, alg } = decodeProtectedHeader(token);
+    if (alg !== "ES256" || x5c?.length !== 3) return null;
+    const [leaf, ca, authority] = x5c.map((c) => new X509Certificate(Buffer.from(c, "base64")));
+    if (
+      !authority.raw.equals(root.raw) ||
+      !ca.ca ||
+      leaf.ca ||
+      !ca.verify(root.publicKey) ||
+      !leaf.verify(ca.publicKey)
+    )
+      return null;
+    if ([leaf, ca, root].some((c) => Date.parse(c.validFrom) > now || Date.parse(c.validTo) < now)) return null;
+    if (
+      !leaf.raw.includes(Buffer.from("060a2a864886f76364060b01", "hex")) ||
+      !ca.raw.includes(Buffer.from("060a2a864886f76364060201", "hex"))
+    )
+      return null;
+    const verified = await compactVerify(token, leaf.publicKey, { algorithms: ["ES256"] });
+    return JSON.parse(new TextDecoder().decode(verified.payload));
+  } catch {
+    return null;
+  }
+}
+export async function entitlement(token, now) {
+  try {
+    const t = await applePayload(token, now);
+    return t.bundleId === bundle &&
+      products.includes(t.productId) &&
+      ["Sandbox", "Production"].includes(t.environment) &&
+      !t.revocationDate &&
+      !t.isUpgraded &&
+      t.expiresDate > now &&
+      t.purchaseDate <= now &&
+      t.transactionId
+      ? t.productId
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function handler(request, env, ctx) {
+  const db = env.DB;
+  const statement = (query, ...args) => db.prepare(query).bind(...args);
+  const path = new URL(request.url).pathname;
+  if (request.method === "GET" && ["/privacy", "/support"].includes(path)) return page(path);
+  if (path === "/health")
+    return json({
+      database: !!(await db.prepare("SELECT 1 FROM accounts, sessions, throttles, scan_profiles LIMIT 0").all())
+        .success,
+      configured: !!env.OPENAI_API_KEY,
+    });
+  if (request.method !== "POST" || !["/session", "/delete", "/usage", "/scan"].includes(path))
+    return fail("not_found", 404);
+  const length = Number(request.headers.get("content-length"));
+  if (!length || length > (path === "/scan" ? 365e4 : 2e4)) return fail("size", 413);
+  let data;
+  try {
+    data = await request.json();
+  } catch {
+    return fail("invalid_json", 400);
+  }
+  if (!data || typeof data !== "object") return fail("invalid_input", 400);
+  const now = Date.now(),
+    day = new Date(now).toISOString().slice(0, 10);
+  const throttle = async (scope, limit2, period) => {
+    const bucket = await hash([scope, Math.floor(now / period), request.headers.get("CF-Connecting-IP")].join("|"));
+    const hit = await statement(
+      "INSERT INTO throttles VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET n=n+1 WHERE n<? RETURNING n",
+      bucket,
+      now + period,
+      limit2,
+    ).first();
+    return !!hit;
+  };
+  if (path === "/session") {
+    if (!(await throttle("login", 20, 36e5))) return fail("busy", 429);
+    let id,
+      created = now;
+    if (data.apple) {
+      try {
+        const { payload } = await jwtVerify(data.apple, keys, {
+          issuer: "https://appleid.apple.com",
+          audience: bundle,
+          algorithms: ["RS256"],
+          maxTokenAge: "10m",
+        });
+        if (!payload.sub || !payload.exp) throw new Error();
+        id = await hash("apple:" + payload.sub);
+      } catch {
+        return fail("sign_in", 401);
+      }
+    } else {
+      if (data.guest !== true) return fail("sign_in", 401);
+      const identity = downloadIdentity(await applePayload(data.appTransaction, now), now);
+      // Older releases and unavailable StoreKit receipts can still scan,
+      // but unsigned new sessions cannot repeatedly start the free day.
+      id = identity ? await hash(identity) : crypto.randomUUID();
+      if (!identity) created = now - dayMs;
+    }
+    const token = crypto.randomUUID() + crypto.randomUUID();
+    await db.batch([
+      statement("INSERT OR IGNORE INTO accounts(id,created) VALUES (?,?)", id, created),
+      statement("INSERT INTO sessions VALUES (?,?,?)", await hash(token), id, now + 90 * dayMs),
+    ]);
+    ctx.waitUntil(
+      db.batch([
+        statement("DELETE FROM throttles WHERE expires<?", now),
+        statement("DELETE FROM sessions WHERE expires<?", now),
+        statement(
+          "DELETE FROM accounts WHERE length(id)=36 AND created<? AND NOT EXISTS (SELECT 1 FROM sessions WHERE owner=accounts.id)",
+          now - 90 * dayMs,
+        ),
+      ]),
+    );
+    const profile = await statement("SELECT created FROM accounts WHERE id=?", id).first();
+    return json({ token, introUntil: profile.created + dayMs });
+  }
+  const bearer = request.headers.get("Authorization") || "";
+  if (!/^Bearer [0-9a-f-]{72}$/.test(bearer)) return fail("sign_in", 401);
+  const account = await statement(
+    // Snapshot the active schema and routes in the same read as the session.
+    "SELECT a.*" +
+      (path === "/scan" ? ",(SELECT profile FROM scan_profiles ORDER BY revision DESC LIMIT 1) AS profile" : "") +
+      " FROM sessions s JOIN accounts a ON a.id=s.owner WHERE token=? AND expires>?",
+    await hash(bearer.slice(7)),
+    now,
+  ).first();
+  if (!account) return fail("sign_in", 401);
+  if (path === "/usage") {
+    const today = account.day === day;
+    return json({
+      day,
+      introUntil: account.created + dayMs,
+      scans: today ? account.scans : 0,
+      accurate: today ? account.accurate : 0,
+      search: today ? account.searches : 0,
+    });
+  }
+  if (path === "/delete") {
+    await statement("DELETE FROM accounts WHERE id=?", account.id).run();
+    return json({ deleted: true });
+  }
+  if (!validate(data)) return fail("invalid_input", 400);
+  if (!env.OPENAI_API_KEY) return fail("unavailable", 503);
+  if (!(await throttle("scans", 60, 6e4))) return fail("busy", 429);
+  const product = await entitlement(data.transaction, now);
+
+  const refund = await reserve(db, account, now, product, data.mode, data.selection);
+  if (!refund) return fail("upgrade", 402);
+  const run = (progress, signal) =>
+    analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(account.profile), env.IMAGES, progress, signal);
+  if (data.mode !== "fast" && request.headers.get("Accept") === "application/x-ndjson")
+    return streamScan(run, refund, ctx);
+  let ok = false;
+  try {
+    const result = await run();
+    ok = !!result.food;
+    return json(result);
+  } catch (error) {
+    return String(error.message).startsWith("provider_429") ? fail("busy", 429) : fail("analysis_failed", 502);
+  } finally {
+    if (!ok) await refund();
+  }
+}
+export default {
+  async fetch(...args) {
+    try {
+      return await handler(...args);
+    } catch {
+      return fail("unavailable", 503);
+    }
+  },
+};

@@ -23,7 +23,7 @@ Maximize paywall conversion through design, positioning, timing and continuous m
 1. Read git status and the relevant diffs. Preserve existing work. Use Xcode with the iOS 26 SDK or newer. The deployment target is iOS 16.4. Check installed runtimes and devices with `xcrun simctl list` before creating anything.
 2. Build with the MacroScan scheme. The Swift app needs no JavaScript dependencies or CocoaPods. For a Release build, set SIM to a compatible simulator UDID and DD to a temporary build directory. Run `xcodebuild -project MacroScan.xcodeproj -scheme MacroScan -configuration Release -destination "id=$SIM" -derivedDataPath "$DD" build`.
 3. Run `bash ReleaseChecks/run.sh "$SIM"` with a booted iPhone simulator and the Ruby xcodeproj gem. It uses a disposable copy and local StoreKit fixtures. Test the release bundle too. Remove temporary builds, test installations, devices and runtimes created for the task when finished. Preserve existing user devices and data.
-4. Use Node 22 for `node --test service/test/*.mjs`. The local service is an offline candidate. Follow `service/README.md` before service work. Keep production data and keys out of tests, the app, logs, git and screenshots. Use public food fixtures and remove test sessions. Keep infrastructure on the authorized free tiers.
+4. Use Node 22 for `node --test service/test/*.mjs`. Install the Worker dependency with `npm ci --prefix service --ignore-scripts`. Follow `service/README.md` before service work. Keep production data and keys out of tests, the app, logs, git and screenshots. Use public food fixtures and remove test sessions. Keep infrastructure on the authorized free tiers.
 
 ## Code map
 

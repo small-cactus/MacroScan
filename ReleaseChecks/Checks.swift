@@ -9,6 +9,72 @@ import XCTest
 
 @MainActor
 final class Checks: XCTestCase {
+  // Real Fast titles for one public breakfast photo across the shipped app languages.
+  func testLocalizedMealTitleFit() {
+    let titles = [
+      "ar": "بيض مخفوق وفواكه",
+      "bn": "ফলসহ ডিমভাজি",
+      "ca": "Ous remenats amb fruita",
+      "cs": "Míchaná vejce s ovocem",
+      "da": "Røræg med frugt",
+      "de": "Frühstücksteller",
+      "el": "Αυγά με φρούτα",
+      "en": "Breakfast scramble",
+      "es": "Revuelto con fruta",
+      "fi": "Aamiaislautanen",
+      "fr": "Assiette brunch",
+      "gu": "ફળવાળી નાસ્તાની થાળી",
+      "he": "מקושקשת עם פירות",
+      "hi": "फ्रूट स्क्रैम्बल",
+      "hr": "Kajgana s voćem",
+      "hu": "Gyümölcsös rántotta",
+      "id": "Orak-arik telur",
+      "it": "Uova strapazzate",
+      "ja": "スクランブルエッグの朝食",
+      "kn": "ಹಣ್ಣಿನ ಉಪಾಹಾರ",
+      "ko": "과일 곁들인 스크램블",
+      "ml": "പഴവും മുട്ടയും",
+      "mr": "फळांसोबत अंड्याची भुर्जी",
+      "ms": "Telur hancur dan buah",
+      "nb": "Eggerøre med frukt",
+      "nl": "Roerei met fruit",
+      "or": "ଫଳ ସହ ଅଣ୍ଡା ଭୁଜି",
+      "pa": "ਫਲ ਤੇ ਅੰਡੇ",
+      "pl": "Jajecznica z owocami",
+      "pt": "Ovos mexidos com frutas",
+      "ro": "Ouă jumări cu fructe",
+      "ru": "Скрэмбл с фруктами",
+      "sk": "Praženica s ovocím",
+      "sl": "Jajca s sadjem",
+      "sv": "Äggröra med frukt",
+      "ta": "பழங்களுடன் முட்டை",
+      "te": "గుడ్డు ఫ్రూట్ ప్లేట్",
+      "th": "ไข่คนกับผลไม้รวม",
+      "tr": "Meyveli kahvaltı tabağı",
+      "uk": "Скрембл із фруктами",
+      "ur": "انڈے اور پھل",
+      "vi": "Trứng kèm trái cây",
+      "zh-Hans": "水果炒蛋拼盘",
+      "zh-Hant": "鮮果炒蛋盤",
+    ]
+    XCTAssertEqual(titles.count, 44)
+    for (language, title) in titles {
+      for (size, width) in [(14.5, 138.0), (17.0, 156.0), (19.0, 162.0)] {
+        let text = Text(verbatim: title)
+          .font(.system(size: size, weight: .bold, design: .rounded))
+          .environment(\.locale, Locale(identifier: language))
+          .environment(\.layoutDirection, ["he", "ar", "ur"].contains(language) ? .rightToLeft : .leftToRight)
+        let full = UIHostingController(rootView: text.fixedSize(horizontal: false, vertical: true))
+        let compact = UIHostingController(rootView: text.lineLimit(2).minimumScaleFactor(0.85).allowsTightening(true))
+        let maxSize = CGSize(width: width, height: 600)
+        let expanded = full.sizeThatFits(in: CGSize(width: width / 0.85, height: 600))
+        let visible = compact.sizeThatFits(in: maxSize)
+        XCTAssertLessThanOrEqual(expanded.height * 0.85, visible.height + 2, language + " " + title)
+        XCTAssertLessThanOrEqual(visible.width, width + 1, language + " " + title)
+      }
+    }
+  }
+
   func testIngredientRowsAndLegacyDescriptions() throws {
     let old = try JSONDecoder().decode(MealIngredient.self, from: Data(#"{"name":"**Grilled salmon**","description":"Grilled salmon, 135g, cooked."}"#.utf8))
     XCTAssertEqual(old.presentation.name, "Grilled salmon")

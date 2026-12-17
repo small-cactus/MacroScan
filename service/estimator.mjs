@@ -1,3 +1,4 @@
+import { namingInstructions } from "./naming.mjs";
 import { captureEvidence, cameraGuidance, measureTool } from "./camera-geometry.mjs";
 import {
   cameraPortion,
@@ -20,7 +21,7 @@ export const limits = {
 
 // Only map unambiguous preparations. Never select the first fuzzy match (e.g.
 // "banana" also matches banana peppers and dehydrated fruit).
-const staples = new Map([
+export const staples = new Map([
   ["banana raw", 173944],
   ["broccoli raw", 170379],
   ["blueberries raw", 171711],
@@ -284,7 +285,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     refs = new Map(),
     seen = new Set(),
     trace = [];
-  const known = weighed(input, deps, refs, records);
+  const known = !input.language || input.language === "en" ? weighed(input, deps, refs, records) : undefined;
   if (known) {
     trace.push("lookup_foods");
     const result = finalize(known, { records, refs, trace, deps, input, model: "USDA FoodData Central" });
@@ -335,16 +336,19 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         "\nUse the first investigation to identify the largest uncertain food and inspect its boundary. Independently estimate a total edible mass and divide it across the foods before scaling. The optional visualCheck gives rough grams for the entire visible plate. cameraGrams is an independent estimate from measured depth and appearance. Both can be wrong. Compare them to portion counts and apparent volume. Prefer a credible camera estimate to arbitrary serving sizes. Never treat either as added food, a weighed fact, or a reason to override a printed label, correction or consumed fraction. Never expose internal checks or tools in the response. Compare summed ingredient grams to serving grams. Check kcal against protein, carbohydrate and fat, allowing for fiber. Use web searches for identity, density and cooking yield, never to set the pictured serving. " +
         resolveConflict
     : instructions(profile, input, deps.directions);
+  const naming = namingInstructions(input);
   const request = async (body, timeout, reserve = 0) => {
     const remaining = deadline - Date.now() - reserve;
     if (remaining < 500) throw Error("deadline");
     const timer = AbortSignal.timeout(Math.min(remaining, timeout));
     signal?.throwIfAborted();
+    if (compact) compactPortionRequest(body, measured);
+    if (body.text?.format?.name === "meal") body.instructions += "\n" + naming;
     const response = await fetcher("https://api.openai.com/v1/responses", {
       method: "POST",
       redirect: "manual",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
-      body: JSON.stringify(compact ? compactPortionRequest(body, measured) : body),
+      body: JSON.stringify(body),
       signal: signal ? AbortSignal.any([signal, timer]) : timer,
     });
     if (!response.ok) throw Error("provider_" + response.status);
