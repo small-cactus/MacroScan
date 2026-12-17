@@ -261,6 +261,14 @@ final class Checks: XCTestCase {
     XCTAssertNotNil(UIImage(named: "PaywallFood"))
   }
 
+  func testOnboardingEstimatesMatchPhotoComparison() {
+    let errors = PracticeBenchmark.differences
+    XCTAssertEqual(errors.count, 48)
+    XCTAssertEqual((errors.reduce(0, +) / 48).rounded(), 6)
+    XCTAssertEqual((errors.map(abs).reduce(0, +) / 48).rounded(), 91)
+    XCTAssertNotNil(UIImage(named: "PracticeBowl"))
+  }
+
   func testLocalizedResources() throws {
     let bundle = Bundle.main
     let languages = Set("""

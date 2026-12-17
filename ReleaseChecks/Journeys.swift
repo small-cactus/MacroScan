@@ -393,8 +393,39 @@ final class Journeys: XCTestCase {
     capture("After reset")
   }
 
+  func testPracticeRetryAndReturn() {
+    let app = launch("welcome", dark: true, large: true)
+    tap(app.buttons["Continue"])
+    XCTAssertTrue(app.staticTexts["Your plate is yours."].waitForExistence(timeout: 5))
+    tap(app.buttons["Continue"])
+    tap(app.buttons["Back"])
+    XCTAssertTrue(app.staticTexts["Your plate is yours."].waitForExistence(timeout: 5))
+    tap(app.buttons["Continue"])
+    tap(app.buttons["Take practice photo"])
+    let retry = app.buttons["Try again"]
+    XCTAssertTrue(retry.waitForExistence(timeout: 5))
+    if !retry.isHittable { app.swipeUp() }
+    tap(retry)
+    tap(app.buttons["Take practice photo"])
+    tap(app.buttons["Continue"])
+    tap(app.buttons["Back"])
+    XCTAssertTrue(app.staticTexts["Your practice estimate"].waitForExistence(timeout: 5))
+  }
+
   func testWelcomeBackAndForward() {
     let app = launch("welcome")
+    tap(app.buttons["Continue"])
+    XCTAssertTrue(app.staticTexts["Your plate is yours."].waitForExistence(timeout: 6))
+    capture("Privacy and accuracy")
+    tap(app.buttons["Continue"])
+    let shutter = app.buttons["Take practice photo"]
+    XCTAssertTrue(shutter.waitForExistence(timeout: 6))
+    XCTAssertGreaterThanOrEqual(shutter.frame.width, 74)
+    capture("Practice camera")
+    tap(shutter)
+    XCTAssertTrue(app.staticTexts["721 calories"].waitForExistence(timeout: 6))
+    XCTAssertFalse(app.buttons["Add to Today"].exists)
+    capture("Practice estimate")
     tap(app.buttons["Continue"])
     XCTAssertTrue(app.staticTexts["Choose your gender"].waitForExistence(timeout: 6))
     let answer = app.buttons["Female"]
