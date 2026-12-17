@@ -42,7 +42,7 @@
     "expo-camera": "~15.0.16",
     "expo-dev-client": "~4.0.29",
     "expo-haptics": "~13.0.1",
-    "expo-image-manipulator": "~12.0.5",
+    "expo-image-manipulator": "~58.0.16",
     "expo-image-picker": "~15.1.0",
     "expo-in-app-purchases": "^14.5.0",
     "expo-insights": "~0.7.0",
