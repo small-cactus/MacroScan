@@ -994,8 +994,6 @@ private struct ScanActivityIcon: View {
                             Group {
                                 if let relief = job.scanRelief {
                                     photo(relief).opacity(0.9)
-                                } else if let cutout = job.cutout {
-                                    photo(cutout)
                                 } else {
                                     photo(image).saturation(0).contrast(1.5)
                                         .colorMultiply(Color(red: 0.63, green: 0.94, blue: 1))

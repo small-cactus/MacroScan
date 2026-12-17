@@ -52,21 +52,17 @@ final class ScanChecks: XCTestCase {
     XCTAssertEqual(copy.decodedImage()?.size, entry.decodedImage()?.size)
     XCTAssertEqual(copy.imageUri, entry.imageUri)
     XCTAssertEqual(copy.nutrients, entry.nutrients)
+    // A selected cutout from build 7 falls back to its original on upgrade.
+    var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
+    legacy["artwork"] = ["kind": "cutout", "selected": true, "jpeg": "AQID"]
+    let old = try JSONSerialization.data(withJSONObject: [legacy])
+    let restored = try XCTUnwrap(JSONDecoder().decode([MealEntry].self, from: old).first)
+    XCTAssertNil(restored.artwork)
+    XCTAssertEqual(restored.decodedImage()?.size, original.size)
+    XCTAssertEqual(restored.nutrients, saved.nutrients)
     journal.removeMeal(saved)
     journal.chooseArtwork(for: entry.scanId, selected: false)
     XCTAssertTrue(journal.entries.isEmpty)
-  }
-
-  func testFoodSegmentation() async throws {
-    let image = try XCTUnwrap(UIImage(named:"WelcomeBowl"))
-    let input = try XCTUnwrap(MacroScanAPI.prepareJPEG(from: image, maxSide: 768))
-    for _ in 1...2 {
-      let start = Date()
-      let result = await MealSegmenter.shared.segment(input)
-      print("Segmentation ms", Int(Date().timeIntervalSince(start)*1000))
-      let photo = try XCTUnwrap(result)
-      XCTAssertEqual(photo.size.width / photo.size.height, image.size.width / image.size.height, accuracy: 0.01)
-    }
   }
 
   func testScanReliefUsesOnlyValidOrientedDepth() throws {

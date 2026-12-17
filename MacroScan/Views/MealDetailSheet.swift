@@ -208,7 +208,7 @@ struct MealDetailSheet: View {
                     .clipped()
                     .overlay(alignment: .bottomTrailing) {
                         if let art = displayedMeal.artwork {
-                            let alternative = art.kind == .menu ? String(localized: "Menu photo") : String(localized: "Cutout")
+                            let alternative = String(localized: "Menu photo")
                             Menu {
                                 Picker("Photo", selection: Binding(
                                     get: { displayedMeal.artwork?.selected == true },

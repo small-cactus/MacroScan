@@ -12,12 +12,10 @@
 		1CE7BBF1E62493DD423D938A /* MealMass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36DCFF01220BF5DF10A32FC3 /* MealMass.swift */; };
 		5EC8AEF962C7E14E747A2EA1 /* PortionMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB6026993EEF053A4238484F /* PortionMeter.swift */; };
 		5EC8AEF962C7E14E747A2EA2 /* MealArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB6026993EEF053A42384850 /* MealArtwork.swift */; };
-		5EC8AEF962C7E14E747A2EA3 /* FoodMask.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CB6026993EEF053A42384851 /* FoodMask.mlpackage */; };
 		1013B9B0DA424061B444D1A1 /* Engagement.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE65AF1C267A4FDFAC834475 /* Engagement.swift */; };
 		1532BD963846D609A625B3B7 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3412DE38BA554103B726A007 /* DesignSystem.swift */; };
 		15D26C81456D6BE503687AF9 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = E3A5B001ADF04040F8B47F33 /* PrivacyInfo.xcprivacy */; };
 		329B1DF9398B34634DEFBE22 /* Nutrition5k.txt in Resources */ = {isa = PBXBuildFile; fileRef = 11836E18BDE1303047A5CC5F /* Nutrition5k.txt */; };
-		329B1DF9398B34634DEFBE23 /* FoodMask.txt in Resources */ = {isa = PBXBuildFile; fileRef = 11836E18BDE1303047A5CC60 /* FoodMask.txt */; };
 		43620A715963A2DAD1A823B4 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70709A91CA09CFB93FF28728 /* HomeView.swift */; };
 		4FD008AA5AA9B8F7C60F0DC8 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86C72DBDBBD89E15CA966048 /* ProfileView.swift */; };
 		89AD0BE2E2F452BC1B4E972B /* SubscriptionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B45D1E441AD3C8F658177118 /* SubscriptionManager.swift */; };
@@ -51,12 +49,10 @@
 		36DCFF01220BF5DF10A32FC3 /* MealMass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealMass.swift; sourceTree = "<group>"; };
 		CB6026993EEF053A4238484F /* PortionMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortionMeter.swift; sourceTree = "<group>"; };
 		CB6026993EEF053A42384850 /* MealArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealArtwork.swift; sourceTree = "<group>"; };
-		CB6026993EEF053A42384851 /* FoodMask.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = ../FoodMask.mlpackage; sourceTree = "<group>"; };
 		BE65AF1C267A4FDFAC834475 /* Engagement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engagement.swift; sourceTree = "<group>"; };
 		D86E4C1B28673891879D9D40 /* WelcomeOnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeOnboardingView.swift; sourceTree = "<group>"; };
 		E3A5B001ADF04040F8B47F33 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		11836E18BDE1303047A5CC5F /* Nutrition5k.txt */ = {isa = PBXFileReference; path = Nutrition5k.txt; sourceTree = "<group>"; };
-		11836E18BDE1303047A5CC60 /* FoodMask.txt */ = {isa = PBXFileReference; path = FoodMask.txt; sourceTree = "<group>"; };
 		EA6E42D90AB0A0CAD1600AC6 /* CameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraView.swift; sourceTree = "<group>"; };
 		ED992727D523EB5E79659E56 /* MealDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealDetailSheet.swift; sourceTree = "<group>"; };
 		F9E58E60153E77882F2E1EAE /* PaywallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallView.swift; sourceTree = "<group>"; };
@@ -73,7 +69,6 @@
 				36DCFF01220BF5DF10A32FC3 /* MealMass.swift */,
 				CB6026993EEF053A4238484F /* PortionMeter.swift */,
 				CB6026993EEF053A42384850 /* MealArtwork.swift */,
-				CB6026993EEF053A42384851 /* FoodMask.mlpackage */,
 				BE65AF1C267A4FDFAC834475 /* Engagement.swift */,
 				0E6F8DBA8E521E38EC00AB9E /* MacroScanAPI.swift */,
 				B45D1E441AD3C8F658177118 /* SubscriptionManager.swift */,
@@ -99,7 +94,6 @@
 				20EB8E1264F26975EB7BA3C2 /* MacroScan.entitlements */,
 				E3A5B001ADF04040F8B47F33 /* PrivacyInfo.xcprivacy */,
 				11836E18BDE1303047A5CC5F /* Nutrition5k.txt */,
-				11836E18BDE1303047A5CC60 /* FoodMask.txt */,
 				8872C8C4F1EC999C5E882778 /* Components */,
 				DE5B614D0A44B88BA1A6DEB9 /* Models */,
 				018870A29D930FE2542712A6 /* Services */,
@@ -256,7 +250,6 @@
 				F21C46F56E17424D540F53E2 /* Images.xcassets in Resources */,
 				15D26C81456D6BE503687AF9 /* PrivacyInfo.xcprivacy in Resources */,
 				329B1DF9398B34634DEFBE22 /* Nutrition5k.txt in Resources */,
-				329B1DF9398B34634DEFBE23 /* FoodMask.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -276,7 +269,6 @@
 				1CE7BBF1E62493DD423D938A /* MealMass.swift in Sources */,
 				5EC8AEF962C7E14E747A2EA1 /* PortionMeter.swift in Sources */,
 				5EC8AEF962C7E14E747A2EA2 /* MealArtwork.swift in Sources */,
-				5EC8AEF962C7E14E747A2EA3 /* FoodMask.mlpackage in Sources */,
 				1013B9B0DA424061B444D1A1 /* Engagement.swift in Sources */,
 				04B85F0D877EF2352F7B3A89 /* MacroScanAPI.swift in Sources */,
 				EA353BE5F94E9255D25A828F /* MacroScanApp.swift in Sources */,
@@ -343,7 +335,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 39XZ43SJ93;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -430,7 +422,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 39XZ43SJ93;
 				ENABLE_NS_ASSERTIONS = NO;
