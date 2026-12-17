@@ -290,7 +290,7 @@ final class JournalStore: ObservableObject {
         var value = usage.flatMap { $0.day == day ? $0 : nil } ?? UsageCounts(day: day)
         value.scans = (value.scans ?? 0) + 1
         if mode == .accurate { value.accurate = (value.accurate ?? 0) + 1 }
-        if mode == .search { value.search = (value.search ?? 0) + 1 }
+        if mode == .ultraAccurate { value.search = (value.search ?? 0) + 1 }
         storeUsage(value)
         if (value.scans ?? 0) >= (plus ? 20 : 3) { exhaustedDay = day }
     }
@@ -376,7 +376,7 @@ final class JournalStore: ObservableObject {
     private func runScanJob(jobId: String, input: ScanInput, subscription: SubscriptionManager, replacesId: String?) async {
         defer { activeTasks[jobId] = nil }
         let start = Date()
-        let detailed = input.mode == .accurate || input.mode == .search
+        let detailed = input.mode != .fast
 
         // Prepare JPEG off the main actor
         let preparedBase64: String? = await Task.detached(priority: .userInitiated) {
@@ -395,18 +395,6 @@ final class JournalStore: ObservableObject {
             return
         }
 
-        if let preparedBase64 {
-            let thumb = await Task.detached(priority: .userInitiated) {
-                Data(base64Encoded: preparedBase64).flatMap { UIImage(data: $0) }?
-                    .preparingThumbnail(of: CGSize(width: 360, height: 360))
-            }.value
-            guard !Task.isCancelled, let idx = jobs.firstIndex(where: { $0.id == jobId }) else { return }
-            if let thumb {
-                thumbnails.setObject(thumb, forKey: jobId as NSString)
-                jobs[idx].thumbnail = thumb
-            }
-        }
-
         let tiles: [String]? = if let b64 = preparedBase64, detailed {
             await Task.detached(priority: .userInitiated) {
                 MacroScanAPI.quadrantTiles(from: b64)
@@ -418,7 +406,10 @@ final class JournalStore: ObservableObject {
         if Task.isCancelled { return }
 
         do {
-            let result = try await MacroScanAPI.shared.scanMeal(
+            // Thumbnail decoding can run while the request is in flight.
+            let transaction = subscription.jwsToken
+            let requiresApple = profile?.appleLinked == true
+            async let response = MacroScanAPI.shared.scanMeal(
                 base64Image: preparedBase64,
                 tiles: tiles,
                 description: input.description,
@@ -426,9 +417,21 @@ final class JournalStore: ObservableObject {
                 barcode: input.barcode,
                 selection: input.selection,
                 mode: input.mode,
-                transactionJWS: subscription.jwsToken,
-                requiresApple: profile?.appleLinked == true
+                transactionJWS: transaction,
+                requiresApple: requiresApple
             )
+            if let preparedBase64 {
+                let thumb = await Task.detached(priority: .userInitiated) {
+                    Data(base64Encoded: preparedBase64).flatMap { UIImage(data: $0) }?
+                        .preparingThumbnail(of: CGSize(width: 360, height: 360))
+                }.value
+                guard !Task.isCancelled, let idx = jobs.firstIndex(where: { $0.id == jobId }) else { return }
+                if let thumb {
+                    thumbnails.setObject(thumb, forKey: jobId as NSString)
+                    jobs[idx].thumbnail = thumb
+                }
+            }
+            let result = try await response
             guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
             if let replacesId, !entries.contains(where: { $0.scanId == replacesId }) {
                 jobs.removeAll { $0.id == jobId }
@@ -440,7 +443,7 @@ final class JournalStore: ObservableObject {
             }
 
             let elapsed = String(format: "%.1f", max(0, Date().timeIntervalSince(start)))
-            let looksEaten = inferLooksEaten(result: result, food: food, input: input)
+            let looksEaten = result.alreadyEaten
             var updatedFood = food
             updatedFood.looksEaten = looksEaten
             if updatedFood.details == nil { updatedFood.details = MealDetails() }
@@ -463,7 +466,7 @@ final class JournalStore: ObservableObject {
                 hasDrawing: input.selection != "all",
                 modelUsed: result.model,
                 sources: food.details?.sources,
-                isWebSearch: input.mode == .search,
+                isWebSearch: result.tools?.contains("web_search") == true,
                 scanMetadata: ScanMetadata(
                     scanMode: input.mode.rawValue,
                     profile: result.profile,
@@ -666,17 +669,6 @@ final class JournalStore: ObservableObject {
     }
 
     // MARK: - Private Helpers
-
-    private func inferLooksEaten(result: ScanAPIResponse, food: FoodNutrients, input: ScanInput) -> Bool {
-        if result.looksEaten == true || food.looksEaten == true { return true }
-        if input.selection == "exclude" || input.selection == "exclude+include" { return true }
-        let combined = "\(input.description ?? "") \(input.hint ?? "")".lowercased()
-        let eatenHints = ["i ate", "i just ate", "already ate", "i had", "just had", "i finished", "just finished", "leftover"]
-        if eatenHints.contains(where: { combined.contains($0) }) { return true }
-        let summary = (food.details?.bestSummary ?? "").lowercased()
-        let visualHints = ["half-eaten", "half eaten", "partially eaten", "already eaten", "bite taken", "bites taken", "empty wrapper", "empty plate", "leftover"]
-        return visualHints.contains(where: { summary.contains($0) })
-    }
 
     private func updateJob(_ id: String, status: ScanJobStatus, label: String? = nil, imageBase64: String? = nil) {
         guard let idx = jobs.firstIndex(where: { $0.id == id }) else { return }

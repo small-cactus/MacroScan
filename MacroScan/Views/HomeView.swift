@@ -857,7 +857,7 @@ struct HomeView: View {
         let isTextOnly = decodedImage == nil || meal.nutrients.details?.isTextDescription == true
         let input = ScanInput(
             image: isTextOnly ? nil : decodedImage,
-            description: isTextOnly ? meal.productName : nil,
+            description: meal.correctionContext,
             hint: hint,
             selection: meal.scanMetadata?.selection ?? "all",
             mode: journal.scanMode,

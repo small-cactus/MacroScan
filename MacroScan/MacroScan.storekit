@@ -87,7 +87,7 @@
           },
           "localizations" : [
             {
-              "description" : "Unlimited food scans, Accurate mode, USDA Deep Search, and Circle to Scan.",
+              "description" : "Unlimited food scans, Accurate mode, Ultra Accurate, and Circle to Scan.",
               "displayName" : "MacroScan Unlimited Monthly",
               "locale" : "en_US"
             }

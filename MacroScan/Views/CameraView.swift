@@ -684,6 +684,8 @@ struct CameraView: View {
                             .font(.system(size: 13, weight: .semibold))
                         Text(selectedMode.label)
                             .roundedFont(14, weight: .bold)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Image(systemName: "chevron.down")
                             .font(.system(size: 10, weight: .bold))
                             .opacity(0.75)

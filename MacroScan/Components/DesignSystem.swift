@@ -506,7 +506,7 @@ extension ScanMode {
         switch self {
         case .fast: return Color(red: 0.98, green: 0.60, blue: 0.06)     // Amber Bolt
         case .accurate: return Color(red: 0.16, green: 0.52, blue: 0.98) // Precision Blue
-        case .search: return Color(red: 0.14, green: 0.72, blue: 0.42)   // USDA Emerald
+        case .ultraAccurate: return Color(red: 0.14, green: 0.72, blue: 0.42)   // USDA Emerald
         }
     }
 }

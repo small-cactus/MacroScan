@@ -1060,7 +1060,7 @@ private struct ProfilePrivacyDetailView: View {
                 }
                 .tint(MacroPalette.switchTint)
             } footer: {
-                Text("Meal history, photos and goals stay on this iPhone. MacroScan keeps a service account, session and daily usage counts. Selected photos, text and corrections go through Cloudflare to OpenAI for analysis. Barcode scans use Open Food Facts and Deep Search uses USDA FoodData Central. Turning analysis off cancels pending scans and keeps your journal available.")
+                Text("Meal history, photos and goals stay on this iPhone. MacroScan keeps a service account, session and daily usage counts. Selected photos, text and corrections go through Cloudflare to OpenAI for analysis. Barcodes use Open Food Facts. All modes can use USDA FoodData Central. Accurate and Ultra Accurate can also look up public food names on the web. Turning analysis off cancels pending scans and keeps your journal available.")
             }
             .listRowBackground(MacroSettingsRowBackground())
 
@@ -1143,7 +1143,7 @@ private struct ProfileSupportDetailView: View {
         ),
         FAQItem(
             question: String(localized: "How accurate is MacroScan?"),
-            answer: String(localized: "Estimates depend on portion size, lighting, and hidden ingredients. For packaged foods, scan the barcode or nutrition label. Deep Search compares foods against USDA FoodData Central.")
+            answer: String(localized: "Estimates depend on portion size, lighting, and hidden ingredients. For packaged foods, scan the barcode or nutrition label. Ultra Accurate compares foods against USDA FoodData Central.")
         ),
         FAQItem(
             question: String(localized: "What if an estimate or portion is off?"),
@@ -1151,7 +1151,7 @@ private struct ProfileSupportDetailView: View {
         ),
         FAQItem(
             question: String(localized: "Is there a daily scan limit?"),
-            answer: String(localized: "After first-day access, the free plan includes three daily scans, including up to one Accurate and one Deep Search scan. MacroScan Unlimited removes daily limits.")
+            answer: String(localized: "After first-day access, the free plan includes three daily scans, including up to one Accurate and one Ultra Accurate scan. MacroScan Unlimited removes daily limits.")
         ),
         FAQItem(
             question: String(localized: "Where is my meal history stored?"),
@@ -1278,7 +1278,7 @@ private struct ProfileAboutDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("USDA FoodData Central")
                         .font(.subheadline.weight(.semibold))
-                    Text("Deep Search nutrition reference data is sourced from the U.S. Department of Agriculture (USDA), Agricultural Research Service, FoodData Central. Packaged barcode metadata is assisted by Open Food Facts.")
+                    Text("Ultra Accurate nutrition reference data is sourced from the U.S. Department of Agriculture (USDA), Agricultural Research Service, FoodData Central. Packaged barcode metadata is assisted by Open Food Facts.")
                         .font(.footnote)
                         .foregroundStyle(MacroPalette.caption)
                 }

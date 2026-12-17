@@ -34,6 +34,57 @@ final class Checks: XCTestCase {
     XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 2)
   }
 
+  func testScanModesAndEvidence() throws {
+    XCTAssertEqual(ScanMode.allCases.map(\.rawValue), ["fast", "accurate", "search"])
+    XCTAssertEqual(try JSONDecoder().decode(ScanMode.self, from: Data(#""search""#.utf8)), .ultraAccurate)
+    XCTAssertGreaterThan(ScanMode.ultraAccurate.requestTimeout, 205)
+    XCTAssertGreaterThan(ScanMode.accurate.requestTimeout, 95)
+    XCTAssertGreaterThan(ScanMode.fast.requestTimeout, 42)
+    let journal = JournalStore()
+    journal.introUntilMs = 1
+    journal.usage = UsageCounts(day: AppDateKey.utcDayString(), scans: 1, accurate: 0, search: 1)
+    journal.scanMode = .ultraAccurate
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 0)
+    journal.scanMode = .accurate
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 1)
+
+    let details = MealDetails(summary: "No leftovers eaten", servingSize: "225 g")
+    var meal = MealEntry(scanId: "test", date: MealEntry.isoString(), productName: "Rice",
+      nutrients: FoodNutrients(details: details), scanMetadata: ScanMetadata(scanMode: "search"))
+    XCTAssertEqual(meal.modeEnum, .ultraAccurate)
+    XCTAssertFalse(meal.usedUSDA)
+    meal.scanMetadata?.scanMode = "fast"
+    meal.nutrients.details?.sources = [MealSource(url: "https://fdc.nal.usda.gov/food-details/168878/nutrients")]
+    XCTAssertTrue(meal.usedUSDA)
+    XCTAssertTrue(meal.correctionContext.contains("225 g"))
+    meal.productName = String(repeating: "🍙", count: 900)
+    XCTAssertLessThanOrEqual(meal.correctionContext.utf16.count, 800)
+    for (json, eaten) in [
+      (#"{"food":{"details":{"summary":"leftover"}}}"#, false),
+      (#"{"food":{"looksEaten":true}}"#, true),
+      (#"{"looksEaten":false,"food":{"looksEaten":true}}"#, false),
+      (#"{"looksEaten":true,"food":{}}"#, true)
+    ] {
+      let result = try JSONDecoder().decode(ScanAPIResponse.self, from: Data(json.utf8))
+      XCTAssertEqual(result.alreadyEaten, eaten)
+    }
+  }
+
+  func testDetailedImageBudget() throws {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let size = CGSize(width: 911, height: 729)
+    let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+      UIColor.systemGreen.setFill()
+      ctx.fill(CGRect(origin: .zero, size: size))
+    }
+    let jpeg = try XCTUnwrap(MacroScanAPI.prepareJPEG(from: image, maxSide: 1024))
+    let tiles = try XCTUnwrap(MacroScanAPI.quadrantTiles(from: jpeg))
+    XCTAssertEqual(tiles.count, 4)
+    XCTAssertLessThanOrEqual(tiles.reduce(jpeg.utf8.count) { $0 + $1.utf8.count }, 3_400_000)
+    XCTAssertNil(MacroScanAPI.quadrantTiles(from: jpeg, budget: jpeg.utf8.count))
+  }
+
   func testLocalWeightInput() {
     for text in ["70.25", "70,25", "٧٠٫٢٥", "۷۰٫۲۵", "７０.２５", "७०.२५", "৭০.২৫"] {
       XCTAssertEqual(WeightUnit.kg.parse(text), 70.25, text)
@@ -87,6 +138,8 @@ final class Checks: XCTestCase {
       if table == "InfoPlist" {
         XCTAssertNotNil(english["NSCameraUsageDescription"])
       } else {
+        XCTAssertEqual(english["Ultra Accurate"], "Ultra Accurate")
+        XCTAssertNil(english["Deep Search"])
         XCTAssertEqual(english["Trial"], "Trial")
         XCTAssertEqual(english["Continue for %@"], "Continue for %@")
       }

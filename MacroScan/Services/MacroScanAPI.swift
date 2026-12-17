@@ -35,6 +35,9 @@ struct ScanAPIResponse: Decodable {
     let profile: String?
     let tools: [String]?
     let looksEaten: Bool?
+
+    // Legacy servers omit this signal. Keep the review step when evidence is missing.
+    var alreadyEaten: Bool { looksEaten ?? food?.looksEaten ?? false }
 }
 
 private struct ErrorBody: Decodable {
@@ -55,7 +58,7 @@ actor MacroScanAPI {
     private let session: URLSession = {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 60
-        cfg.timeoutIntervalForResource = 125
+        cfg.timeoutIntervalForResource = 250
         return URLSession(configuration: cfg)
     }()
 
@@ -182,7 +185,7 @@ actor MacroScanAPI {
         if let barcode, !barcode.isEmpty { body["barcode"] = barcode }
         if let transactionJWS, !transactionJWS.isEmpty { body["transaction"] = transactionJWS }
 
-        let timeout: TimeInterval = mode == .fast ? 60 : 120
+        let timeout = mode.requestTimeout
         let token = try await ensureSession(requiresApple: requiresApple)
         do {
             return try await post(path: "/scan", body: body, token: token, timeout: timeout)
@@ -267,7 +270,7 @@ actor MacroScanAPI {
         for quality in [CGFloat(0.8), CGFloat(0.6), CGFloat(0.45)] {
             if let data = resized.jpegData(compressionQuality: quality) {
                 let b64 = data.base64EncodedString()
-                if b64.count <= maxBase64Bytes {
+                if b64.utf8.count <= maxBase64Bytes {
                     return b64
                 }
             }
@@ -293,13 +296,13 @@ actor MacroScanAPI {
             CGRect(x: max(0, halfW - overlapX), y: max(0, halfH - overlapY), width: min(w - max(0, halfW - overlapX), halfW + overlapX), height: min(h - max(0, halfH - overlapY), halfH + overlapY))
         ]
         var tiles: [String] = []
-        var total = base64JPEG.count
+        var total = base64JPEG.utf8.count
         for rect in rects {
             guard let crop = cg.cropping(to: rect) else { return nil }
             let tileImg = UIImage(cgImage: crop)
             guard let tileData = tileImg.jpegData(compressionQuality: 0.72) else { return nil }
             let b64 = tileData.base64EncodedString()
-            total += b64.count
+            total += b64.utf8.count
             if total > budget { return nil }
             tiles.append(b64)
         }

@@ -385,7 +385,7 @@ struct MealDetailSheet: View {
                     Text("No ingredients listed")
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
                         .foregroundStyle(.primary)
-                    Text("Try Accurate or Deep Search mode for a fuller ingredient breakdown.")
+                    Text("Try Accurate or Ultra Accurate mode for a fuller ingredient breakdown.")
                         .font(.system(size: 13.5, weight: .medium, design: .rounded))
                         .foregroundStyle(MacroPalette.caption)
                         .multilineTextAlignment(.center)

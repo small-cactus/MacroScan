@@ -4,7 +4,7 @@ import UIKit
 enum ScanMode: String, CaseIterable, Codable, Identifiable {
     case fast
     case accurate
-    case search
+    case ultraAccurate = "search" // Keep stored entries and quota counters compatible.
 
     var id: String { rawValue }
 
@@ -12,7 +12,7 @@ enum ScanMode: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .fast: return String(localized: "Fast")
         case .accurate: return String(localized: "Accurate")
-        case .search: return String(localized: "Deep Search")
+        case .ultraAccurate: return String(localized: "Ultra Accurate")
         }
     }
 
@@ -20,15 +20,15 @@ enum ScanMode: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .fast: return String(localized: "Fast")
         case .accurate: return String(localized: "Accurate")
-        case .search: return String(localized: "Deep")
+        case .ultraAccurate: return String(localized: "Ultra")
         }
     }
 
-    var subtitle: String {
+    var requestTimeout: TimeInterval {
         switch self {
-        case .fast: return String(localized: "Instant ~2s estimates for everyday meals")
-        case .accurate: return String(localized: "High-detail inspection for mixed plates & labels")
-        case .search: return String(localized: "Verified against USDA FoodData Central")
+        case .fast: return 60
+        case .accurate: return 120
+        case .ultraAccurate: return 235
         }
     }
 
@@ -36,7 +36,7 @@ enum ScanMode: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .fast: return "bolt.fill"
         case .accurate: return "checkmark.shield.fill"
-        case .search: return "magnifyingglass"
+        case .ultraAccurate: return "magnifyingglass"
         }
     }
 }
@@ -161,7 +161,24 @@ struct MealEntry: Codable, Identifiable, Equatable {
     var uncertainty: Int { Int(round(max(0, nutrients.calories?.marginOfErrorPercent ?? 0))) }
 
     var modeEnum: ScanMode {
-        ScanMode(rawValue: scanMetadata?.scanMode ?? "") ?? (isWebSearch == true ? .search : .fast)
+        ScanMode(rawValue: scanMetadata?.scanMode ?? "") ?? (isWebSearch == true ? .ultraAccurate : .fast)
+    }
+
+    var usedUSDA: Bool {
+        let citations = (sources ?? []) + (nutrients.details?.sources ?? [])
+        return citations.contains { source in
+            source.url.flatMap { URL(string: $0)?.host?.lowercased() } == "fdc.nal.usda.gov"
+        }
+    }
+
+    // Include the actual prior portion so "half that" has a referent even on a typed meal.
+    var correctionContext: String {
+        let components = (nutrients.ingredients ?? []).prefix(12).map {
+            [$0.name, $0.description].compactMap { $0 }.joined(separator: " ")
+        }
+        let parts: [String?] = [productName, nutrients.details?.servingSize, components.joined(separator: ", ")]
+        let previous = parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return String(decoding: ("Prior estimate for this same meal: " + previous).utf16.prefix(798), as: UTF16.self)
     }
 
     func decodedImage() -> UIImage? {

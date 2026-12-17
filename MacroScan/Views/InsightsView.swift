@@ -60,7 +60,7 @@ private enum HistoryFilter: String, CaseIterable, Identifiable {
         case .barcode:
             return meal.hadBarcode == true || meal.scanMetadata?.usedBarcode == true
         case .usda:
-            return meal.modeEnum == .search
+            return meal.usedUSDA
         }
     }
 }
@@ -340,7 +340,7 @@ struct InsightsView: View {
                         let isText = target.nutrients.details?.isTextDescription == true
                         let input = ScanInput(
                             base64JPEG: isText ? nil : target.imageUri,
-                            description: isText ? target.productName : nil,
+                            description: target.correctionContext,
                             hint: cleaned.isEmpty ? "Recheck serving size and nutrition values." : cleaned,
                             selection: target.scanMetadata?.selection ?? "all",
                             mode: fixMode,
