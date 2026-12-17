@@ -308,7 +308,7 @@ struct RootTabContainer: View {
                     Text("Opening photo…").font(.subheadline.weight(.semibold))
                 }
                 .padding(.horizontal, 18).frame(height: 52)
-                .background(.regularMaterial, in: Capsule())
+                .background { MacroSurface(shape: Capsule()) { _ in Capsule().fill(.regularMaterial) } }
                 .padding(.bottom, 82)
                 .transition(motion.tray)
             }
@@ -474,7 +474,7 @@ struct RootTabContainer: View {
                                     Text(tab.title)
                                         .font(.system(size: 11, weight: isSelected ? .bold : .medium, design: .rounded))
                                 }
-                                .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.45))
+                                .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(colorScheme == .dark ? 0.65 : 0.45))
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .contentShape(Rectangle())
                                 .background {

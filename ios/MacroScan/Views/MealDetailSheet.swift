@@ -103,7 +103,7 @@ struct MealDetailSheet: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(status)
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MacroPalette.caption)
                         Text(meal.displayTitle)
                             .font(.system(.title, design: .rounded, weight: .bold))
                             .fixedSize(horizontal: false, vertical: true)
@@ -147,7 +147,7 @@ struct MealDetailSheet: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 20)
                 .padding(.bottom, 26)
-                .background(MacroPalette.canvas(for: colorScheme), in: RoundedRectangle(cornerRadius: 28))
+                .macroSurface(in: RoundedRectangle(cornerRadius: 28), fallback: MacroPalette.canvas(for: colorScheme), tint: .black.opacity(0.78))
                 .padding(.top, hasPhoto ? -28 : 0)
             }
         }
@@ -186,7 +186,7 @@ struct MealDetailSheet: View {
                 } label: {
                     Image(systemName: "xmark").font(.headline)
                         .frame(width: 44, height: 44)
-                        .background(.regularMaterial, in: Circle())
+                        .background { MacroSurface(shape: Circle()) { _ in Circle().fill(.regularMaterial) } }
                 }
                 .accessibilityLabel("Close")
                 Spacer()
@@ -199,7 +199,7 @@ struct MealDetailSheet: View {
                         Label("Fix estimate", systemImage: "pencil")
                             .font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 16).frame(minHeight: 44)
-                            .background(.regularMaterial, in: Capsule())
+                            .background { MacroSurface(shape: Capsule()) { _ in Capsule().fill(.regularMaterial) } }
                     }
                 }
             }
@@ -267,7 +267,7 @@ struct MealDetailSheet: View {
             if let goal = journal.goals?.calories, goal > 0 {
                 let left = goal - baseCalories - meal.calories
                 HStack {
-                    Text(isPreview ? "If added" : "Daily goal").foregroundStyle(.secondary)
+                    Text(isPreview ? "If added" : "Daily goal").foregroundStyle(MacroPalette.caption)
                     Spacer(minLength: 6)
                     Text("\(abs(left).formatted()) calories \(left < 0 ? "over" : "left")")
                         .monospacedDigit()
@@ -290,13 +290,13 @@ struct MealDetailSheet: View {
                     .roundedFont(17, weight: .bold)
                     .monospacedDigit().lineLimit(2).minimumScaleFactor(0.72)
                     .multilineTextAlignment(.center)
-                Text(title).roundedFont(12, weight: .semibold).foregroundStyle(.secondary)
+                Text(title).roundedFont(12, weight: .semibold).foregroundStyle(MacroPalette.caption)
             }
         }
         .accessibilityElement(children: .combine)
         .padding(.horizontal, 5)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(MacroPalette.cardSurface(for: colorScheme), in: RoundedRectangle(cornerRadius: 20))
+        .macroCard(20)
     }
 
     private func macroPillCard(
@@ -324,20 +324,17 @@ struct MealDetailSheet: View {
                     .foregroundStyle(.primary)
                 Text(title)
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
                 Text(goal > 0 ? "\(percent)% of goal" : "\(percent)% of energy")
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
             }
         }
         .accessibilityElement(children: .combine)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(MacroPalette.cardSurface(for: colorScheme))
-        )
+        .macroCard(20)
     }
 
     private func metricRow(icon: String, iconColor: Color, title: String, value: String) -> some View {
@@ -353,7 +350,7 @@ struct MealDetailSheet: View {
             Text(value)
                 .font(.system(size: 15, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MacroPalette.caption)
                 .multilineTextAlignment(.trailing)
         }
         .padding(.horizontal, 16)
@@ -370,22 +367,19 @@ struct MealDetailSheet: View {
                 VStack(spacing: 8) {
                     Image(systemName: "list.bullet.rectangle")
                         .font(.system(size: 28, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                     Text("No ingredients listed")
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
                         .foregroundStyle(.primary)
                     Text("Try Accurate or Deep Search mode for a fuller ingredient breakdown.")
                         .font(.system(size: 13.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 28)
                 .padding(.horizontal, 20)
-                .background(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(MacroPalette.cardSurface(for: colorScheme))
-                )
+                .macroCard(20)
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
@@ -403,7 +397,7 @@ struct MealDetailSheet: View {
                                    !desc.isEmpty {
                                     Text(desc)
                                         .font(.system(size: 13, weight: .regular, design: .rounded))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(MacroPalette.caption)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
@@ -437,10 +431,7 @@ struct MealDetailSheet: View {
                         }
                     }
                 }
-                .background(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(MacroPalette.cardSurface(for: colorScheme))
-                )
+                .macroCard(20)
                 .overlay(
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.05), lineWidth: 0.75)
@@ -463,7 +454,7 @@ struct MealDetailSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Summary")
                         .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                     Text(summary)
                         .font(.system(size: 15, weight: .regular, design: .rounded))
                         .foregroundStyle(.primary)
@@ -471,10 +462,7 @@ struct MealDetailSheet: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(MacroPalette.cardSurface(for: colorScheme))
-                )
+                .macroCard(20)
                 .overlay(
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.05), lineWidth: 0.75)
@@ -513,10 +501,7 @@ struct MealDetailSheet: View {
                     metricRow(icon: "lasso", iconColor: MacroPalette.fat, title: "Selection", value: "Circle to Scan")
                 }
             }
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(MacroPalette.cardSurface(for: colorScheme))
-            )
+            .macroCard(20)
             .overlay(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.05), lineWidth: 0.75)
@@ -526,7 +511,7 @@ struct MealDetailSheet: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Sources & References")
                         .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                         .padding(.horizontal, 16)
                         .padding(.top, 14)
                         .padding(.bottom, 8)
@@ -566,10 +551,7 @@ struct MealDetailSheet: View {
                         }
                     }
                 }
-                .background(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(MacroPalette.cardSurface(for: colorScheme))
-                )
+                .macroCard(20)
                 .overlay(
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.05), lineWidth: 0.75)
@@ -596,7 +578,7 @@ struct MealDetailSheet: View {
                         .lineLimit(2)
                     Text(subtitle)
                         .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                         .lineLimit(1)
                 }
 
@@ -604,7 +586,7 @@ struct MealDetailSheet: View {
 
                 Image(systemName: "arrow.up.right")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -655,10 +637,7 @@ struct MealDetailSheet: View {
                     .foregroundStyle(.primary)
                     .frame(maxWidth: .infinity)
                     .frame(height: 46)
-                    .background(
-                        Capsule()
-                            .fill(MacroPalette.cardSurface(for: colorScheme))
-                    )
+                    .macroSurface(in: Capsule())
                     .overlay(
                         Capsule()
                             .strokeBorder(MacroPalette.cardBorder(for: colorScheme), lineWidth: 0.75)
@@ -688,10 +667,7 @@ struct MealDetailSheet: View {
                         .foregroundStyle(.primary)
                         .padding(.horizontal, 20)
                         .frame(height: AutoAddCountdownButton.height)
-                        .background(
-                            Capsule()
-                                .fill(Color(.tertiarySystemFill))
-                        )
+                        .macroSurface(in: Capsule(), fallback: Color(.tertiarySystemFill))
                 }
                 .buttonStyle(ResponsivePress())
                 .accessibilityHint("Closes this estimate without adding it to your journal.")
@@ -713,7 +689,7 @@ struct MealDetailSheet: View {
             .padding(.top, 12)
             .padding(.bottom, 14)
         }
-        .background(.ultraThinMaterial)
+        .background { MacroSurface(shape: Rectangle()) { _ in Rectangle().fill(.ultraThinMaterial) } }
     }
 
     // MARK: - Formatting Helpers

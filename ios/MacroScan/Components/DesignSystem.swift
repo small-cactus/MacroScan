@@ -180,10 +180,20 @@ struct ResponsivePress: ButtonStyle {
 
 enum MacroPalette {
     static let calories = Color.primary
-    static let flame = Color(red: 1.0, green: 0.42, blue: 0.0)        // Vibrant Orange Flame
-    static let protein = Color(red: 0.16, green: 0.75, blue: 0.35)    // Emerald Green
-    static let carbs = Color(red: 0.18, green: 0.53, blue: 0.98)      // Sky Blue
-    static let fat = Color(red: 0.92, green: 0.65, blue: 0.05)        // Golden Amber
+    // Small symbols need more luminance over dark glass than on a white card.
+    private static func adaptive(_ light: UIColor, _ dark: UIColor) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+
+    static let caption = adaptive(.secondaryLabel, UIColor(white: 0.96, alpha: 0.73))
+    static let switchTint = adaptive(.black, .systemGreen)
+    static let flame = adaptive(UIColor(red: 1, green: 0.42, blue: 0, alpha: 1), .systemOrange)
+    static let protein = adaptive(UIColor(red: 0.16, green: 0.75, blue: 0.35, alpha: 1),
+                                  UIColor(red: 0.28, green: 0.89, blue: 0.52, alpha: 1))
+    static let carbs = adaptive(UIColor(red: 0.18, green: 0.53, blue: 0.98, alpha: 1),
+                                UIColor(red: 0.31, green: 0.68, blue: 1, alpha: 1))
+    static let fat = adaptive(UIColor(red: 0.92, green: 0.65, blue: 0.05, alpha: 1),
+                              UIColor(red: 1, green: 0.76, blue: 0.20, alpha: 1))
 
     static let proteinIcon = "fish.fill"
     static let carbsIcon = "leaf.fill"
@@ -194,7 +204,7 @@ enum MacroPalette {
     static let chartFat = fat
 
     static func canvas(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.black : Color.white
+        scheme == .dark ? Color(white: 0.028) : Color.white
     }
 
     static func cardSurface(for scheme: ColorScheme) -> Color {
@@ -219,26 +229,26 @@ struct MacroCanvasBackground: View {
             MacroPalette.canvas(for: colorScheme)
 
             GeometryReader { geo in
-                let topHeight = geo.size.height * 0.45
+                let topHeight = geo.size.height * (colorScheme == .dark ? 0.40 : 0.45)
                 let w = geo.size.width * 1.25
 
                 ZStack {
                     if colorScheme == .dark {
-                        // Subtle refined multi-color midnight aurora over OLED black
+                        // Warm charcoal fades into a hint of sage above the journal.
                         RadialGradient(
-                            colors: [Color(red: 0.32, green: 0.16, blue: 0.36).opacity(0.49), .clear],
+                            colors: [Color(red: 0.38, green: 0.30, blue: 0.24).opacity(0.54), .clear],
                             center: .init(x: 0.16, y: 0.05),
                             startRadius: 10,
                             endRadius: w * 0.62
                         )
                         RadialGradient(
-                            colors: [Color(red: 0.12, green: 0.24, blue: 0.44).opacity(0.54), .clear],
+                            colors: [Color(red: 0.27, green: 0.30, blue: 0.28).opacity(0.56), .clear],
                             center: .init(x: 0.54, y: 0.0),
                             startRadius: 10,
                             endRadius: w * 0.65
                         )
                         RadialGradient(
-                            colors: [Color(red: 0.10, green: 0.32, blue: 0.28).opacity(0.44), .clear],
+                            colors: [Color(red: 0.17, green: 0.36, blue: 0.26).opacity(0.49), .clear],
                             center: .init(x: 0.88, y: 0.08),
                             startRadius: 10,
                             endRadius: w * 0.58
@@ -270,7 +280,7 @@ struct MacroCanvasBackground: View {
                         .fill(.ultraThinMaterial)
                         .opacity(colorScheme == .dark ? 0.20 : 0.30)
                 }
-                .opacity(0.73)
+                .opacity(colorScheme == .dark ? 0.20 : 0.73)
                 .mask(
                     LinearGradient(
                         stops: [
@@ -290,6 +300,42 @@ struct MacroCanvasBackground: View {
 }
 
 // MARK: - True iOS 26 Native Liquid Glass with Automatic iOS 16.4–25 Fallback
+
+/// Keep glass behind the content so that a change of appearance never
+/// recreates the chart, text field, or animation hosted by a card.
+struct MacroSurface<S: Shape, Fallback: View>: View {
+    let shape: S
+    var tint: Color? = nil
+    @ViewBuilder let fallback: (ColorScheme) -> Fallback
+
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        if #available(iOS 26.0, *), scheme == .dark, !reduceTransparency {
+            Color.clear
+                .glassEffect(.regular.tint(tint), in: shape)
+                // Nested glass can be almost invisible over an opaque sheet.
+                .background(shape.fill(tint == nil ? Color.white.opacity(0.045) : Color.clear))
+        } else {
+            fallback(scheme)
+        }
+    }
+}
+
+extension View {
+    func macroSurface<S: Shape>(in shape: S, fallback: Color? = nil, tint: Color? = nil) -> some View {
+        background {
+            MacroSurface(shape: shape, tint: tint) { scheme in
+                shape.fill(fallback ?? MacroPalette.cardSurface(for: scheme))
+            }
+        }
+    }
+
+    func macroCard(_ radius: CGFloat) -> some View {
+        macroSurface(in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+}
 
 struct MacroGlassModifier<S: InsettableShape>: ViewModifier {
     let shape: S
@@ -453,7 +499,7 @@ struct MacroRingView<Center: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var resolvedTrack: Color {
-        trackColor ?? (colorScheme == .dark ? Color.white.opacity(0.15) : Color.primary.opacity(0.09))
+        trackColor ?? (colorScheme == .dark ? Color.white.opacity(0.19) : Color.primary.opacity(0.09))
     }
 
     private var baseLap: Double {
@@ -580,6 +626,7 @@ struct CalorieReadout: View {
     var readoutOpacity: Double = 1
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         // Match the 18pt outer inset plus the 4pt hero padding on the right.
@@ -589,7 +636,7 @@ struct CalorieReadout: View {
                 Text(label)
                     .contentTransition(.opacity)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
 
                 MacroRingView(
                     progress: progress,
@@ -613,7 +660,7 @@ struct CalorieReadout: View {
                     if goal > 0 {
                         Text("/ \(goal.formatted())")
                             .font(.system(size: 20, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.secondary.opacity(0.84))
+                            .foregroundStyle(colorScheme == .dark ? MacroPalette.caption : Color.secondary.opacity(0.84))
                     }
                 }
                 .monospacedDigit()
@@ -625,7 +672,7 @@ struct CalorieReadout: View {
 
                 Text(caption)
                     .font(.system(size: 17.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
                     .contentTransition(.opacity)
             }
             .frame(maxWidth: .infinity)

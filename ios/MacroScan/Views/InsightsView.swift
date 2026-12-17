@@ -414,7 +414,7 @@ struct InsightsView: View {
                             .foregroundStyle(.primary)
                         Text("calories")
                             .font(.system(size: 15, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MacroPalette.caption)
                     }
                 }
 
@@ -445,17 +445,17 @@ struct InsightsView: View {
                     }
                 }
                 .padding(3)
-                .background(Capsule().fill(Color.primary.opacity(0.06)))
+                .macroSurface(in: Capsule(), fallback: Color.primary.opacity(0.06))
             }
 
             if loggedDays.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "chart.bar")
                         .font(.system(size: 26, weight: .light))
-                        .foregroundStyle(.secondary.opacity(0.6))
+                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.54) : Color.secondary.opacity(0.6))
                     Text("No meals logged yet")
                         .font(.system(size: 14.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: 150)
@@ -465,10 +465,7 @@ struct InsightsView: View {
             }
         }
         .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(MacroPalette.cardSurface(for: colorScheme))
-        )
+        .macroCard(22)
     }
 
     private var simpleCalorieChart: some View {
@@ -481,7 +478,7 @@ struct InsightsView: View {
                         Text("Goal \(InsightsFormatters.number(calGoal))")
                             .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MacroPalette.caption)
                             .padding(.leading, 6)
                     }
             }
@@ -508,7 +505,7 @@ struct InsightsView: View {
                         Text(InsightsFormatters.compactCalories(Int(round(v))))
                             .font(.system(size: 10.5, weight: .medium, design: .rounded))
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MacroPalette.caption)
                     }
                 }
             }
@@ -565,7 +562,7 @@ struct InsightsView: View {
                 Spacer()
                 Text("\(loggedDays.count) logged \(loggedDays.count == 1 ? "day" : "days")")
                     .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
             }
 
             // Single clean proportional bar
@@ -615,10 +612,7 @@ struct InsightsView: View {
             }
         }
         .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(MacroPalette.cardSurface(for: colorScheme))
-        )
+        .macroCard(22)
     }
 
     private func macroSummaryColumn(title: String, icon: String, color: Color, grams: Int, goal: Int) -> some View {
@@ -630,7 +624,7 @@ struct InsightsView: View {
                     .foregroundStyle(color)
                 Text(title)
                     .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
             }
 
             Text("\(grams)g")
@@ -648,10 +642,8 @@ struct InsightsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(colorScheme == .dark ? Color.white.opacity(0.06) : MacroPalette.canvas(for: colorScheme))
-        )
+        .macroSurface(in: RoundedRectangle(cornerRadius: 16), fallback: colorScheme == .dark
+            ? Color.white.opacity(0.06) : MacroPalette.canvas(for: colorScheme))
     }
 
     // MARK: - History Section (Same Flush-Left Compact Food Cards as Home!)
@@ -662,8 +654,8 @@ struct InsightsView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    TextField("Search meals", text: $searchText)
+                        .foregroundStyle(MacroPalette.caption)
+                    TextField("Search meals", text: $searchText, prompt: Text("Search meals").foregroundColor(MacroPalette.caption))
                         .font(.system(size: 15, weight: .regular, design: .rounded))
                         .textInputAutocapitalization(.never)
                         .disableAutocorrection(true)
@@ -673,14 +665,14 @@ struct InsightsView: View {
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 15))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(MacroPalette.caption)
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 42)
-                .background(Capsule().fill(MacroPalette.cardSurface(for: colorScheme)))
+                .macroSurface(in: Capsule())
 
                 Button {
                     Haptics.selection()
@@ -690,7 +682,7 @@ struct InsightsView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.primary)
                         .frame(width: 42, height: 42)
-                        .background(Circle().fill(MacroPalette.cardSurface(for: colorScheme)))
+                        .macroSurface(in: Circle())
                 }
                 .buttonStyle(.plain)
             }
@@ -712,10 +704,13 @@ struct InsightsView: View {
                                 .foregroundStyle(selected ? (colorScheme == .dark ? .black : .white) : .primary)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
-                                .background(
-                                    Capsule()
-                                        .fill(selected ? Color.primary : MacroPalette.cardSurface(for: colorScheme))
-                                )
+                                .background {
+                                    if selected {
+                                        Capsule().fill(Color.primary)
+                                    } else {
+                                        Color.clear.macroSurface(in: Capsule())
+                                    }
+                                }
                         }
                         .buttonStyle(.plain)
                     }
@@ -741,7 +736,7 @@ struct InsightsView: View {
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(MacroPalette.cardSurface(for: colorScheme)))
+                .macroCard(14)
                 .padding(.horizontal, 18)
             }
 
@@ -749,19 +744,16 @@ struct InsightsView: View {
                 VStack(spacing: 8) {
                     Image(systemName: "tray")
                         .font(.system(size: 28, weight: .light))
-                        .foregroundStyle(.secondary.opacity(0.6))
+                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.54) : Color.secondary.opacity(0.6))
                     Text("No meals logged yet")
                         .font(.system(size: 15.5, weight: .bold, design: .rounded))
                     Text("Meals you scan or log will appear here.")
                         .font(.system(size: 13.5, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 36)
-                .background(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(MacroPalette.cardSurface(for: colorScheme))
-                )
+                .macroCard(20)
                 .padding(.horizontal, 18)
             } else {
                 LazyVStack(spacing: 16) {
@@ -774,7 +766,7 @@ struct InsightsView: View {
                                 Text("\(InsightsFormatters.number(group.totalCalories)) calories")
                                     .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                                     .monospacedDigit()
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(MacroPalette.caption)
                             }
                             .padding(.horizontal, 4)
 
@@ -818,7 +810,7 @@ struct InsightsView: View {
                         Text(InsightsFormatters.time(meal.parsedDate))
                             .font(.system(size: 12, weight: .medium, design: .rounded))
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MacroPalette.caption)
                     }
 
                     HStack(spacing: 14) {
@@ -830,7 +822,7 @@ struct InsightsView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             }
-            .background(MacroPalette.cardSurface(for: colorScheme))
+            .macroCard(20)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(ResponsivePress())
@@ -865,7 +857,7 @@ struct InsightsView: View {
             Text(text)
                 .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MacroPalette.caption)
         }
     }
 }
@@ -947,7 +939,7 @@ private struct WeightTrend: View {
                                 .font(.headline.monospacedDigit())
                             Text("since \(InsightsFormatters.monthDay(first.date))").font(.caption)
                         }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                     }
                 }
                 plot(visible, from: start, focus: focused)
@@ -960,7 +952,7 @@ private struct WeightTrend: View {
                     Text(all.isEmpty ? "Log your first weight to start your graph." : "No weights in this period. Try All.")
                         .font(.subheadline).multilineTextAlignment(.center)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MacroPalette.caption)
                 .frame(maxWidth: .infinity, minHeight: 130)
             }
             Picker("Weight history", selection: $span) {
@@ -975,7 +967,7 @@ private struct WeightTrend: View {
         .animation(AppMotion(reduceMotion).control, value: span)
         .animation(AppMotion(reduceMotion).handoff, value: journal.weights)
         .padding(17)
-        .background(MacroPalette.cardSurface(for: scheme), in: RoundedRectangle(cornerRadius: 26))
+        .macroCard(26)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             today = Calendar.current.startOfDay(for: Date())
         }
@@ -1101,7 +1093,7 @@ private struct WeightEditor: View {
                     }
                     .pickerStyle(.segmented).frame(width: 122)
                 }
-                .padding(12).background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+                .padding(12).macroSurface(in: RoundedRectangle(cornerRadius: 16), fallback: Color.primary.opacity(0.05))
                 if !input.isEmpty && unit.parse(input) == nil {
                     Text("Enter a positive weight with up to two decimal places.").font(.footnote)
                 }

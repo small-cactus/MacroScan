@@ -159,7 +159,7 @@ struct ProfileView: View {
         return HStack(spacing: 18) {
             PhotosPicker(selection: $photo, matching: .images) {
                 ZStack {
-                    Circle().fill(Color(uiColor: .systemBackground))
+                    Color.clear.macroSurface(in: Circle(), fallback: Color(uiColor: .systemBackground))
                     if let avatar {
                         Image(uiImage: avatar).resizable().scaledToFill()
                     } else if displayName == "Guest" {
@@ -181,7 +181,7 @@ struct ProfileView: View {
                 .animation(AppMotion(reduceMotion).control, value: avatar != nil)
                 .frame(width: 76, height: 76)
                 .clipShape(Circle())
-                .overlay(Circle().strokeBorder(Color.primary.opacity(0.08)))
+                .overlay(Circle().strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.23 : 0.08)))
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: "camera.fill")
                         .font(.system(size: 14, weight: .medium))
@@ -208,7 +208,7 @@ struct ProfileView: View {
                     Text(subscription.planLabel)
                 }
                 .font(.system(.subheadline, design: .rounded, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MacroPalette.caption)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -245,7 +245,7 @@ struct ProfileView: View {
                         .minimumScaleFactor(0.75)
                     Image(systemName: "pencil")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -287,7 +287,7 @@ struct ProfileView: View {
                                 .monospacedDigit()
                             Text("calories")
                                 .font(.system(.body, design: .rounded, weight: .semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(MacroPalette.caption)
                         }
                     }
                     HStack(spacing: 8) {
@@ -298,7 +298,7 @@ struct ProfileView: View {
                 }
             }
             .padding(16)
-            .background(MacroPalette.cardSurface(for: colorScheme), in: RoundedRectangle(cornerRadius: 26))
+            .macroCard(26)
             .contentShape(Rectangle())
         }
         .buttonStyle(ResponsivePress())
@@ -316,12 +316,12 @@ struct ProfileView: View {
             .font(.system(.headline, design: .rounded))
             Text(label)
                 .font(.system(.caption, design: .rounded, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MacroPalette.caption)
         }
         .lineLimit(1).minimumScaleFactor(0.65)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
-        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 17))
+        .macroSurface(in: RoundedRectangle(cornerRadius: 17), fallback: Color(uiColor: .systemBackground))
     }
 
     private var activityTotals: some View {
@@ -351,7 +351,7 @@ struct ProfileView: View {
             }
             Text(label)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MacroPalette.caption)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -368,19 +368,19 @@ struct ProfileView: View {
                 Spacer()
                 Text("\(count) of 7 days this week")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
             }
             weekRhythmStrip(completed)
             if journal.isStreakContinuable {
                 Text("Log today to keep your \(journal.streak)-day streak going")
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
             }
             Divider()
             activityTotals
         }
         .padding(16)
-        .background(MacroPalette.cardSurface(for: colorScheme), in: RoundedRectangle(cornerRadius: 26))
+        .macroCard(26)
     }
 
     private func weekRhythmStrip(_ completed: [Bool]) -> some View {
@@ -396,7 +396,7 @@ struct ProfileView: View {
                     Text(date, format: .dateTime.weekday(.abbreviated))
                         .font(.system(.caption, design: .rounded, weight: isToday ? .bold : .medium))
                         .lineLimit(1).minimumScaleFactor(0.65)
-                        .foregroundStyle(isToday ? .primary : .secondary)
+                        .foregroundStyle(isToday ? Color.primary : MacroPalette.caption)
                     ZStack {
                         if done {
                             Circle().fill(Color.primary)
@@ -410,7 +410,7 @@ struct ProfileView: View {
                             )
                             Text(date, format: .dateTime.day())
                                 .font(.system(size: 13, weight: isToday ? .bold : .medium, design: .rounded))
-                                .foregroundStyle(isToday ? .primary : .secondary)
+                                .foregroundStyle(isToday ? Color.primary : MacroPalette.caption)
                         }
                     }
                     .frame(maxWidth: 34, maxHeight: 34)
@@ -444,7 +444,7 @@ struct ProfileView: View {
             .disabled(subscription.isRestoring)
         }
         .buttonStyle(.plain)
-        .font(.footnote).foregroundStyle(.secondary)
+        .font(.footnote).foregroundStyle(MacroPalette.caption)
     }
 
     private var dangerZoneSection: some View {
@@ -515,7 +515,7 @@ struct ProfileView: View {
             .foregroundStyle(.white)
             .padding(.vertical, 16)
             .padding(.horizontal, 18)
-            .background(.black, in: RoundedRectangle(cornerRadius: 24))
+            .macroSurface(in: RoundedRectangle(cornerRadius: 24), fallback: .black, tint: .black)
             .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.18)))
         }
         .buttonStyle(ResponsivePress())
@@ -549,7 +549,7 @@ struct ProfileView: View {
                 } label: {
                     Image(systemName: "info.circle")
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("About Scan Modes")
@@ -569,7 +569,7 @@ struct ProfileView: View {
                         }
                     )
                 )
-                .tint(.primary)
+                .tint(MacroPalette.switchTint)
 
                 Button {
                     Haptics.selection()
@@ -577,7 +577,7 @@ struct ProfileView: View {
                 } label: {
                     Image(systemName: "info.circle")
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("About Preview Before Logging")
@@ -607,11 +607,11 @@ struct ProfileView: View {
                         if !canUseCircleToScan {
                             Image(systemName: "lock.fill")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(MacroPalette.caption)
                         }
                     }
                 }
-                .tint(.primary)
+                .tint(MacroPalette.switchTint)
 
                 Button {
                     Haptics.selection()
@@ -619,7 +619,7 @@ struct ProfileView: View {
                 } label: {
                     Image(systemName: "info.circle")
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("About Circle to Scan")
@@ -628,7 +628,7 @@ struct ProfileView: View {
         } header: {
             Text("Scanner")
         }
-        .listRowBackground(MacroPalette.cardSurface(for: colorScheme))
+        .listRowBackground(Color.clear.macroSurface(in: Rectangle()))
     }
 
     private var dailyGoalsSection: some View {
@@ -644,7 +644,7 @@ struct ProfileView: View {
                             .foregroundStyle(.primary)
                         Text(formattedGoalsSummary)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MacroPalette.caption)
                             .monospacedDigit()
                     }
                     Spacer()
@@ -678,7 +678,7 @@ struct ProfileView: View {
         } header: {
             Text("Daily Goals")
         }
-        .listRowBackground(MacroPalette.cardSurface(for: colorScheme))
+        .listRowBackground(Color.clear.macroSurface(in: Rectangle()))
     }
 
     private var appAndPrivacySection: some View {
@@ -721,7 +721,7 @@ struct ProfileView: View {
         } header: {
             Text("App & Privacy")
         }
-        .listRowBackground(MacroPalette.cardSurface(for: colorScheme))
+        .listRowBackground(Color.clear.macroSurface(in: Rectangle()))
     }
 
     // MARK: - Helpers & Actions
@@ -914,10 +914,10 @@ struct FeatureShowcaseFullSheet: View {
                                 .font(.system(size: 11, weight: .bold, design: .rounded))
                                 .tracking(1.0)
                         }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 6)
-                        .background(Capsule().fill(Color.primary.opacity(0.07)))
+                        .macroSurface(in: Capsule(), fallback: Color.primary.opacity(0.07))
 
                         Text(topic.title)
                             .font(.system(size: 34, weight: .bold, design: .rounded))
@@ -927,7 +927,7 @@ struct FeatureShowcaseFullSheet: View {
 
                         Text(topic.summary)
                             .font(.system(size: 15.5, weight: .regular, design: .rounded))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MacroPalette.caption)
                             .lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -954,7 +954,7 @@ struct FeatureShowcaseFullSheet: View {
                                         .foregroundStyle(.primary)
                                     Text(item.detail)
                                         .font(.system(size: 13.5, weight: .regular, design: .rounded))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(MacroPalette.caption)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
 
@@ -968,13 +968,10 @@ struct FeatureShowcaseFullSheet: View {
                             }
                         }
                     }
-                    .background(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(MacroPalette.cardSurface(for: colorScheme))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                    .strokeBorder(MacroPalette.cardBorder(for: colorScheme), lineWidth: 1)
-                            )
+                    .macroCard(22)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22)
+                            .strokeBorder(MacroPalette.cardBorder(for: colorScheme), lineWidth: 1)
                     )
 
                     // Action buttons
@@ -1070,14 +1067,14 @@ struct FeatureShowcaseFullSheet: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("AFTER THIS MEAL")
                                 .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(MacroPalette.caption)
                             HStack(alignment: .firstTextBaseline, spacing: 5) {
                                 Text("1,380")
                                     .font(.system(size: 30, weight: .bold, design: .rounded))
                                     .monospacedDigit()
                                 Text("calories left")
                                     .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(MacroPalette.caption)
                             }
                         }
                         Spacer()
@@ -1164,13 +1161,10 @@ struct FeatureShowcaseFullSheet: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(MacroPalette.cardSurface(for: colorScheme))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .strokeBorder(MacroPalette.cardBorder(for: colorScheme), lineWidth: 1)
-                )
+        .macroCard(24)
+        .overlay(
+            RoundedRectangle(cornerRadius: 24)
+                .strokeBorder(MacroPalette.cardBorder(for: colorScheme), lineWidth: 1)
         )
     }
 
@@ -1203,13 +1197,10 @@ struct FeatureShowcaseFullSheet: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(active ? Color.primary.opacity(0.06) : Color.clear)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(active ? Color.primary.opacity(0.28) : Color.primary.opacity(0.08), lineWidth: 1)
-                )
+        .macroSurface(in: RoundedRectangle(cornerRadius: 14), fallback: active ? Color.primary.opacity(0.06) : .clear)
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(active ? Color.primary.opacity(0.28) : Color.primary.opacity(0.08), lineWidth: 1)
         )
     }
 
@@ -1225,7 +1216,7 @@ struct FeatureShowcaseFullSheet: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Capsule().fill(Color.primary.opacity(0.06)))
+        .macroSurface(in: Capsule(), fallback: Color.primary.opacity(0.06))
     }
 }
 
@@ -1305,7 +1296,7 @@ struct DailyGoalsPanel: View {
                                 .monospacedDigit()
                                 .contentTransition(.numericText())
                             Label("Calories", systemImage: "flame.fill")
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(MacroPalette.caption)
                         }
                         adjustButton(50)
                     }
@@ -1330,7 +1321,7 @@ struct DailyGoalsPanel: View {
                         .frame(height: 7)
                         HStack {
                             Text("\(macroEstimatedCalories) cal from macros")
-                                .font(.footnote).foregroundStyle(.secondary)
+                                .font(.footnote).foregroundStyle(MacroPalette.caption)
                             Spacer()
                             Menu {
                                 if macroEstimatedCalories > 0 && macroEstimatedCalories <= 99999 {
@@ -1377,7 +1368,7 @@ struct DailyGoalsPanel: View {
         } label: {
             Image(systemName: change > 0 ? "plus" : "minus")
                 .font(.title3.bold()).frame(width: 46, height: 46)
-                .background(Color.primary.opacity(0.065), in: Circle())
+                .macroSurface(in: Circle(), fallback: Color.primary.opacity(0.065))
         }
         .accessibilityLabel(change > 0 ? "Add 50 calories" : "Subtract 50 calories")
         .buttonStyle(ResponsivePress())
@@ -1397,10 +1388,10 @@ struct DailyGoalsPanel: View {
                     .frame(width: max(26, CGFloat(min(5, text.wrappedValue.count)) * 14))
                 Text("g").font(.body.bold())
             }
-            Text(name).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+            Text(name).font(.footnote.weight(.medium)).foregroundStyle(MacroPalette.caption)
         }
         .frame(maxWidth: .infinity, minHeight: 110)
-        .background(MacroPalette.cardSurface(for: scheme), in: shape)
+        .macroSurface(in: shape)
         .overlay(shape.strokeBorder(focus == target ? tint : .clear, lineWidth: 1.5))
         .contentShape(shape)
         .onTapGesture { focus = target }
@@ -1415,6 +1406,12 @@ struct DailyGoalsPanel: View {
             carbsText = String(goals.carbohydrates)
             fatText = String(goals.fats)
         }
+    }
+}
+
+private struct MacroSettingsRowBackground: View {
+    var body: some View {
+        Color.clear.macroSurface(in: Rectangle(), fallback: Color(uiColor: .secondarySystemGroupedBackground))
     }
 }
 
@@ -1442,10 +1439,11 @@ private struct ProfilePrivacyDetailView: View {
                 ) {
                     Text("Meal analysis")
                 }
-                .tint(.primary)
+                .tint(MacroPalette.switchTint)
             } footer: {
                 Text("Scanning sends the meal photo or text you select to OpenAI for a nutrition estimate. Turning this off cancels pending scans and keeps your journal available.")
             }
+            .listRowBackground(MacroSettingsRowBackground())
 
             Section {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1453,7 +1451,7 @@ private struct ProfilePrivacyDetailView: View {
                         .font(.subheadline.weight(.semibold))
                     Text("Your meal history, photos, and daily goals are saved locally on this device. MacroScan’s service stores only a pseudonymous account, session token, and daily usage counts.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                 }
                 .padding(.vertical, 4)
 
@@ -1462,12 +1460,13 @@ private struct ProfilePrivacyDetailView: View {
                         .font(.subheadline.weight(.semibold))
                     Text("Selected photos, meal text, and corrections are sent through Cloudflare to OpenAI with storage disabled. Scanned barcodes are looked up with Open Food Facts, and Deep Search references USDA FoodData Central.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                 }
                 .padding(.vertical, 4)
             } header: {
                 Text("Data Handling")
             }
+            .listRowBackground(MacroSettingsRowBackground())
 
             Section {
                 Link(destination: privacyPolicyURL) {
@@ -1494,6 +1493,7 @@ private struct ProfilePrivacyDetailView: View {
             } header: {
                 Text("Resources")
             }
+            .listRowBackground(MacroSettingsRowBackground())
 
             Section {
                 Button(role: .destructive) {
@@ -1515,6 +1515,7 @@ private struct ProfilePrivacyDetailView: View {
             } footer: {
                 Text("Removes your MacroScan service account and clears all local meal history and goals from this iPhone.")
             }
+            .listRowBackground(MacroSettingsRowBackground())
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Privacy & Data")
@@ -1604,19 +1605,21 @@ private struct ProfileSupportDetailView: View {
             } footer: {
                 Text("Diagnostics include app version, iOS version, plan tier, and scanner preferences—never your personal details or meal history.")
             }
+            .listRowBackground(MacroSettingsRowBackground())
 
             Section {
                 ForEach(faqs) { item in
                     DisclosureGroup(item.question) {
                         Text(item.answer)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MacroPalette.caption)
                             .padding(.top, 4)
                     }
                 }
             } header: {
                 Text("Frequently Asked")
             }
+            .listRowBackground(MacroSettingsRowBackground())
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Help & Support")
@@ -1668,7 +1671,7 @@ private struct ProfileAboutDetailView: View {
                         .font(.system(.title2, design: .rounded, weight: .bold))
                     Text(versionDisplay)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
@@ -1699,6 +1702,7 @@ private struct ProfileAboutDetailView: View {
             } header: {
                 Text("Highlights")
             }
+            .listRowBackground(MacroSettingsRowBackground())
 
             Section {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1706,12 +1710,13 @@ private struct ProfileAboutDetailView: View {
                         .font(.subheadline.weight(.semibold))
                     Text("Deep Search nutrition reference data is sourced from the U.S. Department of Agriculture (USDA), Agricultural Research Service, FoodData Central. Packaged barcode metadata is assisted by Open Food Facts.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                 }
                 .padding(.vertical, 4)
             } header: {
                 Text("Attribution")
             }
+            .listRowBackground(MacroSettingsRowBackground())
 
             Section {
                 Link(destination: appleTermsURL) {
@@ -1738,6 +1743,7 @@ private struct ProfileAboutDetailView: View {
             } header: {
                 Text("Legal")
             }
+            .listRowBackground(MacroSettingsRowBackground())
         }
         .listStyle(.insetGrouped)
         .navigationTitle("About MacroScan")
@@ -1773,7 +1779,7 @@ private struct ProfileAboutDetailView: View {
                     .font(.subheadline.weight(.semibold))
                 Text(detail)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
             }
         }
         .padding(.vertical, 2)

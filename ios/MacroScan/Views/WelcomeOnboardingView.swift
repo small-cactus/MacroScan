@@ -395,9 +395,7 @@ struct WelcomeOnboardingView: View {
                     }
                 }
                 .padding(3)
-                .background {
-                    Capsule().fill(Color.primary.opacity(0.07))
-                }
+                .macroSurface(in: Capsule(), fallback: Color.primary.opacity(0.07))
             }
 
             Spacer(minLength: 8)
@@ -406,7 +404,7 @@ struct WelcomeOnboardingView: View {
             VStack(spacing: 10) {
                 Text("Height")
                     .roundedFont(14, weight: .semibold)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
 
                 Text(heightReadout)
                     .font(.system(size: 46, weight: .bold, design: .rounded))
@@ -441,7 +439,7 @@ struct WelcomeOnboardingView: View {
             VStack(spacing: 10) {
                 Text("Weight")
                     .roundedFont(14, weight: .semibold)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
 
                 Text(weightReadout)
                     .font(.system(size: 46, weight: .bold, design: .rounded))
@@ -570,7 +568,7 @@ struct WelcomeOnboardingView: View {
                 }
                 Text("We offer a range of gradual paces to help you reach your goal. What’s safe for you depends on your health and circumstances.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -584,7 +582,7 @@ struct WelcomeOnboardingView: View {
                 Text("Your daily plan").roundedFont(32, weight: .bold).tracking(-0.6)
                 Text(goal == .maintain || goal == nil ? "Maintain weight" :
                      "\(goal == .gain ? "Gain" : "Lose") \(selectedPace.label)")
-                    .font(.headline).foregroundStyle(.secondary)
+                    .font(.headline).foregroundStyle(MacroPalette.caption)
                 HStack(spacing: 20) {
                     MacroRingView(progress: 1, size: 84, lineWidth: 8, color: .primary) {
                         Image(systemName: "flame.fill").font(.largeTitle)
@@ -593,7 +591,7 @@ struct WelcomeOnboardingView: View {
                         Text(plan.calories.formatted())
                             .roundedFont(50, weight: .bold)
                             .minimumScaleFactor(0.7).lineLimit(1)
-                        Text("calories per day").font(.headline).foregroundStyle(.secondary)
+                        Text("calories per day").font(.headline).foregroundStyle(MacroPalette.caption)
                     }
                 }
                 .padding(.vertical, 26)
@@ -608,9 +606,9 @@ struct WelcomeOnboardingView: View {
                     planRow("Fat", plan.fats, MacroPalette.fatIcon, MacroPalette.fat)
                 }
                 .padding(.horizontal, 18)
-                .background(MacroPalette.cardSurface(for: colorScheme), in: RoundedRectangle(cornerRadius: 26))
+                .macroCard(26)
                 Text("These are starting targets. You can adjust them anytime in Insights.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(MacroPalette.caption)
                     .lineSpacing(2).padding(.top, 6)
             }
         }
@@ -747,7 +745,7 @@ private struct VerticalScrollNumberPicker: View {
             AgeScroll(selection: $selection, range: range)
                 .mask(LinearGradient(colors: [.clear, .black, .black, .black, .clear],
                                      startPoint: .top, endPoint: .bottom))
-            Text(unitLabel).roundedFont(15, weight: .semibold).foregroundStyle(.secondary)
+            Text(unitLabel).roundedFont(15, weight: .semibold).foregroundStyle(MacroPalette.caption)
                 .fixedSize().offset(x: 78, y: 11)
                 .allowsHitTesting(false)
         }
@@ -1040,10 +1038,12 @@ private struct OriginalWelcomeHeroView: View {
                 // Keep the text measured at its final width while the sheet grows upward.
                 .frame(height: raised ? cardHeight : 0, alignment: .top)
                 .background {
-                    ZStack(alignment: .top) {
-                        (dark ? Color.cyan : Color.blue).opacity(0.40).frame(height: 35)
-                        WelcomeFrost(dark: dark)
-                        (dark ? Color.black.opacity(0.60) : Color.white.opacity(0.70))
+                    MacroSurface(shape: WelcomeCardShape(radius: 35), tint: .black.opacity(0.56)) { _ in
+                        ZStack(alignment: .top) {
+                            (dark ? Color.cyan : Color.blue).opacity(0.40).frame(height: 35)
+                            WelcomeFrost(dark: dark)
+                            (dark ? Color.black.opacity(0.60) : Color.white.opacity(0.70))
+                        }
                     }
                 }
                 .clipShape(WelcomeCardShape(radius: 35))
@@ -1182,8 +1182,10 @@ private struct WelcomeChip: View {
         .fixedSize()
         .padding(.vertical, 10).padding(.horizontal, 14)
         .background {
-            WelcomeFrost(dark: dark)
-                .overlay(dark ? Color.black.opacity(0.46) : Color.white.opacity(0.54))
+            MacroSurface(shape: shape, tint: .black.opacity(0.55)) { _ in
+                WelcomeFrost(dark: dark)
+                    .overlay(dark ? Color.black.opacity(0.46) : Color.white.opacity(0.54))
+            }
         }
         .clipShape(shape)
         .overlay(shape.strokeBorder(.white.opacity(0.45), lineWidth: 0.8))

@@ -363,7 +363,7 @@ struct HomeView: View {
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 12)
                 .frame(height: 36)
-                .background(Capsule().fill(MacroPalette.cardSurface(for: colorScheme)))
+                .macroSurface(in: Capsule())
             }
             .tint(.primary)
         }
@@ -441,7 +441,7 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 36)
-                .background(Capsule().fill(MacroPalette.cardSurface(for: colorScheme)))
+                .macroSurface(in: Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -463,7 +463,7 @@ struct HomeView: View {
                     VStack(spacing: 5) {
                         Text(day.weekdayLabel)
                             .font(.system(size: 11.5, weight: isSelected ? .bold : .medium, design: .rounded))
-                            .foregroundStyle(isSelected ? .primary : .secondary)
+                            .foregroundStyle(isSelected ? Color.primary : MacroPalette.caption)
 
                         ZStack {
                             if day.hasMeals {
@@ -481,7 +481,7 @@ struct HomeView: View {
                             } else {
                                 Circle()
                                     .stroke(
-                                        Color.primary.opacity(isSelected ? 0.85 : 0.16),
+                                        Color.primary.opacity(isSelected ? 0.85 : (colorScheme == .dark ? 0.32 : 0.16)),
                                         style: StrokeStyle(
                                             lineWidth: isSelected ? 2.0 : 1.25,
                                             dash: isSelected ? [] : [3, 3]
@@ -492,7 +492,7 @@ struct HomeView: View {
                                 Text(day.dayNumber)
                                     .font(.system(size: 13.5, weight: isSelected ? .bold : .medium, design: .rounded))
                                     .monospacedDigit()
-                                    .foregroundStyle(isSelected ? .primary : .secondary)
+                                    .foregroundStyle(isSelected ? Color.primary : MacroPalette.caption)
                             }
                         }
                     }
@@ -649,13 +649,12 @@ struct HomeView: View {
                 Text(caption)
                     .contentTransition(.opacity)
                     .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MacroPalette.caption)
                     .lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(MacroPalette.cardSurface(for: colorScheme),
-                    in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .macroCard(24)
         .accessibilityElement(children: .combine)
     }
 
@@ -679,7 +678,7 @@ struct HomeView: View {
                         .contentTransition(.numericText())
                     if expandedQueue { Spacer(minLength: 0) }
                     Image(systemName: "chevron.up")
-                        .font(.caption.bold()).foregroundStyle(.secondary)
+                        .font(.caption.bold()).foregroundStyle(MacroPalette.caption)
                         .rotationEffect(.degrees(expandedQueue ? 180 : 0))
                 }
                 .padding(.leading, 8).padding(.trailing, 17)
@@ -708,7 +707,7 @@ struct HomeView: View {
                                     withAnimation(motion.control) { journal.cancelJob(id: job.id) }
                                 } label: {
                                     Image(systemName: "xmark.circle.fill").font(.title3)
-                                        .foregroundStyle(.secondary).frame(width: 44, height: 44)
+                                        .foregroundStyle(MacroPalette.caption).frame(width: 44, height: 44)
                                 }
                                 .buttonStyle(ResponsivePress())
                                 .accessibilityLabel("Cancel scan for \(job.label)")
@@ -723,7 +722,7 @@ struct HomeView: View {
                 .transition(motion.blurFade)
             }
         }
-        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 26))
+        .macroSurface(in: RoundedRectangle(cornerRadius: 26), fallback: Color(uiColor: .systemBackground))
         .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.primary.opacity(0.08)))
         .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
     }
@@ -743,7 +742,7 @@ struct HomeView: View {
                         .lineLimit(1)
                     Text("Tap to review \(Self.formatNumber(meal.calories)) calories")
                         .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                 }
 
                 Spacer()
@@ -756,10 +755,7 @@ struct HomeView: View {
                     .background(Capsule().fill(Color.primary))
             }
             .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(MacroPalette.cardSurface(for: colorScheme))
-            )
+            .macroCard(18)
         }
         .buttonStyle(.plain)
     }
@@ -802,7 +798,7 @@ struct HomeView: View {
                         Text(Self.formatTime(meal.parsedDate))
                             .font(.system(size: 12, weight: .medium, design: .rounded))
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MacroPalette.caption)
                     }
 
                     // % of each daily goal this meal took up
@@ -831,7 +827,7 @@ struct HomeView: View {
                 .padding(.vertical, 14)
             }
             .frame(minHeight: 108)
-            .background(MacroPalette.cardSurface(for: colorScheme))
+            .macroCard(22)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
@@ -852,7 +848,7 @@ struct HomeView: View {
             Text(label)
                 .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MacroPalette.caption)
         }
     }
 
@@ -862,18 +858,15 @@ struct HomeView: View {
         VStack(spacing: 8) {
             Image(systemName: "clock.arrow.circlepath")
                 .font(.system(size: 26, weight: .light))
-                .foregroundStyle(.secondary.opacity(0.55))
+                .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.54) : Color.secondary.opacity(0.55))
 
             Text("History will appear here")
                 .font(.system(size: 15.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MacroPalette.caption)
         }
         .frame(maxWidth: .infinity)
         .frame(minHeight: 205)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(MacroPalette.cardSurface(for: colorScheme))
-        )
+        .macroCard(22)
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(MacroPalette.cardBorder(for: colorScheme), lineWidth: 0.5)
@@ -1036,7 +1029,7 @@ struct MealPreviewSheet: View {
                                     .lineLimit(1).minimumScaleFactor(0.8)
                                 Image(systemName: "chevron.right").font(.caption2.bold())
                             }
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(MacroPalette.caption)
                         }
                         Spacer(minLength: 0)
                     }
@@ -1051,7 +1044,7 @@ struct MealPreviewSheet: View {
                     Image(systemName: "pencil")
                         .font(.system(size: 18, weight: .medium))
                         .frame(width: 44, height: 44)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                        .macroSurface(in: Circle(), fallback: Color(uiColor: .tertiarySystemFill))
                 }
                 .accessibilityLabel("Fix estimate")
             }
@@ -1068,11 +1061,11 @@ struct MealPreviewSheet: View {
                 let after = before - meal.calories
                 HStack(spacing: 8) {
                     Text(after < 0 ? "Over goal" : "Calories left")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                     Spacer(minLength: 0)
                     if before >= 0 && after >= 0 {
-                        Text(before.formatted()).foregroundStyle(.secondary)
-                        Image(systemName: "arrow.right").font(.footnote).foregroundStyle(.secondary)
+                        Text(before.formatted()).foregroundStyle(MacroPalette.caption)
+                        Image(systemName: "arrow.right").font(.footnote).foregroundStyle(MacroPalette.caption)
                     }
                     Text(after < 0 ? "\(abs(after).formatted()) cal" : after.formatted())
                         .fontWeight(.bold)
@@ -1094,7 +1087,7 @@ struct MealPreviewSheet: View {
                         .lineLimit(1)
                         .padding(.horizontal, 20)
                         .frame(height: AutoAddCountdownButton.height)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .macroSurface(in: Capsule(), fallback: Color(uiColor: .tertiarySystemFill))
                 }
                 .accessibilityHint("Closes this estimate without adding it to your journal.")
                 AutoAddCountdownButton(jobId: job.id, paused: paused || dragOffset > 0, onConfirm: onConfirm)
@@ -1130,13 +1123,13 @@ struct MealPreviewSheet: View {
                 Text("\(grams)g").monospacedDigit()
             }
             .roundedFont(17, weight: .bold)
-            Text(name).roundedFont(13, weight: .medium).foregroundStyle(.secondary)
+            Text(name).roundedFont(13, weight: .medium).foregroundStyle(MacroPalette.caption)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.75)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
-        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 17))
+        .macroSurface(in: RoundedRectangle(cornerRadius: 17), fallback: Color.primary.opacity(0.055))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), \(grams) grams")
     }
@@ -1177,19 +1170,20 @@ struct TypeMealSheet: View {
                     } label: {
                         Label(scanMode.shortLabel, systemImage: scanMode.symbolName)
                             .font(.subheadline.bold()).padding(.horizontal, 12)
-                            .frame(height: 34).background(Color.primary.opacity(0.06), in: Capsule())
+                            .frame(height: 34).macroSurface(in: Capsule(), fallback: Color.primary.opacity(0.06))
                     }
                     PanelCloseButton()
                 }
-                TextField("What did you eat?", text: $text, axis: .vertical)
+                TextField("What did you eat?", text: $text, prompt: Text("What did you eat?")
+                        .foregroundColor(MacroPalette.caption), axis: .vertical)
                     .font(.body).lineLimit(3...4).focused($isFocused)
                     .padding(16)
                     .padding(.trailing, 22)
-                    .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 20))
+                    .macroSurface(in: RoundedRectangle(cornerRadius: 20), fallback: Color.primary.opacity(0.055), tint: .white.opacity(0.09))
                     .overlay(alignment: .bottomTrailing) {
                         if !text.isEmpty {
                             Button { text = "" } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(MacroPalette.caption)
                                     .frame(width: 40, height: 40)
                             }
                             .accessibilityLabel("Clear description")
@@ -1204,7 +1198,9 @@ struct TypeMealSheet: View {
                             } label: {
                                 Text(sample).font(.subheadline.weight(.medium))
                                     .padding(.horizontal, 12).frame(height: 36)
-                                    .background(Color.primary.opacity(text == sample ? 0.12 : 0.05), in: Capsule())
+                                    .macroSurface(in: Capsule(),
+                                                  fallback: Color.primary.opacity(text == sample ? 0.12 : 0.05),
+                                                  tint: .white.opacity(text == sample ? 0.18 : 0.08))
                             }
                             .buttonStyle(ResponsivePress())
                         }
@@ -1245,7 +1241,7 @@ struct PanelCloseButton: View {
         Button { dismiss() } label: {
             Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
                 .frame(width: 34, height: 34)
-                .background(Color.primary.opacity(0.07), in: Circle())
+                .macroSurface(in: Circle(), fallback: Color.primary.opacity(0.07))
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(ResponsivePress()).accessibilityLabel("Close")
@@ -1271,7 +1267,7 @@ private struct HomeStreakSheet: View {
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                         .frame(width: 30, height: 30)
                         .background(Circle().fill(Color.primary.opacity(0.07)))
                 }
@@ -1290,7 +1286,7 @@ private struct HomeStreakSheet: View {
                         .monospacedDigit()
                     Text("\(journal.entries.count) meals logged · \(journal.uniqueFoodCount) unique foods")
                         .font(.system(size: 13.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                 }
                 Spacer()
             }
@@ -1316,16 +1312,13 @@ private struct HomeStreakSheet: View {
                         }
                         Text(dayLabels[idx])
                             .font(.system(size: 12, weight: isToday ? .bold : .medium, design: .rounded))
-                            .foregroundStyle(isToday ? .primary : .secondary)
+                            .foregroundStyle(isToday ? Color.primary : MacroPalette.caption)
                     }
                     .frame(maxWidth: .infinity)
                 }
             }
             .padding(14)
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(MacroPalette.cardSurface(for: colorScheme))
-            )
+            .macroCard(20)
 
             Spacer(minLength: 0)
         }
@@ -1355,7 +1348,7 @@ struct HomeMealThumb: View {
                     Color.primary.opacity(0.06)
                     Image(systemName: meal.hadBarcode == true ? "barcode.viewfinder" : "fork.knife")
                         .font(.system(size: size * 0.34, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(MacroPalette.caption)
                 }
             }
         }
