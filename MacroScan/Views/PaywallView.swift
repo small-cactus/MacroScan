@@ -161,12 +161,13 @@ struct PaywallView: View {
         let artwork = Image("UnlimitedWordmark").resizable().scaledToFit()
         return GeometryReader { proxy in
             let width = proxy.size.width
-            let split = width * 600 / 2172
+            let symbolFraction: CGFloat = 600 / 2172
+            let symbolWidth = width * 0.72
             HStack(spacing: 9) {
+                artwork.frame(width: symbolWidth, height: symbolWidth / 3)
+                    .frame(width: symbolWidth * symbolFraction, alignment: .leading).clipped()
                 artwork.frame(width: width, height: width / 3)
-                    .frame(width: split, alignment: .leading).clipped()
-                artwork.frame(width: width, height: width / 3)
-                    .frame(width: width - split, alignment: .trailing).clipped()
+                    .frame(width: width * (1 - symbolFraction), alignment: .trailing).clipped()
             }
             .position(x: width / 2, y: proxy.size.height / 2)
             .environment(\.layoutDirection, .leftToRight)
@@ -310,6 +311,7 @@ struct PaywallView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.72)
                     Text(option.dailyPriceText)
+                        .strikethrough(option.startsFreeMonthly)
                         .font(.system(size: 15, weight: .medium, design: .rounded))
                         .foregroundStyle(secondaryInk)
                         .lineLimit(1)
@@ -321,7 +323,8 @@ struct PaywallView: View {
 
                 Group {
                     if let trialText = option.trialPillText {
-                        planBadgePill(trialText, selected: isSelected)
+                        planBadgePill(String(localized: "FREE"), selected: isSelected)
+                            .accessibilityLabel(Text(trialText))
                     } else if option.isYearly, let savings = option.savingsPercent {
                         planBadgePill(String(localized: "Save \((Double(savings) / 100).formatted(.percent))"), selected: isSelected)
                     }
@@ -346,12 +349,13 @@ struct PaywallView: View {
             .minimumScaleFactor(0.75)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 66)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .background {
                 Capsule().fill(LinearGradient(colors: selected
                     ? [Color(red: 0.58, green: 0.53, blue: 0.24), .black]
-                    : [Color(white: 0.45), Color(white: 0.25)], startPoint: .top, endPoint: .bottom))
+                    : [Color(white: 0.45), Color(white: 0.25)], startPoint: .bottom, endPoint: .top))
             }
     }
 
