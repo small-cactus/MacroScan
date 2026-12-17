@@ -52,7 +52,10 @@ test("Replacement requires a confident single dish, a trusted source or a tight 
   };
   assert.equal(await fetchPicture({ image: "https://invalid.example/" }, verify), undefined);
   assert.equal(requests.length, 0);
-  assert.deepEqual(await fetchPicture(record, verify), { data: Buffer.from(bytes).toString("base64"), source: record.page });
+  assert.deepEqual(await fetchPicture(record, verify), {
+    data: Buffer.from(bytes).toString("base64"),
+    source: record.page,
+  });
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, record.image);
   assert.equal(requests[0].options.redirect, "manual");
@@ -131,3 +134,109 @@ test("Accurate starts a DoorDash-only search alongside nutrition research withou
   assert.deepEqual(result.menuCrop, [5, 20, 35, 35]);
   assert.equal(result.food.details.sources.length, 1);
 });
+
+test("Chick-fil-A lookup distinguishes count, preparation and ambiguous packaging", () => {
+  const lookup = (item) => resolveMenu({ ...match, item })?.record;
+  assert.equal(lookup("Nuggets"), undefined);
+  assert.equal(lookup("Grilled Nuggets"), undefined);
+  assert.equal(lookup("8 ct Chick-fil-A Nuggets").kcal, 250);
+  assert.equal(lookup("12 count breaded chicken nuggets").kcal, 380);
+  assert.equal(lookup("Nuggets 12 pc").grams, 170);
+  assert.equal(lookup("12 ct Grilled Nuggets").kcal, 200);
+  assert.equal(lookup("30 piece Nuggets").kcal, 950);
+  assert.equal(lookup("5 ct Nuggets"), undefined);
+  assert.equal(lookup("Nuggets 12 ct plus fries"), undefined);
+  const items = ["Nuggets", "8 count nuggets"].map((item) => ({ ...match, item }));
+  const sizes = (region, list = items) => orderContext({ platform: "packaging", items: list }, new Map(), region).facts;
+  assert.deepEqual(
+    sizes("US").map((r) => r.kcal),
+    [250, 380, 950],
+  );
+  assert.deepEqual(
+    sizes("US", [{ ...match, item: "Grilled Nuggets" }]).map((r) => r.kcal),
+    [130, 200, 510],
+  );
+  assert.deepEqual(sizes("CA"), []);
+});
+
+for (const mode of ["accurate", "search"]) {
+  test(mode + " checks branded packaging before estimating and never searches with the photo or raw OCR", async () => {
+    const calls = [];
+    const done = (...output) => Response.json({ status: "completed", output });
+    const result = await analyze({ mode, image: "/9j/YQ==", region: "US" }, "fixture", async (url, options) => {
+      const body = JSON.parse(options.body);
+      if (body.text?.format?.name === "macro_check") throw Error("offline");
+      if (body.tools?.[0].type === "web_search") {
+        calls.push({ url, body });
+        return done(
+          { type: "web_search_call", status: "completed" },
+          {
+            type: "message",
+            content: [
+              {
+                type: "output_text",
+                text: "Size guide",
+                annotations: [{ type: "url_citation", url: "https://example.com/guide", title: "Guide" }],
+              },
+            ],
+          },
+        );
+      }
+      if (body.input.length === 1) {
+        assert.match(body.instructions, /investigate package sizes/);
+        const order = body.tools.find((t) => t.name === "investigate").parameters.properties.order;
+        assert.ok(order.anyOf[1].properties.platform.enum.includes("packaging"));
+        return done({
+          type: "function_call",
+          name: "investigate",
+          call_id: "sizes",
+          arguments: JSON.stringify({
+            foods: ["chicken nuggets"],
+            question: "edible serving weight",
+            view: null,
+            order: {
+              platform: "packaging",
+              items: ["Nuggets", "private order 8736"].map((item) => ({ ...match, item })),
+            },
+          }),
+        });
+      }
+      assert.equal(calls.length, 1);
+      const evidence = JSON.parse(body.input.at(-1).output[0].text);
+      assert.equal(evidence.web[0].text, "Size guide");
+      const [medium, large] = evidence.officialUSMenu.perStandardItem;
+      return done({
+        type: "message",
+        content: [
+          {
+            type: "output_text",
+            text: JSON.stringify({
+              name: "Chick-fil-A nuggets",
+              found: true,
+              basis: "mixed",
+              looksEaten: false,
+              serving: "20 nuggets",
+              calories: medium.kcal + large.kcal,
+              proteins: 67,
+              carbohydrates: 27,
+              fats: 28,
+              fiber: 0,
+              sodium: 3030,
+              uncertainty: 5,
+              ingredients: [],
+              references: [medium.id, large.id],
+              display: null,
+            }),
+          },
+        ],
+      });
+    });
+    assert.equal(calls[0].url, "https://api.openai.com/v1/responses");
+    assert.equal(calls[0].body.tool_choice, "required");
+    assert.match(calls[0].body.input, /Chick-fil-A Nuggets/);
+    assert.match(calls[0].body.input, /box colors/);
+    assert.doesNotMatch(JSON.stringify(calls[0].body), /private|8736|\/9j|image_url|base64/);
+    assert.equal(result.food.calories.amount, 630);
+    assert.equal(result.menuPhoto, undefined);
+  });
+}

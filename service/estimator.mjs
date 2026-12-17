@@ -2,6 +2,8 @@ import {
   displaySchema,
   orderSchema,
   menuPrompt,
+  packagePrompt,
+  usPackageGuide,
   orderContext,
   photoMatch,
   thumbnailBox,
@@ -293,7 +295,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       ...investigation,
       description:
         investigation.description +
-        " For a restaurant screenshot include platform and exact public ordered items in order. Otherwise order=null." +
+        " For a restaurant screenshot include platform and exact public ordered items in order. For physical restaurant packaging use platform=packaging with one public item per box, even for repeats. Look up color and size codes BEFORE deciding counts. Otherwise order=null." +
         (extra.measure
           ? " Also include measure for a tight box around the main food if helpful. " + measureTool.description
           : ""),
@@ -363,7 +365,17 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     schema.properties.display = displaySchema;
     schema.required.push("display");
   }
-  const naming = namingInstructions(input) + (allowPhoto ? "\n" + menuPrompt : "");
+  const naming = [
+    namingInstructions(input),
+    allowPhoto && menuPrompt,
+    allowPhoto && packagePrompt,
+    allowPhoto &&
+      !fast &&
+      "For branded boxes investigate package sizes first via order.platform=packaging. Check each box against the lookup before answering. Size alternatives are not additional food.",
+    allowPhoto && (!input.region || input.region === "US") && usPackageGuide,
+  ]
+    .filter(Boolean)
+    .join("\n");
   const batchPrompt =
     "One investigate batch only. In one call cover every major food, preparation and calorie-dense extras, with the most uncertain first. Include a crop only if it would change identification, portion or label reading. Then answer directly. The server scales exact component matches together from your grams and IDs. Check the entire plate fits before assigning individual weights. Use the camera weight as a strong but noisy prior on total edible mass only when plausible. Assess protein, starch and oil separately. Ignore irrelevant search hits. visualCheck is an independent numeric meal estimate. Treat it as a cross-check, not extra food. Resolve disagreements using the picture and cooking method, favoring pictured volume over standard servings. Audit fat explicitly. Derive intrinsic fat from the visible cut, skin, cheese coverage and cooking method. Match lean and fatty meats separately. For dressed greens and mixed dishes account for likely hidden dressing or cooking oil proportionally. Do not add oil to a prepared USDA record or assume extra cheese from browning. Avoid heavy restaurant defaults. A thin or partial layer is often lighter than a full serving. Do not assume a slice is a standard restaurant size. If equally plausible use a central estimate. Check 4/4/9 against the resulting calories. Do not mention tools. Use concise descriptions.";
   const request = async (body, timeout, reserve = 0) => {
@@ -385,14 +397,17 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     if (value.status !== "completed" || !Array.isArray(value.output)) throw Error("incomplete");
     return value;
   };
-  const researchRequest = (body, timeout) => {
+  const researchRequest = (body, timeout, packaging = false) => {
     if (batch) {
       body.model = profile.routes.fastText.model;
       body.reasoning.effort = profile.routes.fastText.effort;
       body.max_output_tokens = 500;
-      body.instructions +=
-        " One search for the most uncertain match. Return one numeric finding with an inline citation, at most 40 words.";
-      timeout = Math.min(4250, 6300 - (Date.now() - started));
+      body.instructions += packaging
+        ? " One search. Include all relevant sizes in 40 words or fewer."
+        : " One search for the most uncertain match. Return one numeric finding with an inline citation, at most 40 words.";
+      // A size comparison can change an entire box. Keep the final synthesis
+      // reserve intact while allowing this one search to complete.
+      timeout = packaging ? 6500 : Math.min(4250, 6300 - (Date.now() - started));
       if (timeout < 500) throw Error("deadline");
     }
     progress("web");
@@ -508,7 +523,13 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const orderItems = order?.names.length ? [...new Set(order.names)] : subjects;
       const platform = order?.platform;
       const topic = JSON.stringify([orderItems, question, platform]);
-      if (!round && order && args.order.items.length === 1 && (!input.region || input.region === "US")) {
+      if (
+        !round &&
+        order &&
+        platform !== "packaging" &&
+        args.order.items.length === 1 &&
+        (!input.region || input.region === "US")
+      ) {
         menu = photoMatch({ scene: "order", match: args.order.items[0] })?.record;
         if (menu) candidatePicture = fetchPicture(menu, fetcher, signal);
       }
@@ -526,7 +547,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         seen.has(topic)
           ? null
           : publicResearch({
-              request: researchRequest,
+              request: (body, ms) => researchRequest(body, ms, platform === "packaging"),
               model,
               subjects: orderItems,
               platform,

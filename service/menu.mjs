@@ -205,6 +205,20 @@ export const displaySchema = {
     },
   ],
 };
+// US packaging guide for breaded nuggets, not grilled tubs or strips.
+// https://sites.google.com/view/chick-fil-a-houma-fsr/training/training-boh/secondary
+export const packagePrompt =
+  "Inventory every distinct package separately before adding. Compare outer panel color, carton dimensions, printing, fill, layers and size codes. Same logo or food does NOT imply same size. For full cartons the top layer undercounts hidden pieces, so prefer a verified size mapping over a rough visual count. Trust stated portions, printed counts and clearly countable contents over packaging. Do not infer a count from color alone. For stacked intact portions allow for hidden pieces. Count loose pieces from a box only once. Put each size and the sum in the serving or ingredient description, even when combining rows. Do not assume identical boxes, sauce use or leftovers.";
+
+// Preverified lookup also available to single-pass Fast, without another request.
+const nuggetFacts = catalog.filter((r) => r.brand === "Chick-fil-A" && /^\d+ ct Nuggets$/.test(r.name));
+export const usPackageGuide =
+  "US Chick-fil-A breaded nuggets only: standard large solid red carton usually 12, medium white carton with red logo 8. Compare the outside, not inner lid or red logo. One of each means 12+8=20 if intact. Exclude grilled, strips, small kids or promotional packs from this color rule. Per box, count:g/kcal/protein/carbs/fat/sodium mg, fiber 0: " +
+  nuggetFacts
+    .map((r) => r.name.split(" ")[0] + ":" + [r.grams, r.kcal, r.protein, r.carbs, r.fat, r.sodium].join("/"))
+    .join(", ") +
+  ".";
+
 export const menuPrompt =
   "For an identified order start the meal name with the restaurant brand. For order screenshots read purchased lines, quantities, chosen sizes, substitutions and modifiers. Exclude upsells, prices, tax, delivery fees, order status and personal information. Do not assume already eaten. Prefer the restaurant's official nutrition for the exact size to delivery listings. singleStandard=true ONLY for exactly one unmodified standard item at its default size, no combo, sides, substitutions, shared portions or extras. Use canonical public restaurant and menu item names only, no addresses or private text. For display return null for normal photos, ambiguity, multiple items, text-only receipts without a clear restaurant or any mismatch. Only for a screenshot or very poor image with an unmistakable exact menu item, give its restaurant, precise item and identity confidence 0-100. For an order with a clear thumbnail of just that dish, give its tight percent bounds from the top left of the full photo, excluding all text and icons. Otherwise thumbnail=null.";
 export function resolveMenu(match) {
@@ -212,6 +226,17 @@ export function resolveMenu(match) {
   const restaurant = chains.find((c) => key(c) === key(match.restaurant));
   if (!restaurant) return;
   let item = clean(match.item, restaurant);
+  if (restaurant === "Chick-fil-A") {
+    const normalized = item.replace("chickfila", "").replace("chicken", "").replace("breaded", "").replace("fried", "");
+    const size =
+      normalized.match(/^(8|12|30)(?:ct|count|pc|pieces?)?((?:grilled)?nuggets)$/) ??
+      normalized.match(/^((?:grilled)?nuggets)(8|12|30)(?:ct|count|pc|pieces?)?$/);
+    if (size) {
+      item = size[1].endsWith("nuggets") ? size[2] + "ct" + size[1] : size[1] + "ct" + size[2];
+    } else if (["nuggets", "grillednuggets"].includes(normalized)) {
+      return { restaurant, name: normalized === "nuggets" ? "Nuggets" : "Grilled Nuggets" };
+    }
+  }
   if (restaurant === "Chick-fil-A" && ["mediumwafflefries", "mediumwafflepotatofries", "wafflefries"].includes(item))
     item = "wafflepotatofries";
   if (!item) return;
@@ -220,14 +245,32 @@ export function resolveMenu(match) {
   return { restaurant, name, record };
 }
 export function orderContext(order, refs, region) {
-  if (!order || !["DoorDash", "Uber Eats", "Grubhub", "menu"].includes(order.platform) || !Array.isArray(order.items))
+  if (
+    !order ||
+    !["DoorDash", "Uber Eats", "Grubhub", "menu", "packaging"].includes(order.platform) ||
+    !Array.isArray(order.items)
+  )
     return;
   const verified = order.items.slice(0, 6).map(resolveMenu).filter(Boolean);
   const names = verified.map(({ restaurant, name }) =>
     name && key(name).startsWith(key(restaurant)) ? name : [restaurant, name].filter(Boolean).join(" "),
   );
   const facts = [];
-  for (const { record } of verified) {
+  // Package rows are alternative sizes, never extra portions. Do not anchor
+  // a photograph to the default menu size before evaluating the actual boxes.
+  const choices = new Set();
+  for (const { restaurant, name, record } of verified) {
+    if (order.platform === "packaging" && restaurant === "Chick-fil-A" && name?.endsWith("Nuggets")) {
+      for (const option of catalog)
+        if (
+          option.brand === restaurant &&
+          option.name.endsWith("Nuggets") &&
+          option.name.includes("Grilled") === name.includes("Grilled")
+        )
+          choices.add(option);
+    } else if (record) choices.add(record);
+  }
+  for (const record of choices) {
     if (!record || (region && region !== "US") || !record.kcal) continue;
     const { image, page, ...nutrition } = record;
     const id = -(refs.size + 1);
@@ -244,7 +287,7 @@ export const orderSchema = {
       additionalProperties: false,
       required: ["platform", "items"],
       properties: {
-        platform: { type: "string", enum: ["DoorDash", "Uber Eats", "Grubhub", "menu"] },
+        platform: { type: "string", enum: ["DoorDash", "Uber Eats", "Grubhub", "menu", "packaging"] },
         items: { type: "array", maxItems: 6, items: itemSchema },
       },
     },
