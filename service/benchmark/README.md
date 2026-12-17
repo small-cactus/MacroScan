@@ -1,0 +1,37 @@
+# Camera depth benchmark
+
+This is a local research tool. It never calls a scan service or uses a key. Run outside the app bundle and outside git. The optional download step fetches only the public dataset. Keep the images, learned features, model package and generated output outside the repository.
+
+The fixed [Nutrition5k](https://github.com/google-research-datasets/Nutrition5k) split uses 549 training plates, 60 development plates and 156 dishes from the official RGB test partition. The IDs in split.json are a subset of Nutrition5k, Thames et al., Google Research, CVPR 2021, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The experiment converts RGB frames to JPEG at quality 80 and retains the raw sensor depth separately. Capture timestamps are separated by at least 120 seconds. This reduces the risk of incremental plates appearing in different splits. A cafeteria rig and its plating patterns are a limited test of handheld scanning.
+
+## Reproduce on Apple silicon
+
+Use Xcode, macOS 14 or later and Python 3.11 with numpy, scipy, scikit-learn, opencv-python and Pillow. The tests do not need the dataset. From this directory run the following in an isolated shell.
+
+```sh
+python3 -m unittest test_depth
+BENCH="$PWD"
+WORK=$(mktemp -d)
+cd "$WORK"
+python3 "$BENCH/fixtures.py"
+```
+
+Download Apple's [Depth Anything V2 Small](https://huggingface.co/apple/coreml-depth-anything-v2-small) F16 mlpackage to the new working directory. Use the unquantized F16 variant, with weight.bin SHA-256 fa60d9b6a155734f59029ebb882fd54e549bfaee3539c1a9cbd2cbbab64a0fed.
+
+```sh
+xcrun coremlcompiler compile DepthAnythingV2SmallF16.mlpackage .
+swiftc -O "$BENCH/Features.swift" -o extract-models
+./extract-models > timing.txt
+python3 "$BENCH/extract.py"
+python3 "$BENCH/evaluate.py" dev
+# Freeze model and prompt decisions before scoring the reserved plates.
+python3 "$BENCH/evaluate.py" hold
+```
+
+Use a new directory if any input, image processing or model changes. Timing columns give file, relative-depth milliseconds including decode and buffer copy, Vision milliseconds and feature count. These measure the host CPU/GPU/Neural Engine configuration. iPhone capture, thermal behavior and shutter latency require separate device tests.
+
+## Read the output
+
+The evaluator fits kernel ridge regression on training plates. Five-fold training errors choose regularization by nutrient. Vision uses revision 2 feature prints. RGB adds local color and texture statistics. Mono uses relative depth from a single image. Sensor uses the paired Intel RealSense map with 10,000 units per meter. Absolute depth thresholds depend on this rig. Never use them directly as an iPhone calibration or convert relative depth into grams.
+
+The reported errors are mean absolute differences in grams of edible mass, kcal and grams of protein, carbs and fat. The priors files contain rounded predictions only. A paired model experiment should feed just the predicted scalar for that image, with the same photo and prompt in each arm. Keep truth, dish ID and all other metadata out of requests. Report missing results separately. Verify unseen angles, plates, light, cuisines, leftovers and labels before using any weight model for real meals.
