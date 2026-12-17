@@ -1,3 +1,4 @@
+import { captureEvidence, cameraGuidance, measureTool } from "./camera-geometry.mjs";
 import {
   cameraPortion,
   compactPortionRequest,
@@ -248,6 +249,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   const fast = mode === "fast";
   const route = profile.routes[fast && !image && !barcode ? "fastText" : mode];
   const { model } = route;
+  const camera = captureEvidence(input);
   const measured = cameraPortion(input);
   const compact = fast && measured !== undefined;
   const checkPhoto = !fast && measured !== undefined;
@@ -312,6 +314,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         hint,
         product,
         usda: seed,
+        camera: camera?.info,
         cameraGrams: mode === "search" ? measured : undefined,
         photo: image ? (images ? "crop available" : input.tiles ? "quadrants available" : "full view") : undefined,
       }),
@@ -355,12 +358,15 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   };
   progress(image ? "inspect" : "analyze");
   const previous = new Set();
+  const inspect = (view) => photoView(input, view, images, seen, budget);
+  let measurements = mode === "search" ? 2 : 1;
   let checked = false;
   for (let round = 0; round <= budget.rounds; round++) {
     const tools = [];
     if (round < budget.rounds && deadline - Date.now() > budget.reserve + 5000) {
       tools.push(investigation);
       if (round && viewer && budget.views && (images || input.tiles.some((_, i) => !seen.has(i)))) tools.push(viewer);
+      if (round && camera?.measure && measurements) tools.push(measureTool);
       if (records.size) tools.push(deps.portionTool);
     }
     let result;
@@ -369,7 +375,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         {
           model,
           store: false,
-          instructions: prompt,
+          instructions: camera ? prompt + "\n" + cameraGuidance : prompt,
           input: messages,
           reasoning: { effort: route.effort },
           max_output_tokens: route.maxOutput,
@@ -444,7 +450,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const shouldCheck = checkPhoto && foods.length > 0 && !checked && deadline - Date.now() > budget.reserve + 10000;
       if (shouldCheck) checked = true;
       const [photos, web, visualCheck] = await Promise.all([
-        photoView(input, images ? parseView(view, true) : view, images, seen, budget),
+        inspect(images ? parseView(view, true) : view),
         seen.has(topic)
           ? null
           : publicResearch({ request: researchRequest, model, subjects, question, budget, refs, trace }),
@@ -470,11 +476,17 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         },
         ...photos,
       ];
+    } else if (call.name === "measure_region") {
+      measurements--;
+      progress("inspect");
+      const scale = args && Object.keys(args).length === 4 && camera.measure(args);
+      if (scale) trace.push("inspect_photo");
+      output = JSON.stringify(scale || { error: "No reliable depth here. Use visual evidence." });
     } else if (call.name === "view_image") {
       const view = parseView(args, !!images);
       if (!view) throw Error("bad_tool");
       progress("inspect");
-      const photos = await photoView(input, view, images, seen, budget);
+      const photos = await inspect(view);
       signal?.throwIfAborted();
       if (photos.length) trace.push("inspect_photo");
       output = photos.length ? photos : "No new pixels available. Use existing views and report uncertainty.";

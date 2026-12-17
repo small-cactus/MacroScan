@@ -140,7 +140,7 @@ final class CameraSessionController: NSObject, ObservableObject {
     private var switchOverZoom: CGFloat = 1.0
     // Only accessed on sessionQueue. The terminal delegate may be the only
     // callback on an interrupted capture.
-    private var pendingPhoto: (id: Int64, completion: (UIImage?, PortionMeter?) -> Void)?
+    private var pendingPhoto: (id: Int64, completion: (UIImage?, CameraSample?) -> Void)?
     private var barcodeResetWorkItem: DispatchWorkItem?
 
     private var active = false
@@ -355,7 +355,7 @@ final class CameraSessionController: NSObject, ObservableObject {
         flashSetting = flashSetting.next
     }
 
-    func capturePhoto(completion: @escaping (UIImage?, PortionMeter?) -> Void) {
+    func capturePhoto(completion: @escaping (UIImage?, CameraSample?) -> Void) {
         guard !isCapturing else { return }
         isCapturing = true
         let requestedFlash = flashSetting.avFlashMode
@@ -390,7 +390,7 @@ extension CameraSessionController: AVCapturePhotoCaptureDelegate {
     ) {
         finishPhoto(id: photo.resolvedSettings.uniqueID,
                     data: error == nil ? photo.fileDataRepresentation() : nil,
-                    measurement: error == nil ? PortionMeter.from(photo.depthData) : nil)
+                    measurement: error == nil ? CameraSample(metadata: photo.metadata, depth: PortionMeter.from(photo.depthData)) : nil)
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor settings: AVCaptureResolvedPhotoSettings,
@@ -398,7 +398,7 @@ extension CameraSessionController: AVCapturePhotoCaptureDelegate {
         finishPhoto(id: settings.uniqueID, data: nil)
     }
 
-    private func finishPhoto(id: Int64, data: Data?, measurement: PortionMeter? = nil) {
+    private func finishPhoto(id: Int64, data: Data?, measurement: CameraSample? = nil) {
         sessionQueue.async { [weak self] in
             guard let self, let pending = self.pendingPhoto, pending.id == id else { return }
             self.pendingPhoto = nil
@@ -482,7 +482,7 @@ private struct CameraPreviewView: UIViewRepresentable {
 struct CameraView: View {
     let initialMode: ScanMode
     let initialUseCircle: Bool
-    let onCapture: (UIImage, String?, ScanMode, Bool, PortionMeter?) -> Void
+    let onCapture: (UIImage, String?, ScanMode, Bool, CameraSample?) -> Void
     var onClose: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
@@ -508,7 +508,7 @@ struct CameraView: View {
     init(
         initialMode: ScanMode = .fast,
         initialUseCircle: Bool = false,
-        onCapture: @escaping (UIImage, String?, ScanMode, Bool, PortionMeter?) -> Void,
+        onCapture: @escaping (UIImage, String?, ScanMode, Bool, CameraSample?) -> Void,
         onClose: (() -> Void)? = nil
     ) {
         self.initialMode = initialMode

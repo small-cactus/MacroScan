@@ -422,14 +422,17 @@ final class JournalStore: ObservableObject {
         }
 
         let portionGrams: Int?
-        if let measurement = input.measurement, let jpeg = preparedBase64,
+        let cameraEvidence: CameraSample.Evidence?
+        if let measurement = input.measurement, let jpeg = preparedBase64, let photo = input.image,
            replacesId == nil, input.base64JPEG == nil, input.selection == "all",
            input.hint == nil, input.description == nil, input.barcode == nil {
-            portionGrams = await Task.detached(priority: .userInitiated) {
-                measurement.estimate(jpeg: jpeg)
+            let aspect = Double(photo.size.width / max(1, photo.size.height))
+            (portionGrams, cameraEvidence) = await Task.detached(priority: .userInitiated) {
+                (measurement.depth?.estimate(jpeg: jpeg), detailed ? measurement.evidence(aspect: aspect) : nil)
             }.value
         } else {
             portionGrams = nil
+            cameraEvidence = nil
         }
         if Task.isCancelled { return }
         let tiles: [String]? = if let b64 = preparedBase64, detailed {
@@ -450,6 +453,7 @@ final class JournalStore: ObservableObject {
                 base64Image: preparedBase64,
                 tiles: tiles,
                 portionGrams: portionGrams,
+                cameraEvidence: cameraEvidence,
                 description: input.description,
                 hint: input.hint,
                 barcode: input.barcode,

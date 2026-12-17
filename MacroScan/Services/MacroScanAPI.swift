@@ -176,6 +176,7 @@ actor MacroScanAPI {
         base64Image: String?,
         tiles: [String]?,
         portionGrams: Int? = nil,
+        cameraEvidence: CameraSample.Evidence? = nil,
         description: String?,
         hint: String?,
         barcode: String?,
@@ -195,6 +196,13 @@ actor MacroScanAPI {
            hint == nil, description == nil, barcode == nil,
            (60...650).contains(portionGrams), portionGrams.isMultiple(of: 10) {
             body["portionGrams"] = portionGrams
+        }
+        if let cameraEvidence, mode != .fast, base64Image?.isEmpty == false,
+           selection == "all", hint == nil, description == nil, barcode == nil,
+           let data = try? JSONEncoder().encode(cameraEvidence),
+           let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           fields["depth"] != nil || (fields["optics"] as? [String: Any])?.isEmpty == false {
+            body["cameraEvidence"] = fields
         }
         if let description, !description.isEmpty { body["description"] = description }
         if let hint, !hint.isEmpty { body["hint"] = hint }

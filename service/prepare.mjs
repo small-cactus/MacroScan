@@ -45,7 +45,7 @@ const source = name => readFileSync(new URL(name, import.meta.url), "utf8")
 splice("// tools.mjs", "// scan-profile.json", "");
 splice("async function analyze(", "// worker.mjs", [
   'import { Buffer } from "node:buffer";',
-  source("image-tools.mjs"), source("evidence.mjs"), source("meal-copy.mjs"), source("portion-evidence.mjs"), source("estimator.mjs"), source("progress.mjs"),
+  source("camera-geometry.mjs"), source("image-tools.mjs"), source("evidence.mjs"), source("meal-copy.mjs"), source("portion-evidence.mjs"), source("estimator.mjs"), source("progress.mjs"),
   "function analyze(input, key, fetcher = fetch, profile = defaultProfile, images, progress, signal) {",
   "  const config = {...profile, prompts:profile.prompts ?? defaultProfile.prompts};",
   "  return estimate(input, key, fetcher, config, {validate, directions, lookup, packaged, portionTool, scalePortions, formatResult}, images, progress, signal);",

@@ -146,6 +146,11 @@ async function serve(req, res) {
   const stream = req.headers.accept === "application/x-ndjson";
   if ((data.mode === "fast") === stream) return reply({ error: "invalid_input" }, 400);
   const result = estimate(data, scenario);
+  if (data.cameraEvidence) {
+    if (data.cameraEvidence.optics?.focalMM !== 6.9 || data.mode === "fast" || data.selection !== "all")
+      return reply({ error: "invalid_input" }, 400);
+    result.food.name = "Optics received";
+  }
   if (scenario === "bad nutrients") result.food.calories.amount = -10;
   if (scenario === "huge") result.food.calories.amount = 1e100;
   if (scenario === "missing") delete result.food.fats;

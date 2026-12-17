@@ -34,6 +34,66 @@ final class ScanChecks: XCTestCase {
     return try XCTUnwrap(journal.activePreviewJob?.meal)
   }
 
+  func testOpticsAndUprightGrid() throws {
+    var z = [Float](repeating: 400, count: 4800)
+    for y in 0..<5 {
+      for x in 0..<5 { z[y * 80 + x] = 321 }
+    }
+    let depth = PortionMeter(distances: z, horizontalSpan: 1.33)
+    let corners = [0, 15, 191, 176, 0, 11, 191, 180]
+    for orientation in 1...8 {
+      let capture = CameraSample(metadata: [
+        kCGImagePropertyOrientation as String: orientation,
+        kCGImagePropertyGPSDictionary as String: ["private": "location"],
+        kCGImagePropertyExifDictionary as String: [
+          kCGImagePropertyExifFocalLength as String: 6.863,
+          kCGImagePropertyExifFocalLenIn35mmFilm as String: 24,
+          kCGImagePropertyExifFNumber as String: 1.78,
+          kCGImagePropertyExifISOSpeedRatings as String: [125],
+          kCGImagePropertyExifExposureTime as String: 0.008,
+          kCGImagePropertyExifFlash as String: 9,
+          "SerialNumber": "private"
+        ]
+      ], depth: depth)
+      let packet = capture.evidence(aspect: orientation >= 5 ? 0.75 : 4.0/3.0)
+      XCTAssertEqual(packet.optics.focalMM, 6.9)
+      XCTAssertEqual(packet.optics.equivalent35MM, 24)
+      XCTAssertEqual(packet.optics.aperture, 1.8)
+      XCTAssertEqual(packet.optics.exposureMS, 8)
+      XCTAssertEqual(packet.optics.iso, 125)
+      XCTAssertEqual(packet.optics.flash, true)
+      let grid = try XCTUnwrap(packet.depth)
+      XCTAssertEqual(grid.columns, orientation >= 5 ? 12 : 16)
+      XCTAssertEqual(grid.zMM.count, 192)
+      XCTAssertEqual(grid.zMM.firstIndex(of: 320), corners[orientation-1])
+      XCTAssertNil(capture.evidence(aspect: 1).depth)
+      let json = String(decoding: try JSONEncoder().encode(packet), as: UTF8.self)
+      XCTAssertFalse(json.contains("private"))
+      XCTAssertLessThan(json.utf8.count, 1500)
+    }
+    XCTAssertNil(CameraSample(metadata: [:], depth: depth).evidence(aspect: 4.0/3.0).depth)
+    let missing = PortionMeter(distances: [Float](repeating: .nan, count: 4800), horizontalSpan: 1.33)
+    XCTAssertNil(CameraSample(metadata: [kCGImagePropertyOrientation as String: 1], depth: missing)
+      .evidence(aspect: 4.0/3.0).depth)
+  }
+
+  func testOpticsTravelOnlyOnPlainDetailedPhoto() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    let capture = CameraSample(metadata: [
+      kCGImagePropertyExifDictionary as String: [kCGImagePropertyExifFocalLength as String: 6.86]
+    ], depth: nil)
+    for mode in ScanMode.allCases {
+      for mask in ["all", "include"] {
+        journal.enqueueMeal(ScanInput(image: photo, selection: mask, mode: mode, measurement: capture), subscription: plan)
+        let meal = try await preview(journal)
+        XCTAssertEqual(meal.productName, mode != .fast && mask == "all" ? "Optics received" : "Salmon bowl")
+        let saved = String(decoding: try JSONEncoder().encode(meal), as: UTF8.self)
+        XCTAssertFalse(saved.contains("focalMM"))
+        journal.discardPreview(jobId: meal.scanId)
+      }
+    }
+  }
+
   func testDepthGateAndCalibration() throws {
     let flat = [Float](repeating: 360, count: 80 * 60)
     func meter(_ z: [Float], span: Float = 1.35) -> PortionMeter {

@@ -1,3 +1,4 @@
+import { captureEvidence } from "../camera-geometry.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, appendFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -592,3 +593,97 @@ test("A detailed scan can combine a first edit with research and then inspect in
   assert.equal(renders, 2);
   assert.equal(webCount, 1);
 });
+
+const calibration = {
+  optics: {
+    focalMM: 6.9,
+    equivalent35MM: 24,
+    aperture: 1.8,
+    iso: 125,
+    exposureMS: 8,
+    flash: false,
+    serial: "hidden-field",
+  },
+  depth: {
+    columns: 16,
+    rows: 12,
+    fx: 12,
+    fy: 12,
+    zMM: Array.from({ length: 192 }, (_, i) => (i % 16 < 8 ? 300 : 450)),
+  },
+  location: "hidden-field",
+};
+test("Calibrated scale respects crop boundaries, missing depth and both frame orientations", () => {
+  const evidence = (cameraEvidence) => captureEvidence({ mode: "accurate", image, cameraEvidence });
+  const camera = evidence(calibration);
+  assert.deepEqual(camera.info.fovDegreesXY, [67, 53]);
+  assert.deepEqual(camera.measure({ left: 0, right: 100, top: 0, bottom: 100 }).frameWidthHeightAtMedianMM, [600, 450]);
+  assert.equal(camera.info.zMM, undefined);
+  assert.deepEqual(camera.measure({ left: 0, right: 50, top: 0, bottom: 100 }).frameWidthHeightAtMedianMM, [200, 300]);
+  assert.deepEqual(
+    camera.measure({ left: 50, right: 100, top: 0, bottom: 100 }).frameWidthHeightAtMedianMM,
+    [300, 450],
+  );
+  assert.equal(camera.measure({ left: 0, right: 2, top: 0, bottom: 2 }), undefined);
+  const portrait = evidence({ depth: { ...calibration.depth, columns: 12, rows: 16 } });
+  assert.deepEqual(portrait.info.fovDegreesXY, [53, 67]);
+  assert.deepEqual(
+    portrait.measure({ left: 0, right: 100, top: 0, bottom: 100 }).frameWidthHeightAtMedianMM,
+    [450, 600],
+  );
+  for (const patch of [
+    { fx: 0 },
+    { fy: Infinity },
+    { fx: 14 },
+    { columns: 8 },
+    { rows: "12" },
+    { zMM: [] },
+    ...[0, 151, NaN, Infinity, 1205, "400", null].map((v) => ({ zMM: Array(192).fill(v) })),
+  ]) {
+    assert.equal(evidence({ depth: { ...calibration.depth, ...patch } }), undefined);
+  }
+  assert.equal(evidence({ optics: { serial: "hidden-field", aperture: 99, iso: "400", flash: 1 } }), undefined);
+  assert.deepEqual(evidence({ optics: { focalMM: 5.106 }, depth: null }).info, { focalMM: 5.1 });
+  for (const override of [
+    { mode: "fast" },
+    { barcode: "123" },
+    { hint: "half" },
+    { description: "bread" },
+    { selection: "exclude" },
+    { image: null },
+  ]) {
+    assert.equal(captureEvidence({ mode: "search", image, cameraEvidence: calibration, ...override }), undefined);
+  }
+});
+
+for (const mode of ["accurate", "search"])
+  test(mode + " passes only validated camera summaries to the primary estimator", async () => {
+    let count = 0;
+    const res = await scan({ mode, image, tiles, cameraEvidence: calibration, portionGrams: 120 }, (body) => {
+      assert.doesNotMatch(JSON.stringify(body), /hidden-field|zMM|serial/);
+      if (body.tools?.[0]?.type === "web_search" || body.text?.format.name === "portion_check") {
+        assert.doesNotMatch(JSON.stringify(body), /focalMM|exposureMS|fovDegrees|cameraGrams|depthMM/);
+        return body.tools ? web() : result({ scene: "unclear", uncertain: "identity" });
+      }
+      assert.equal(JSON.parse(body.input[0].content[0].text).camera.focalMM, 6.9);
+      if (++count === 1) return investigate(["banana raw"]);
+      if (count === 2) {
+        assert.ok(body.tools.some((t) => t.name === "measure_region"));
+        assert.doesNotMatch(JSON.stringify(body.input), /depthP10MedianP90MM/);
+        return complete({
+          type: "function_call",
+          name: "measure_region",
+          call_id: "scale",
+          arguments: JSON.stringify({ left: 0, right: 50, top: 0, bottom: 50 }),
+        });
+      }
+      assert.equal(
+        body.tools.some((t) => t.name === "measure_region"),
+        mode === "search",
+      );
+      assert.match(body.input.at(-1).output, /depthP10MedianP90MM.*300,300,300/);
+      return result({ basis: "mixed" });
+    });
+    assert.equal(res.food.calories, 119);
+    assert.doesNotMatch(JSON.stringify(res), /focalMM|cameraEvidence|zMM/);
+  });

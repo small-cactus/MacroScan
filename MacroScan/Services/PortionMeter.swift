@@ -1,12 +1,13 @@
 import Foundation
 
 // Millimetres on the camera Z axis. A short-lived 80 x 60 sample is enough
-// for the surface profile. Never persist or transmit the depth image.
-struct PortionMeter {
+// for the surface profile. Never persist or transmit the raw depth image.
+struct PortionMeter: Sendable {
   static let width = 80, height = 60
   let distances: [Float]
   // Width in pixels divided by horizontal focal length, independent of resolution.
   let horizontalSpan: Float
+  var verticalSpan: Float? = nil
 
   func features() -> [Float]? {
     let w = Self.width
@@ -130,11 +131,12 @@ extension PortionMeter {
           distances.append(row[(2 * x + 1) * w / (2 * width)] * 1000)
         }
       }
-      return Self(distances: distances, horizontalSpan: span)
+      return Self(distances: distances, horizontalSpan: span,
+                  verticalSpan: Float(reference.height) / calibration.intrinsicMatrix.columns.1.y)
     }
 
-    // Inference runs off the UI and capture queues. No map, feature print or
-    // camera calibration needs to leave the phone.
+    // Weight estimation runs off the UI and capture queues. Vision feature
+    // prints stay on the phone.
     func estimate(jpeg: String) -> Int? {
       guard #available(iOS 17, *), let geometry = features(),
         let data = Data(base64Encoded: jpeg)
@@ -165,3 +167,108 @@ extension PortionMeter {
     }
   }
 #endif
+
+// Keep only rounded optical measurements from the same capture. No EXIF
+// dictionaries, device information or GPS are stored on the scan job.
+import ImageIO
+
+struct CameraSample: Sendable {
+  struct Optics: Encodable, Sendable {
+    var focalMM: Double?
+    var equivalent35MM: Int?
+    var aperture: Double?
+    var exposureMS: Double?
+    var iso: Int?
+    var flash: Bool?
+  }
+
+  struct Grid: Encodable, Sendable {
+    let columns: Int
+    let rows: Int
+    // Effective focal lengths in grid cells on the upright photo.
+    let fx: Double
+    let fy: Double
+    // Median optical-axis depth, quantized to 5 mm. Zero means missing.
+    let zMM: [Int]
+  }
+
+  struct Evidence: Encodable, Sendable {
+    let optics: Optics
+    let depth: Grid?
+  }
+
+  let depth: PortionMeter?
+  private let orientation: Int?
+  private let optics: Optics
+
+  init(metadata: [String: Any], depth: PortionMeter?) {
+    self.depth = depth
+    orientation = (metadata[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue
+    let exif = metadata[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
+    func rounded(_ raw: Any?, _ range: ClosedRange<Double>, multiplier: Double = 1) -> Double? {
+      guard let number = raw as? NSNumber else { return nil }
+      let value = number.doubleValue * multiplier
+      guard value.isFinite, range.contains(value) else { return nil }
+      return (value * 10).rounded() / 10
+    }
+    let iso = (exif[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber])?.first
+    let flash = exif[kCGImagePropertyExifFlash as String] as? NSNumber
+    optics = Optics(
+      focalMM: rounded(exif[kCGImagePropertyExifFocalLength as String], 0.5...100),
+      equivalent35MM: rounded(exif[kCGImagePropertyExifFocalLenIn35mmFilm as String], 8...600).map { Int($0.rounded()) },
+      aperture: rounded(exif[kCGImagePropertyExifFNumber as String], 0.5...32),
+      exposureMS: rounded(exif[kCGImagePropertyExifExposureTime as String], 0.1...2000, multiplier: 1000),
+      iso: rounded(iso, 10...51200).map { Int($0.rounded()) },
+      flash: flash.map { $0.intValue & 1 != 0 }
+    )
+  }
+
+  func evidence(aspect: Double) -> Evidence {
+    Evidence(optics: optics, depth: alignedGrid(aspect: aspect))
+  }
+
+  private func alignedGrid(aspect: Double) -> Grid? {
+    guard let depth, let orientation, (1...8).contains(orientation),
+      depth.distances.count == 80 * 60,
+      (0.8...1.9).contains(depth.horizontalSpan)
+    else { return nil }
+    let swapped = orientation >= 5
+    let w = swapped ? 12 : 16, h = swapped ? 16 : 12
+    // ImageIO applies the orientation tag to the JPEG thumbnail. Apply
+    // the same transform to the native sensor grid or discard it.
+    guard abs(aspect - Double(w) / Double(h)) < 0.01 else { return nil }
+    let rawX = 16 / Double(depth.horizontalSpan)
+    let rawY = depth.verticalSpan.map { 12 / Double($0) } ?? rawX
+    guard (8...21).contains(rawX), (8...21).contains(rawY), abs(rawX - rawY) < 1 else { return nil }
+    var values = [Int](repeating: 0, count: w * h)
+    for y in 0..<12 {
+      for x in 0..<16 {
+        var readings = [Float]()
+        for v in 0..<5 {
+          let start = (5 * y + v) * 80 + 5 * x
+          for z in depth.distances[start..<(start + 5)] where z.isFinite && (150...1200).contains(z) {
+            readings.append(z)
+          }
+        }
+        guard readings.count >= 15 else { continue }
+        let cell: (Int, Int)
+        switch orientation {
+        case 2: cell = (15 - x, y)
+        case 3: cell = (15 - x, 11 - y)
+        case 4: cell = (x, 11 - y)
+        case 5: cell = (y, x)
+        case 6: cell = (11 - y, x)
+        case 7: cell = (11 - y, 15 - x)
+        case 8: cell = (y, 15 - x)
+        default: cell = (x, y)
+        }
+        let median = readings.sorted()[readings.count / 2]
+        values[cell.1 * w + cell.0] = Int((median / 5).rounded()) * 5
+      }
+    }
+    guard values.filter({ $0 > 0 }).count >= 135 else { return nil }
+    let fx = ((swapped ? rawY : rawX) * 100).rounded() / 100
+    let fy = ((swapped ? rawX : rawY) * 100).rounded() / 100
+    return Grid(columns: w, rows: h, fx: fx, fy: fy, zMM: values)
+  }
+}
