@@ -227,7 +227,7 @@ struct WelcomeOnboardingView: View {
 
     private var continueIndex: Int {
         switch step {
-        case .accuracy: 7
+        case .accuracy: 8
         case .practice: 5
         case .age: 3
         case .body: 4
@@ -823,6 +823,24 @@ enum PracticeBenchmark {
     }
 }
 
+// One local contact sheet keeps all 48 original photos in a single decode.
+private struct MealGridMask: Shape {
+    func path(in rect: CGRect) -> Path {
+        let tile = CGSize(width: rect.width / 8, height: rect.height / 6)
+        let radius = tile.height * 0.21
+        var path = Path()
+        for row in 0..<6 {
+            for column in 0..<8 {
+                let cell = CGRect(x: CGFloat(column) * tile.width, y: CGFloat(row) * tile.height,
+                                  width: tile.width, height: tile.height)
+                path.addRoundedRect(in: cell.insetBy(dx: 1.5, dy: 1.5),
+                                    cornerSize: CGSize(width: radius, height: radius), style: .continuous)
+            }
+        }
+        return path
+    }
+}
+
 private struct AccuracyStep: View {
     let compact: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -831,33 +849,39 @@ private struct AccuracyStep: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: compact ? 12 : 20) {
+            VStack(alignment: .leading, spacing: compact ? 7 : 14) {
+                Image("BenchmarkMeals")
+                    .resizable()
+                    .aspectRatio(2, contentMode: .fit)
+                    .mask(MealGridMask())
+                    .accessibilityHidden(true)
+                    .setupEntrance(1)
                 Text("A photo vs. a scale")
                     .font(compact ? .title.bold() : .largeTitle.bold())
                     .tracking(-0.8)
                     .accessibilityAddTraits(.isHeader)
-                    .setupEntrance(1)
-                Text("We put Accurate mode to the test with 48 meals. Here’s how the averages compared.")
                     .setupEntrance(2)
+                Text("We put Accurate mode to the test with 48 meals. Here’s how the averages compared.")
+                    .setupEntrance(3)
                 VStack(spacing: compact ? 14 : 20) {
                     comparison("Weighed ingredients", symbol: "scalemass.fill", calories: 303, color: .primary)
                     comparison("Photo scans", symbol: "camera.fill", calories: 309, color: ScanMode.accurate.accentColor)
                 }
-                .padding(.vertical, compact ? 5 : 10)
-                .setupEntrance(3)
+                .padding(.vertical, compact ? 2 : 8)
+                .setupEntrance(4)
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Just 6 calories apart")
                         .font(.system(compact ? .title2 : .title, design: .rounded, weight: .bold))
                         .accessibilityAddTraits(.isHeader)
                     Text("High and low estimates balance out. For a single meal, the average difference was 91 calories.")
                 }
-                .setupEntrance(4)
+                .setupEntrance(5)
                 VStack(alignment: .leading, spacing: 5) {
                     Text("What about food labels?")
                         .font(.headline).accessibilityAddTraits(.isHeader)
                     Text(verbatim: String(localized: "The FDA allows a tested batch to average up to 20% more calories than the label says."))
                 }
-                .setupEntrance(5)
+                .setupEntrance(6)
                 Button {
                     Haptics.selection()
                     showStudy = true
@@ -871,13 +895,13 @@ private struct AccuracyStep: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(ResponsivePress())
-                .setupEntrance(6)
+                .setupEntrance(7)
             }
             .font(compact ? .subheadline : .body)
             .lineSpacing(1)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, compact ? 4 : 10)
+            .padding(.vertical, compact ? 0 : 8)
         }
         .scrollBounceBehavior(.basedOnSize)
         .onAppear { revealed = true }
@@ -902,7 +926,7 @@ private struct AccuracyStep: View {
                         Capsule().fill(color)
                             .frame(width: geo.size.width * (revealed || reduceMotion ? CGFloat(calories) / 350 : 0))
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.58)
-                                .delay(calories == 303 ? 0.23 : 0.35), value: revealed)
+                                .delay(calories == 303 ? 0.30 : 0.42), value: revealed)
                     }
             }
             .frame(height: compact ? 12 : 16)

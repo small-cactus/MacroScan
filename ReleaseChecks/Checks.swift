@@ -261,7 +261,15 @@ final class Checks: XCTestCase {
     XCTAssertNotNil(UIImage(named: "PaywallFood"))
   }
 
-  func testOnboardingEstimatesMatchPhotoComparison() {
+  func testOnboardingEstimatesMatchPhotoComparison() throws {
+    let photos = try XCTUnwrap(UIImage(named: "BenchmarkMeals")?.cgImage)
+    XCTAssertEqual(photos.width, 8 * 168)
+    XCTAssertEqual(photos.height, 6 * 112)
+    let credits = try XCTUnwrap(Bundle.main.url(forResource: "Nutrition5k", withExtension: "txt"))
+    let ids = try String(contentsOf: credits, encoding: .utf8)
+      .split(whereSeparator: { $0.isWhitespace }).filter { $0.hasPrefix("dish_") }
+    XCTAssertEqual(ids.count, PracticeBenchmark.differences.count)
+    XCTAssertEqual(Set(ids).count, ids.count)
     let errors = PracticeBenchmark.differences
     XCTAssertEqual(errors.count, 48)
     XCTAssertEqual([50, 100, 150].map { PracticeBenchmark.count(within: $0) }, [19, 30, 39])

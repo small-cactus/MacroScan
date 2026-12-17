@@ -7,3 +7,15 @@ https://github.com/google-research-datasets/Nutrition5k
 
 Creative Commons Attribution 4.0 International
 https://creativecommons.org/licenses/by/4.0/
+
+Onboarding photography
+
+The 48 meal thumbnails are from the Nutrition5k overhead RGB photographs by Quin Thames, Arjun Karpur, Wade Norris, Fangting Xia, Liviu Panait, Tobias Weyand and Jack Sim. We cropped and resized the photos and adjusted tone, contrast and saturation. The originals are available under the license above.
+
+Dish IDs in display order
+dish_1562776465 dish_1559849537 dish_1560203400 dish_1565030391 dish_1566851704 dish_1558110436 dish_1558549806 dish_1561741090
+dish_1562703408 dish_1563220987 dish_1558372948 dish_1563897087 dish_1563478751 dish_1566502505 dish_1563984296 dish_1561577947
+dish_1563221157 dish_1563208459 dish_1558375833 dish_1559844366 dish_1557862738 dish_1561578839 dish_1561574456 dish_1563565289
+dish_1558718906 dish_1558461607 dish_1565896701 dish_1558545738 dish_1557936555 dish_1564427430 dish_1566851584 dish_1562172561
+dish_1561147997 dish_1558546663 dish_1567785778 dish_1556575327 dish_1563295016 dish_1564686966 dish_1566920365 dish_1565894889
+dish_1559239369 dish_1564160043 dish_1565638550 dish_1558635618 dish_1558641164 dish_1558718610 dish_1566838286 dish_1565117463
