@@ -189,18 +189,7 @@ struct WelcomeOnboardingView: View {
 
     var body: some View {
         ZStack {
-            if step == .welcome {
-                OriginalWelcomeHeroView(
-                    onContinue: {
-                        advancing = true
-                        Haptics.impact(.medium)
-                        withAnimation(motion.handoff) {
-                            step = .gender
-                        }
-                    }
-                )
-                .transition(motion.blurFade)
-            } else if step == .loading {
+            if step == .loading {
                 BlackLiquidLoadingView {
                     Haptics.play(.saved)
                     withAnimation(motion.handoff) {
@@ -209,8 +198,30 @@ struct WelcomeOnboardingView: View {
                 }
                 .transition(motion.blurFade)
             } else {
-                guidedStepShell
-                    .transition(motion.blurFade)
+                VStack(spacing: 0) {
+                    ZStack {
+                        if step == .welcome {
+                            WelcomeHero()
+                                .transition(motion.page(forward: false))
+                        } else {
+                            guidedStepShell
+                                .transition(motion.page(forward: true))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    liquidGlassPrimaryButton(title: "Continue", enabled: canContinueCurrentStep) {
+                        guard canContinueCurrentStep else { return }
+                        if step != .blueprint { Haptics.impact(.medium) }
+                        advancing = true
+                        withAnimation(motion.handoff) { goNext() }
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.top, 10)
+                    .padding(.bottom, 18)
+                }
+                .background(MacroCanvasBackground())
+                .transition(motion.blurFade)
             }
         }
         .fontDesign(.rounded)
@@ -255,23 +266,7 @@ struct WelcomeOnboardingView: View {
             .transition(motion.page(forward: advancing))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 22)
-
-            // Bottom Liquid Glass Primary CTA
-            liquidGlassPrimaryButton(
-                title: "Continue",
-                enabled: canContinueCurrentStep
-            ) {
-                Haptics.impact(.medium)
-                advancing = true
-                withAnimation(motion.handoff) {
-                    goNext()
-                }
-            }
-            .padding(.horizontal, 22)
-            .padding(.top, 10)
-            .padding(.bottom, 18)
         }
-        .background(MacroCanvasBackground())
     }
 
     private var backButton: some View {
@@ -682,6 +677,7 @@ struct WelcomeOnboardingView: View {
 
     private func goNext() {
         switch step {
+        case .welcome: step = .gender
         case .gender: step = .age
         case .age: step = .body
         case .body: step = .activity
@@ -963,258 +959,102 @@ private struct HorizontalMeasureRuler: View {
     }
 }
 
-// MARK: - Shipped WelcomeScreen.js and FloatingChips.js
+// MARK: - Welcome
 
-private struct OriginalWelcomeHeroView: View {
-    let onContinue: () -> Void
+private struct WelcomeHero: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @State private var revealed = false
-    @State private var logo = false
-    @State private var raised = false
-    @State private var cardVisible = false
-    @State private var buttonVisible = false
 
     var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            let cardHeight = h * 0.45
-            let dark = scheme == .dark
-            ZStack(alignment: .bottom) {
-                ZStack(alignment: .topLeading) {
+        GeometryReader { proxy in
+            let compact = proxy.size.height < 570
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: compact ? 14 : 22) {
+                    MacroHeader { EmptyView() }
+                    mealPhoto
+                        .frame(minHeight: 260, maxHeight: 580)
+                        .padding(.horizontal, 18)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("See what’s on your plate")
+                            .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                            .tracking(-0.65)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Take a photo to check calories and macros. Decide what to log after you see the estimate.")
+                            .font(.system(.body, design: .rounded, weight: .medium))
+                            .foregroundStyle(MacroPalette.caption)
+                            .lineSpacing(2)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 23)
+                    .padding(.bottom, compact ? 6 : 20)
+                }
+                .frame(minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .onAppear { revealed = true }
+    }
+
+    private var mealPhoto: some View {
+        let visible = reduceMotion || revealed
+        return Color.clear
+            .background {
+                GeometryReader { geo in
                     Image("WelcomeFood").resizable().scaledToFill()
-                        .frame(width: w, height: h).clipped()
-                        .overlay(Color.black.opacity(0.10))
-                    Color.white.opacity(revealed ? 0 : 1)
-                    WelcomeChip(title: "Avocado Toast", calories: 320, delay: 2)
-                        .offset(x: w * 0.36, y: h * 0.105)
-                    WelcomeChip(title: "Bread", calories: 265, delay: 2.1)
-                        .offset(x: w * 0.60, y: h * 0.285)
-                    WelcomeChip(title: "Olive", calories: 120, delay: 2.3)
-                        .offset(x: w * 0.14, y: min(h * 0.435, h - cardHeight - 95))
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+                        .scaleEffect(visible ? 1 : 1.055)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.72), value: revealed)
+                        .accessibilityHidden(true)
                 }
-                .frame(width: w, height: h)
-
-                VStack(spacing: 0) {
-                    WelcomeLettering("This is MacroScan", delay: 1, ink: .primary)
-                        .font(.system(size: w * 0.07, weight: .heavy)).tracking(-0.5)
-                    WelcomeLettering("The easiest way to track your daily macros", delay: 1.2,
-                                     ink: dark ? Color(white: 0.75) : Color(white: 0.32))
-                        .font(.system(size: w * 0.044, weight: .medium)).tracking(0.2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 12)
-                    Spacer(minLength: 12)
-                    VStack(spacing: h < 750 ? 10 : 16) {
-                        Button(action: onContinue) {
-                            HStack(spacing: 8) {
-                                Text("Get Started").font(.system(size: w * 0.045, weight: .semibold))
-                                Image(systemName: "arrow.right").font(.system(size: 16, weight: .bold))
-                            }
-                            .foregroundStyle(.white)
-                            .padding(.vertical, h * 0.02)
-                            .frame(maxWidth: 400)
-                            .background(LinearGradient(
-                                colors: [Color(red: 0, green: dark ? 0.52 : 0.48, blue: 1),
-                                         Color(red: 0, green: dark ? 0.40 : 0.33, blue: 0.8)],
-                                startPoint: .topLeading, endPoint: .bottomTrailing
-                            ), in: RoundedRectangle(cornerRadius: 16))
-                            .shadow(color: .black.opacity(0.20), radius: 4, y: 2)
-                        }
-                        .buttonStyle(ResponsivePress())
-                        Text("Get ready to transform how you track nutrition")
-                            .font(.system(size: w * 0.035))
-                            .foregroundStyle(dark ? Color(white: 0.73) : Color(white: 0.36))
-                            .padding(.vertical, 12)
+            }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 12) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Pesto pasta").font(.system(.headline, design: .rounded))
+                        Spacer(minLength: 6)
+                        Label("520 cal", systemImage: "flame.fill")
+                            .labelStyle(.titleAndIcon)
+                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
                     }
-                    .opacity(buttonVisible ? 1 : 0)
-                    .allowsHitTesting(buttonVisible)
+                    HStack(spacing: 6) {
+                        amount("Protein", MacroPalette.proteinIcon, MacroPalette.protein, 18)
+                        Spacer(minLength: 0)
+                        amount("Carbs", MacroPalette.carbsIcon, MacroPalette.carbs, 67)
+                        Spacer(minLength: 0)
+                        amount("Fat", MacroPalette.fatIcon, MacroPalette.fat, 20)
+                    }
                 }
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-                .padding(.top, h < 750 ? 60 : 84)
-                .padding(.bottom, h < 750 ? 22 : 34)
-                .frame(width: w, height: cardHeight)
-                // Keep the text measured at its final width while the sheet grows upward.
-                .frame(height: raised ? cardHeight : 0, alignment: .top)
+                .padding(16)
                 .background {
-                    MacroSurface(shape: WelcomeCardShape(radius: 35), tint: .black.opacity(0.56)) { _ in
-                        ZStack(alignment: .top) {
-                            (dark ? Color.cyan : Color.blue).opacity(0.40).frame(height: 35)
-                            WelcomeFrost(dark: dark)
-                            (dark ? Color.black.opacity(0.60) : Color.white.opacity(0.70))
-                        }
+                    let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    MacroSurface(shape: shape, tint: .black.opacity(0.56)) { _ in
+                        shape.fill(.regularMaterial)
+                            .overlay(shape.fill(scheme == .dark ? .black.opacity(0.5) : .white.opacity(0.68)))
                     }
                 }
-                .clipShape(WelcomeCardShape(radius: 35))
-                .shadow(color: .black.opacity(0.32), radius: 10, y: -3)
-                .opacity(cardVisible ? 1 : 0)
-
-                Image("WelcomeAppIcon").resizable().scaledToFill()
-                    .frame(width: w * 0.20, height: w * 0.20)
-                    .clipShape(RoundedRectangle(cornerRadius: w * 0.047, style: .continuous))
-                    .shadow(color: .black.opacity(0.4), radius: 25, y: 4)
-                    .offset(y: logo ? 40 - cardHeight : -h * 0.05)
-                    .opacity(logo ? 1 : 0)
+                .padding(12)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Example meal, pesto pasta. 520 calories, 18 grams of protein, 67 grams of carbs, 20 grams of fat.")
+                .opacity(visible ? 1 : 0)
+                .offset(y: visible ? 0 : 15)
+                .blur(radius: visible ? 0 : 4)
+                .animation(reduceMotion ? nil : AppMotion(false).handoff.delay(0.22), value: revealed)
             }
-            .fontDesign(.default)
-            .frame(width: w, height: h)
-        }
-        .ignoresSafeArea()
-        .task(id: reduceMotion) {
-            if reduceMotion {
-                revealed = true
-                logo = true
-                cardVisible = true
-                raised = true
-                buttonVisible = true
-                return
-            }
-            do {
-                try await Task.sleep(for: .milliseconds(300))
-                withAnimation(.easeInOut(duration: 1.2)) { revealed = true }
-                try await Task.sleep(for: .milliseconds(200))
-                let rise = Animation.interpolatingSpring(mass: 1, stiffness: 100, damping: 14)
-                withAnimation(rise) { logo = true }
-                try await Task.sleep(for: .milliseconds(200))
-                withAnimation(.easeInOut(duration: 0.8)) { cardVisible = true }
-                withAnimation(rise) { raised = true }
-                try await Task.sleep(for: .milliseconds(800))
-                withAnimation(.easeInOut(duration: 0.6)) { buttonVisible = true }
-            } catch { return }
-        }
-    }
-}
-
-private struct WelcomeCardShape: Shape {
-    let radius: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        Path(UIBezierPath(roundedRect: rect, byRoundingCorners: [.topLeft, .topRight],
-                          cornerRadii: CGSize(width: radius, height: radius)).cgPath)
-    }
-}
-
-// Expo's original "light" and "dark" BlurView tints use these UIKit blur styles.
-private struct WelcomeFrost: UIViewRepresentable {
-    let dark: Bool
-
-    func makeUIView(context: Context) -> UIVisualEffectView {
-        UIVisualEffectView(effect: UIBlurEffect(style: dark ? .dark : .light))
+            .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
     }
 
-    func updateUIView(_ view: UIVisualEffectView, context: Context) {
-        if view.overrideUserInterfaceStyle != (dark ? .dark : .light) {
-            view.overrideUserInterfaceStyle = dark ? .dark : .light
-            view.effect = UIBlurEffect(style: dark ? .dark : .light)
-        }
-    }
-}
-
-private struct WelcomeLettering: View {
-    let text: String
-    let delay: Double
-    let ink: Color
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var started = false
-
-    init(_ text: String, delay: Double, ink: Color) {
-        self.text = text
-        self.delay = delay
-        self.ink = ink
-    }
-
-    var body: some View {
-        let duration = 0.5 + Double(text.count - 1) * 0.02
-        LetterFade(text: text, ink: ink, elapsed: started || reduceMotion ? duration : 0)
-            .animation(reduceMotion ? nil : .linear(duration: duration).delay(delay), value: started)
-            .onAppear { started = true }
-            .accessibilityLabel(text)
-    }
-
-    // One text run preserves kerning and line breaks throughout the stagger.
-    private struct LetterFade: View, Animatable {
-        let text: String
-        let ink: Color
-        var elapsed: Double
-        var animatableData: Double {
-            get { elapsed }
-            set { elapsed = newValue }
-        }
-
-        var body: some View {
-            var result = AttributedString()
-            for (index, character) in text.enumerated() {
-                var glyph = AttributedString(String(character))
-                let t = min(1, max(0, (elapsed - Double(index) * 0.02) / 0.5))
-                glyph.foregroundColor = ink.opacity(t * t * (3 - 2 * t))
-                result += glyph
-            }
-            return Text(result)
-        }
-    }
-}
-
-private struct WelcomeChip: View {
-    let title: String
-    let calories: Int
-    let delay: Double
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown = false
-    @State private var expanded = false
-
-    var body: some View {
-        let dark = scheme == .dark
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 15, weight: .semibold))
+    private func amount(_ label: String, _ symbol: String, _ tint: Color, _ grams: Int) -> some View {
+        VStack(spacing: 3) {
             HStack(spacing: 4) {
-                Image(systemName: "flame.fill")
-                    .foregroundStyle(dark ? .orange : Color(red: 0.82, green: 0.28, blue: 0))
-                Text("\(calories) kcal")
-                    .monospacedDigit()
-                    .opacity(expanded ? 1 : 0)
-                    .offset(x: expanded || reduceMotion ? 0 : -5)
+                Image(systemName: symbol).foregroundStyle(tint)
+                Text("\(grams)g").monospacedDigit()
             }
-            .font(.system(size: 13, weight: .medium))
+            .font(.system(.body, design: .rounded, weight: .bold))
+            Text(label).font(.caption.weight(.medium)).foregroundStyle(MacroPalette.caption)
         }
-        .fixedSize()
-        .padding(.vertical, 10).padding(.horizontal, 14)
-        .background {
-            MacroSurface(shape: shape, tint: .black.opacity(0.55)) { _ in
-                WelcomeFrost(dark: dark)
-                    .overlay(dark ? Color.black.opacity(0.46) : Color.white.opacity(0.54))
-            }
-        }
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(.white.opacity(0.45), lineWidth: 0.8))
-        .overlay(alignment: .bottomLeading) {
-            Path { path in
-                path.move(to: CGPoint(x: 35, y: 0))
-                path.addLine(to: CGPoint(x: 13, y: 22))
-                path.addLine(to: CGPoint(x: 0, y: 22))
-            }
-            .trim(from: 0, to: shown ? 1 : 0)
-            .stroke(.white.opacity(0.95), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
-            .frame(width: 35, height: 22)
-            .offset(x: -30, y: 17)
-            Circle().fill(.white).frame(width: 9, height: 9)
-                .overlay(Circle().stroke(.white.opacity(0.38), lineWidth: 5))
-                .offset(x: -34, y: 21)
-        }
-        .shadow(color: .black.opacity(0.24), radius: 6, y: 3)
-        .opacity(shown ? 1 : 0)
-        .task(id: reduceMotion) {
-            guard !reduceMotion else { shown = true; expanded = true; return }
-            do {
-                try await Task.sleep(for: .seconds(delay))
-                withAnimation(.easeInOut(duration: 0.6)) { shown = true }
-                try await Task.sleep(for: .milliseconds(600))
-                withAnimation(.easeOut(duration: 0.5)) { expanded = true }
-            } catch { return }
-        }
-        .accessibilityElement(children: .combine)
+        .lineLimit(1).minimumScaleFactor(0.72)
     }
 }
 
