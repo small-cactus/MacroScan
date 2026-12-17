@@ -1,0 +1,183 @@
+// Own the server and test subprocess together. The host exists only in a disposable copy.
+import { createServer } from "node:http";
+import { readFileSync, writeFileSync, realpathSync } from "node:fs";
+import { spawn, execFileSync } from "node:child_process";
+import { appendFileSync, unlinkSync } from "node:fs";
+import { pathToFileURL, fileURLToPath } from "node:url";
+import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
+import { journalCopy } from "../service/meal-copy.mjs";
+
+if (
+  !process.env.TEST_WORKSPACE ||
+  realpathSync(process.env.TEST_WORKSPACE) !== process.cwd() ||
+  !process.env.TEST_APP_ID?.startsWith("local.review.Checks-")
+)
+  throw Error("Disposable host required");
+const file = "MacroScan/Services/MacroScanAPI.swift";
+const source = readFileSync(file, "utf8");
+if (
+  source.includes(".workers.dev") ||
+  !source.includes("http://127.0.0.1:1") ||
+  !source.includes(process.env.TEST_APP_ID)
+)
+  throw Error("Test isolation failed");
+
+// Use the real request validator and image inference pipeline when the
+// pinned export is available. Only the provider's answers are synthetic.
+let candidate;
+if (process.env.SCAN_EXPORT) {
+  const bundle = process.cwd() + "/candidate.mjs";
+  execFileSync(process.execPath, [
+    fileURLToPath(new URL("../service/prepare.mjs", import.meta.url)),
+    process.env.SCAN_EXPORT,
+    bundle,
+  ]);
+  try {
+    appendFileSync(bundle, "\nexport {validate, analyze};\n");
+    candidate = await import(pathToFileURL(bundle));
+  } finally {
+    unlinkSync(bundle);
+  }
+}
+const expired = new Set();
+
+const rows = [
+  { name: "**Grilled salmon**", description: "Grilled salmon, 135g, cooked.", grams: 135 },
+  { name: "white rice", description: "1 cup, cooked", grams: 160 },
+  { name: "Avocado", description: "~ 45g", grams: 45 },
+];
+
+function estimate(data, scenario) {
+  const half = data.hint === "half portion";
+  const food = journalCopy({
+    name: half ? "Half salmon bowl" : scenario === "slow" ? "Late meal" : "Salmon bowl",
+    serving: half ? "½ bowl (170 g)" : "1 bowl (340 g)",
+    summary: "Estimated based on the provided photo. Assumed a cup of cooked rice.",
+    ingredients: half ? rows.map((i) => ({ ...i, grams: i.grams / 2, description: "" })) : rows,
+  });
+  const amount = (n) => ({ amount: half ? n / 2 : n, marginOfErrorPercent: 12 });
+  return {
+    food: {
+      name: food.name,
+      ingredients: food.ingredients,
+      calories: amount(546),
+      proteins: amount(36),
+      carbohydrates: amount(59),
+      fats: amount(19),
+      fiber: amount(7),
+      sodium: amount(366),
+      details: {
+        servingSize: food.serving,
+        summary: food.summary,
+        sources: [{ title: "USDA · Rice", url: "https://fdc.nal.usda.gov/food-details/168878/nutrients" }],
+      },
+    },
+    looksEaten: scenario === "eaten",
+    tools: data.mode === "fast" ? [] : ["lookup_foods", "web_search"],
+  };
+}
+
+async function serve(req, res) {
+  const reply = (obj, code = 200) => {
+    res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(obj));
+  };
+  if (req.method !== "POST") return reply({}, 405);
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const data = JSON.parse(Buffer.concat(chunks));
+  if (req.url === "/session") return reply({ token: "local-" + crypto.randomUUID() });
+  if (!req.headers.authorization?.startsWith("Bearer local-")) return reply({ error: "sign_in" }, 401);
+  if (req.url === "/usage") return reply({ scans: 0, day: new Date().toISOString().slice(0, 10) });
+  if (req.url === "/delete") return reply({ deleted: true });
+  if (req.url !== "/scan") return reply({}, 404);
+
+  if (candidate && !candidate.validate(data)) return reply({ error: "invalid_input" }, 400);
+  const scenario = data.hint || data.description;
+  if (scenario === "contract" && candidate) {
+    const result = await candidate.analyze(data, "offline", async (url, options) => {
+      if (url !== "https://api.openai.com/v1/responses") throw Error("Unexpected service");
+      const body = JSON.parse(options.body);
+      if (
+        body.store !== false ||
+        !data.image ||
+        body.input[0]?.content?.[1]?.image_url !== "data:image/jpeg;base64," + data.image
+      )
+        throw Error("Photo not passed through");
+      const meal = {
+        found: true,
+        name: "Salmon bowl",
+        serving: "1 bowl (340 g)",
+        basis: "mixed",
+        ingredients: rows,
+        summary: "Assumed a cup of cooked rice.",
+        looksEaten: false,
+        calories: 546,
+        proteins: 36,
+        carbohydrates: 59,
+        fats: 19,
+        fiber: 7,
+        sodium: 366,
+        uncertainty: 12,
+        references: [],
+      };
+      return Response.json({
+        status: "completed",
+        output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(meal) }] }],
+      });
+    });
+    return reply(result);
+  }
+  if (scenario === "renew" && !expired.size) {
+    expired.add(req.headers.authorization);
+    return reply({ error: "sign_in" }, 401);
+  }
+  if (expired.has(req.headers.authorization)) return reply({ error: "sign_in" }, 401);
+  if (scenario === "reject") return reply({ error: "busy" }, 429);
+  if (scenario === "nofood") return reply({ food: null });
+  if (scenario === "slow") await sleep(750);
+  if (scenario === "half portion" && !data.description?.includes("340 g"))
+    return reply({ error: "invalid_input" }, 400);
+  if (data.selection !== "all" && !data.image) return reply({ error: "invalid_input" }, 400);
+  if (data.image && (data.mode === "fast" ? !!data.tiles : data.tiles?.length !== 4))
+    return reply({ error: "invalid_input" }, 400);
+  if (data.barcode && data.barcode !== "4006381333931") return reply({ error: "invalid_input" }, 400);
+  const stream = req.headers.accept === "application/x-ndjson";
+  if ((data.mode === "fast") === stream) return reply({ error: "invalid_input" }, 400);
+  const result = estimate(data, scenario);
+  if (scenario === "bad nutrients") result.food.calories.amount = -10;
+  if (scenario === "huge") result.food.calories.amount = 1e100;
+  if (scenario === "missing") delete result.food.fats;
+  if (scenario === "disconnect") return res.destroy();
+  if (!stream || scenario === "legacy") return reply(result);
+  res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" });
+  for (const stage of ["inspect", "usda", "future-tool", "web", "web", "compare", "portions"]) {
+    if (res.destroyed) return;
+    res.write(JSON.stringify({ stage }) + "\n");
+    await sleep(scenario === "visible" ? 550 : 12);
+  }
+  if (scenario === "incomplete") return res.end();
+  if (scenario === "malformed") return res.end("{bad}\n");
+  if (scenario === "busy") return res.end('{"error":"busy"}\n');
+  // Deliberately split an event and a multi-byte code point across writes.
+  const packet = Buffer.from(JSON.stringify({ result }) + "\n");
+  const cut = packet.indexOf("·") + 1;
+  res.write(packet.subarray(0, cut));
+  await sleep(10);
+  res.end(packet.subarray(cut));
+}
+const server = createServer((req, res) => serve(req, res).catch(() => res.destroy()));
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+writeFileSync(file, source.replace("http://127.0.0.1:1", "http://127.0.0.1:" + server.address().port));
+try {
+  const child = spawn("xcodebuild", process.argv.slice(2), { stdio: "inherit" });
+  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => child.kill(signal));
+  const [code] = await once(child, "exit");
+  process.exitCode = code ?? 1;
+} finally {
+  server.close();
+  server.closeAllConnections();
+  writeFileSync(file, source);
+}

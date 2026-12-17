@@ -337,15 +337,9 @@ struct InsightsView: View {
                 Button("Re-scan") {
                     if let target = fixTargetMeal {
                         let cleaned = fixNote.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let isText = target.nutrients.details?.isTextDescription == true
-                        let input = ScanInput(
-                            base64JPEG: isText ? nil : target.imageUri,
-                            description: target.correctionContext,
+                        let input = target.correctionInput(
                             hint: cleaned.isEmpty ? "Recheck serving size and nutrition values." : cleaned,
-                            selection: target.scanMetadata?.selection ?? "all",
-                            mode: fixMode,
-                            preview: false
-                        )
+                            mode: fixMode, preview: false)
                         journal.enqueueMeal(input, subscription: subscription, replacesId: target.scanId)
                         Haptics.impact(.medium)
                     }

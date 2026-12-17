@@ -133,7 +133,9 @@ final class CameraSessionController: NSObject, ObservableObject {
     private var videoDevice: AVCaptureDevice?
     private var isConfigured = false
     private var switchOverZoom: CGFloat = 1.0
-    private var photoCompletion: ((UIImage?) -> Void)?
+    // Only accessed on sessionQueue. The terminal delegate may be the only
+    // callback on an interrupted capture.
+    private var pendingPhoto: (id: Int64, completion: (UIImage?) -> Void)?
     private var barcodeResetWorkItem: DispatchWorkItem?
 
     private var active = false
@@ -280,11 +282,9 @@ final class CameraSessionController: NSObject, ObservableObject {
     }
 
     private func applyZoomFactorLocked(device: AVCaptureDevice, displayPreset: Double) {
-        let rawFactor: CGFloat = if supportsUltraWide {
-            CGFloat(displayPreset) * switchOverZoom
-        } else {
-            CGFloat(max(1.0, displayPreset))
-        }
+        // The UI's supportsUltraWide flag is published after configuration.
+        // Use the device switch point already available on this queue.
+        let rawFactor = CGFloat(displayPreset) * switchOverZoom
         let clamped = min(
             max(rawFactor, device.minAvailableVideoZoomFactor),
             min(device.maxAvailableVideoZoomFactor, 8.0)
@@ -313,8 +313,8 @@ final class CameraSessionController: NSObject, ObservableObject {
                 DispatchQueue.main.async { self.isCapturing = false; completion(nil) }
                 return
             }
-            self.photoCompletion = completion
             let settings = AVCapturePhotoSettings()
+            self.pendingPhoto = (settings.uniqueID, completion)
             if self.photoOutput.supportedFlashModes.contains(requestedFlash) {
                 settings.flashMode = requestedFlash
             }
@@ -329,16 +329,23 @@ extension CameraSessionController: AVCapturePhotoCaptureDelegate {
         didFinishProcessingPhoto photo: AVCapturePhoto,
         error: Error?
     ) {
-        let image: UIImage? = if error == nil, let data = photo.fileDataRepresentation() {
-            UIImage(data: data)
-        } else {
-            nil
-        }
-        let callback = photoCompletion
-        photoCompletion = nil
-        DispatchQueue.main.async {
-            self.isCapturing = false
-            callback?(image)
+        finishPhoto(id: photo.resolvedSettings.uniqueID, data: error == nil ? photo.fileDataRepresentation() : nil)
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor settings: AVCaptureResolvedPhotoSettings,
+                     error: Error?) {
+        finishPhoto(id: settings.uniqueID, data: nil)
+    }
+
+    private func finishPhoto(id: Int64, data: Data?) {
+        sessionQueue.async { [weak self] in
+            guard let self, let pending = self.pendingPhoto, pending.id == id else { return }
+            self.pendingPhoto = nil
+            Task { @MainActor in
+                let image: UIImage? = if let data { await MacroScanAPI.decodePhoto(data) } else { nil }
+                self.isCapturing = false
+                pending.completion(image)
+            }
         }
     }
 }
@@ -800,6 +807,7 @@ struct CameraView: View {
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(controller.flashSetting == .on ? MacroPalette.paywallYellowGlow : .white)
                                 .frame(width: 52, height: 52)
+                                .contentShape(Circle())
                                 .macroGlass(in: Circle(), interactive: true)
                         }
                         .buttonStyle(ResponsivePress())
@@ -818,8 +826,10 @@ struct CameraView: View {
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .frame(width: 52, height: 52)
+                                .contentShape(Circle())
                                 .macroGlass(in: Circle(), interactive: true)
                         }
+                        .disabled(controller.isCapturing)
                         .accessibilityLabel("Choose Photo from Library")
                     }
                 }
@@ -897,7 +907,7 @@ struct CameraView: View {
     }
 
     private var canCapture: Bool {
-        controller.authState == .authorized && !controller.isCapturing && !isLoadingLibraryPhoto &&
+        visible && controller.authState == .authorized && !controller.isCapturing && !isLoadingLibraryPhoto &&
             (captureStyle != .barcode || controller.detectedBarcode != nil)
     }
 
@@ -948,7 +958,7 @@ struct CameraView: View {
         let useCircle = (captureStyle == .circle)
 
         controller.capturePhoto { image in
-            guard visible else { return }
+            guard visible, scenePhase != .background else { return }
             guard let image else { photoFailed = true; return }
             closeView()
             onCapture(image, capturedBarcode, mode, useCircle)
@@ -969,7 +979,7 @@ struct CameraView: View {
                 }
             }
             if let data = try? await item.loadTransferable(type: Data.self),
-               let uiImage = UIImage(data: data) {
+               let uiImage = await MacroScanAPI.decodePhoto(data) {
                 let barcode = needsBarcode ? await PackageBarcode.readPhoto(data) : nil
                 guard visible else { return }
                 if needsBarcode && barcode == nil { unreadableBarcode = true; return }
@@ -985,6 +995,7 @@ struct CameraView: View {
     }
 
     private func closeView() {
+        visible = false
         if let onClose {
             onClose()
         } else {

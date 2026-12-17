@@ -9,7 +9,7 @@ t.add_dependency(app)
 t.build_configurations.each do |c|
  c.build_settings.merge!({'PRODUCT_BUNDLE_IDENTIFIER'=>ENV.fetch('TEST_APP_ID') + '.tests' ,'SWIFT_VERSION'=>'5.0','GENERATE_INFOPLIST_FILE'=>'YES','TEST_HOST'=>'$(BUILT_PRODUCTS_DIR)/MacroScan.app/MacroScan','BUNDLE_LOADER'=>'$(TEST_HOST)','CODE_SIGN_STYLE'=>'Automatic','TARGETED_DEVICE_FAMILY'=>'1','SUPPORTED_PLATFORMS'=>'iphonesimulator','LD_RUNPATH_SEARCH_PATHS'=>'$(inherited) @executable_path/Frameworks @loader_path/Frameworks'})
 end
-t.add_file_references([p.main_group.new_file("Checks.swift")])
+t.add_file_references(%w[Checks.swift ScanChecks.swift].map { |name| p.main_group.new_file(name) })
 f=p.main_group.new_file("MacroScan/MacroScan.storekit")
 t.resources_build_phase.add_file_reference(f)
 app.resources_build_phase.add_file_reference(f)
@@ -17,3 +17,56 @@ p.save
 s='MacroScan.xcodeproj/xcshareddata/xcschemes/MacroScan.xcscheme'
 File.write(s,File.read(s).sub('<Testables>',%Q{<Testables><TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="#{t.uuid}" BuildableName="Checks.xctest" BlueprintName="Checks" ReferencedContainer="container:MacroScan.xcodeproj"/></TestableReference>}))
 File.write(s, File.read(s).sub('</TestAction>',%Q{<StoreKitConfigurationFileReference identifier="../../MacroScan/MacroScan.storekit"/></TestAction>}))
+
+ui=p.new_target(:ui_test_bundle,'Journeys',:ios,'16.4')
+ui.add_dependency(app)
+ui.build_configurations.each do |c|
+ c.build_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS']='ISOLATED_PHOTOS' if ENV['ISOLATED_PHOTOS']=='1'
+ c.build_settings.merge!({'PRODUCT_BUNDLE_IDENTIFIER'=>ENV.fetch('TEST_APP_ID') + '.journeys', 'SWIFT_VERSION'=>'5.0','GENERATE_INFOPLIST_FILE'=>'YES','TEST_TARGET_NAME'=>'MacroScan','CODE_SIGN_STYLE'=>'Automatic','TARGETED_DEVICE_FAMILY'=>'1','SUPPORTED_PLATFORMS'=>'iphonesimulator','LD_RUNPATH_SEARCH_PATHS'=>'$(inherited) @executable_path/Frameworks @loader_path/Frameworks'})
+end
+ui.add_file_references([p.main_group.new_file("Journeys.swift")])
+p.save
+File.write(s,File.read(s).sub('<Testables>',%Q{<Testables><TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="#{ui.uuid}" BuildableName="Journeys.xctest" BlueprintName="Journeys" ReferencedContainer="container:MacroScan.xcodeproj"/></TestableReference>}))
+
+# Only the throwaway simulator host can feed a known frame to the shutter.
+# Preserve the normal black simulator state for the unavailable camera check.
+camera='MacroScan/Views/CameraView.swift'
+source=File.read(camera)
+def inject(source, anchor, replacement)
+  abort "Capture seam missing: #{anchor}" unless source.include?(anchor)
+  source.sub!(anchor, replacement)
+end
+inject(source, 'authState = .unavailable', <<~'SWIFT')
+    switch ProcessInfo.processInfo.environment["CHECK_CAMERA"] {
+    case "frame", "error": authState = .authorized
+    case "denied": authState = .denied
+    default: authState = .unavailable
+    }
+SWIFT
+inject(source, 'let requestedFlash = flashSetting.avFlashMode', <<~'SWIFT')
+    if let fixture = ProcessInfo.processInfo.environment["CHECK_CAMERA"] {
+        let data = UIImage(named: "WelcomeBowl")?.jpegData(compressionQuality: 0.94)
+        sessionQueue.async {
+            self.pendingPhoto = (42, completion)
+            self.finishPhoto(id: 42, data: fixture == "frame" ? data : nil)
+            self.finishPhoto(id: 42, data: nil)
+        }
+        return
+    }
+    let requestedFlash = flashSetting.avFlashMode
+SWIFT
+File.write(camera, source)
+
+journal='MacroScan/Services/JournalStore.swift'
+source=File.read(journal)
+inject(source, '        loadState()', <<~'SWIFT')
+        loadState()
+        if ProcessInfo.processInfo.environment["CHECK_GOALS"] == "yes" {
+            goals = .default
+            if ProcessInfo.processInfo.environment["CHECK_PRIOR"] == "yes" {
+                entries = [MealEntry(scanId: "prior", date: MealEntry.isoString(), productName: "Breakfast",
+                                     nutrients: FoodNutrients(calories: NutrientAmount(amount: 680)))]
+            }
+        }
+SWIFT
+File.write(journal, source)

@@ -372,7 +372,8 @@ struct RootTabContainer: View {
     private var mainAppShell: some View {
         let review = visibleReview
         let reviewing = review != nil
-        let paused = inspectedPreviewMeal != nil || previewFixTarget != nil
+        let paused = inspectedPreviewMeal != nil || previewFixTarget != nil ||
+            journal.firstFailedJob != nil || subscription.alertMessage != nil
         return ZStack(alignment: .bottom) {
             Group {
                 switch selectedTab {
@@ -494,6 +495,7 @@ struct RootTabContainer: View {
                 )
                 .environmentObject(journal)
                 .id(active.job.id)
+                .accessibilityHidden(inspectedPreviewMeal != nil)
                 // A full-height host reaches below the home indicator. Only the
                 // card receives the common inset, so its three margins match.
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -545,20 +547,8 @@ struct RootTabContainer: View {
                 if let target = previewFixTarget {
                     let hint = previewFixHint.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !hint.isEmpty {
-                        let decodedImage = target.meal.decodedImage()
-                        let isTextOnly = decodedImage == nil || target.meal.nutrients.details?.isTextDescription == true
-                        journal.discardPreview(jobId: target.jobId)
-                        journal.enqueueMeal(
-                            ScanInput(
-                                image: isTextOnly ? nil : decodedImage,
-                                description: isTextOnly ? target.meal.productName : nil,
-                                hint: hint,
-                                selection: target.meal.scanMetadata?.selection ?? "all",
-                                mode: journal.scanMode,
-                                preview: journal.previewBeforeLogging
-                            ),
-                            subscription: subscription
-                        )
+                        let input = target.meal.correctionInput(hint: hint, mode: target.meal.modeEnum, preview: true)
+                        journal.enqueueMeal(input, subscription: subscription, correctingPreviewID: target.jobId)
                     }
                 }
                 previewFixTarget = nil
@@ -788,11 +778,7 @@ struct RootTabContainer: View {
         Task {
             defer { loadingPhotos -= 1 }
             let data = try? await item.loadTransferable(type: Data.self)
-            await MainActor.run {
-                guard let data, let image = UIImage(data: data) else {
-                    photoLoadFailed = true
-                    return
-                }
+            if let data, let image = await MacroScanAPI.decodePhoto(data) {
                 Haptics.impact(.light)
                 selectedTab = .home
                 if journal.circleToScanEnabled && journal.canCircle(subscription) {
@@ -811,6 +797,8 @@ struct RootTabContainer: View {
                         subscription: subscription
                     )
                 }
+            } else {
+                photoLoadFailed = true
             }
         }
     }

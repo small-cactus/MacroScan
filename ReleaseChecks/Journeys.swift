@@ -1,0 +1,258 @@
+import XCTest
+
+@MainActor
+final class Journeys: XCTestCase {
+  private func launch(
+    _ route: String, dark: Bool = false, large: Bool = false, camera: String? = nil,
+    prior: Bool = false
+  ) -> XCUIApplication {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "--route", route, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+      "-ms_appearance", dark ? "Dark" : "Light", "-ms_scan_mode", "fast",
+    ]
+    if large {
+      app.launchArguments += [
+        "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM",
+      ]
+    }
+    app.launchEnvironment["CHECK_GOALS"] = "yes"
+    if prior { app.launchEnvironment["CHECK_PRIOR"] = "yes" }
+    app.launchEnvironment["CHECK_CAMERA"] = camera
+    app.launch()
+    return app
+  }
+
+  private func capture(_ name: String) {
+    let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    attachment.name = name
+    attachment.lifetime = .keepAlways
+    add(attachment)
+  }
+
+  @discardableResult
+  private func tap(
+    _ button: XCUIElement, timeout: TimeInterval = 7,
+    file: StaticString = #filePath, line: UInt = #line
+  ) -> XCUIElement {
+    XCTAssertTrue(
+      button.waitForExistence(timeout: timeout), "Missing \(button)", file: file, line: line)
+    button.tap()
+    return button
+  }
+
+  private func button(_ app: XCUIApplication, containing label: String) -> XCUIElement {
+    app.buttons.containing(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+  }
+
+  func testTypedMealClear() {
+    let app = launch("typemeal")
+    let submit = app.buttons["Estimate meal"]
+    XCTAssertTrue(submit.waitForExistence(timeout: 8))
+    XCTAssertFalse(submit.isEnabled)
+    tap(app.buttons["Chicken burrito bowl"])
+    tap(app.buttons["Clear description"])
+    XCTAssertFalse(submit.isEnabled)
+  }
+
+  private func captureMeal(dark: Bool = false, large: Bool = false, prior: Bool = false)
+    -> XCUIApplication
+  {
+    let app = launch("camera", dark: dark, large: large, camera: "frame", prior: prior)
+    tap(app.buttons["Take Photo"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl").waitForExistence(timeout: 8))
+    return app
+  }
+
+  #if ISOLATED_PHOTOS
+    func testGalleryPhoto() {
+      let app = launch("scanmenu")
+      tap(app.buttons["Choose Photo"])
+      chooseBowl(in: app)
+    }
+
+    func testGalleryFromCamera() {
+      let app = launch("camera", camera: "frame")
+      tap(app.buttons["Choose Photo from Library"])
+      chooseBowl(in: app)
+    }
+
+    private func chooseBowl(in app: XCUIApplication) {
+      // Photos exposes grid images through a remote view. Some iOS versions
+      // report them as non-hittable, even when the thumbnail is onscreen.
+      let item = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
+      XCTAssertTrue(item.waitForExistence(timeout: 25))
+      let rect = item.frame
+      XCTAssertTrue(app.frame.contains(rect))
+      app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: rect.midX, dy: rect.midY))
+        .tap()
+      XCTAssertTrue(button(app, containing: "Salmon bowl").waitForExistence(timeout: 10))
+      capture("Gallery preview")
+      tap(app.buttons["Not now"])
+      XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 6))
+    }
+  #endif
+
+  func testUnavailableCamera() {
+    let app = launch("camera")
+    let shutter = app.buttons["Take Photo"]
+    XCTAssertTrue(shutter.waitForExistence(timeout: 8))
+    XCTAssertFalse(shutter.isEnabled)
+    XCTAssertFalse(app.buttons["Choose Photo from Library"].exists)
+    tap(app.buttons["Close Camera"])
+    XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 6))
+  }
+
+  func testCameraDenied() {
+    let app = launch("camera", camera: "denied")
+    XCTAssertTrue(app.buttons["Open Settings"].waitForExistence(timeout: 7))
+    XCTAssertTrue(app.buttons["Choose from Library"].exists)
+    XCTAssertFalse(app.buttons["Take Photo"].isEnabled)
+    tap(app.buttons["Close Camera"])
+  }
+
+  func testCameraModesAndFailedCapture() {
+    let app = launch("camera", camera: "error")
+    tap(app.buttons["Barcode"])
+    XCTAssertFalse(app.buttons["Scan package barcode"].isEnabled)
+    tap(app.buttons["Food"])
+    tap(app.buttons["Flash Off"])
+    tap(app.buttons["Flash Auto"])
+    tap(app.buttons["Flash On"])
+    tap(app.buttons["Take Photo"])
+    tap(app.alerts.buttons["OK"])
+    XCTAssertTrue(app.buttons["Take Photo"].isEnabled)
+    tap(app.buttons["Close Camera"])
+    XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 6))
+    XCTAssertFalse(button(app, containing: "Salmon bowl").exists)
+  }
+
+  func testCameraCircleUndoAndCancel() {
+    let app = launch("camera", camera: "frame")
+    tap(app.buttons["Circle"])
+    tap(app.buttons["Take Photo"])
+    tap(app.buttons["Exclude"])
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.32, dy: 0.38))
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.58))
+    start.press(forDuration: 0.12, thenDragTo: end)
+    tap(app.buttons["Undo Last Stroke"])
+    XCTAssertTrue(app.buttons["Confirm Selection"].isEnabled)
+    XCTAssertFalse(app.buttons["Clear All Strokes"].isEnabled)
+    tap(app.buttons["Cancel Circle to Scan"])
+    XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 6))
+  }
+
+  func testIngredientDetailAndDiscard() {
+    let app = captureMeal(prior: true)
+    capture("Camera preview")
+    tap(button(app, containing: "Salmon bowl"))
+    XCTAssertTrue(app.staticTexts["774 calories left"].waitForExistence(timeout: 5))
+    capture("Nutrition")
+
+    tap(app.buttons["Ingredients"])
+    let salmon = app.staticTexts["ingredient.0"]
+    XCTAssertTrue(salmon.waitForExistence(timeout: 4))
+    XCTAssertTrue(salmon.label.contains("135"))
+    XCTAssertTrue(app.staticTexts["ingredient.1"].label.contains("1 cup, cooked"))
+    XCTAssertFalse(app.buttons["Wiki"].exists)
+    capture("Ingredients")
+    tap(app.buttons["Details"])
+    XCTAssertTrue(app.staticTexts["Assumed a cup of cooked rice."].waitForExistence(timeout: 4))
+    capture("Details")
+    tap(app.buttons["Nutrition"])
+    // Stay in detail beyond the original auto-add deadline.
+    Thread.sleep(forTimeInterval: 7)
+    XCTAssertTrue(app.staticTexts["Preview · Auto-add paused"].exists)
+    tap(app.buttons["detail.discard"])
+    XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 5))
+    XCTAssertFalse(button(app, containing: "Salmon bowl").exists)
+  }
+
+  func testCameraAutoAddAndUndo() {
+    let app = captureMeal()
+    XCTAssertTrue(button(app, containing: "auto-adding").exists)
+    let logged = button(app, containing: "Salmon bowl, Protein")
+    let start = Date()
+    XCTAssertTrue(logged.waitForExistence(timeout: 22))
+    XCTAssertGreaterThan(Date().timeIntervalSince(start), 10)
+    XCTAssertFalse(button(app, containing: "auto-adding").exists)
+    tap(button(app, containing: "Salmon bowl"))
+    tap(app.buttons["Undo log"])
+    XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 6))
+    XCTAssertFalse(button(app, containing: "Salmon bowl").exists)
+  }
+
+  func testConfirmFromPhotoDetail() {
+    let app = captureMeal(dark: true, prior: true)
+    tap(button(app, containing: "Salmon bowl"))
+    let confirm = app.buttons["detail.confirm"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 6))
+    XCTAssertTrue(app.frame.contains(confirm.frame))
+    XCTAssertFalse(app.buttons["detail.discard"].frame.intersects(confirm.frame))
+    capture("Dark preview")
+    tap(confirm)
+    let saved = button(app, containing: "Salmon bowl, Protein")
+    tap(saved)
+    XCTAssertTrue(app.staticTexts["774 calories left"].waitForExistence(timeout: 5))
+    tap(app.buttons["Undo log"])
+    XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 6))
+    XCTAssertFalse(saved.exists)
+  }
+
+  func testLargeTextPhotoDetails() {
+    let app = captureMeal(dark: true, large: true)
+    tap(button(app, containing: "Salmon bowl"))
+    tap(app.buttons["Ingredients"])
+    XCTAssertTrue(app.staticTexts["ingredient.0"].waitForExistence(timeout: 5))
+    app.swipeUp()
+    capture("Large text")
+    XCTAssertTrue(app.staticTexts["ingredient.2"].label.contains("45"))
+    tap(app.buttons["detail.discard"])
+  }
+
+  func testFailedPhotoCorrectionRestoresOriginal() {
+    let app = captureMeal()
+    tap(app.buttons["Fix estimate"])
+    let field = app.alerts.textFields.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 4))
+    field.typeText("reject")
+    tap(app.alerts.buttons["Re-scan"])
+    tap(app.alerts.buttons["OK"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 546").waitForExistence(timeout: 6))
+    tap(app.buttons["Not now"])
+  }
+
+  func testPreviewCorrectionAndUndo() {
+    let app = captureMeal(dark: true)
+    tap(app.buttons["Fix estimate"])
+    let field = app.alerts.textFields.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 4))
+    field.typeText("half portion")
+    tap(app.alerts.buttons["Re-scan"])
+    let corrected = button(app, containing: "Half salmon bowl")
+    XCTAssertTrue(corrected.waitForExistence(timeout: 8))
+    XCTAssertTrue(corrected.label.contains("273"))
+    capture("Corrected preview")
+    tap(button(app, containing: "Add to Today"))
+    XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 6))
+    tap(button(app, containing: "Half salmon bowl"))
+    capture("Saved correction")
+    tap(app.buttons["Undo log"])
+    XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 6))
+    XCTAssertFalse(button(app, containing: "Half salmon bowl").exists)
+  }
+
+  func testWelcomeBackAndForward() {
+    let app = launch("welcome")
+    tap(app.buttons["Continue"])
+    XCTAssertTrue(app.staticTexts["Choose your gender"].waitForExistence(timeout: 6))
+    tap(app.buttons["Female"])
+    tap(app.buttons["Continue"])
+    XCTAssertTrue(app.staticTexts["How old are you?"].waitForExistence(timeout: 4))
+    tap(app.buttons["Back"])
+    XCTAssertTrue(app.staticTexts["Choose your gender"].waitForExistence(timeout: 4))
+    tap(app.buttons["Continue"])
+    XCTAssertTrue(app.staticTexts["How old are you?"].waitForExistence(timeout: 4))
+  }
+}

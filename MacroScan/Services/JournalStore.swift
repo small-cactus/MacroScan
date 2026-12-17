@@ -94,7 +94,8 @@ final class JournalStore: ObservableObject {
     }
 
     var activePreviewJob: (job: ScanJob, meal: MealEntry)? {
-        for job in jobs {
+        let suspended = Set(jobs.compactMap(\.correctingPreviewID))
+        for job in jobs where !suspended.contains(job.id) {
             if case let .preview(meal) = job.status {
                 return (job, meal)
             }
@@ -127,6 +128,20 @@ final class JournalStore: ObservableObject {
             map[k] = t
         }
         return map
+    }
+
+    func impact(of meal: MealEntry, preview: Bool) -> MealImpact {
+        let day = preview ? todayKey : AppDateKey.key(for: meal.parsedDate)
+        // Entries are newest first. Preserve that ordering even when two
+        // confirmations have the same timestamp.
+        var before = 0, after = 0
+        var older = preview
+        for entry in entries {
+            if entry.scanId == meal.scanId { older = true; continue }
+            guard AppDateKey.key(for: entry.parsedDate) == day else { continue }
+            if older { before += entry.calories } else { after += entry.calories }
+        }
+        return MealImpact(goal: goals?.calories ?? 0, before: before, meal: meal.calories, after: after)
     }
 
     var todayTotals: MacroTotals {
@@ -309,8 +324,17 @@ final class JournalStore: ObservableObject {
     func enqueueMeal(
         _ input: ScanInput,
         subscription: SubscriptionManager,
-        replacesId: String? = nil
+        replacesId: String? = nil,
+        correctingPreviewID: String? = nil
     ) {
+        if let id = correctingPreviewID {
+            guard replacesId == nil, let original = jobs.first(where: { $0.id == id }),
+                  case .preview = original.status, !jobs.contains(where: { $0.correctingPreviewID == id }) else { return }
+        }
+        if let id = replacesId {
+            guard entries.contains(where: { $0.scanId == id }),
+                  !jobs.contains(where: { $0.replacesId == id && $0.status == .scanning }) else { return }
+        }
         guard analysisEnabled else {
             subscription.alertMessage = String(localized: "Meal analysis is off in Profile → Settings → Privacy & Data.")
             return
@@ -361,6 +385,7 @@ final class JournalStore: ObservableObject {
             originalDescription: input.description,
             originalImageBase64: input.base64JPEG
         )
+        job.correctingPreviewID = correctingPreviewID
         job.record(thumb == nil ? .text : .photo)
         reviewCandidate = nil
         if input.barcode != nil { LocalMetrics.record(.barcode) }
@@ -447,8 +472,21 @@ final class JournalStore: ObservableObject {
                 return
             }
 
+            guard food.isUsableEstimate else {
+                updateJob(jobId, status: .failed(message: String(localized: "Couldn’t finish this estimate. Try a clearer photo or a food description."), code: "analysis_failed"))
+                return
+            }
+            // Swap only once we have a valid replacement. A canceled or failed
+            // request leaves the original available for another edit.
+            let editing = jobs.first(where: { $0.id == jobId })?.correctingPreviewID
+            if let editing {
+                guard jobs.contains(where: { $0.id == editing }) else { cancelJob(id: jobId); return }
+                thumbnails.removeObject(forKey: editing as NSString)
+                jobs.removeAll { $0.id == editing }
+            }
             let elapsed = String(format: "%.1f", max(0, Date().timeIntervalSince(start)))
-            let looksEaten = result.alreadyEaten
+            // A cropped plate or a barcode cannot establish how much was eaten.
+            let looksEaten = result.alreadyEaten && input.selection == "all" && input.barcode == nil
             var updatedFood = food
             updatedFood.looksEaten = looksEaten
             if updatedFood.details == nil { updatedFood.details = MealDetails() }
@@ -490,7 +528,7 @@ final class JournalStore: ObservableObject {
             LocalMetrics.record(.scanSucceeded)
             completedScan(input.mode, unlimited: subscription.isUnlimited, plus: subscription.isPlus)
 
-            let shouldPreview = input.preview && previewBeforeLogging && replacesId == nil && !looksEaten
+            let shouldPreview = editing != nil || (input.preview && previewBeforeLogging && replacesId == nil && !looksEaten)
             if shouldPreview {
                 updateJob(jobId, status: .preview(meal), label: meal.productName, imageBase64: preparedBase64)
             } else {
@@ -528,7 +566,8 @@ final class JournalStore: ObservableObject {
     }
 
     func commitPreview(jobId: String) {
-        guard let idx = jobs.firstIndex(where: { $0.id == jobId }),
+        guard !jobs.contains(where: { $0.correctingPreviewID == jobId }),
+              let idx = jobs.firstIndex(where: { $0.id == jobId }),
               case let .preview(meal) = jobs[idx].status else { return }
         #if DEBUG
         if jobId.hasPrefix("debug-preview-") {
@@ -546,10 +585,12 @@ final class JournalStore: ObservableObject {
     }
 
     func cancelJob(id: String) {
-        thumbnails.removeObject(forKey: id as NSString)
-        activeTasks[id]?.cancel()
-        activeTasks[id] = nil
-        jobs.removeAll { $0.id == id }
+        let canceled = [id] + jobs.filter { $0.correctingPreviewID == id }.map(\.id)
+        for key in canceled {
+            thumbnails.removeObject(forKey: key as NSString)
+            activeTasks.removeValue(forKey: key)?.cancel()
+        }
+        jobs.removeAll { canceled.contains($0.id) }
     }
 
     func cancelAllJobs() {
@@ -661,6 +702,7 @@ final class JournalStore: ObservableObject {
         hasEverScanned = false
         usageRevision += 1
         introExpiry?.cancel()
+        introUntilMs = 0
         defaults.removeObject(forKey: "ms_quota")
         usage = nil
         exhaustedDay = nil

@@ -100,7 +100,7 @@ struct HomeView: View {
 
     /// Unclamped ratio so Apple Activity-style Lap 2 wraps cleanly when > 1.0!
     private var calorieRatio: Double {
-        guard hasCalorieGoal else { return eatenCalories > 0 ? 1.0 : 0.0 }
+        guard hasCalorieGoal else { return 0 }
         return max(0.0, Double(eatenCalories) / Double(calorieGoal))
     }
 
@@ -132,12 +132,6 @@ struct HomeView: View {
                 try await Task.sleep(for: .milliseconds(1450))
             }
         } catch { return }
-    }
-
-    private var caloriePreviewProgress: Double? {
-        guard let preview = previewMeal, preview.calories > 0 else { return nil }
-        guard hasCalorieGoal else { return calorieRatio + 0.35 }
-        return max(0.0, Double(eatenCalories + preview.calories) / Double(calorieGoal))
     }
 
     private var remainingScansCount: Int {
@@ -307,15 +301,10 @@ struct HomeView: View {
             if !journal.isFirstDayAccess, !subscription.isUnlimited, let failed = journal.firstFailedJob,
                isQuotaError(code: failed.code, message: failed.message) {
                 Button("Upgrade") {
-                    journal.cancelJob(id: failed.id)
                     subscription.presentPaywall(placement: "no-scans-fortune")
                 }
             }
-            Button("OK", role: .cancel) {
-                if let failed = journal.firstFailedJob {
-                    journal.cancelJob(id: failed.id)
-                }
-            }
+            Button("OK", role: .cancel) {}
         } message: {
             Text(journal.firstFailedJob?.message ?? String(localized: "Please try again."))
         }
@@ -535,10 +524,11 @@ struct HomeView: View {
             : (projecting ? String(localized: "calories") : String(localized: "calories logged"))
 
         return CalorieReadout(
-            label: projecting ? String(localized: "If added") : selectedDayLabel,
+            label: projecting ? String(localized: "This meal") : selectedDayLabel,
             amount: primaryNumber, goal: calorieGoal, caption: caption,
-            progress: calorieRatio, preview: caloriePreviewProgress,
-            readoutOpacity: readoutOpacity
+            progress: calorieRatio,
+            readoutOpacity: readoutOpacity,
+            impact: previewMeal.map { MealImpact(goal: calorieGoal, before: eatenCalories, meal: $0.calories, after: 0) }
         )
         .padding(.leading, 16)
     }
@@ -866,23 +856,10 @@ struct HomeView: View {
         let targetPreviewJobId = fixPreviewJobId
         clearFixState()
 
-        let decodedImage = meal.decodedImage()
-        let isTextOnly = decodedImage == nil || meal.nutrients.details?.isTextDescription == true
-        let input = ScanInput(
-            image: isTextOnly ? nil : decodedImage,
-            description: meal.correctionContext,
-            hint: hint,
-            selection: meal.scanMetadata?.selection ?? "all",
-            mode: journal.scanMode,
-            preview: targetPreviewJobId != nil ? journal.previewBeforeLogging : false
-        )
-
-        if let targetPreviewJobId {
-            journal.discardPreview(jobId: targetPreviewJobId)
-            journal.enqueueMeal(input, subscription: subscription, replacesId: nil)
-        } else {
-            journal.enqueueMeal(input, subscription: subscription, replacesId: meal.scanId)
-        }
+        let input = meal.correctionInput(hint: hint, mode: journal.scanMode, preview: targetPreviewJobId != nil)
+        journal.enqueueMeal(input, subscription: subscription,
+                            replacesId: targetPreviewJobId == nil ? meal.scanId : nil,
+                            correctingPreviewID: targetPreviewJobId)
         Haptics.impact(.medium)
     }
 

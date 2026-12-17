@@ -1,0 +1,415 @@
+import ImageIO
+import UIKit
+import XCTest
+
+@testable import MacroScan
+
+/// Real journal → URLSession → loopback fixture → journal. Never point at a user's installation.
+@MainActor
+final class ScanChecks: XCTestCase {
+  private func setupJournal() throws -> (JournalStore, SubscriptionManager, UIImage) {
+    try XCTSkipUnless(Bundle.main.bundleIdentifier?.hasPrefix("local.review.Checks-") == true)
+    let journal = JournalStore()
+    journal.clearJournal()
+    journal.setAnalysisEnabled(true)
+    journal.setPreviewBeforeLogging(true)
+    journal.introUntilMs = Date().addingTimeInterval(3600).timeIntervalSince1970 * 1000
+    journal.usage = nil
+    journal.profile = nil
+    return (journal, SubscriptionManager(), try XCTUnwrap(UIImage(named: "WelcomeBowl")))
+  }
+
+  private func waitUntil(
+    _ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line
+  ) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: .seconds(8))
+    while !condition(), clock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+    XCTAssertTrue(condition(), file: file, line: line)
+  }
+
+  private func preview(_ journal: JournalStore) async throws -> MealEntry {
+    try await waitUntil { journal.pendingJobs.isEmpty }
+    XCTAssertNil(journal.firstFailedJob?.message)
+    return try XCTUnwrap(journal.activePreviewJob?.meal)
+  }
+
+  func testCameraDataToWorkerAndBack() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    let bytes = NSMutableData()
+    let writer = try XCTUnwrap(
+      CGImageDestinationCreateWithData(bytes, "public.jpeg" as CFString, 1, nil))
+    let tags: [CFString: Any] = [
+      kCGImagePropertyOrientation: 6,
+      kCGImagePropertyGPSDictionary: [
+        kCGImagePropertyGPSLatitude: 0.0, kCGImagePropertyGPSLatitudeRef: "N",
+      ],
+      kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Fixture"],
+    ]
+    CGImageDestinationAddImage(writer, try XCTUnwrap(photo.cgImage), tags as CFDictionary)
+    XCTAssertTrue(CGImageDestinationFinalize(writer))
+    let decoded = await MacroScanAPI.decodePhoto(bytes as Data)
+    journal.enqueueMeal(
+      ScanInput(image: try XCTUnwrap(decoded), hint: "contract"), subscription: plan)
+    let meal = try await preview(journal)
+    let data = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(meal.imageUri)))
+    let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+    let properties = try XCTUnwrap(
+      CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+    XCTAssertNil(properties[kCGImagePropertyGPSDictionary])
+    XCTAssertFalse(data.contains(Data("Fixture".utf8)))
+    XCTAssertEqual(meal.calories, 546)
+    XCTAssertEqual(meal.nutrients.ingredients?.first?.presentation.name, "Grilled salmon")
+    XCTAssertEqual(meal.nutrients.ingredients?.first?.presentation.grams, 135)
+    XCTAssertEqual(meal.nutrients.details?.bestSummary, "Assumed a cup of cooked rice.")
+  }
+
+  func testPhotoAllModesMasksAndProgress() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    for mode in ScanMode.allCases {
+      for mask in ["all", "include", "exclude", "exclude+include"] {
+        journal.enqueueMeal(
+          ScanInput(image: photo, selection: mask, mode: mode), subscription: plan)
+        let meal = try await preview(journal)
+        XCTAssertEqual(meal.modeEnum, mode)
+        XCTAssertEqual(meal.scanMetadata?.selection, mask)
+        XCTAssertEqual(meal.hasDrawing, mask != "all")
+        XCTAssertEqual(meal.nutrients.details?.isTextDescription, false)
+        let image = try XCTUnwrap(meal.decodedImage())
+        XCTAssertLessThanOrEqual(
+          max(image.size.width, image.size.height), mode == .fast ? 1024 : 1536)
+        XCTAssertNotNil(journal.thumbnail(for: meal.scanId))
+        XCTAssertEqual(
+          journal.activePreviewJob?.job.trail,
+          mode == .fast ? [] : [.photo, .analyze, .inspect, .usda, .web, .compare, .portions])
+        XCTAssertTrue(meal.usedUSDA)
+        XCTAssertEqual(meal.nutrients.ingredients?.compactMap { $0.grams }, [135, 160, 45])
+        XCTAssertEqual(journal.todayTotals, MacroTotals())
+        journal.discardPreview(jobId: meal.scanId)
+        XCTAssertNil(journal.thumbnail(for: meal.scanId))
+      }
+    }
+  }
+
+  func testMaskedAndPackagePhotosAreNotMistakenForLeftovers() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    for input in [
+      ScanInput(image: photo, hint: "eaten", barcode: "4006381333931"),
+      ScanInput(image: photo, hint: "eaten", selection: "exclude"),
+    ] {
+      journal.enqueueMeal(input, subscription: plan)
+      let meal = try await preview(journal)
+      XCTAssertEqual(meal.looksEaten, false)
+      XCTAssertTrue(journal.entries.isEmpty)
+      journal.discardPreview(jobId: meal.scanId)
+    }
+  }
+
+  func testPackagePhotoConfirmRepeatUndoAndReload() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.enqueueMeal(ScanInput(image: photo, barcode: "4006381333931"), subscription: plan)
+    let meal = try await preview(journal)
+    XCTAssertEqual(meal.hadBarcode, true)
+    journal.commitPreview(jobId: meal.scanId)
+    journal.commitPreview(jobId: meal.scanId)
+    XCTAssertEqual(journal.entries.count, 1)
+    XCTAssertEqual(journal.todayTotals.calories, 546)
+    try await waitUntil { JournalStore().entries.first?.scanId == meal.scanId }
+    XCTAssertNotNil(JournalStore().entries.first?.decodedImage())
+    journal.repeatMeal(meal)
+    XCTAssertEqual(journal.todayTotals.calories, 1092)
+    journal.removeMeal(meal)
+    XCTAssertEqual(journal.todayTotals.calories, 546)
+    XCTAssertNotEqual(journal.entries.first?.scanId, meal.scanId)
+    journal.clearJournal()
+    try await waitUntil { JournalStore().entries.isEmpty }
+  }
+
+  func testCorrectionKeepsPhotoPortionAndMaskUntilSuccess() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.enqueueMeal(
+      ScanInput(image: photo, selection: "include", mode: .accurate), subscription: plan)
+    let old = try await preview(journal)
+    func correct(_ hint: String) {
+      journal.enqueueMeal(
+        old.correctionInput(hint: hint, mode: old.modeEnum, preview: true),
+        subscription: plan, correctingPreviewID: old.scanId)
+    }
+    correct("reject")
+    try await waitUntil { journal.firstFailedJob != nil }
+    XCTAssertNil(journal.activePreviewJob)
+    journal.cancelJob(id: try XCTUnwrap(journal.firstFailedJob?.id))
+    XCTAssertEqual(journal.activePreviewJob?.meal, old)
+    correct("slow")
+    correct("slow")
+    XCTAssertEqual(journal.pendingJobs.count, 1)
+    journal.commitPreview(jobId: old.scanId)
+    XCTAssertTrue(journal.entries.isEmpty)
+    journal.cancelJob(id: try XCTUnwrap(journal.pendingJobs.first?.id))
+    XCTAssertEqual(journal.activePreviewJob?.meal, old)
+    correct("half portion")
+    let half = try await preview(journal)
+    XCTAssertEqual(half.calories, 273)
+    XCTAssertEqual(half.scanMetadata?.selection, "include")
+    XCTAssertEqual(half.modeEnum, .accurate)
+    XCTAssertNotNil(half.decodedImage())
+    XCTAssertEqual(journal.jobs.count, 1)
+    XCTAssertEqual(half.nutrients.ingredients?.first?.grams, 67.5)
+    XCTAssertEqual(journal.todayTotals.calories, 0)
+    correct("slow")
+    XCTAssertTrue(journal.pendingJobs.isEmpty)
+    journal.discardPreview(jobId: half.scanId)
+  }
+
+  func testOutOfOrderAndCancelWhileInspecting() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.enqueueMeal(ScanInput(image: photo, hint: "slow", mode: .accurate), subscription: plan)
+    journal.enqueueMeal(ScanInput(image: photo), subscription: plan)
+    try await waitUntil { journal.activePreviewJob != nil }
+    let first = try XCTUnwrap(journal.activePreviewJob?.meal)
+    XCTAssertEqual(first.modeEnum, .fast)
+    let stillFirst = try await preview(journal)
+    XCTAssertEqual(first.scanId, stillFirst.scanId)
+    journal.discardPreview(jobId: first.scanId)
+    XCTAssertEqual(journal.activePreviewJob?.meal.productName, "Late meal")
+    journal.clearJournal()
+    journal.enqueueMeal(
+      ScanInput(image: photo, hint: "visible", mode: .ultraAccurate), subscription: plan)
+    try await waitUntil { journal.pendingJobs.first?.trail.contains(.usda) == true }
+    journal.setAnalysisEnabled(false)
+    journal.enqueueMeal(ScanInput(image: photo), subscription: plan)
+    XCTAssertNotNil(plan.alertMessage)
+    try await Task.sleep(for: .milliseconds(800))
+    XCTAssertTrue(journal.jobs.isEmpty && journal.entries.isEmpty)
+    journal.setAnalysisEnabled(true)
+  }
+
+  func testSavedPhotoCorrectionKeepsDayAndDeleteWins() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.enqueueMeal(ScanInput(image: photo, hint: "eaten"), subscription: plan)
+    try await waitUntil { journal.entries.count == 1 }
+    XCTAssertEqual(journal.recentAutoLoggedId, journal.entries.first?.scanId)
+    let yesterday = MealEntry.isoString(from: Date().addingTimeInterval(-90000))
+    journal.entries[0].date = yesterday
+    let original = journal.entries[0]
+    journal.enqueueMeal(
+      original.correctionInput(hint: "half portion", mode: .fast, preview: false),
+      subscription: plan, replacesId: original.scanId)
+    try await waitUntil { journal.pendingJobs.isEmpty }
+    XCTAssertEqual(journal.entries.count, 1)
+    let half = journal.entries[0]
+    XCTAssertEqual(half.date, yesterday)
+    XCTAssertEqual(half.calories, 273)
+    XCTAssertEqual(journal.todayTotals.calories, 0)
+    let edit = half.correctionInput(hint: "slow", mode: .fast, preview: false)
+    journal.enqueueMeal(edit, subscription: plan, replacesId: half.scanId)
+    try await Task.sleep(for: .milliseconds(150))
+    journal.removeMeal(half)
+    journal.enqueueMeal(edit, subscription: plan, replacesId: half.scanId)
+    XCTAssertTrue(journal.jobs.isEmpty)
+    try await Task.sleep(for: .milliseconds(900))
+    XCTAssertTrue(journal.entries.isEmpty)
+  }
+
+  func testBadResponsesNeverReachCountdownAndRetryWorks() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    for bad in [
+      "busy", "incomplete", "malformed", "nofood", "bad nutrients", "huge", "missing", "disconnect",
+    ] {
+      journal.enqueueMeal(ScanInput(image: photo, hint: bad, mode: .accurate), subscription: plan)
+      try await waitUntil { journal.pendingJobs.isEmpty }
+      let error = try XCTUnwrap(journal.firstFailedJob, bad)
+      XCTAssertFalse(error.message.isEmpty)
+      XCTAssertNil(journal.activePreviewJob)
+      XCTAssertTrue(journal.entries.isEmpty)
+      journal.cancelJob(id: error.id)
+    }
+    for good in ["legacy", "renew"] {
+      journal.enqueueMeal(
+        ScanInput(image: photo, hint: good, mode: .ultraAccurate), subscription: plan)
+      let meal = try await preview(journal)
+      XCTAssertEqual(meal.calories, 546)
+      journal.discardPreview(jobId: meal.scanId)
+    }
+  }
+
+  func testThreeScanConcurrencyAndBlockedEdit() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.introUntilMs = 1
+    journal.usage = UsageCounts(day: AppDateKey.utcDayString(), scans: 2)
+    for _ in 0..<5 { journal.enqueueMeal(ScanInput(image: photo), subscription: plan) }
+    XCTAssertEqual(journal.pendingJobs.count, 1)
+    let meal = try await preview(journal)
+    XCTAssertEqual(journal.usage?.scans, 3)
+    XCTAssertEqual(journal.exhaustedDay, AppDateKey.utcDayString())
+    journal.enqueueMeal(
+      meal.correctionInput(hint: "half portion", mode: .fast, preview: true),
+      subscription: plan, correctingPreviewID: meal.scanId)
+    XCTAssertEqual(journal.activePreviewJob?.meal, meal)
+    XCTAssertTrue(plan.paywallPresented)
+    XCTAssertTrue(journal.pendingJobs.isEmpty)
+  }
+
+  func testResetDuringPhotoUpload() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.saveProfile(name: "Test")
+    journal.saveGoals(.default)
+    XCTAssertTrue(journal.logWeight(70, in: .kg, on: Date()))
+    XCTAssertFalse(journal.logWeight(75, in: .kg, on: Date().addingTimeInterval(90000)))
+    journal.enqueueMeal(ScanInput(image: photo, hint: "slow", preview: false), subscription: plan)
+    try await Task.sleep(for: .milliseconds(150))
+    try await journal.deleteAccountAndReset()
+    try await Task.sleep(for: .milliseconds(900))
+    XCTAssertTrue(journal.entries.isEmpty && journal.jobs.isEmpty && journal.weights.isEmpty)
+    XCTAssertNil(journal.profile)
+    XCTAssertNil(journal.goals)
+    XCTAssertEqual(journal.introUntilMs, 0)
+    XCTAssertTrue(JournalStore().entries.isEmpty)
+  }
+
+  private func color(_ image: UIImage, _ x: CGFloat, _ y: CGFloat) throws -> [Int] {
+    let cg = try XCTUnwrap(image.cgImage)
+    let rect = CGRect(
+      x: floor(x * CGFloat(cg.width)), y: floor(y * CGFloat(cg.height)), width: 1, height: 1)
+    let sample = try XCTUnwrap(cg.cropping(to: rect))
+    var pixel = [UInt8](repeating: 0, count: 4)
+    try pixel.withUnsafeMutableBytes { bytes in
+      let context = try XCTUnwrap(
+        CGContext(
+          data: bytes.baseAddress, width: 1, height: 1,
+          bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+    return pixel.prefix(3).map(Int.init)
+  }
+
+  private func chart(width: Int, height: Int) -> UIImage {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let size = CGSize(width: width, height: height)
+    return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+      for (i, color) in [UIColor.red, .green, .blue, .white].enumerated() {
+        color.setFill()
+        renderer.fill(
+          CGRect(
+            x: i % 2 * (width / 2), y: i / 2 * (height / 2),
+            width: width / 2 + 1, height: height / 2 + 1))
+      }
+    }
+  }
+
+  func testAllCameraOrientationsAndGalleryDecoding() async throws {
+    let source = chart(width: 2048, height: 1280)
+    let pixels = try XCTUnwrap(source.cgImage)
+    for orientation in [
+      UIImage.Orientation.up, .down, .left, .right, .upMirrored, .downMirrored, .leftMirrored,
+      .rightMirrored,
+    ] {
+      let raw = UIImage(cgImage: pixels, scale: 1, orientation: orientation)
+      let jpeg = try XCTUnwrap(raw.jpegData(compressionQuality: 0.95))
+      let result = await MacroScanAPI.decodePhoto(jpeg)
+      let upright = try XCTUnwrap(result)
+      XCTAssertEqual(upright.imageOrientation, .up)
+      XCTAssertEqual(max(upright.size.width, upright.size.height), 1536)
+      let rendered = try XCTUnwrap(MacroScanAPI.prepareJPEG(from: raw, maxSide: 1536))
+      let expected = try XCTUnwrap(UIImage(data: try XCTUnwrap(Data(base64Encoded: rendered))))
+      XCTAssertEqual(upright.size, expected.size)
+      for x in [0.2, 0.8] as [CGFloat] {
+        for y in [0.2, 0.8] as [CGFloat] {
+          let a = try color(upright, x, y)
+          let b = try color(expected, x, y)
+          XCTAssertTrue(
+            zip(a, b).allSatisfy { abs($0 - $1) < 15 }, "EXIF \(orientation.rawValue) at \(x),\(y)")
+        }
+      }
+    }
+    let png = await MacroScanAPI.decodePhoto(try XCTUnwrap(source.pngData()))
+    XCTAssertEqual(png?.size.width, 1536)
+    for bad in [Data(), Data([255, 216, 255]), Data("invalid".utf8)] {
+      let result = await MacroScanAPI.decodePhoto(bad)
+      XCTAssertNil(result)
+    }
+  }
+
+  func testOverlappingOppositeCirclesKeepIntersectionAndExclusionWins() throws {
+    func box(_ left: CGFloat, _ right: CGFloat) -> [CGPoint] {
+      [
+        CGPoint(x: left, y: 0.1), CGPoint(x: right, y: 0.1), CGPoint(x: right, y: 0.9),
+        CGPoint(x: left, y: 0.9),
+      ]
+    }
+    let photo = chart(width: 641, height: 481)
+    let left = NormalizedPolygon(kind: .include, points: box(0.1, 0.65))
+    let right = NormalizedPolygon(kind: .include, points: box(0.35, 0.9).reversed())
+    let exclude = NormalizedPolygon(kind: .exclude, points: box(0.55, 0.75))
+    for includes in [[], [left], [left, right], [right, left]] {
+      for excludes in [[], [exclude]] {
+        let jpeg = try XCTUnwrap(
+          CircleToScanView.renderFlattenedJPEG(image: photo, includes: includes, excludes: excludes)
+        )
+        let img = try XCTUnwrap(UIImage(data: try XCTUnwrap(Data(base64Encoded: jpeg))))
+        for x: CGFloat in [0.03, 0.2, 0.4, 0.6, 0.8, 0.97] {
+          let visible =
+            (includes.isEmpty || (x > 0.1 && x < (includes.count == 1 ? 0.65 : 0.9)))
+            && (excludes.isEmpty || x < 0.55 || x > 0.75)
+          let actual = try color(img, x, 0.33)
+          XCTAssertEqual(actual.max()! > 180, visible, "position \(x)")
+          if !visible { XCTAssertTrue(actual.allSatisfy { (16...30).contains($0) }) }
+        }
+      }
+    }
+  }
+
+  func testOddSizedTileOrderAndOuterEdges() throws {
+    let photo = chart(width: 641, height: 481)
+    let jpeg = try XCTUnwrap(MacroScanAPI.prepareJPEG(from: photo, maxSide: 1536))
+    let tiles = try XCTUnwrap(MacroScanAPI.quadrantTiles(from: jpeg))
+    XCTAssertEqual(tiles.count, 4)
+    for (i, tile) in tiles.enumerated() {
+      let img = try XCTUnwrap(UIImage(data: try XCTUnwrap(Data(base64Encoded: tile))))
+      XCTAssertEqual(Int(img.size.width), 371 + i % 2)
+      XCTAssertEqual(Int(img.size.height), 278 + i / 2)
+      let actual = try color(img, 0.5, 0.5)
+      XCTAssertEqual(actual.map { $0 > 180 }, (0...2).map { i == 3 || i == $0 })
+    }
+    XCTAssertNil(MacroScanAPI.quadrantTiles(from: jpeg, budget: jpeg.utf8.count))
+    XCTAssertNil(MacroScanAPI.prepareJPEG(from: photo, maxSide: 1024, maxBase64Bytes: 8))
+  }
+
+  func testMealImpactFollowsTheDayAndDoesNotCountSavedMealTwice() throws {
+    let (journal, _, _) = try setupJournal()
+    journal.goals = .default
+    func entry(_ name: String, _ calories: Double, _ age: Double = 0) -> MealEntry {
+      MealEntry(
+        scanId: name, date: MealEntry.isoString(from: Date().addingTimeInterval(-age)),
+        productName: name,
+        nutrients: FoodNutrients(calories: NutrientAmount(amount: calories)))
+    }
+    let lunch = entry("Lunch", 546)
+    let breakfast = entry("Breakfast", 680)
+    let yesterday = entry("Dinner", 820, 90000)
+    journal.entries = [breakfast, yesterday]
+    let projected = journal.impact(of: lunch, preview: true)
+    XCTAssertEqual(projected.share, 0.273, accuracy: 0.00001)
+    XCTAssertEqual(projected.start, 0.34, accuracy: 0.00001)
+    XCTAssertEqual(projected.remaining, 774)
+    journal.entries.insert(lunch, at: 0)
+    XCTAssertEqual(journal.impact(of: lunch, preview: false), projected)
+    journal.entries.insert(entry("Snack", 1050), at: 0)
+    let saved = journal.impact(of: lunch, preview: false)
+    XCTAssertEqual(saved.start, projected.start)
+    XCTAssertEqual(saved.share, projected.share)
+    XCTAssertEqual(saved.remaining, -276)
+    XCTAssertEqual(journal.impact(of: yesterday, preview: false).remaining, 1180)
+    let large = journal.impact(of: entry("Large", 2300), preview: true)
+    XCTAssertGreaterThan(large.start, 1)
+    XCTAssertEqual(large.share, 1.15, accuracy: 0.00001)
+    for goal in [nil, DailyGoals(calories: 0, proteins: 0, carbohydrates: 0, fats: 0)] {
+      journal.goals = goal
+      let missing = journal.impact(of: lunch, preview: false)
+      XCTAssertEqual(missing.share, 0)
+      XCTAssertEqual(missing.total, 0)
+    }
+  }
+}

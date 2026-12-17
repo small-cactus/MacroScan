@@ -154,6 +154,18 @@ struct FoodNutrients: Codable, Equatable {
     var ingredients: [MealIngredient]?
     var details: MealDetails?
 
+    // Fail a corrupt response before any countdown, total or numeric conversion.
+    var isUsableEstimate: Bool {
+        guard !MealCopy.clean(name ?? "").isEmpty else { return false }
+        let required = [calories, proteins, carbohydrates, fats]
+        func valid(_ value: NutrientAmount, limit: Double = 30_000) -> Bool {
+            (0...limit).contains(value.amount) && (0...100).contains(value.marginOfErrorPercent ?? 0)
+        }
+        return required.allSatisfy { $0.map { valid($0) } ?? false }
+            && (fiber.map { valid($0) } ?? true)
+            && (sodium.map { valid($0, limit: 100_000) } ?? true)
+    }
+
     enum CodingKeys: String, CodingKey {
         case name, type, looksEaten, calories, proteins, carbohydrates, fats, fiber, sodium, ingredients, details
         case foodClass = "class"
@@ -204,13 +216,18 @@ struct MealEntry: Codable, Identifiable, Equatable {
         Self.parseISO(date) ?? Date()
     }
 
-    var calories: Int { Int(round(max(0, nutrients.calories?.amount ?? 0))) }
-    var protein: Int { Int(round(max(0, nutrients.proteins?.amount ?? 0))) }
-    var carbs: Int { Int(round(max(0, nutrients.carbohydrates?.amount ?? 0))) }
-    var fat: Int { Int(round(max(0, nutrients.fats?.amount ?? 0))) }
-    var fiber: Int { Int(round(max(0, nutrients.fiber?.amount ?? 0))) }
-    var sodium: Int { Int(round(max(0, nutrients.sodium?.amount ?? 0))) }
-    var uncertainty: Int { Int(round(max(0, nutrients.calories?.marginOfErrorPercent ?? 0))) }
+    private func displayAmount(_ value: Double?) -> Int {
+        guard let value, (0...100_000).contains(value) else { return 0 }
+        return Int(value.rounded())
+    }
+
+    var calories: Int { displayAmount(nutrients.calories?.amount) }
+    var protein: Int { displayAmount(nutrients.proteins?.amount) }
+    var carbs: Int { displayAmount(nutrients.carbohydrates?.amount) }
+    var fat: Int { displayAmount(nutrients.fats?.amount) }
+    var fiber: Int { displayAmount(nutrients.fiber?.amount) }
+    var sodium: Int { displayAmount(nutrients.sodium?.amount) }
+    var uncertainty: Int { displayAmount(nutrients.calories?.marginOfErrorPercent) }
 
     var modeEnum: ScanMode {
         ScanMode(rawValue: scanMetadata?.scanMode ?? "") ?? (isWebSearch == true ? .ultraAccurate : .fast)
@@ -233,6 +250,13 @@ struct MealEntry: Codable, Identifiable, Equatable {
         let parts: [String?] = [productName, nutrients.details?.servingSize, components.joined(separator: ", ")]
         let previous = parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return String(decoding: ("Prior estimate for this same meal: " + previous).utf16.prefix(798), as: UTF16.self)
+    }
+
+    func correctionInput(hint: String, mode: ScanMode, preview: Bool) -> ScanInput {
+        let image = decodedImage()
+        return ScanInput(image: image, description: correctionContext, hint: hint,
+                         selection: image == nil ? "all" : scanMetadata?.selection ?? "all",
+                         mode: mode, preview: preview)
     }
 
     func decodedImage() -> UIImage? {
@@ -279,6 +303,25 @@ struct DailyGoals: Codable, Equatable {
     static let `default` = DailyGoals(calories: 2000, proteins: 150, carbohydrates: 220, fats: 65)
 
     var hasCalorieGoal: Bool { calories > 0 }
+}
+
+/// The highlighted slice uses the daily goal as its denominator, even over goal.
+/// Later meals affect the balance without moving an earlier meal around the dial.
+struct MealImpact: Equatable {
+    let goal: Int
+    let before: Int
+    let meal: Int
+    let after: Int
+
+    var share: Double { goal > 0 ? Double(meal) / Double(goal) : 0 }
+    var start: Double { goal > 0 ? Double(before) / Double(goal) : 0 }
+    var total: Double { goal > 0 ? Double(before + meal + after) / Double(goal) : 0 }
+    var remaining: Int { goal - before - meal - after }
+
+    var percentage: String {
+        if share > 0 && share < 0.01 { return "<" + 0.01.formatted(.percent.precision(.fractionLength(0))) }
+        return share.formatted(.percent.precision(.fractionLength(0)))
+    }
 }
 
 struct MacroTotals: Equatable {
@@ -388,6 +431,7 @@ struct ScanJob: Identifiable, Equatable {
     var mode: ScanMode
     var originalDescription: String?
     var originalImageBase64: String?
+    var correctingPreviewID: String?
 
     let startedAt = Date()
     private(set) var trail: [ScanStage] = []

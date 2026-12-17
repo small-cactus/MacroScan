@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Security
 import StoreKit
 import UIKit
@@ -296,6 +297,23 @@ actor MacroScanAPI {
 
     // MARK: - Image Preparation (JPEG Resize + 4-Quadrant Detailed Inspection Tiles)
 
+    // Decode camera HEIC/JPEG and library assets off the main thread. Resolve
+    // EXIF rotation once, before drawing a selection or exporting quadrants.
+    nonisolated static func decodePhoto(_ data: Data) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1536,
+                kCGImageSourceShouldCacheImmediately: true
+            ]
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let frame = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+                  CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { return nil }
+            return UIImage(cgImage: frame)
+        }.value
+    }
+
     nonisolated static func prepareJPEG(from image: UIImage, maxSide: CGFloat, maxBase64Bytes: Int = 3_400_000) -> String? {
         let size = image.size
         guard size.width > 0, size.height > 0, maxSide > 0 else { return nil }
@@ -333,11 +351,13 @@ actor MacroScanAPI {
         let overlapY = Int(Double(h) * 0.08)
         let halfW = w / 2
         let halfH = h / 2
+        let x = halfW - overlapX, y = halfH - overlapY
+        // Extend the outer edges all the way to the final pixel on odd-sized images.
         let rects = [
-            CGRect(x: 0, y: 0, width: min(w, halfW + overlapX), height: min(h, halfH + overlapY)),
-            CGRect(x: max(0, halfW - overlapX), y: 0, width: min(w - max(0, halfW - overlapX), halfW + overlapX), height: min(h, halfH + overlapY)),
-            CGRect(x: 0, y: max(0, halfH - overlapY), width: min(w, halfW + overlapX), height: min(h - max(0, halfH - overlapY), halfH + overlapY)),
-            CGRect(x: max(0, halfW - overlapX), y: max(0, halfH - overlapY), width: min(w - max(0, halfW - overlapX), halfW + overlapX), height: min(h - max(0, halfH - overlapY), halfH + overlapY))
+            CGRect(x: 0, y: 0, width: halfW + overlapX, height: halfH + overlapY),
+            CGRect(x: x, y: 0, width: w - x, height: halfH + overlapY),
+            CGRect(x: 0, y: y, width: halfW + overlapX, height: h - y),
+            CGRect(x: x, y: y, width: w - x, height: h - y)
         ]
         var tiles: [String] = []
         var total = base64JPEG.utf8.count

@@ -3,7 +3,7 @@ import UIKit
 
 // MARK: - Polygon Stroke Model
 
-private enum CircleMaskKind: String, CaseIterable, Identifiable {
+enum CircleMaskKind: String, CaseIterable, Identifiable {
     case include = "Include"
     case exclude = "Exclude"
 
@@ -31,7 +31,7 @@ private enum CircleMaskKind: String, CaseIterable, Identifiable {
     }
 }
 
-private struct NormalizedPolygon: Identifiable {
+struct NormalizedPolygon: Identifiable {
     let id = UUID()
     let kind: CircleMaskKind
     /// Points normalized to 0...1 relative to the rendered image bounds.
@@ -53,6 +53,7 @@ struct CircleToScanView: View {
     @State private var polygons: [NormalizedPolygon] = []
     @State private var draftPoints: [CGPoint] = []
     @State private var isFlattening = false
+    @State private var canceled = false
 
     private static let charcoalColor = Color(red: 0x16 / 255.0, green: 0x16 / 255.0, blue: 0x18 / 255.0)
     private static let charcoalUIColor = UIColor(red: 0x16 / 255.0, green: 0x16 / 255.0, blue: 0x18 / 255.0, alpha: 1.0)
@@ -184,6 +185,7 @@ struct CircleToScanView: View {
             HStack {
                 Button {
                     Haptics.selection()
+                    canceled = true
                     onCancel()
                 } label: {
                     Image(systemName: "xmark")
@@ -314,12 +316,15 @@ struct CircleToScanView: View {
 
         // Dim areas outside Include polygons so the user clearly previews what will be kept
         if !includePolys.isEmpty {
-            var maskPath = Path()
-            maskPath.addRect(imageRect)
-            for poly in includePolys {
-                maskPath.addPath(swiftUIPath(from: poly.points, in: imageRect, closed: true))
+            // Clear each included region from a separate dimming layer so
+            // overlaps stay visible regardless of which way they were drawn.
+            context.drawLayer { layer in
+                layer.fill(Path(imageRect), with: .color(Self.charcoalColor.opacity(0.62)))
+                layer.blendMode = .destinationOut
+                for poly in includePolys {
+                    layer.fill(swiftUIPath(from: poly.points, in: imageRect, closed: true), with: .color(.white))
+                }
             }
-            context.fill(maskPath, with: .color(Self.charcoalColor.opacity(0.62)), style: FillStyle(eoFill: true))
         }
 
         // Draw completed Include strokes
@@ -416,6 +421,7 @@ struct CircleToScanView: View {
             )
             await MainActor.run {
                 isFlattening = false
+                guard !canceled else { return }
                 if let flattenedBase64 {
                     onSubmit(flattenedBase64, selection)
                 } else {
@@ -425,7 +431,7 @@ struct CircleToScanView: View {
         }
     }
 
-    private nonisolated static func renderFlattenedJPEG(
+    nonisolated static func renderFlattenedJPEG(
         image: UIImage,
         includes: [NormalizedPolygon],
         excludes: [NormalizedPolygon]
@@ -435,7 +441,7 @@ struct CircleToScanView: View {
 
         let maxSide: CGFloat = 1280
         let scale = min(1.0, maxSide / max(size.width, size.height))
-        let targetSize = CGSize(width: floor(size.width * scale), height: floor(size.height * scale))
+        let targetSize = CGSize(width: max(1, floor(size.width * scale)), height: max(1, floor(size.height * scale)))
         let canvasRect = CGRect(origin: .zero, size: targetSize)
 
         let format = UIGraphicsImageRendererFormat()
@@ -451,14 +457,14 @@ struct CircleToScanView: View {
                 charcoalUIColor.setFill()
                 cg.fill(canvasRect)
 
-                let includeUnion = UIBezierPath()
+                // Nonzero winding cancels the intersection of clockwise
+                // and counterclockwise strokes. Clip each region separately.
                 for poly in includes {
-                    includeUnion.append(bezierPath(from: poly.points, in: targetSize))
+                    cg.saveGState()
+                    bezierPath(from: poly.points, in: targetSize).addClip()
+                    image.draw(in: canvasRect)
+                    cg.restoreGState()
                 }
-                cg.saveGState()
-                includeUnion.addClip()
-                image.draw(in: canvasRect)
-                cg.restoreGState()
             } else {
                 image.draw(in: canvasRect)
             }

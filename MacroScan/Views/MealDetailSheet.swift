@@ -72,13 +72,6 @@ struct MealDetailSheet: View {
         isPreview || mealDayKey == journal.todayKey
     }
 
-    private var baseCalories: Int {
-        let day = isPreview ? journal.todayTotals : journal.totalsByDay[mealDayKey] ?? MacroTotals()
-        let logged = Int(day.calories.rounded())
-        guard !isPreview, journal.entries.contains(where: { $0.scanId == meal.scanId }) else { return logged }
-        return max(0, logged - meal.calories)
-    }
-
     private var mergedSources: [MealSource] {
         var seen = Set<String>()
         var result: [MealSource] = []
@@ -105,7 +98,37 @@ struct MealDetailSheet: View {
     }
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        VStack(spacing: 0) {
+            if isPreview {
+                // Keep scroll content out of the action row. Fade the last few
+                // points of content without drawing a panel over the buttons.
+                mealContent.mask {
+                    VStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 22)
+                    }
+                }
+                stickyBottomDock
+            } else {
+                mealContent
+            }
+        }
+        .background(MacroPalette.canvas(for: colorScheme).ignoresSafeArea())
+        .task(id: meal.scanId) {
+            guard hasPhoto else { decodedHeroImage = nil; return }
+            let entry = meal
+            let image = await Task.detached(priority: .userInitiated) {
+                entry.decodedImage()?.preparingForDisplay()
+            }.value
+            guard !Task.isCancelled else { return }
+            withAnimation(motion.fade) { decodedHeroImage = image }
+        }
+    }
+
+    private var mealContent: some View {
+        let impact = journal.impact(of: meal, preview: isPreview)
+        return ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 0) {
                 heroHeader
                 VStack(alignment: .leading, spacing: 19) {
@@ -119,7 +142,7 @@ struct MealDetailSheet: View {
                             .accessibilityAddTraits(.isHeader)
                     }
 
-                    energySummary
+                    energySummary(impact)
 
                     Picker("Meal Section", selection: Binding(
                         get: { selectedSection },
@@ -140,7 +163,7 @@ struct MealDetailSheet: View {
                     ZStack(alignment: .topLeading) {
                         Group {
                             switch selectedSection {
-                            case .nutrition: nutritionSection
+                            case .nutrition: nutritionSection(impact)
                             case .ingredients: ingredientsSection
                             case .details: detailsSection
                             }
@@ -162,19 +185,6 @@ struct MealDetailSheet: View {
                 .background(MacroPalette.canvas(for: colorScheme), in: RoundedRectangle(cornerRadius: 28))
                 .padding(.top, hasPhoto ? -28 : 0)
             }
-        }
-        .background(MacroPalette.canvas(for: colorScheme).ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if isPreview { stickyBottomDock }
-        }
-        .task(id: meal.scanId) {
-            guard hasPhoto else { decodedHeroImage = nil; return }
-            let entry = meal
-            let image = await Task.detached(priority: .userInitiated) {
-                entry.decodedImage()?.preparingForDisplay()
-            }.value
-            guard !Task.isCancelled else { return }
-            withAnimation(motion.fade) { decodedHeroImage = image }
         }
     }
 
@@ -221,17 +231,15 @@ struct MealDetailSheet: View {
         }
     }
 
-    private var energySummary: some View {
-        let goal = journal.goals?.calories ?? 0
-        let ratio = goal > 0 ? Double(meal.calories) / Double(goal) : (meal.calories > 0 ? 1.0 : 0)
-        return CalorieReadout(label: String(localized: "This meal"), amount: meal.calories, goal: goal,
-                              caption: String(localized: "calories"), progress: ratio)
+    private func energySummary(_ impact: MealImpact) -> some View {
+        CalorieReadout(label: String(localized: "This meal"), amount: meal.calories, goal: impact.goal,
+                       caption: String(localized: "calories"), progress: impact.total, impact: impact)
             .environment(\.planRingNamespace, nil)
     }
 
     // MARK: - Nutrition Tab
 
-    private var nutritionSection: some View {
+    private func nutritionSection(_ impact: MealImpact) -> some View {
         let macroCals = Double(meal.protein * 4 + meal.carbs * 4 + meal.fat * 9)
         let proShare = macroCals > 0 ? Double(meal.protein * 4) / macroCals : 0
         let carbShare = macroCals > 0 ? Double(meal.carbs * 4) / macroCals : 0
@@ -277,8 +285,8 @@ struct MealDetailSheet: View {
                 }
             }
 
-            if let goal = journal.goals?.calories, goal > 0 {
-                let left = goal - baseCalories - meal.calories
+            if impact.goal > 0 {
+                let left = impact.remaining
                 HStack {
                     Text(isPreview ? String(localized: "If added") : String(localized: "Daily goal")).foregroundStyle(MacroPalette.caption)
                     Spacer(minLength: 6)
@@ -629,43 +637,39 @@ struct MealDetailSheet: View {
     // MARK: - Sticky Bottom Dock (Preview Mode Only)
 
     private var stickyBottomDock: some View {
-        VStack(spacing: 0) {
-            Divider()
-                .opacity(0.45)
-
-            HStack(spacing: 10) {
-                Button {
-                    Haptics.impact(.light)
-                    onDiscard?()
-                    dismiss()
-                } label: {
-                    Text("Not now")
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 20)
-                        .frame(height: AutoAddCountdownButton.height)
-                        .macroSurface(in: Capsule(), fallback: Color(.tertiarySystemFill), tint: .white.opacity(0.12))
-                }
-                .buttonStyle(ResponsivePress())
-                .accessibilityHint("Closes this estimate without adding it to your journal.")
-
-                Button {
-                    onConfirm?()
-                    dismiss()
-                } label: {
-                    Text("Add to Today")
-                        .roundedFont(16, weight: .bold)
-                        .frame(maxWidth: .infinity, minHeight: AutoAddCountdownButton.height)
-                        .foregroundStyle(Color(uiColor: .systemBackground))
-                        .background(Color(uiColor: .label), in: Capsule())
-                }
-                .buttonStyle(ResponsivePress())
+        HStack(spacing: 10) {
+            Button {
+                Haptics.impact(.light)
+                onDiscard?()
+                dismiss()
+            } label: {
+                Text("Not now")
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 20)
+                    .frame(height: AutoAddCountdownButton.height)
+                    .macroSurface(in: Capsule(), fallback: Color(.tertiarySystemFill), tint: .white.opacity(0.12))
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 12)
-            .padding(.bottom, 14)
+            .buttonStyle(ResponsivePress())
+            .accessibilityIdentifier("detail.discard")
+            .accessibilityHint("Closes this estimate without adding it to your journal.")
+
+            Button {
+                onConfirm?()
+                dismiss()
+            } label: {
+                Text("Add to Today")
+                    .roundedFont(16, weight: .bold)
+                    .frame(maxWidth: .infinity, minHeight: AutoAddCountdownButton.height)
+                    .foregroundStyle(Color(uiColor: .systemBackground))
+                    .background(Color(uiColor: .label), in: Capsule())
+            }
+            .buttonStyle(ResponsivePress())
+            .accessibilityIdentifier("detail.confirm")
         }
-        .background { MacroSurface(shape: Rectangle()) { _ in Rectangle().fill(.ultraThinMaterial) } }
+        .padding(.horizontal, 18)
+        .padding(.top, 12)
+        .padding(.bottom, 14)
     }
 
     // MARK: - Formatting Helpers

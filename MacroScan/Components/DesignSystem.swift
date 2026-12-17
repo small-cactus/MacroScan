@@ -709,14 +709,46 @@ extension View {
     func planRingHandoff() -> some View { modifier(PlanRingHandoff()) }
 }
 
+private struct MealImpactRing: View {
+    let impact: MealImpact
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let style = StrokeStyle(lineWidth: 9, lineCap: .round)
+        ZStack {
+            Circle().stroke(Color.primary.opacity(scheme == .dark ? 0.19 : 0.09), lineWidth: 9)
+            if impact.before + impact.after > 0 {
+                Circle().trim(from: 0, to: min(1, impact.total))
+                    .stroke(Color.primary.opacity(scheme == .dark ? 0.46 : 0.32), style: style)
+                    .rotationEffect(.degrees(-90))
+            }
+            if impact.share > 0 {
+                Circle().trim(from: 0, to: min(1, impact.share))
+                    .stroke(MacroPalette.calories, style: style)
+                    .rotationEffect(.degrees(360 * impact.start - 90))
+            }
+            Text(impact.percentage)
+                .font(.system(size: 24, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.55)
+                .frame(width: 76)
+        }
+        .frame(width: 94, height: 94)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("This meal"))
+        .accessibilityValue(Text(verbatim: impact.percentage))
+        .accessibilityIdentifier("meal.share")
+    }
+}
+
 struct CalorieReadout: View {
     let label: String
     let amount: Int
     let goal: Int
     let caption: String
     let progress: Double
-    var preview: Double? = nil
     var readoutOpacity: Double = 1
+    var impact: MealImpact? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -727,20 +759,22 @@ struct CalorieReadout: View {
         HStack(alignment: .center, spacing: 22) {
             VStack(spacing: 18) {
                 Text(label)
+                    .accessibilityHidden(impact != nil && goal > 0)
                     .contentTransition(.opacity)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(MacroPalette.caption)
+                    .foregroundStyle(impact == nil ? MacroPalette.caption : MacroPalette.calories)
 
-                MacroRingView(
-                    progress: progress,
-                    previewProgress: preview,
-                    size: 94,
-                    lineWidth: 9,
-                    color: .primary
-                ) {
-                    Image(systemName: "flame.fill")
-                        .font(.system(size: 30, weight: .semibold))
-                        .foregroundStyle(.primary)
+                Group {
+                    if let impact, impact.goal > 0 {
+                        MealImpactRing(impact: impact)
+                    } else {
+                        MacroRingView(progress: progress,
+                                      size: 94, lineWidth: 9, color: .primary) {
+                            Image(systemName: "flame.fill")
+                                .font(.system(size: 30, weight: .semibold))
+                                .foregroundStyle(.primary)
+                        }
+                    }
                 }
                 .planRingHandoff()
             }
