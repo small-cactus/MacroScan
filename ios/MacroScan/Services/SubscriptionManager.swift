@@ -6,32 +6,34 @@ struct PlanOption: Identifiable {
     let id: String
     let product: Product
     let isYearly: Bool
-    let isTrialEligible: Bool
-    let trialDays: Int?
+    let trialDuration: String?
+    var isTrialEligible: Bool { trialDuration != nil }
     let savingsPercent: Int?
 
     var displayPrice: String { product.displayPrice }
-
-    var dailyPriceText: String {
-        let days = Decimal(isYearly ? 365 : 30)
-        let perDay = (product.price / days)
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.locale = product.priceFormatStyle.locale
-        formatter.maximumFractionDigits = 2
-        formatter.minimumFractionDigits = 2
-        let formatted = formatter.string(from: NSDecimalNumber(decimal: perDay)) ?? "$0.10"
-        return "\(formatted)/day"
-    }
 
     var periodPriceText: String {
         "\(displayPrice)/\(isYearly ? "year" : "month")"
     }
 
     var trialPillText: String? {
-        guard isTrialEligible, let days = trialDays else { return nil }
-        if days == 7 { return "1 week trial" }
-        return "\(days)-day trial"
+        trialDuration.map { "Free for \($0)" }
+    }
+
+    static func freeTrial(_ product: Product) async -> String? {
+        guard let subscription = product.subscription,
+              let offer = subscription.introductoryOffer, offer.paymentMode == .freeTrial,
+              await subscription.isEligibleForIntroOffer else { return nil }
+        let value = offer.period.value * offer.periodCount
+        let unit: String
+        switch offer.period.unit {
+        case .day: unit = "day"
+        case .week: unit = "week"
+        case .month: unit = "month"
+        case .year: unit = "year"
+        @unknown default: return nil
+        }
+        return "\(value) \(unit)\(value == 1 ? "" : "s")"
     }
 }
 
@@ -80,9 +82,12 @@ final class SubscriptionManager: ObservableObject {
     init() {
         updatesTask = Task { [weak self] in
             for await result in Transaction.updates {
-                if case let .verified(tx) = result {
-                    await tx.finish()
+                if case let .verified(tx) = result, Self.allPlanIDs.contains(tx.productID) {
                     await self?.refreshEntitlements()
+                    await tx.finish()
+                    if self?.paywallPresented == true && self?.isUnlimited == true && self?.isPurchasing == false {
+                        self?.dismissPaywall(didPurchase: true)
+                    }
                 }
             }
         }
@@ -97,6 +102,7 @@ final class SubscriptionManager: ObservableObject {
     }
 
     func presentPaywall(placement: String = "fortune", onDismiss: ((Bool) -> Void)? = nil) {
+        guard !isUnlimited, !paywallPresented else { return }
         self.paywallPlacement = placement
         self.onPaywallDismiss = onDismiss
         self.paywallPresented = true
@@ -111,6 +117,7 @@ final class SubscriptionManager: ObservableObject {
     }
 
     func loadOffers() async {
+        guard !isLoadingOffers else { return }
         isLoadingOffers = true
         defer { isLoadingOffers = false }
 
@@ -122,23 +129,12 @@ final class SubscriptionManager: ObservableObject {
             var built: [PlanOption] = []
 
             if let monthly = monthlyProduct {
-                let eligible = await monthly.subscription?.isEligibleForIntroOffer ?? false
-                var trialDays: Int?
-                if eligible, let intro = monthly.subscription?.introductoryOffer, intro.paymentMode == .freeTrial {
-                    switch intro.period.unit {
-                    case .week: trialDays = intro.period.value * 7 * intro.periodCount
-                    case .day: trialDays = intro.period.value * intro.periodCount
-                    case .month: trialDays = intro.period.value * 30 * intro.periodCount
-                    default: trialDays = 7
-                    }
-                }
                 built.append(
                     PlanOption(
                         id: monthly.id,
                         product: monthly,
                         isYearly: false,
-                        isTrialEligible: eligible && trialDays != nil,
-                        trialDays: trialDays,
+                        trialDuration: await PlanOption.freeTrial(monthly),
                         savingsPercent: nil
                     )
                 )
@@ -157,8 +153,7 @@ final class SubscriptionManager: ObservableObject {
                         id: yearly.id,
                         product: yearly,
                         isYearly: true,
-                        isTrialEligible: false,
-                        trialDays: nil,
+                        trialDuration: await PlanOption.freeTrial(yearly),
                         savingsPercent: savings
                     )
                 )
@@ -177,7 +172,7 @@ final class SubscriptionManager: ObservableObject {
         for await result in Transaction.currentEntitlements {
             guard case let .verified(tx) = result else { continue }
             guard Self.allPlanIDs.contains(tx.productID) else { continue }
-            if tx.revocationDate != nil { continue }
+            if tx.isUpgraded || tx.revocationDate != nil { continue }
             if let exp = tx.expirationDate, exp <= Date() { continue }
 
             // Prioritize Unlimited over Plus
@@ -192,7 +187,7 @@ final class SubscriptionManager: ObservableObject {
     }
 
     func purchase(_ option: PlanOption) async {
-        guard !isPurchasing else { return }
+        guard !isPurchasing, !isRestoring, !isUnlimited else { return }
         isPurchasing = true
         defer { isPurchasing = false }
 
@@ -200,9 +195,13 @@ final class SubscriptionManager: ObservableObject {
             let result = try await option.product.purchase()
             switch result {
             case let .success(verification):
-                if case let .verified(tx) = verification {
-                    await tx.finish()
+                if case let .verified(tx) = verification, tx.productID == option.id {
                     await refreshEntitlements()
+                    guard isUnlimited else {
+                        alertMessage = "Your plan is not active yet. Try Restore Purchases once the App Store confirms it."
+                        return
+                    }
+                    await tx.finish()
                     Haptics.success()
                     dismissPaywall(didPurchase: true)
                 } else {
@@ -221,7 +220,7 @@ final class SubscriptionManager: ObservableObject {
     }
 
     func restore() async {
-        guard !isRestoring else { return }
+        guard !isRestoring, !isPurchasing else { return }
         isRestoring = true
         defer { isRestoring = false }
 

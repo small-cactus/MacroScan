@@ -191,7 +191,7 @@ struct ProfileView: View {
                     .frame(minHeight: 44)
                 HStack(spacing: 5) {
                     if subscription.isUnlimited { Image(systemName: "crown.fill") }
-                    Text(subscription.planLabel)
+                    Text(journal.isFirstDayAccess && !subscription.isUnlimited ? "First day · Unlimited scans" : subscription.planLabel)
                 }
                 .font(.system(.subheadline, design: .rounded, weight: .medium))
                 .foregroundStyle(MacroPalette.caption)

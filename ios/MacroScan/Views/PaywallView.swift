@@ -64,10 +64,7 @@ struct PaywallView: View {
                     unlimitedCapsule
                         .padding(.top, isCompactHeight ? 12 : 16)
 
-                    twinLaurelsRow
-                        .padding(.top, isCompactHeight ? 10 : 16)
-
-                    Spacer(minLength: isCompactHeight ? 110 : 165)
+                    Spacer(minLength: isCompactHeight ? 12 : 80)
 
                     headlineView
                         .padding(.bottom, isCompactHeight ? 12 : 16)
@@ -236,29 +233,9 @@ struct PaywallView: View {
         .modifier(UnlimitedPillStyle())
     }
 
-    // MARK: - 4. Twin Botanical Laurels (Larger Mockup Scale)
-
-    private var twinLaurelsRow: some View {
-        HStack(spacing: 14) {
-            LaurelBadge(
-                title: "5.0 Rated",
-                subtitle: "on the App Store",
-                colorScheme: colorScheme
-            )
-
-            LaurelBadge(
-                title: "2,000+",
-                subtitle: "App Store Downloads",
-                colorScheme: colorScheme
-            )
-        }
-        .padding(.horizontal, 14)
-    }
-
-    // MARK: - 5. Headline
-
     private var headlineView: some View {
-        Text("Unlock all features and unlimited\nmeal scans")
+        let spent = ["last-scan", "no-scans-fortune"].contains(subscription.paywallPlacement)
+        return Text(spent ? "You’ve used today’s scans.\nGo Unlimited or return tomorrow." : "Unlock all features and unlimited\nmeal scans")
             .font(.system(size: 21, weight: .bold, design: .rounded))
             .tracking(-0.4)
             .lineSpacing(1.5)
@@ -386,40 +363,19 @@ struct PaywallView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    if !option.isYearly && option.isTrialEligible {
-                        Text("FREE")
-                            .font(.system(size: 24, weight: .heavy, design: .rounded))
-                            .tracking(-0.3)
-                            .foregroundStyle(primaryInk)
-
-                        Text(option.dailyPriceText)
-                            .strikethrough(true, color: secondaryInk)
-                            .font(.system(size: 14.5, weight: .semibold, design: .rounded))
-                            .foregroundStyle(secondaryInk)
-                    } else if !option.isYearly {
-                        Text("Monthly")
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .tracking(-0.2)
-                            .foregroundStyle(primaryInk)
-
-                        Text("\(option.periodPriceText) · \(option.dailyPriceText)")
-                            .font(.system(size: 14.5, weight: .semibold, design: .rounded))
-                            .foregroundStyle(secondaryInk)
-                    } else {
-                        Text("Yearly")
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .tracking(-0.2)
-                            .foregroundStyle(primaryInk)
-
-                        Text(option.periodPriceText)
-                            .font(.system(size: 14.5, weight: .semibold, design: .rounded))
-                            .foregroundStyle(secondaryInk)
-                    }
+                    Text(option.isYearly ? "Yearly" : "Monthly")
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .foregroundStyle(primaryInk)
+                    Text(option.periodPriceText)
+                        .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .foregroundStyle(primaryInk)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
                 }
 
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
 
-                if !option.isYearly, let trialText = option.trialPillText {
+                if let trialText = option.trialPillText {
                     planBadgePill(
                         text: trialText,
                         isGlossyDark: isSelected,
@@ -557,7 +513,7 @@ struct PaywallView: View {
     private var ctaTitle: String {
         guard let selected = selectedOption else { return "Continue" }
         if selected.isTrialEligible {
-            return "Try for $0.00"
+            return "Start free trial"
         }
         return "Continue · \(selected.displayPrice)"
     }
@@ -623,8 +579,8 @@ struct PaywallView: View {
         guard let selected = selectedOption else {
             return "Auto-renewing subscription. Cancel anytime in Settings."
         }
-        if selected.isTrialEligible, let days = selected.trialDays {
-            return "Free for \(days) days, then \(selected.periodPriceText). Cancel anytime."
+        if let duration = selected.trialDuration {
+            return "Free for \(duration), then auto-renews at \(selected.periodPriceText). Cancel anytime."
         }
         return "\(selected.periodPriceText), auto-renewing. Cancel anytime."
     }
@@ -748,144 +704,5 @@ private struct FloatingFoodStage: View {
         withAnimation(.easeInOut(duration: 4.5).repeatForever(autoreverses: true)) {
             strawberryFloat = true
         }
-    }
-}
-
-// MARK: - Twin Botanical Laurels (Larger Mockup Scale)
-
-private struct LaurelBadge: View {
-    let title: String
-    let subtitle: String
-    let colorScheme: ColorScheme
-
-    private var laurelColor: Color {
-        colorScheme == .dark
-            ? Color(red: 0.94, green: 0.84, blue: 0.46).opacity(0.86)
-            : Color(red: 0.14, green: 0.13, blue: 0.09).opacity(0.86)
-    }
-
-    private var titleColor: Color {
-        colorScheme == .dark ? Color.white : Color(red: 0.08, green: 0.08, blue: 0.06)
-    }
-
-    private var subtitleColor: Color {
-        colorScheme == .dark
-            ? Color.white.opacity(0.72)
-            : Color(red: 0.18, green: 0.17, blue: 0.13).opacity(0.76)
-    }
-
-    private let starGold = Color(red: 0.961, green: 0.620, blue: 0.043)
-
-    var body: some View {
-        HStack(spacing: 4) {
-            LaurelBranchShape()
-                .fill(laurelColor)
-                .frame(width: 19, height: 46)
-
-            VStack(spacing: 2) {
-                Text(title)
-                    .font(.system(size: 16, weight: .heavy, design: .rounded))
-                    .foregroundStyle(titleColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-
-                Text(subtitle)
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(subtitleColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.74)
-
-                HStack(spacing: 2.5) {
-                    ForEach(0..<5, id: \.self) { _ in
-                        Image(systemName: "star.fill")
-                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                            .foregroundStyle(starGold)
-                    }
-                }
-                .padding(.top, 1.5)
-            }
-
-            LaurelBranchShape()
-                .fill(laurelColor)
-                .frame(width: 19, height: 46)
-                .scaleEffect(x: -1, y: 1)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), \(subtitle), 5 stars")
-    }
-}
-
-private struct LaurelBranchShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        var path = Path()
-
-        let p0 = CGPoint(x: w * 0.84, y: h * 0.95)
-        let p1 = CGPoint(x: w * 0.14, y: h * 0.54)
-        let p2 = CGPoint(x: w * 0.72, y: h * 0.07)
-
-        func point(at t: CGFloat) -> CGPoint {
-            let u = 1 - t
-            let x = u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x
-            let y = u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y
-            return CGPoint(x: x, y: y)
-        }
-
-        func tangentAngle(at t: CGFloat) -> CGFloat {
-            let dx = 2 * (1 - t) * (p1.x - p0.x) + 2 * t * (p2.x - p1.x)
-            let dy = 2 * (1 - t) * (p1.y - p0.y) + 2 * t * (p2.y - p1.y)
-            return atan2(dy, dx)
-        }
-
-        var stem = Path()
-        stem.move(to: p0)
-        stem.addQuadCurve(to: p2, control: p1)
-        path.addPath(stem.strokedPath(StrokeStyle(lineWidth: max(1.1, w * 0.09), lineCap: .round)))
-
-        func addLeaf(origin: CGPoint, angle: CGFloat, length: CGFloat, width leafW: CGFloat) {
-            let cosA = cos(angle)
-            let sinA = sin(angle)
-            let tip = CGPoint(x: origin.x + cosA * length, y: origin.y + sinA * length)
-            let midX = origin.x + cosA * (length * 0.5)
-            let midY = origin.y + cosA * (length * 0.5)
-            let perpX = -sinA * leafW
-            let perpY = cosA * leafW
-
-            let c1 = CGPoint(x: midX + perpX, y: midY + perpY)
-            let c2 = CGPoint(x: midX - perpX, y: midY - perpY)
-
-            path.move(to: origin)
-            path.addQuadCurve(to: tip, control: c1)
-            path.addQuadCurve(to: origin, control: c2)
-            path.closeSubpath()
-        }
-
-        let leafStops: [(CGFloat, CGFloat)] = [
-            (0.16, 0.85),
-            (0.32, 0.96),
-            (0.49, 1.00),
-            (0.66, 0.94),
-            (0.83, 0.82)
-        ]
-
-        for (t, sizeFactor) in leafStops {
-            let pt = point(at: t)
-            let baseAngle = tangentAngle(at: t)
-            let leafLen = w * 0.48 * sizeFactor
-            let leafW = w * 0.18 * sizeFactor
-
-            addLeaf(origin: pt, angle: baseAngle - 0.62, length: leafLen, width: leafW)
-            addLeaf(origin: pt, angle: baseAngle + 0.56, length: leafLen * 0.90, width: leafW * 0.92)
-        }
-
-        addLeaf(
-            origin: p2,
-            angle: tangentAngle(at: 0.98),
-            length: w * 0.36,
-            width: w * 0.14
-        )
-
-        return path
     }
 }
