@@ -19,6 +19,7 @@ struct ProfileView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @Environment(\.dynamicTypeSize) private var textSize
+    @AppStorage(AppAppearance.preferenceKey) private var appearance = AppAppearance.light
     @State private var photo: PhotosPickerItem?
     @State private var loadingPhoto = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -27,8 +28,6 @@ struct ProfileView: View {
     @FocusState private var isNameFocused: Bool
 
     @State private var showGoalsEditor = false
-    @State private var upgradeAfterFeature = false
-    @State private var activeFeatureShowcase: MacroFeatureTopic?
     @State private var showDeleteConfirmation = false
     @State private var isDeletingAccount = false
     @State private var accountAlertTitle = ""
@@ -82,30 +81,17 @@ struct ProfileView: View {
                 await loadAvatar(photo)
             }
             .navigationDestination(isPresented: $showSettingsSheet) {
-                List {
-                    settingsSections
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 20) {
+                        settingsSections
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
                 }
-                .listStyle(.insetGrouped)
-                .modifier(CompactListSectionSpacing())
-                .scrollContentBackground(.hidden)
                 .background(MacroCanvasBackground())
-                .safeAreaInset(edge: .bottom) {
-                    Color.clear.frame(height: 86)
-                }
                 .toolbar(.visible, for: .navigationBar)
                 .navigationTitle("Settings")
                 .navigationBarTitleDisplayMode(.large)
-            }
-            .fullScreenCover(item: $activeFeatureShowcase, onDismiss: {
-                guard upgradeAfterFeature else { return }
-                upgradeAfterFeature = false
-                subscription.presentPaywall(placement: "feature-showcase")
-            }) { topic in
-                FeatureShowcaseFullSheet(topic: topic) {
-                    upgradeAfterFeature = true
-                    activeFeatureShowcase = nil
-                }
-                .environmentObject(subscription)
             }
             .sheet(isPresented: $showGoalsEditor) {
                 DailyGoalsPanel(initialGoals: journal.goals ?? .default) { updated in
@@ -521,11 +507,35 @@ struct ProfileView: View {
         .buttonStyle(ResponsivePress())
     }
 
-    private var scannerSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                ProfileIconBadge(symbol: journal.scanMode.symbolName, color: journal.scanMode.accentColor.opacity(0.14), foreground: journal.scanMode.accentColor)
+    private func settingsHeading(_ title: String) -> some View {
+        Text(title)
+            .font(.system(.subheadline, design: .rounded, weight: .semibold))
+            .foregroundStyle(MacroPalette.caption)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.leading, 8)
+    }
 
+    private func settingsGroup<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            settingsHeading(title)
+            VStack(spacing: 0) {
+                Group { rows() }
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            }
+            .font(.system(.body, design: .rounded, weight: .medium))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+            .macroCard(24)
+        }
+    }
+
+    private var scannerSection: some View {
+        settingsGroup("Scanner") {
+            HStack(spacing: 8) {
+                Image(systemName: journal.scanMode.symbolName).foregroundStyle(journal.scanMode.accentColor).frame(width: 24)
+
+                Text("Scan mode")
+                Spacer(minLength: 0)
                 Picker(
                     "Scan Mode",
                     selection: Binding(
@@ -540,27 +550,16 @@ struct ProfileView: View {
                         Text(mode.label).tag(mode)
                     }
                 }
+                .labelsHidden()
                 .pickerStyle(.menu)
-                .tint(.secondary)
-
-                Button {
-                    Haptics.selection()
-                    activeFeatureShowcase = .scanModes
-                } label: {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(MacroPalette.caption)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("About Scan Modes")
+                .tint(MacroPalette.caption)
             }
-            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
 
-            HStack(spacing: 12) {
-                ProfileIconBadge(symbol: "timer", color: Color.primary.opacity(0.08), foreground: .primary)
+            HStack(spacing: 8) {
+                Image(systemName: "timer").foregroundStyle(.primary).frame(width: 24)
 
                 Toggle(
-                    "Preview Before Logging",
+                    "Preview before logging",
                     isOn: Binding(
                         get: { journal.previewBeforeLogging },
                         set: { enabled in
@@ -570,23 +569,11 @@ struct ProfileView: View {
                     )
                 )
                 .tint(MacroPalette.switchTint)
-
-                Button {
-                    Haptics.selection()
-                    activeFeatureShowcase = .goalPreview
-                } label: {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(MacroPalette.caption)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("About Preview Before Logging")
             }
-            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
 
             let canUseCircleToScan = subscription.isUnlimited || subscription.isPlus || journal.isFirstDayAccess
-            HStack(spacing: 12) {
-                ProfileIconBadge(symbol: "scribble.variable", color: Color.primary.opacity(0.08), foreground: .primary)
+            HStack(spacing: 8) {
+                Image(systemName: "scribble.variable").foregroundStyle(.primary).frame(width: 24)
 
                 Toggle(
                     isOn: Binding(
@@ -594,7 +581,7 @@ struct ProfileView: View {
                         set: { enabled in
                             if enabled && !canUseCircleToScan {
                                 Haptics.warning()
-                                activeFeatureShowcase = .circleToScan
+                                subscription.presentPaywall(placement: "feature-showcase")
                                 return
                             }
                             Haptics.selection()
@@ -603,7 +590,7 @@ struct ProfileView: View {
                     )
                 ) {
                     HStack(spacing: 6) {
-                        Text("Circle to Scan")
+                        Text("Circle to scan")
                         if !canUseCircleToScan {
                             Image(systemName: "lock.fill")
                                 .font(.caption2)
@@ -612,33 +599,18 @@ struct ProfileView: View {
                     }
                 }
                 .tint(MacroPalette.switchTint)
-
-                Button {
-                    Haptics.selection()
-                    activeFeatureShowcase = .circleToScan
-                } label: {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(MacroPalette.caption)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("About Circle to Scan")
             }
-            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-        } header: {
-            Text("Scanner")
         }
-        .listRowBackground(Color.clear.macroSurface(in: Rectangle()))
     }
 
     private var dailyGoalsSection: some View {
-        Section {
+        settingsGroup("Daily goals") {
             Button {
                 Haptics.selection()
                 showGoalsEditor = true
             } label: {
                 HStack(spacing: 12) {
-                    ProfileIconBadge(symbol: "target", color: Color.primary.opacity(0.08), foreground: .primary)
+                    Image(systemName: "target").foregroundStyle(.primary).frame(width: 24)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Daily Targets")
                             .foregroundStyle(.primary)
@@ -663,7 +635,7 @@ struct ProfileView: View {
                     onReplayOnboarding()
                 } label: {
                     HStack(spacing: 12) {
-                        ProfileIconBadge(symbol: "arrow.counterclockwise", color: Color.primary.opacity(0.08), foreground: .primary)
+                        Image(systemName: "arrow.counterclockwise").foregroundStyle(.primary).frame(width: 24)
                         Text("Run Goal Setup")
                             .foregroundStyle(.primary)
                         Spacer()
@@ -675,14 +647,34 @@ struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
             }
-        } header: {
-            Text("Daily Goals")
         }
-        .listRowBackground(Color.clear.macroSurface(in: Rectangle()))
     }
 
     private var appAndPrivacySection: some View {
-        Section {
+        settingsGroup("App & privacy") {
+            Menu {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppAppearance.allCases, id: \.self) { style in
+                        Text(style.rawValue).tag(style)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "circle.lefthalf.filled").frame(width: 24)
+                    Text("Appearance")
+                    Spacer()
+                    Text(appearance.rawValue).foregroundStyle(MacroPalette.caption)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption.weight(.semibold)).foregroundStyle(MacroPalette.caption)
+                }
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Appearance")
+            .accessibilityValue(appearance.rawValue)
+            .onChange(of: appearance) { _ in Haptics.selection() }
+
             NavigationLink {
                 ProfilePrivacyDetailView(
                     isDeletingAccount: isDeletingAccount,
@@ -694,10 +686,14 @@ struct ProfileView: View {
                 .environmentObject(journal)
             } label: {
                 HStack(spacing: 12) {
-                    ProfileIconBadge(symbol: "hand.raised.fill", color: Color.primary.opacity(0.08), foreground: .primary)
+                    Image(systemName: "hand.raised.fill").foregroundStyle(.primary).frame(width: 24)
                     Text("Privacy & Data")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
             NavigationLink {
                 ProfileSupportDetailView()
@@ -705,23 +701,28 @@ struct ProfileView: View {
                     .environmentObject(subscription)
             } label: {
                 HStack(spacing: 12) {
-                    ProfileIconBadge(symbol: "questionmark", color: Color.primary.opacity(0.08), foreground: .primary)
+                    Image(systemName: "questionmark").foregroundStyle(.primary).frame(width: 24)
                     Text("Help & Support")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
             NavigationLink {
                 ProfileAboutDetailView()
             } label: {
                 HStack(spacing: 12) {
-                    ProfileIconBadge(symbol: "info", color: Color.primary.opacity(0.08), foreground: .primary)
+                    Image(systemName: "info").foregroundStyle(.primary).frame(width: 24)
                     Text("About MacroScan")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
                 }
+                .contentShape(Rectangle())
             }
-        } header: {
-            Text("App & Privacy")
+            .buttonStyle(.plain)
         }
-        .listRowBackground(Color.clear.macroSurface(in: Rectangle()))
     }
 
     // MARK: - Helpers & Actions
@@ -793,16 +794,6 @@ struct ProfileView: View {
 
 // MARK: - Apple Settings Icon Badge
 
-private struct CompactListSectionSpacing: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 17.0, *) {
-            content.listSectionSpacing(.compact)
-        } else {
-            content
-        }
-    }
-}
-
 private struct ProfileIconBadge: View {
     let symbol: String
     let color: Color
@@ -818,405 +809,6 @@ private struct ProfileIconBadge: View {
         }
         .frame(width: 28, height: 28)
         .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Feature Showcase Topic & Full-Screen Visual Sheets
-
-enum MacroFeatureTopic: String, Identifiable, CaseIterable {
-    case scanModes
-    case goalPreview
-    case circleToScan
-
-    var id: String { rawValue }
-
-    var eyebrow: String {
-        switch self {
-        case .scanModes: return "SCANNING ENGINE"
-        case .goalPreview: return "GOAL-FIRST TRACKING"
-        case .circleToScan: return "PRECISION MASKING"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .scanModes: return "Three Speeds.\nZero Guesswork."
-        case .goalPreview: return "Know Before\nYou Log It."
-        case .circleToScan: return "Circle Exactly\nWhat You Ate."
-        }
-    }
-
-    var summary: String {
-        switch self {
-        case .scanModes:
-            return "Switch between Fast for instant everyday tracking, Accurate for complex plates, and USDA Deep Search for verified laboratory nutrition."
-        case .goalPreview:
-            return "Review a meal before it’s added. Open the details or edit the estimate to pause the 15-second countdown."
-        case .circleToScan:
-            return "Shared appetizers or half-eaten plates? Highlight the bites you want counted or cross out what stayed on the table."
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .scanModes: return "bolt.fill"
-        case .goalPreview: return "timer"
-        case .circleToScan: return "scribble.variable"
-        }
-    }
-
-    var highlights: [(symbol: String, title: String, detail: String)] {
-        switch self {
-        case .scanModes:
-            return [
-                ("bolt.fill", "Fast", "Sub-second estimates tuned for daily momentum."),
-                ("scope", "Accurate", "Multi-ingredient breakdown for sauces, oils, and mixed bowls."),
-                ("magnifyingglass", "Deep Search (USDA)", "Matches directly against USDA FoodData Central with citations.")
-            ]
-        case .goalPreview:
-            return [
-                ("chart.pie.fill", "Live Remaining Preview", "See calories and macros left before committing."),
-                ("timer", "15-Second Auto-Add", "Hands-free countdown logs automatically unless you skip."),
-                ("arrow.uturn.backward", "One-Tap Undo", "Already-eaten meals auto-log and can be undone in a tap.")
-            ]
-        case .circleToScan:
-            return [
-                ("checkmark.circle.fill", "Include Only What’s Yours", "Circle your side of a shared table or buffet plate."),
-                ("xmark.circle.fill", "Exclude Leftovers", "Cross out uneaten sides, buns, or dressings."),
-                ("slider.horizontal.3", "Fix Anything Anytime", "Describe adjustments in plain words to recompute in place.")
-            ]
-        }
-    }
-}
-
-struct FeatureShowcaseFullSheet: View {
-    let topic: MacroFeatureTopic
-    let onUpgrade: () -> Void
-
-    @EnvironmentObject private var subscription: SubscriptionManager
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            MacroCanvasBackground()
-
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 24) {
-                    Spacer().frame(height: 36)
-
-                    // Eyebrow & headline
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 6) {
-                            Image(systemName: topic.symbol)
-                                .font(.system(size: 11, weight: .bold))
-                            Text(topic.eyebrow)
-                                .font(.system(size: 11, weight: .bold, design: .rounded))
-                                .tracking(1.0)
-                        }
-                        .foregroundStyle(MacroPalette.caption)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .macroSurface(in: Capsule(), fallback: Color.primary.opacity(0.07))
-
-                        Text(topic.title)
-                            .font(.system(size: 34, weight: .bold, design: .rounded))
-                            .tracking(-0.7)
-                            .foregroundStyle(.primary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        Text(topic.summary)
-                            .font(.system(size: 15.5, weight: .regular, design: .rounded))
-                            .foregroundStyle(MacroPalette.caption)
-                            .lineSpacing(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    // Rich custom visual preview card for each feature
-                    featureVisualCard
-
-                    // Three sharp highlight rows
-                    VStack(spacing: 0) {
-                        ForEach(Array(topic.highlights.enumerated()), id: \.offset) { idx, item in
-                            HStack(alignment: .top, spacing: 14) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(Color.primary.opacity(0.08))
-                                        .frame(width: 34, height: 34)
-                                    Image(systemName: item.symbol)
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(.primary)
-                                }
-
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(item.title)
-                                        .font(.system(size: 15.5, weight: .semibold, design: .rounded))
-                                        .foregroundStyle(.primary)
-                                    Text(item.detail)
-                                        .font(.system(size: 13.5, weight: .regular, design: .rounded))
-                                        .foregroundStyle(MacroPalette.caption)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.vertical, 14)
-                            .padding(.horizontal, 16)
-
-                            if idx < topic.highlights.count - 1 {
-                                Divider().padding(.leading, 64)
-                            }
-                        }
-                    }
-                    .macroCard(22)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22)
-                            .strokeBorder(MacroPalette.cardBorder(for: colorScheme), lineWidth: 1)
-                    )
-
-                    // Action buttons
-                    VStack(spacing: 10) {
-                        if !subscription.isUnlimited {
-                            Button {
-                                Haptics.impact(.medium)
-                                onUpgrade()
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "crown.fill")
-                                        .font(.system(size: 14, weight: .semibold))
-                                    Text("Unlock with MacroScan Unlimited")
-                                        .font(.system(size: 16.5, weight: .bold, design: .rounded))
-                                }
-                                .foregroundStyle(colorScheme == .dark ? .black : .white)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 54)
-                                .background(Capsule().fill(Color.primary))
-                            }
-                            .buttonStyle(.plain)
-                        }
-
-                        Button {
-                            Haptics.selection()
-                            dismiss()
-                        } label: {
-                            Text(subscription.isUnlimited ? "Done" : "Maybe Later")
-                                .font(.system(size: 15.5, weight: .semibold, design: .rounded))
-                                .foregroundStyle(.primary)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 48)
-                                .background(
-                                    Capsule()
-                                        .fill(Color.primary.opacity(0.08))
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.top, 4)
-                    .padding(.bottom, 28)
-                }
-                .padding(.horizontal, 22)
-            }
-
-            // Native liquid glass close button
-            Group {
-                if #available(iOS 26.0, *) {
-                    Button {
-                        Haptics.selection()
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 36, height: 36)
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-                } else {
-                    Button {
-                        Haptics.selection()
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 38, height: 38)
-                            .macroGlass(in: Circle(), interactive: true)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.top, 16)
-            .padding(.trailing, 20)
-            .accessibilityLabel("Close")
-        }
-    }
-
-    @ViewBuilder
-    private var featureVisualCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            switch topic {
-            case .scanModes:
-                VStack(spacing: 10) {
-                    modeShowcaseRow(symbol: "bolt.fill", name: "Fast", tag: "~1.2s", active: false)
-                    modeShowcaseRow(symbol: "scope", name: "Accurate", tag: "Multi-item", active: false)
-                    modeShowcaseRow(symbol: "magnifyingglass", name: "Deep Search", tag: "USDA Verified", active: true)
-                }
-            case .goalPreview:
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("AFTER THIS MEAL")
-                                .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                                .foregroundStyle(MacroPalette.caption)
-                            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                Text("1,380")
-                                    .font(.system(size: 30, weight: .bold, design: .rounded))
-                                    .monospacedDigit()
-                                Text("calories left")
-                                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(MacroPalette.caption)
-                            }
-                        }
-                        Spacer()
-                        ZStack {
-                            Circle()
-                                .stroke(Color.primary.opacity(0.12), lineWidth: 5)
-                            Circle()
-                                .trim(from: 0, to: 0.72)
-                                .stroke(Color.primary, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                            Text("4s")
-                                .font(.system(size: 13, weight: .bold, design: .rounded))
-                                .monospacedDigit()
-                        }
-                        .frame(width: 48, height: 48)
-                    }
-
-                    HStack(spacing: 14) {
-                        showcaseMacroPill(symbol: MacroPalette.proteinIcon, tint: MacroPalette.protein, text: "46g P")
-                        showcaseMacroPill(symbol: MacroPalette.carbsIcon, tint: MacroPalette.carbs, text: "58g C")
-                        showcaseMacroPill(symbol: MacroPalette.fatIcon, tint: MacroPalette.fat, text: "22g F")
-                    }
-                }
-            case .circleToScan:
-                ZStack {
-                    if let img = UIImage(named: "WelcomeFood") {
-                        Image(uiImage: img)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(height: 176)
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    } else {
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(Color.primary.opacity(0.08))
-                            .frame(height: 176)
-                    }
-
-                    // Crisp monochrome include / exclude mask overlay aligned directly over bread & olives
-                    Circle()
-                        .strokeBorder(style: StrokeStyle(lineWidth: 2.8, dash: [7, 5]))
-                        .foregroundStyle(.white)
-                        .frame(width: 102, height: 102)
-                        .offset(x: -14, y: -22)
-
-                    HStack(spacing: 5) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 11.5, weight: .bold))
-                        Text("Counted")
-                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                    }
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(.white))
-                    .offset(x: -14, y: 40)
-
-                    ZStack {
-                        Circle()
-                            .fill(Color.black.opacity(0.45))
-                            .frame(width: 68, height: 68)
-                        Circle()
-                            .strokeBorder(style: StrokeStyle(lineWidth: 2.2, dash: [5, 4]))
-                            .foregroundStyle(Color.white.opacity(0.75))
-                            .frame(width: 68, height: 68)
-                        Image(systemName: "xmark")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
-                    .offset(x: -120, y: 8)
-
-                    HStack(spacing: 5) {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11.5, weight: .bold))
-                        Text("Excluded")
-                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.black.opacity(0.78)))
-                    .offset(x: -112, y: 56)
-                }
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .macroCard(24)
-        .overlay(
-            RoundedRectangle(cornerRadius: 24)
-                .strokeBorder(MacroPalette.cardBorder(for: colorScheme), lineWidth: 1)
-        )
-    }
-
-    private func modeShowcaseRow(symbol: String, name: String, tag: String, active: Bool) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(active ? (colorScheme == .dark ? .black : .white) : .primary)
-                .frame(width: 28, height: 28)
-                .background(
-                    Circle()
-                        .fill(active ? Color.primary : Color.primary.opacity(0.08))
-                )
-
-            Text(name)
-                .font(.system(size: 15, weight: .bold, design: .rounded))
-                .foregroundStyle(.primary)
-
-            Spacer()
-
-            Text(tag)
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                .foregroundStyle(active ? (colorScheme == .dark ? .black : .white) : .secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule()
-                        .fill(active ? Color.primary : Color.primary.opacity(0.07))
-                )
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .macroSurface(in: RoundedRectangle(cornerRadius: 14), fallback: active ? Color.primary.opacity(0.06) : .clear)
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(active ? Color.primary.opacity(0.28) : Color.primary.opacity(0.08), lineWidth: 1)
-        )
-    }
-
-    private func showcaseMacroPill(symbol: String, tint: Color, text: String) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(tint)
-            Text(text)
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundStyle(.primary)
-                .monospacedDigit()
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .macroSurface(in: Capsule(), fallback: Color.primary.opacity(0.06))
     }
 }
 
@@ -1411,7 +1003,7 @@ struct DailyGoalsPanel: View {
 
 private struct MacroSettingsRowBackground: View {
     var body: some View {
-        Color.clear.macroSurface(in: Rectangle(), fallback: Color(uiColor: .secondarySystemGroupedBackground))
+        Color(uiColor: .secondarySystemGroupedBackground)
     }
 }
 
@@ -1441,30 +1033,7 @@ private struct ProfilePrivacyDetailView: View {
                 }
                 .tint(MacroPalette.switchTint)
             } footer: {
-                Text("Scanning sends the meal photo or text you select to OpenAI for a nutrition estimate. Turning this off cancels pending scans and keeps your journal available.")
-            }
-            .listRowBackground(MacroSettingsRowBackground())
-
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Stored On Your iPhone", systemImage: "iphone")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Your meal history, photos, and daily goals are saved locally on this device. MacroScan’s service stores only a pseudonymous account, session token, and daily usage counts.")
-                        .font(.footnote)
-                        .foregroundStyle(MacroPalette.caption)
-                }
-                .padding(.vertical, 4)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("How Estimates Work", systemImage: "doc.text.magnifyingglass")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Selected photos, meal text, and corrections are sent through Cloudflare to OpenAI with storage disabled. Scanned barcodes are looked up with Open Food Facts, and Deep Search references USDA FoodData Central.")
-                        .font(.footnote)
-                        .foregroundStyle(MacroPalette.caption)
-                }
-                .padding(.vertical, 4)
-            } header: {
-                Text("Data Handling")
+                Text("Meal history, photos and goals stay on this iPhone. MacroScan keeps a service account, session and daily usage counts. Selected photos, text and corrections go through Cloudflare to OpenAI for analysis. Barcode scans use Open Food Facts and Deep Search uses USDA FoodData Central. Turning analysis off cancels pending scans and keeps your journal available.")
             }
             .listRowBackground(MacroSettingsRowBackground())
 
@@ -1679,32 +1248,6 @@ private struct ProfileAboutDetailView: View {
             }
 
             Section {
-                highlightRow(
-                    symbol: "eye.fill",
-                    title: "Preview Before Logging",
-                    detail: "See how any meal affects today’s calories and macros before saving it."
-                )
-                highlightRow(
-                    symbol: "magnifyingglass",
-                    title: "Deep Search (USDA)",
-                    detail: "Verifies nutrition against USDA FoodData Central records with citations."
-                )
-                highlightRow(
-                    symbol: "scribble.variable",
-                    title: "Circle to Scan",
-                    detail: "Highlight the foods you ate or exclude items left on the plate."
-                )
-                highlightRow(
-                    symbol: "slider.horizontal.3",
-                    title: "Instant Corrections",
-                    detail: "Tap Fix on any estimate to adjust portions or ingredients in place."
-                )
-            } header: {
-                Text("Highlights")
-            }
-            .listRowBackground(MacroSettingsRowBackground())
-
-            Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("USDA FoodData Central")
                         .font(.subheadline.weight(.semibold))
@@ -1768,20 +1311,5 @@ private struct ProfileAboutDetailView: View {
             }
             .frame(width: 76, height: 76)
         }
-    }
-
-    private func highlightRow(symbol: String, title: String, detail: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            ProfileIconBadge(symbol: symbol, color: Color.primary.opacity(0.08), foreground: .primary)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(MacroPalette.caption)
-            }
-        }
-        .padding(.vertical, 2)
     }
 }

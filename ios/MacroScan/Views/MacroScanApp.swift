@@ -39,14 +39,32 @@ struct CircleImageWrapper: Identifiable {
 
 // MARK: - App Entry Point
 
+enum AppAppearance: String, CaseIterable {
+    case light = "Light"
+    case dark = "Dark"
+    case system = "System"
+
+    static let preferenceKey = "ms_appearance"
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .light: return .light
+        case .dark: return .dark
+        case .system: return nil
+        }
+    }
+}
+
 @main
 struct MacroScanApp: App {
+    @AppStorage(AppAppearance.preferenceKey) private var appearance = AppAppearance.light
     @StateObject private var journal = JournalStore()
     @StateObject private var subscription = SubscriptionManager()
 
     var body: some Scene {
         WindowGroup {
             RootTabContainer()
+                .preferredColorScheme(appearance.scheme)
                 .environmentObject(journal)
                 .environmentObject(subscription)
                 .tint(.primary)
@@ -97,7 +115,6 @@ struct RootTabContainer: View {
 
     #if DEBUG
     @State private var debugDetailMeal: MealEntry?
-    @State private var debugFeatureTopic: MacroFeatureTopic?
     #endif
 
     private var shouldShowWelcome: Bool {
@@ -228,15 +245,6 @@ struct RootTabContainer: View {
             )
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(32)
-        }
-        .fullScreenCover(item: $debugFeatureTopic) { topic in
-            FeatureShowcaseFullSheet(topic: topic) {
-                debugFeatureTopic = nil
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                    subscription.presentPaywall(placement: "feature-showcase")
-                }
-            }
-            .environmentObject(subscription)
         }
         #endif
     }
@@ -830,13 +838,6 @@ struct RootTabContainer: View {
             bypassOnboardingForRoute = false
             forcedOnboardingStep = .blueprint
             forcedWelcome = true
-        case "features":
-            forcedWelcome = false
-            bypassOnboardingForRoute = true
-            selectedTab = .profile
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                debugFeatureTopic = .circleToScan
-            }
         case "preview":
             forcedWelcome = false
             bypassOnboardingForRoute = true
