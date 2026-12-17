@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { estimate, limits } from "../estimator.mjs";
-import { photoView } from "../evidence.mjs";
+import { photoView, parseView, imageTool } from "../image-tools.mjs";
 
 const banana = [173944, "Bananas, raw", 89, 1.09, 22.84, 0.33, 2.6, 1];
 const nutrients = ["calories", "proteins", "carbohydrates", "fats", "fiber", "sodium"];
@@ -220,7 +220,11 @@ test("Only declared calls are accepted, and only once per ID", async () => {
 test("Crop coordinates, rotation, enhancement, fallback tiles and duplicate views", async () => {
   const options = [],
     seen = new Set();
+  let infos = 0;
   const transform = {
+    info() {
+      return ++infos === 1 ? { width: 1000, height: 500 } : { format: "image/jpeg", width: 210, height: 360 };
+    },
     input() {
       return this;
     },
@@ -234,7 +238,7 @@ test("Crop coordinates, rotation, enhancement, fallback tiles and duplicate view
   };
   const input = { image, tiles };
   assert.equal((await photoView(input, view, transform, seen)).length, 2);
-  assert.deepEqual(options[0].trim, { mode: "area", left: "2p", top: "5p", width: "36p", height: "42p" });
+  assert.deepEqual(options[0].trim, { left: 20, top: 25, right: 620, bottom: 265 });
   assert.equal(options[1].rotate, 90);
   assert.equal(options[1].contrast, 1.2);
   assert.deepEqual(await photoView(input, view, transform, seen), []);
@@ -420,4 +424,171 @@ test("A failed or contradicting optional check cannot block the meal", async () 
     assert.equal(checks, 1);
     assert.equal(out.food.calories, 119);
   }
+});
+
+const openMeal = {
+  path: "meal.jpg",
+  crop: { left: 10, top: 20, right: 60, bottom: 80 },
+  rotate: 90,
+  zoom: 2,
+  flip: "horizontal",
+  preset: "label",
+};
+test("view_image is scoped to one photo, with bounded edits and no external inputs", () => {
+  assert.equal(imageTool(true).name, "view_image");
+  assert.equal(imageTool(true).strict, true);
+  assert.equal(imageTool(false).parameters.properties.preset, undefined);
+  assert.equal(parseView(openMeal, false), undefined);
+  const parsed = parseView(openMeal, true);
+  assert.equal(parsed.rotate, 90);
+  assert.equal(parsed.bottom, 80);
+  for (const override of [
+    { path: "../meal.jpg" },
+    { path: "https://example.org/meal.jpg" },
+    { path: "file:///etc/hosts" },
+    { cmd: "test" },
+    { preset: "__proto__" },
+    { preset: "fill" },
+    { flip: "both" },
+    { rotate: -90 },
+    { zoom: 4 },
+    { crop: { ...openMeal.crop, top: 80 } },
+    { crop: { ...openMeal.crop, left: -1 } },
+    { crop: { ...openMeal.crop, right: 101 } },
+    { crop: { ...openMeal.crop, right: 50.5 } },
+    { crop: { ...openMeal.crop, y: 1 } },
+  ])
+    assert.equal(parseView({ ...openMeal, ...override }, true), undefined);
+});
+
+test("Unapplied crops, corrupt output and refusals fall back to marked original tiles, within budget", async () => {
+  for (const failure of ["ignored", "corrupt", "offline", "status"]) {
+    const seen = new Set(),
+      budget = { views: 1 };
+    const transform = {
+      info() {
+        return { format: "image/jpeg", width: 640, height: 480 };
+      },
+      input() {
+        return this;
+      },
+      transform() {
+        return this;
+      },
+      output() {
+        if (failure === "offline") throw Error("offline");
+        return {
+          response: () =>
+            new Response(new Uint8Array(failure === "corrupt" ? [0, 1] : [255, 216, 255]), {
+              status: failure === "status" ? 403 : 200,
+            }),
+        };
+      },
+    };
+    const fallback = await photoView({ image, tiles }, view, transform, seen, budget);
+    assert.equal(fallback.length, 2);
+    assert.match(fallback[0].text, /No edits applied. top left/);
+    assert.equal(budget.views, 0);
+    assert.deepEqual(await photoView({ image, tiles }, { ...view, right: 95 }, transform, seen, budget), []);
+  }
+});
+
+for (const mode of ["accurate", "search"])
+  test(mode + " can ask for a closer view without browsing again", async () => {
+    let turns = 0,
+      searches = 0;
+    const output = await scan({ mode, image, tiles }, (body) => {
+      if (body.tools?.[0]?.type === "web_search") {
+        ++searches;
+        assert.doesNotMatch(JSON.stringify(body), /meal.jpg|base64|image_url/);
+        return web();
+      }
+      if (++turns === 1) return investigate(["banana raw"]);
+      const viewer = body.tools.find((t) => t.name === "view_image");
+      if (turns === 2) {
+        assert.deepEqual(viewer.parameters.required, ["path", "crop"]);
+        return complete({
+          type: "function_call",
+          name: "view_image",
+          call_id: "zoom",
+          arguments: JSON.stringify({ path: "meal.jpg", crop: { left: 65, top: 55, right: 94, bottom: 99 } }),
+        });
+      }
+      const last = body.input.at(-1);
+      assert.equal(last.call_id, "zoom");
+      assert.match(last.output[0].text, /bottom right/);
+      assert.equal(last.output[1].type, "input_image");
+      if (mode === "accurate") assert.equal(viewer, undefined);
+      return result({ basis: "mixed" });
+    });
+    assert.equal(turns, 3);
+    assert.equal(searches, 1);
+    assert.deepEqual(output.tools, ["lookup_foods", "web_search", "inspect_photo", "inspect_photo"]);
+  });
+
+test("A detailed scan can combine a first edit with research and then inspect independently", async () => {
+  let renders = 0,
+    infos = 0,
+    turn = 0,
+    webCount = 0;
+  const renderer = {
+    info() {
+      return ++infos % 2 ? { width: 500, height: 500 } : { width: 600, height: 500, format: "image/jpeg" };
+    },
+    input() {
+      return this;
+    },
+    transform() {
+      return this;
+    },
+    output() {
+      renders++;
+      return { response: () => new Response(new Uint8Array([255, 216, 255, 1])) };
+    },
+  };
+  const run = await estimate(
+    { mode: "accurate", image, tiles },
+    "fixture",
+    async (_, options) => {
+      const body = JSON.parse(options.body);
+      if (body.tools?.[0]?.type === "web_search") {
+        webCount++;
+        assert.doesNotMatch(options.body, /meal.jpg|image_url|base64/);
+        return web();
+      }
+      if (++turn === 1) {
+        assert.deepEqual(body.tools[0].parameters.properties.view.anyOf[0], imageTool(true).parameters);
+        return complete({
+          type: "function_call",
+          name: "investigate",
+          call_id: "first",
+          arguments: JSON.stringify({ foods: ["banana raw"], question: "edible serving weight", view: openMeal }),
+        });
+      }
+      assert.equal(body.input.at(-1).output.at(-1).type, "input_image");
+      if (turn === 2) {
+        assert.deepEqual(
+          body.tools.find((x) => x.name === "view_image"),
+          imageTool(true),
+        );
+        return complete({
+          type: "function_call",
+          name: "view_image",
+          call_id: "second",
+          arguments: JSON.stringify({ ...openMeal, preset: "detail" }),
+        });
+      }
+      assert.equal(
+        body.tools.some((x) => x.name === "view_image"),
+        false,
+      );
+      return result({ basis: "mixed" });
+    },
+    profile,
+    deps,
+    renderer,
+  );
+  assert.equal(run.food.calories, 119);
+  assert.equal(renders, 2);
+  assert.equal(webCount, 1);
 });

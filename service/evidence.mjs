@@ -1,5 +1,3 @@
-import { Buffer } from "node:buffer";
-
 // Search is a separate, stateless context. Never give a browser the photograph,
 // OCR, description, correction, barcode, account or a model-written search URL.
 const dishes = [
@@ -134,56 +132,6 @@ export async function publicResearch({ request, model, subjects, question, budge
   } catch {
     return null;
   } // A search outage must not invent evidence or lose the scan.
-}
-
-export async function photoView(input, view, images, seen) {
-  if (!input.image || !view) return [];
-  const { left, top, right, bottom, rotate, enhance } = view;
-  if (
-    ![left, top, right, bottom].every((n) => Number.isInteger(n) && n >= 0 && n <= 100) ||
-    right <= left ||
-    bottom <= top ||
-    ![0, 90, 180, 270].includes(rotate)
-  )
-    return [];
-  const key = JSON.stringify(view);
-  if (seen.has(key)) return [];
-  seen.add(key);
-  const image = (jpeg) => ({ type: "input_image", image_url: "data:image/jpeg;base64," + jpeg, detail: "high" });
-  const label = (text) => ({ type: "input_text", text: "Same masked photo, never another serving. " + text });
-  if (images) {
-    try {
-      const trim = {
-        mode: "area",
-        left: left + "p",
-        top: top + "p",
-        width: right - left + "p",
-        height: bottom - top + "p",
-      };
-      const stream = new Response(Buffer.from(input.image, "base64")).body;
-      const transformed = await images
-        .input(stream)
-        .transform({ trim })
-        .transform({ rotate, ...(enhance ? { contrast: 1.2, sharpen: 1 } : {}) })
-        .output({ format: "image/jpeg", quality: 90 });
-      const data = Buffer.from(await transformed.response().arrayBuffer());
-      if (data.length && data.length <= 2100000) return [label(key), image(data.toString("base64"))];
-    } catch {
-      /* No binding or transformation unavailable. Use the original client crops. */
-    }
-  }
-  const result = [];
-  for (const [i, tile] of (input.tiles || []).entries()) {
-    const east = i % 2,
-      south = i >= 2;
-    if ((east ? right <= 50 : left >= 50) || (south ? bottom <= 50 : top >= 50) || seen.has(i)) continue;
-    seen.add(i);
-    result.push(
-      label("Original orientation, " + (south ? "bottom " : "top ") + (east ? "right" : "left")),
-      image(tile),
-    );
-  }
-  return result;
 }
 
 export function findFoods(queries, lookup, records, refs) {

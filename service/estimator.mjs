@@ -7,7 +7,8 @@ import {
   resolveConflict,
 } from "./portion-evidence.mjs";
 import { journalCopy } from "./meal-copy.mjs";
-import { findFoods, photoView, publicResearch, researchTool } from "./evidence.mjs";
+import { imageTool, parseView, photoView } from "./image-tools.mjs";
+import { findFoods, publicResearch, researchTool } from "./evidence.mjs";
 
 // "search" is the existing quota, persistence and wire key for Ultra Accurate.
 export const limits = {
@@ -250,7 +251,26 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   const measured = cameraPortion(input);
   const compact = fast && measured !== undefined;
   const checkPhoto = !fast && measured !== undefined;
-  const budget = { ...limits[mode] };
+  const budget = { ...limits[mode], views: mode === "accurate" ? 2 : 4 };
+  const viewer = !fast && image && (images || input.tiles?.length) ? imageTool(!!images) : null;
+  // Batch the first inspection with nutrition research. Later views can run
+  // alone, with no new public search or need to repeat food names.
+  const investigation =
+    !viewer || !images
+      ? researchTool
+      : {
+          ...researchTool,
+          description:
+            "Look up USDA and public food facts. Batch simple English food names and preparation, most uncertain first. Use [] only for no food. Optionally include a view_image call in view. " +
+            viewer.description,
+          parameters: {
+            ...researchTool.parameters,
+            properties: {
+              ...researchTool.parameters.properties,
+              view: { anyOf: [viewer.parameters, { type: "null" }] },
+            },
+          },
+        };
   // Give the first lookup priority. The portion check runs in parallel, not
   // as a reason to ask another browser about an unmeasurable plate.
   if (checkPhoto) {
@@ -339,7 +359,8 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   for (let round = 0; round <= budget.rounds; round++) {
     const tools = [];
     if (round < budget.rounds && deadline - Date.now() > budget.reserve + 5000) {
-      tools.push(researchTool);
+      tools.push(investigation);
+      if (round && viewer && budget.views && (images || input.tiles.some((_, i) => !seen.has(i)))) tools.push(viewer);
       if (records.size) tools.push(deps.portionTool);
     }
     let result;
@@ -423,7 +444,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const shouldCheck = checkPhoto && foods.length > 0 && !checked && deadline - Date.now() > budget.reserve + 10000;
       if (shouldCheck) checked = true;
       const [photos, web, visualCheck] = await Promise.all([
-        photoView(input, view, images, seen),
+        photoView(input, images ? parseView(view, true) : view, images, seen, budget),
         seen.has(topic)
           ? null
           : publicResearch({ request: researchRequest, model, subjects, question, budget, refs, trace }),
@@ -449,6 +470,14 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         },
         ...photos,
       ];
+    } else if (call.name === "view_image") {
+      const view = parseView(args, !!images);
+      if (!view) throw Error("bad_tool");
+      progress("inspect");
+      const photos = await photoView(input, view, images, seen, budget);
+      signal?.throwIfAborted();
+      if (photos.length) trace.push("inspect_photo");
+      output = photos.length ? photos : "No new pixels available. Use existing views and report uncertainty.";
     } else {
       try {
         progress("portions");

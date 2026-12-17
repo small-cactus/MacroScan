@@ -1,0 +1,157 @@
+import { Buffer } from "node:buffer";
+
+// A virtual path for one scan. No filesystem, URLs, executable commands or
+// generative fills. Every operation starts from the original masked JPEG.
+const presets = {
+  original: {},
+  detail: { contrast: 1.2, sharpen: 1 },
+  shadows: { brightness: 1.2, gamma: 1.4 },
+  highlights: { brightness: 0.8, contrast: 1.1 },
+  grayscale: { saturation: 0 },
+  color: { saturation: 1.35, contrast: 1.07 },
+  label: { saturation: 0, contrast: 1.45, sharpen: 1.25 },
+};
+const coord = { type: "integer", minimum: 0, maximum: 100 };
+const choice = (values) => ({ type: typeof values[0] === "string" ? "string" : "integer", enum: values });
+const fields = (properties) => ({
+  type: "object",
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+const cropBox = fields({ left: coord, top: coord, right: coord, bottom: coord });
+const fullBox = { left: 0, top: 0, right: 100, bottom: 100 };
+const editOptions = {
+  rotate: choice([0, 90, 180, 270]),
+  flip: choice(["none", "horizontal", "vertical"]),
+  zoom: choice([1, 2, 3]),
+  preset: choice(Object.keys(presets)),
+};
+export function imageTool(canEdit) {
+  return {
+    name: "view_image",
+    type: "function",
+    strict: true,
+    description:
+      "Open the same meal.jpg again. Crop uses original percent coordinates 0–100 from top left, before any edits. Never count a close-up twice. " +
+      (canEdit
+        ? "Crop or use null for full frame, mirror, rotate clockwise, then magnify. Use label for print, detail for contours, shadows or highlights for lighting. Confirm colors and portion size on original. No new detail is created."
+        : "Returns available overlapping phone close-ups for the requested region. Original orientation and lighting only."),
+    parameters: fields({
+      path: choice(["meal.jpg"]),
+      crop: canEdit ? { anyOf: [cropBox, { type: "null" }] } : cropBox,
+      ...(canEdit ? editOptions : {}),
+    }),
+  };
+}
+
+function validCrop(box) {
+  if (!box || typeof box !== "object" || Object.keys(box).length !== 4) return false;
+  return (
+    cropBox.required.every((k) => Number.isInteger(box[k]) && box[k] >= 0 && box[k] <= 100) &&
+    box.right > box.left &&
+    box.bottom > box.top
+  );
+}
+
+const unchanged = { rotate: 0, flip: "none", zoom: 1, preset: "original" };
+export function parseView(args, canEdit) {
+  if (!args || args.path !== "meal.jpg" || Object.keys(args).length !== (canEdit ? 6 : 2)) return;
+  if (!(canEdit && args.crop === null) && !validCrop(args.crop)) return;
+  if (canEdit && !Object.entries(editOptions).every(([key, spec]) => spec.enum.includes(args[key]))) return;
+  const { rotate, flip, zoom, preset } = canEdit ? args : unchanged;
+  return { ...(args.crop ?? fullBox), rotate, flip, zoom, preset };
+}
+
+async function renderView(jpeg, view, images) {
+  const bytes = Buffer.from(jpeg, "base64");
+  const source = () => new Response(bytes).body;
+  const { width: w, height: h } = await images.info(source());
+  if (![w, h].every((n) => Number.isInteger(n) && n > 0 && n <= 4096) || w * h > 12000000) return;
+  const { left, top, right, bottom, rotate, flip, zoom, preset } = view;
+  const trim = {
+    left: Math.floor((w * left) / 100),
+    top: Math.floor((h * top) / 100),
+    right: w - Math.ceil((w * right) / 100),
+    bottom: h - Math.ceil((h * bottom) / 100),
+  };
+  let width = w - trim.left - trim.right,
+    height = h - trim.top - trim.bottom;
+  if (Math.min(width, height) < 16) return;
+  let op = images.input(source());
+  if (width !== w || height !== h) op = op.transform({ trim });
+  if (flip !== "none") op = op.transform({ flip: flip === "horizontal" ? "h" : "v" });
+  if (rotate % 180) [width, height] = [height, width];
+  const factor = Math.min(zoom, 1536 / Math.max(width, height));
+  width = Math.round(width * factor);
+  height = Math.round(height * factor);
+  op = op.transform({ rotate, ...presets[preset] });
+  if (factor !== 1) op = op.transform({ width, height, fit: "contain" });
+  const result = await op.output({ format: "image/jpeg", quality: 90 });
+  const response = result.response();
+  if (!response.ok) return;
+  const data = Buffer.from(await response.arrayBuffer());
+  if (data.length > 2100000 || data[0] !== 255 || data[1] !== 216) return;
+  // Some local bindings silently skip unsupported transforms.
+  const actual = await images.info(new Response(data).body);
+  if (
+    actual.format !== "image/jpeg" ||
+    Math.abs(actual.width - width) > 1 ||
+    Math.abs(actual.height - height) > 1 ||
+    !Number.isFinite(actual.width + actual.height)
+  )
+    return;
+  return data.toString("base64");
+}
+
+export async function photoView(input, view, images, seen, budget = { views: 1 }) {
+  if (!input.image || !view || budget.views <= 0) return [];
+  const {
+    left,
+    top,
+    right,
+    bottom,
+    rotate,
+    enhance,
+    flip = "none",
+    zoom = 1,
+    preset = enhance ? "detail" : "original",
+  } = view;
+  const crop = { left, top, right, bottom };
+  const edit = parseView({ path: "meal.jpg", crop, rotate, flip, zoom, preset }, true);
+  if (!edit) return [];
+  const key = JSON.stringify(edit);
+  if (seen.has(key)) return [];
+  seen.add(key);
+  budget.views--;
+  const image = (jpeg) => ({ type: "input_image", image_url: "data:image/jpeg;base64," + jpeg, detail: "high" });
+  const label = (text) => ({ type: "input_text", text: "Same meal.jpg, never another serving. " + text });
+  if (images) {
+    let timer;
+    try {
+      const data = await Promise.race([
+        renderView(input.image, edit, images),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, 3000);
+        }),
+      ]);
+      if (data) return [label(key), image(data)];
+    } catch {
+      // An unavailable transform must not discard the food estimate.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  const result = [];
+  for (const [i, tile] of (input.tiles || []).slice(0, 4).entries()) {
+    const east = i % 2,
+      south = i >= 2;
+    if ((east ? right <= 50 : left >= 50) || (south ? bottom <= 50 : top >= 50) || seen.has(i)) continue;
+    seen.add(i);
+    result.push(
+      label("Approximate tile only. No edits applied. " + (south ? "bottom " : "top ") + (east ? "right" : "left")),
+      image(tile),
+    );
+  }
+  return result;
+}
