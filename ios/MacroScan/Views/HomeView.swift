@@ -539,6 +539,7 @@ struct HomeView: View {
             progress: calorieRatio, preview: caloriePreviewProgress,
             readoutOpacity: readoutOpacity
         )
+        .padding(.leading, 16)
     }
 
     // MARK: - Nutrient cards
