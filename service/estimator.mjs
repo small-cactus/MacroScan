@@ -180,7 +180,7 @@ function finalize(data, context) {
   return result;
 }
 
-export async function estimate(input, key, fetcher, profile, deps, images) {
+export async function estimate(input, key, fetcher, profile, deps, images, progress = () => {}, signal) {
   if (!deps.validate(input)) throw Error("invalid_input");
   const { mode, image, barcode, description, hint } = input;
   const fast = mode === "fast";
@@ -198,6 +198,7 @@ export async function estimate(input, key, fetcher, profile, deps, images) {
     const result = finalize(known, { records, refs, trace, deps, input, model: "USDA FoodData Central" });
     return { ...result, profile: profile.version + "-research1", tools: trace };
   }
+  if (barcode) progress("barcode");
   const product = barcode ? await deps.packaged(barcode, fetcher) : null;
   if (product) {
     records.set(0, [0, product.name, ...product.per100g]);
@@ -237,19 +238,25 @@ export async function estimate(input, key, fetcher, profile, deps, images) {
   const request = async (body, timeout, reserve = 0) => {
     const remaining = deadline - Date.now() - reserve;
     if (remaining < 500) throw Error("deadline");
+    const timer = AbortSignal.timeout(Math.min(remaining, timeout));
+    signal?.throwIfAborted();
     const response = await fetcher("https://api.openai.com/v1/responses", {
       method: "POST",
       redirect: "manual",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(Math.min(remaining, timeout)),
+      signal: signal ? AbortSignal.any([signal, timer]) : timer,
     });
     if (!response.ok) throw Error("provider_" + response.status);
     const value = await response.json();
     if (value.status !== "completed" || !Array.isArray(value.output)) throw Error("incomplete");
     return value;
   };
-  const researchRequest = (body, timeout) => request(body, timeout, budget.reserve);
+  const researchRequest = (body, timeout) => {
+    progress("web");
+    return request(body, timeout, budget.reserve);
+  };
+  progress(image ? "inspect" : "analyze");
   const previous = new Set();
   for (let round = 0; round <= budget.rounds; round++) {
     const tools = [];
@@ -325,6 +332,7 @@ export async function estimate(input, key, fetcher, profile, deps, images) {
         !researchTool.parameters.properties.question.enum.includes(question)
       )
         throw Error("bad_tool");
+      if (foods.length) progress("usda");
       const { groups, subjects } = findFoods(foods, deps.lookup, records, refs);
       if (foods.length && product?.name && /^[a-zA-Z0-9 ,&%()'-]{3,75}$/.test(product.name)) {
         // Only the public product name supplied by Open Food Facts, never OCR.
@@ -341,12 +349,14 @@ export async function estimate(input, key, fetcher, profile, deps, images) {
       ]);
       seen.add(topic);
       if (photos.length) trace.push("inspect_photo");
+      progress(photos.length ? "inspect" : web ? "compare" : "analyze");
       output = [
         { type: "input_text", text: JSON.stringify({ usda: groups, web, webBudget: budget.web }) },
         ...photos,
       ];
     } else {
       try {
+        progress("portions");
         output = JSON.stringify(deps.scalePortions(args, records));
         trace.push("scale_portions");
       } catch {
