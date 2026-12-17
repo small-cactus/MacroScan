@@ -5,6 +5,7 @@ struct MealDetailSheet: View {
     let meal: MealEntry
     var previewJobId: String? = nil
     var isPreview: Bool = false
+    var practiceGoals: DailyGoals?
     var autoLogged: Bool = false
     var onConfirm: (() -> Void)? = nil
     var onDiscard: (() -> Void)? = nil
@@ -34,6 +35,7 @@ struct MealDetailSheet: View {
         meal: MealEntry,
         previewJobId: String? = nil,
         isPreview: Bool = false,
+        practiceGoals: DailyGoals? = nil,
         autoLogged: Bool = false,
         onConfirm: (() -> Void)? = nil,
         onDiscard: (() -> Void)? = nil,
@@ -44,6 +46,7 @@ struct MealDetailSheet: View {
         self.meal = meal
         self.previewJobId = previewJobId
         self.isPreview = isPreview
+        self.practiceGoals = practiceGoals
         self.autoLogged = autoLogged
         self.onConfirm = onConfirm
         self.onDiscard = onDiscard
@@ -93,7 +96,7 @@ struct MealDetailSheet: View {
     }
 
     private var hasPhoto: Bool {
-        meal.nutrients.details?.isTextDescription != true && meal.imageUri?.isEmpty == false
+        practiceGoals != nil || (meal.nutrients.details?.isTextDescription != true && meal.imageUri?.isEmpty == false)
     }
 
     private var status: String {
@@ -122,6 +125,7 @@ struct MealDetailSheet: View {
         }
         .background(MacroPalette.canvas(for: colorScheme).ignoresSafeArea())
         .task(id: displayedMeal.artwork?.selected) {
+            if practiceGoals != nil { decodedHeroImage = UIImage(named: "PracticeBowl"); return }
             guard hasPhoto else { decodedHeroImage = nil; return }
             let entry = displayedMeal
             let image = await Task.detached(priority: .userInitiated) {
@@ -137,7 +141,8 @@ struct MealDetailSheet: View {
     private let photoOverlap: CGFloat = 28
 
     private var mealContent: some View {
-        let impact = journal.impact(of: meal, preview: isPreview)
+        let impact = practiceGoals.map { MealImpact(goal: $0.calories, before: 0, meal: meal.calories, after: 0) }
+            ?? journal.impact(of: meal, preview: isPreview)
         return ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 0) {
                 heroHeader
@@ -296,7 +301,7 @@ struct MealDetailSheet: View {
                         title: String(localized: "Protein"),
                         grams: meal.protein,
                         share: proShare,
-                        goal: journal.goals?.proteins ?? 0,
+                        goal: (practiceGoals ?? journal.goals)?.proteins ?? 0,
                         icon: MacroPalette.proteinIcon,
                         color: MacroPalette.protein
                     )
@@ -304,7 +309,7 @@ struct MealDetailSheet: View {
                         title: String(localized: "Carbs"),
                         grams: meal.carbs,
                         share: carbShare,
-                        goal: journal.goals?.carbohydrates ?? 0,
+                        goal: (practiceGoals ?? journal.goals)?.carbohydrates ?? 0,
                         icon: MacroPalette.carbsIcon,
                         color: MacroPalette.carbs
                     )
@@ -312,7 +317,7 @@ struct MealDetailSheet: View {
                         title: String(localized: "Fat"),
                         grams: meal.fat,
                         share: fatShare,
-                        goal: journal.goals?.fats ?? 0,
+                        goal: (practiceGoals ?? journal.goals)?.fats ?? 0,
                         icon: MacroPalette.fatIcon,
                         color: MacroPalette.fat
                     )
@@ -789,7 +794,7 @@ private struct CorrectionPresenter: ViewModifier {
                                 replacesId: request.previewID == nil ? meal.scanId : nil,
                                 correctingPreviewID: request.previewID)
         }) { request in
-            CorrectionEditor(request: request) { hint in
+            CorrectionEditor(request: request) { hint, _ in
                 guard submitted == nil else { return }
                 submitted = (request, hint)
                 target = nil
@@ -798,9 +803,10 @@ private struct CorrectionPresenter: ViewModifier {
     }
 }
 
-private struct CorrectionEditor: View {
+struct CorrectionEditor: View {
     let request: MealCorrection
-    let submit: (String) -> Void
+    var practicePortion: Int? = nil
+    let submit: (String, Int) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -810,7 +816,10 @@ private struct CorrectionEditor: View {
     @State private var photo: UIImage?
     private var meal: MealEntry { request.meal }
     private var hint: String { request.hint(note: note, quarters: quarters) }
-    private var canSubmit: Bool { !hint.isEmpty && hint.utf16.count <= 400 }
+    private var canSubmit: Bool {
+        if let practicePortion { return quarters != practicePortion }
+        return !hint.isEmpty && hint.utf16.count <= 400
+    }
     private var calories: Int { Int((Double(meal.calories) * Double(quarters) / 4).rounded()) }
 
     var body: some View {
@@ -834,7 +843,7 @@ private struct CorrectionEditor: View {
                 VStack(alignment: .leading, spacing: 16) {
                     mealSummary
                     serving
-                    noteField
+                    if practicePortion == nil { noteField }
                 }
                 .padding(.vertical, 2)
             }
@@ -844,9 +853,10 @@ private struct CorrectionEditor: View {
                 guard canSubmit else { return }
                 editing = false
                 Haptics.play(.unfold)
-                submit(hint)
+                submit(hint, quarters)
             } label: {
-                Label("Re-scan", systemImage: "viewfinder")
+                Label(practicePortion == nil ? LocalizedStringKey("Re-scan") : "Apply",
+                      systemImage: practicePortion == nil ? "viewfinder" : "checkmark")
                     .font(.headline.bold())
                     .frame(maxWidth: .infinity, minHeight: 54)
                     .foregroundStyle(MacroPalette.actionInk)
@@ -861,8 +871,13 @@ private struct CorrectionEditor: View {
         .padding(.horizontal, 20)
         .padding(.top, 17)
         .padding(.bottom, 14)
-        .macroPanel(typeSize.isAccessibilitySize ? [.large] : [.height(394), .large])
+        .macroPanel(typeSize.isAccessibilitySize ? [.large] : [.height(practicePortion == nil ? 394 : 318), .large])
         .task {
+            if let practicePortion {
+                quarters = practicePortion
+                photo = UIImage(named: "PracticeBowl")
+                return
+            }
             let entry = meal
             let image = await Task.detached(priority: .userInitiated) {
                 entry.decodedImage()?.preparingThumbnail(of: CGSize(width: 216, height: 216))

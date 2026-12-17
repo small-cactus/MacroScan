@@ -451,26 +451,27 @@ final class Journeys: XCTestCase {
   func testPracticeRetryAndReturn() {
     let app = launch("welcome", dark: true, large: true)
     tap(app.buttons["Continue"])
-    XCTAssertTrue(app.staticTexts["Your plate is yours."].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Before we start"].waitForExistence(timeout: 5))
     tap(app.buttons["Continue"])
     tap(app.buttons["Back"])
-    XCTAssertTrue(app.staticTexts["Your plate is yours."].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Before we start"].waitForExistence(timeout: 5))
     tap(app.buttons["Continue"])
     tap(app.buttons["Take practice photo"])
     let retry = app.buttons["Try again"]
     XCTAssertTrue(retry.waitForExistence(timeout: 5))
-    if !retry.isHittable { app.swipeUp() }
+    XCTAssertTrue(retry.isHittable)
     tap(retry)
     tap(app.buttons["Take practice photo"])
-    tap(app.buttons["Continue"])
+    tap(app.buttons["Not now"])
+    XCTAssertTrue(app.staticTexts["Choose your gender"].waitForExistence(timeout: 5))
     tap(app.buttons["Back"])
-    XCTAssertTrue(app.staticTexts["Your practice estimate"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Take practice photo"].waitForExistence(timeout: 5))
   }
 
   func testWelcomeBackAndForward() {
     let app = launch("welcome")
     tap(app.buttons["Continue"])
-    XCTAssertTrue(app.staticTexts["Your plate is yours."].waitForExistence(timeout: 6))
+    XCTAssertTrue(app.staticTexts["Before we start"].waitForExistence(timeout: 6))
     capture("Privacy and accuracy")
     tap(app.buttons["Continue"])
     let shutter = app.buttons["Take practice photo"]
@@ -478,10 +479,11 @@ final class Journeys: XCTestCase {
     XCTAssertGreaterThanOrEqual(shutter.frame.width, 74)
     capture("Practice camera")
     tap(shutter)
-    XCTAssertTrue(app.staticTexts["721 calories"].waitForExistence(timeout: 6))
-    XCTAssertFalse(app.buttons["Add to Today"].exists)
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 721").waitForExistence(timeout: 6))
+    let add = button(app, containing: "Add to Today")
+    XCTAssertTrue(add.isHittable && app.buttons["Not now"].isHittable)
     capture("Practice estimate")
-    tap(app.buttons["Continue"])
+    tap(add)
     XCTAssertTrue(app.staticTexts["Choose your gender"].waitForExistence(timeout: 6))
     let answer = app.buttons["Female"]
     XCTAssertGreaterThanOrEqual(answer.frame.height.rounded(), 68)

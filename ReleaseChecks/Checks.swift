@@ -548,3 +548,18 @@ final class Checks: XCTestCase {
     XCTAssertFalse(manager.paywallPresented)
   }
 }
+
+// Signed kcal differences (estimate minus reference), sorted by value.
+// December 2026 development comparison of Accurate on Nutrition5k. 32 inputs
+// included depth-derived mass, 16 were image only. This is a sample, not a
+// per-meal guarantee or a fixed correction applied to future meals.
+private enum PracticeBenchmark {
+    static let differences: [Double] = [
+        -354.33, -323.40, -166.94, -144.52, -124.22, -110.42, -104.52, -96.34,
+        -73.20, -72.03, -60.96, -52.53, -50.47, -47.99, -44.73, -43.15,
+        -31.63, -26.54, -22.50, -21.58, -18.62, -15.66, -13.44, -11.37,
+        -10.92, -1.63, 0.20, 2.92, 4.16, 25.72, 36.80, 49.70,
+        64.22, 70.75, 72.19, 81.57, 89.82, 123.34, 124.51, 136.71,
+        145.12, 146.85, 157.79, 165.49, 166.72, 178.84, 200.00, 274.69
+    ]
+}

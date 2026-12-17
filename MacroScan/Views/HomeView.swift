@@ -979,12 +979,13 @@ struct MealPreviewSheet: View {
     let onInspectDetails: () -> Void
     let paused: Bool
     var onDismiss: (() -> Void)? = nil
+    var practiceGoals: DailyGoals? = nil
 
     @GestureState private var dragOffset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var calorieGoal: Int { journal.goals?.calories ?? 0 }
-    private var eatenCalories: Int { Int(round(journal.todayTotals.calories)) }
+    private var calorieGoal: Int { (practiceGoals ?? journal.goals)?.calories ?? 0 }
+    private var eatenCalories: Int { practiceGoals == nil ? Int(round(journal.todayTotals.calories)) : 0 }
 
     var body: some View {
         VStack(spacing: 16) {

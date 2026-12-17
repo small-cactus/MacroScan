@@ -227,7 +227,7 @@ struct WelcomeOnboardingView: View {
 
     private var continueIndex: Int {
         switch step {
-        case .privacy: 8
+        case .privacy: 7
         case .practice: 5
         case .age: 3
         case .body: 4
@@ -287,7 +287,7 @@ struct WelcomeOnboardingView: View {
                             .accessibilityLabel("Take practice photo")
                             .padding(.bottom, 12)
                             .transition(motion.row)
-                        } else {
+                        } else if step != .practice {
                             OnboardingContinueButton(enabled: canContinueCurrentStep, action: advance)
                                 .transition(motion.row)
                         }
@@ -345,7 +345,7 @@ struct WelcomeOnboardingView: View {
                     GeometryReader { geo in
                         FirstScanNote(compact: geo.size.height < 610)
                     }
-                case .practice: PracticeScan(captured: $practiced)
+                case .practice: PracticeScan(captured: $practiced, advance: advance)
                 case .gender: genderStep
                 case .age: ageStep
                 case .body: bodyStep
@@ -361,7 +361,7 @@ struct WelcomeOnboardingView: View {
             .id(visit)
             .transition(questionTransition)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 22)
+            .padding(.horizontal, step == .practice ? MacroSheetStyle.inset : 22)
         }
     }
 
@@ -749,7 +749,9 @@ struct WelcomeOnboardingView: View {
         case .practice:
             practiced = false
             step = .privacy
-        case .gender: step = .practice
+        case .gender:
+            practiced = false
+            step = .practice
         case .age: step = .gender
         case .body: step = .age
         case .activity: step = .body
@@ -803,152 +805,171 @@ struct WelcomeOnboardingView: View {
 
 }
 
-// Signed kcal differences (estimate minus reference), sorted for the chart.
-// December 2026 development comparison of Accurate on Nutrition5k. 32 inputs
-// included depth-derived mass, 16 were image only. This is a sample, not a
-// per-meal guarantee or a fixed correction applied to future meals.
-enum PracticeBenchmark {
-    static let differences: [Double] = [
-        -354.33, -323.40, -166.94, -144.52, -124.22, -110.42, -104.52, -96.34,
-        -73.20, -72.03, -60.96, -52.53, -50.47, -47.99, -44.73, -43.15,
-        -31.63, -26.54, -22.50, -21.58, -18.62, -15.66, -13.44, -11.37,
-        -10.92, -1.63, 0.20, 2.92, 4.16, 25.72, 36.80, 49.70,
-        64.22, 70.75, 72.19, 81.57, 89.82, 123.34, 124.51, 136.71,
-        145.12, 146.85, 157.79, 165.49, 166.72, 178.84, 200.00, 274.69
-    ]
-}
-
 private struct FirstScanNote: View {
     let compact: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var drawn = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: compact ? 10 : 16) {
-                Text("Your plate is yours.")
+            VStack(alignment: .leading, spacing: compact ? 14 : 20) {
+                Text("Before we start")
                     .font(.largeTitle.bold()).tracking(-0.8)
                     .accessibilityAddTraits(.isHeader)
-                    .overlay(alignment: .bottomLeading) {
-                        Path { line in
-                            line.move(to: CGPoint(x: 1, y: 7))
-                            line.addQuadCurve(to: CGPoint(x: 134, y: 4), control: CGPoint(x: 68, y: -2))
-                        }
-                        .trim(to: drawn || reduceMotion ? 1 : 0)
-                        .stroke(MacroPalette.protein, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                        .frame(width: 138, height: 9)
-                        .offset(y: 7)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.44).delay(0.32), value: drawn)
-                    }
                     .setupEntrance(1)
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("No ads. We never sell your data.").font(.headline)
-                    Text("Your journal stays on this phone. When you scan, your photo goes through Cloudflare to OpenAI for analysis.")
-                        .foregroundStyle(.primary.opacity(0.75))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("We don’t show ads or sell your data.").font(.headline)
+                    Text("Your journal lives on this phone. When you scan a meal, we send the photo through Cloudflare to OpenAI for analysis.")
+                        .foregroundStyle(.primary.opacity(0.8))
                 }
-                .padding(.top, 7)
                 .setupEntrance(2)
-
-                Text("How close are we?")
+                Text("How close are the estimates?")
                     .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    .padding(.top, compact ? 5 : 12)
+                    .padding(.top, compact ? 8 : 18)
                     .setupEntrance(3)
-                Text("In our test of 48 Nutrition5k meal photos, Accurate mode averaged 6 calories high.")
+                Text("We tried Accurate mode on 48 meal photos from Nutrition5k. On average, we came in 6 calories high.")
                     .setupEntrance(4)
-                chart.setupEntrance(5)
-                Text("Highs and lows can cancel out. Counting both, we were off by 91 calories per meal on average.")
+                Text("A high estimate can cancel out a low one. Looking at each meal separately, we were off by 91 calories on average.")
+                    .setupEntrance(5)
+                Text("We compare our estimates with weighed meals to improve how our models judge portions. We also check USDA nutrition data when it’s available.")
+                    .foregroundStyle(.primary.opacity(0.8))
                     .setupEntrance(6)
-                Text("We use weighed meals to keep improving how our models judge portions. We also check USDA nutrition data when available.")
-                    .foregroundStyle(.primary.opacity(0.75))
-                    .setupEntrance(7)
             }
             .font(compact ? .callout : .body)
-            .lineSpacing(compact ? 1 : 2)
+            .lineSpacing(compact ? 2 : 3)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, compact ? 4 : 12)
-            .onAppear { drawn = true }
+            .padding(.vertical, compact ? 6 : 18)
         }
         .scrollBounceBehavior(.basedOnSize)
     }
-
-    private var chart: some View {
-        let values = PracticeBenchmark.differences
-        let peak = values.map(abs).max() ?? 1
-        return HStack(alignment: .center, spacing: 3) {
-            ForEach(values.indices, id: \.self) { i in
-                let delta = values[i]
-                let length = CGFloat(abs(delta) / peak) * (compact ? 28 : 41)
-                Capsule()
-                    .fill(delta < 0 ? MacroPalette.carbs : MacroPalette.protein)
-                    .frame(height: max(1.5, length))
-                    .offset(y: delta < 0 ? length / 2 : -length / 2)
-                    .scaleEffect(x: 1, y: drawn || reduceMotion ? 1 : 0)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.38).delay(0.4 + Double(i) * 0.009), value: drawn)
-            }
-        }
-        .frame(height: compact ? 94 : 120)
-        .background { Rectangle().fill(.primary.opacity(0.2)).frame(height: 1) }
-        .overlay(alignment: .topTrailing) { Text(verbatim: "+275") }
-        .overlay(alignment: .bottomLeading) { Text(verbatim: "−354") }
-        .environment(\.layoutDirection, .leftToRight)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .font(.caption.monospacedDigit().weight(.semibold))
-        .foregroundStyle(.primary.opacity(0.75))
-        .accessibilityHidden(true)
-    }
 }
 
-// This rehearsal is intentionally isolated from camera authorization, the scan
-// queue and the journal. The estimate sums the same portions as the welcome art.
+// The preview uses the production card and buttons. Its sample never enters
+// the journal or the upload queue, even when the countdown finishes.
 private struct PracticeScan: View {
     @Binding var captured: Bool
+    let advance: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var framed = false
+    @State private var details = false
+    @State private var editing = false
+    @State private var afterDetails: NextAction?
+    @State private var sample = makeMeal()
+    @State private var portion = 4
     @AccessibilityFocusState private var readResult: Bool
+    private enum NextAction { case advance, edit }
+
+    private static func makeMeal(scale: Double = 1) -> MealEntry {
+        let foods = WelcomePhoto.Food.allCases
+        let totals = foods.map(\.estimate)
+        let title = String(localized: "Salmon bowl")
+        func amount(_ value: Int) -> NutrientAmount { NutrientAmount(amount: (Double(value) * scale).rounded()) }
+        return MealEntry(
+            scanId: "practice", date: MealEntry.isoString(), productName: title,
+            nutrients: FoodNutrients(
+                name: title,
+                calories: amount(totals.reduce(0) { $0 + $1.calories }),
+                proteins: amount(totals.reduce(0) { $0 + $1.protein }),
+                carbohydrates: amount(totals.reduce(0) { $0 + $1.carbs }),
+                fats: amount(totals.reduce(0) { $0 + $1.fat }),
+                ingredients: foods.map { MealIngredient(name: $0.name) }
+            )
+        )
+    }
 
     var body: some View {
-        GeometryReader { geo in
-            ScrollView {
-                VStack(spacing: 16) {
-                    Text(captured ? LocalizedStringKey("Your practice estimate") : "Try a practice scan")
-                        .font(.title.bold()).tracking(-0.5)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityFocused($readResult)
-                        .setupEntrance(1)
-                    if !captured {
-                        Text("From Home, tap +, then Take Photo. Aim straight down and fit the whole plate in the frame.")
-                            .setupEntrance(2)
-                    }
-                    photo
-                        .frame(width: min(geo.size.width, max(210, geo.size.height - 208)) * (captured ? 0.55 : 1))
-                        .setupEntrance(3)
-                    if captured {
-                        estimate.transition(AppMotion(reduceMotion).row)
-                    } else {
-                        Text("Tap the shutter to practice. Nothing gets saved.")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(MacroPalette.caption)
-                            .setupEntrance(4)
-                    }
-                }
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: geo.size.height)
+        VStack(spacing: 12) {
+            if captured {
+                Text("Your practice estimate")
+                    .font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($readResult)
+                    .padding(.horizontal, 14)
+                Text("Add to Today logs the meal. Just checking? Tap Not now before the 15-second timer ends.")
+                    .padding(.horizontal, 14)
+            } else {
+                Text("Try a practice scan")
+                    .font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, 14)
+                    .setupEntrance(1)
+                Text("From Home, tap +, then Take Photo. Aim straight down and fit the whole plate in the frame.")
+                    .padding(.horizontal, 14)
+                    .setupEntrance(2)
             }
-            .scrollBounceBehavior(.basedOnSize)
+
+            photo
+                .padding(.horizontal, captured ? 32 : 14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .layoutPriority(-1)
+                .setupEntrance(3)
+            if captured {
+                Button {
+                    Haptics.selection()
+                    retake()
+                } label: {
+                    Label("Try again", systemImage: "arrow.counterclockwise")
+                        .font(.subheadline.bold()).frame(minHeight: 44)
+                }
+                .buttonStyle(ResponsivePress())
+                preview
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(AppMotion(reduceMotion).review)
+            } else {
+                Text("Tap the shutter to practice. Nothing gets saved.")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary.opacity(0.75))
+                    .padding(.horizontal, 14)
+                    .setupEntrance(4)
+            }
         }
-        .onChange(of: captured) { value in
-            readResult = value
-            if !value { framed = false }
-        }
+        .minimumScaleFactor(0.7)
+        .multilineTextAlignment(.center)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .padding(.bottom, MacroSheetStyle.inset)
+        .onChange(of: captured) { readResult = $0 }
         .task(id: captured) {
             guard !captured else { return }
             do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
             framed = true
         }
+        .sheet(isPresented: $details, onDismiss: {
+            switch afterDetails {
+            case .advance: advance()
+            case .edit: editing = true
+            case nil: break
+            }
+            afterDetails = nil
+        }) {
+            MealDetailSheet(meal: sample, isPreview: true, practiceGoals: .default,
+                            onConfirm: { afterDetails = .advance },
+                            onDiscard: { afterDetails = .advance },
+                            onFix: { _ in afterDetails = .edit })
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(32)
+        }
+        .sheet(isPresented: $editing) {
+            CorrectionEditor(request: MealCorrection(meal: Self.makeMeal(), mode: .fast), practicePortion: portion) { _, quarters in
+                portion = quarters
+                sample = Self.makeMeal(scale: Double(quarters) / 4)
+                editing = false
+            }
+        }
+    }
+
+    private var preview: some View {
+        let job = ScanJob(id: sample.scanId, label: sample.productName,
+                          thumbnail: UIImage(named: "PracticeBowl"), status: .preview(sample), mode: .fast)
+        return MealPreviewSheet(job: job, meal: sample, onConfirm: advance, onDiscard: advance,
+                                onFix: { editing = true }, onInspectDetails: { details = true },
+                                paused: details || editing || afterDetails != nil || voiceOver,
+                                onDismiss: retake, practiceGoals: .default)
+            .multilineTextAlignment(.leading)
+    }
+
+    private func retake() {
+        framed = false
+        portion = 4
+        sample = Self.makeMeal()
+        withAnimation(AppMotion(reduceMotion).handoff) { captured = false }
     }
 
     private var photo: some View {
@@ -976,46 +997,6 @@ private struct PracticeScan: View {
                 }
             }
             .accessibilityLabel("Salmon bowl")
-    }
-
-    private var estimate: some View {
-        let totals = WelcomePhoto.Food.allCases.map(\.estimate)
-        let calories = totals.reduce(0) { $0 + $1.calories }
-        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 6))
-        return VStack(spacing: 16) {
-            VStack(spacing: 3) {
-                Text("Salmon bowl").font(.headline)
-                Text("\(calories) calories").font(.title.bold())
-            }
-            layout {
-                nutrient("Protein", totals.reduce(0) { $0 + $1.protein }, MacroPalette.proteinIcon, MacroPalette.protein)
-                nutrient("Carbs", totals.reduce(0) { $0 + $1.carbs }, MacroPalette.carbsIcon, MacroPalette.carbs)
-                nutrient("Fat", totals.reduce(0) { $0 + $1.fat }, MacroPalette.fatIcon, MacroPalette.fat)
-            }
-            Text("Add to Today logs the meal. Just checking? Tap Not now before the 15-second timer ends.")
-            Button {
-                Haptics.selection()
-                withAnimation(AppMotion(reduceMotion).handoff) { captured = false }
-            } label: {
-                Label("Try again", systemImage: "arrow.counterclockwise")
-                    .font(.subheadline.bold()).frame(minHeight: 44)
-            }
-            .buttonStyle(ResponsivePress())
-        }
-    }
-
-    private func nutrient(_ name: LocalizedStringKey, _ grams: Int, _ icon: String, _ color: Color) -> some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 5) {
-                Image(systemName: icon).foregroundStyle(color).accessibilityHidden(true)
-                Text("\(grams)g")
-            }.font(.headline)
-            Text(name).font(.footnote).foregroundStyle(MacroPalette.caption)
-        }
-        .accessibilityElement(children: .combine)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
     }
 }
 
