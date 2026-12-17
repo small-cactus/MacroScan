@@ -1,0 +1,186 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, appendFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { DatabaseSync } from "node:sqlite";
+
+test("Pinned Worker, full food index and HTTP contract", { skip: !process.env.SCAN_EXPORT }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "meal-contract-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "local.mjs");
+  const prepare = fileURLToPath(new URL("../prepare.mjs", import.meta.url));
+  execFileSync(process.execPath, [prepare, process.env.SCAN_EXPORT, file]);
+  appendFileSync(file, "\nexport {analyze,staples,sr_default,validate};\n");
+  const { analyze, staples, sr_default, validate, default: worker } = await import(pathToFileURL(file));
+  const names = ["calories", "proteins", "carbohydrates", "fats", "fiber", "sodium"];
+  const rows = new Map(sr_default.map((r) => [r[0], r]));
+  const cases = [...staples];
+  const assertPortion = async (parts) => {
+    const description = parts.map(([name, id, g]) => g + " g " + name).join(" + ");
+    const { food } = await analyze({ description, mode: "fast" }, "", () => {
+      throw Error("unexpected network");
+    });
+    assert.equal(food.ingredients.length, parts.length);
+    assert.equal(food.details.sources.length, new Set(parts.map((p) => p[1])).size);
+    assert.deepEqual(
+      food.ingredients.map((i) => i.grams),
+      parts.map((p) => p[2]),
+    );
+    assert.ok(food.ingredients.every((i) => i.name && !i.wikipediaLink && i.id === undefined));
+    for (const [i, k] of names.entries()) {
+      const exact = parts.reduce((sum, [, id, g]) => sum + (rows.get(id)[i + 2] * g) / 100, 0);
+      const tolerance = i === 0 || i === 5 ? 0.50001 : 0.05001;
+      assert.ok(Math.abs(food[k].amount - exact) <= tolerance, description + " " + k);
+    }
+    return food;
+  };
+  await t.test("Each staple at nine weights and every ordered pair with fractional quantities", async () => {
+    for (const item of cases) {
+      for (const g of [1, 12.5, 55, 100, 140, 170, 300, 500, 1000]) await assertPortion([[...item, g]]);
+      for (const other of cases)
+        await assertPortion([
+          [...item, 47.5],
+          [...other, 68.25],
+        ]);
+    }
+    assert.equal((await assertPortion([["egg whole hard boiled", 173424, 45]])).name, "Hard-boiled egg");
+  });
+  await t.test("Invalid selection, invalid image and oversize data are rejected before provider work", () => {
+    const jpeg = "/9j/YQ==";
+    for (const mode of ["fast", "accurate", "search"]) {
+      for (const selection of ["all", "include", "exclude", "exclude+include"]) {
+        assert.ok(validate({ mode, image: jpeg, selection }));
+        assert.equal(validate({ mode, image: jpeg, selection, tiles: Array(4).fill(jpeg) }), mode !== "fast");
+        assert.equal(validate({ mode, description: "apple", selection }), selection === "all");
+      }
+      for (const fields of [
+        {},
+        { description: " " },
+        { description: "a".repeat(801) },
+        { image: "file://photo" },
+        { image: jpeg, tiles: [jpeg] },
+        { image: jpeg, barcode: "bad" },
+        { image: jpeg, hint: "a".repeat(401) },
+      ])
+        assert.equal(validate({ mode, ...fields }), false);
+    }
+  });
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`CREATE TABLE accounts(id TEXT PRIMARY KEY,created INTEGER,day TEXT,scans INTEGER,accurate INTEGER,searches INTEGER,started INTEGER);
+    INSERT INTO accounts VALUES('guest',0,NULL,0,0,0,0)`);
+  const env = {
+    OPENAI_API_KEY: "offline-only",
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              first() {
+                if (sql.includes("FROM sessions")) return db.prepare("SELECT * FROM accounts").get();
+                return { n: 1 };
+              },
+              run() {
+                return { meta: db.prepare(sql).run(...args) };
+              },
+            };
+          },
+        };
+      },
+      batch: (statements) => statements.map((s) => s.run()),
+    },
+  };
+  let behavior = "ok",
+    requests = 0;
+  const old = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = old;
+  });
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, "https://api.openai.com/v1/responses");
+    requests++;
+    if (behavior === "busy") return Response.json({ error: { code: "throttle" } }, { status: 429 });
+    if (behavior === "broken") return Response.json({ status: "incomplete" });
+    const body = JSON.parse(options.body);
+    const complete = (...output) => Response.json({ status: "completed", output });
+    if (body.tools?.[0].type === "web_search") return complete({ type: "web_search_call", status: "completed" });
+    if (body.tool_choice === "required")
+      return complete({
+        type: "function_call",
+        name: "investigate",
+        call_id: "a",
+        arguments: JSON.stringify({ foods: ["raw banana"], question: "edible serving weight", view: null }),
+      });
+    const food = {
+      found: behavior !== "none",
+      name: "Banana",
+      serving: "100 g",
+      basis: "mixed",
+      looksEaten: false,
+      ingredients: [{ name: "Banana", grams: 100, description: "", id: null }],
+      references: [],
+      uncertainty: 10,
+      calories: 89,
+      proteins: 1,
+      carbohydrates: 23,
+      fats: 0,
+      fiber: 3,
+      sodium: 1,
+    };
+    return complete({ type: "message", content: [{ type: "output_text", text: JSON.stringify(food) }] });
+  };
+  async function submit(mode, stream = true, description = "banana", token = "a".repeat(72)) {
+    const body = JSON.stringify({ mode, description });
+    const r = new Request("http://localhost/scan", {
+      method: "POST",
+      body,
+      headers: {
+        "Content-Length": String(Buffer.byteLength(body)),
+        Authorization: "Bearer " + token,
+        Accept: stream ? "application/x-ndjson" : "application/json",
+      },
+    });
+    const tasks = [];
+    const res = await worker.fetch(r, env, { waitUntil: (p) => tasks.push(p) });
+    const events = (await res.text())
+      .trim()
+      .split("\n")
+      .map((s) => JSON.parse(s));
+    await Promise.all(tasks);
+    return { status: res.status, events, last: events.at(-1) };
+  }
+  await t.test("Quota and refunds across JSON, partial streams, no food, and retries", async () => {
+    assert.equal((await submit("fast", false, "apple", "bad")).status, 401);
+    assert.equal((await submit("wrong")).status, 400);
+    assert.equal(requests, 0);
+    for (const state of ["none", "busy", "broken"]) {
+      behavior = state;
+      for (const stream of [false, true]) {
+        const { last } = await submit("accurate", stream);
+        if (state === "none") assert.equal((last.result ?? last).food, null);
+        else assert.equal(last.error, state === "busy" ? "busy" : "analysis_failed");
+        assert.equal(db.prepare("SELECT scans FROM accounts").get().scans, 0);
+      }
+    }
+    behavior = "ok";
+    const first = await submit("accurate");
+    assert.deepEqual(
+      first.events.slice(0, -1).map((e) => e.stage),
+      ["analyze", "usda", "web", "analyze"],
+    );
+    assert.equal(first.last.result.food.name, "Banana");
+    assert.equal((await submit("accurate")).status, 402);
+    assert.equal((await submit("search", false)).last.food.name, "Banana");
+    const before = requests;
+    assert.equal((await submit("fast", true, "100g raw banana")).last.food.calories.amount, 89);
+    assert.equal((await submit("fast")).status, 402);
+    assert.equal(requests, before);
+    assert.deepEqual(
+      [...Object.values(db.prepare("SELECT scans,accurate,searches FROM accounts").get())],
+      [3, 1, 1],
+    );
+  });
+});

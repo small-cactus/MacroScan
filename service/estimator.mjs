@@ -1,3 +1,4 @@
+import { journalCopy } from "./meal-copy.mjs";
 import { findFoods, photoView, publicResearch, researchTool } from "./evidence.mjs";
 
 // "search" is the existing quota, persistence and wire key for Ultra Accurate.
@@ -39,22 +40,65 @@ function staple(name) {
     .trim()
     .replace(/[-, ]+/g, " ")
     .replace(/\b(banana|egg|carrot)s\b/g, "$1");
-  const sorted = key.split(" ").sort().join(" ");
+  const aliases = {
+    "hard boiled egg": "egg whole hard boiled",
+    "fried egg": "egg whole fried",
+    "raw avocado": "avocado raw all",
+    "raw blueberries": "blueberries raw",
+    "raw strawberries": "strawberries raw",
+  };
+  const sorted = (Object.hasOwn(aliases, key) ? aliases[key] : key).split(" ").sort().join(" ");
   return [...staples].find(([term]) => term.split(" ").sort().join(" ") === sorted);
 }
 
-// Explicit weights of known simple foods need neither a model nor a remote query.
+// Keep database queries specific without making people read database titles.
+const friendlyNames = new Map([
+  [173944, "Banana"],
+  [170379, "Raw broccoli"],
+  [171711, "Blueberries"],
+  [167762, "Strawberries"],
+  [168462, "Raw spinach"],
+  [170393, "Raw carrot"],
+  [171688, "Apple with skin"],
+  [171689, "Peeled apple"],
+  [171705, "Avocado"],
+  [168409, "Cucumber with peel"],
+  [173424, "Hard-boiled egg"],
+  [173423, "Fried egg"],
+  [171413, "Olive oil"],
+  [169640, "Honey"],
+  [173410, "Salted butter"],
+  [171534, "Grilled chicken breast"],
+  [171477, "Roasted chicken breast"],
+  [171998, "Cooked wild Atlantic salmon"],
+  [175168, "Cooked farmed Atlantic salmon"],
+  [168878, "Cooked long-grain white rice"],
+  [169704, "Cooked long-grain brown rice"],
+  [168411, "Edamame"],
+]);
+
+// A zero-call estimate is safe only when every amount and preparation matches.
+// Do not silently ignore an unweighed addition or apply this shortcut to edits.
 function weighed(input, deps, refs, records) {
   if (input.image || input.hint || input.barcode || input.mode !== "fast") return;
-  const match = input.description.trim().match(/^(\d{1,4}(?:\.\d{1,2})?)\s*(?:g|grams?)\s+([a-z ,\-]+)$/i);
-  if (!match || +match[1] <= 0 || +match[1] > 3000) return;
-  const pair = staple(match[2]);
-  if (!pair) return;
-  const [term, id] = pair,
-    grams = +match[1];
-  const row = findFoods([term], deps.lookup, records, refs).groups[0].find((row) => row[0] === id);
-  if (!row || row.slice(2).some((n) => n == null)) return;
-  const name = match[2].trim().replace(/^./, (letter) => letter.toUpperCase());
+  const parts = input.description.trim().split(/\s*(?:[+;\n]|,\s*(?=\d)|\band\b)\s*/i);
+  if (parts.length > 6) return;
+  const ingredients = [];
+  for (const part of parts) {
+    const match = part.match(/^(\d{1,4}(?:\.\d{1,2})?)\s*(?:g|grams?)\s+([a-z ,\-]+)$/i);
+    if (!match || +match[1] <= 0 || +match[1] > 3000) return;
+    const pair = staple(match[2]);
+    if (!pair) return;
+    const [term, id] = pair;
+    const row = deps.lookup(term).find((row) => row[0] === id);
+    if (!row || row.slice(2).some((n) => n == null)) return;
+    ingredients.push({ name: friendlyNames.get(id), description: "", grams: +match[1], id, row });
+  }
+  // Only expose validated records. A partial match must not seed an unrelated correction.
+  for (const item of ingredients) findFoods([item.name], () => [item.row], records, refs);
+  const grams = Number(ingredients.reduce((n, i) => n + i.grams, 0).toFixed(2));
+  const names = ingredients.map((i) => i.name);
+  const name = names.slice(0, 2).join(" & ") + (names.length > 2 ? " + " + (names.length - 2) : "");
   return {
     found: true,
     name,
@@ -62,11 +106,14 @@ function weighed(input, deps, refs, records) {
     type: "",
     serving: grams + " g",
     prepTime: "",
-    summary: "Based on " + grams + " g of edible food.",
+    summary:
+      ingredients.length === 1
+        ? "The estimate uses the weight you entered and USDA values for this food."
+        : "The total uses USDA values for each ingredient at the weight you entered.",
     basis: "components",
     looksEaten: false,
-    ingredients: [{ name, description: grams + " g", grams, id }],
-    references: [id],
+    ingredients,
+    references: ingredients.map((i) => i.id),
     uncertainty: 10,
   };
 }
@@ -102,7 +149,7 @@ function resultSchema(schema) {
           properties: {
             name: { type: "string" },
             description: { type: "string" },
-            grams: { type: "number", minimum: 0 },
+            grams: { type: ["number", "null"], exclusiveMinimum: 0, maximum: 10000 },
             id: { type: ["integer", "null"] },
           },
         },
@@ -121,7 +168,7 @@ function instructions(profile, input, directions) {
     image ? p.photo : p.text,
     p.label,
     hint ? p.correction : "",
-    "Scale by the visible fraction of EACH item, not an average plate fraction. Exclude bones, pits, peels, vessels, shared portions and unrelated background dishes. Do not infer liquid type from an opaque cup.",
+    "Estimate each consumed fraction separately. Exclude bones, pits, peels, vessels, shared portions and unrelated background dishes. Do not infer liquid type from an opaque cup.",
     "Use edible grams. Match cooked vs raw, drained vs packed and skin/bones. Apply sharing and fractions once. Include likely absorbed fats/sauces once. Do not add a recipe to its own ingredients. Trust a legible label over conflicting lookups.",
     p.nutrition,
     "Rows: id, name, then per 100 g kcal, protein g, carbs g, fat g, fiber g, sodium mg. Null means unknown. Use basis=label for printed numbers, components ONLY if the list covers the entire serving without overlap, otherwise mixed. Each ingredient needs edible grams and matching database id (null if unmatched). Reference only IDs actually used. Never invent citations.",
@@ -133,6 +180,9 @@ function instructions(profile, input, directions) {
       : "",
     profile.researchGuidance?.[mode],
     profile.guidance,
+    "Write in the language of the meal description when clear. Name the dish like a menu item. Use sentence case and plain text. No formatting, citations in prose, sales language or advice. Keep brand spelling.",
+    "Give each distinct food one row, largest portions first. Combine repeats. Put the everyday name in name, the edible weight only in grams, or null when unsupported. Use description for a short useful detail such as 1 cup cooked, skin removed, or 2 slices. Otherwise leave it empty. Do not repeat names or grams. Do not invent package ingredient weights.",
+    "Serving is a compact count or quantity, e.g. 1 bowl (340 g). Summary should explain the single assumption most likely to change the estimate, such as how much dressing was counted. Never start with a generic disclaimer. Do not repeat totals. Leave it empty if there is nothing useful to explain.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -174,8 +224,11 @@ function finalize(data, context) {
       trace.push("scale_portions");
     }
   }
-  data.ingredients = data.ingredients.map(({ name, description }) => ({ name, description }));
+  Object.assign(data, journalCopy(data));
   const result = deps.formatResult(data, refs, input.mode, model);
+  // Wikipedia search is a reading shortcut, not evidence used in the estimate.
+  delete result.food.details?.wikipediaLink;
+  for (const item of result.food.ingredients ?? []) delete item.wikipediaLink;
   result.looksEaten = result.food.looksEaten = data.looksEaten;
   return result;
 }
@@ -196,7 +249,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   if (known) {
     trace.push("lookup_foods");
     const result = finalize(known, { records, refs, trace, deps, input, model: "USDA FoodData Central" });
-    return { ...result, profile: profile.version + "-research1", tools: trace };
+    return { ...result, profile: profile.version + "-research2", tools: trace };
   }
   if (barcode) progress("barcode");
   const product = barcode ? await deps.packaged(barcode, fetcher) : null;
@@ -308,7 +361,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const data = JSON.parse(text);
       if (!fast && data.found && !trace.includes("lookup_foods")) throw Error("missing_tool");
       const formatted = finalize(data, { records, refs, trace, deps, input, model });
-      return { ...formatted, profile: profile.version + "-research1", tools: trace };
+      return { ...formatted, profile: profile.version + "-research2", tools: trace };
     }
     const [call] = calls;
     if (
