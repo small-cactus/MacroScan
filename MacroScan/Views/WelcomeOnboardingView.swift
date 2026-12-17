@@ -1039,7 +1039,6 @@ private struct OnboardingContinueButton: View {
             .disabled(!enabled)
         }
     }
-
 }
 
 struct WelcomeLanding: View {
@@ -1090,120 +1089,153 @@ struct WelcomeLanding: View {
         .padding(.top, 26)
         .padding(.bottom, 20)
     }
-
 }
 
 private struct WelcomePhoto: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
-    @State private var selection: Food = .toast
+    @State private var selection: Food?
 
-    private enum Food: String, CaseIterable {
-        case toast = "Avocado toast"
-        case bread = "Sourdough"
-        case olives = "Olives"
+    private enum Food: CaseIterable {
+        case rice, salmon, avocado
 
-        var localizedLabel: String {
+        var name: String {
             switch self {
-            case .toast: return String(localized: "Avocado toast")
-            case .bread: return String(localized: "Sourdough")
-            case .olives: return String(localized: "Olives")
+            case .rice: return String(localized: "Rice")
+            case .salmon: return String(localized: "Salmon")
+            case .avocado: return String(localized: "Avocado")
             }
         }
 
-        var calories: Int {
+        // Illustration of one serving. Tapping a label switches to its calorie estimate.
+        var nutrient: (symbol: String, color: Color, name: String, grams: Int, calories: Int) {
             switch self {
-            case .toast: return 320
-            case .bread: return 265
-            case .olives: return 120
+            case .rice: return (MacroPalette.carbsIcon, MacroPalette.carbs, String(localized: "Carbs"), 34, 155)
+            case .salmon: return (MacroPalette.proteinIcon, MacroPalette.protein, String(localized: "Protein"), 37, 350)
+            case .avocado: return (MacroPalette.fatIcon, MacroPalette.fat, String(localized: "Fat"), 11, 120)
             }
         }
 
-        // Normalized coordinates in the original, uncropped photograph.
-        var center: CGPoint {
+        // Coordinates are fractions of the source photograph, independent of language.
+        var anchor: CGPoint {
             switch self {
-            case .toast: return CGPoint(x: 0.36, y: 0.148)
-            case .bread: return CGPoint(x: 0.63, y: 0.354)
-            case .olives: return CGPoint(x: 0.11, y: 0.492)
+            case .rice: return CGPoint(x: 0.41, y: 0.247)
+            case .salmon: return CGPoint(x: 0.565, y: 0.505)
+            case .avocado: return CGPoint(x: 0.294, y: 0.627)
             }
         }
     }
 
     var body: some View {
         GeometryReader { geo in
-            let width = geo.size.width
-            let height = width * 1408 / 768
-            let crop = max(0, min((height - geo.size.height) * 0.3, height * 0.148 - geo.safeAreaInsets.top - 42))
+            let size = geo.size
+            let width = max(size.width, size.height * 2 / 3)
+            let height = width * 1.5
+            let origin = CGPoint(x: (size.width - width) / 2, y: (size.height - height) / 2)
             ZStack(alignment: .topLeading) {
-                Image("WelcomeFood").resizable()
+                Image("WelcomeBowl").resizable()
                     .frame(width: width, height: height)
-                    .offset(y: -crop)
+                    .offset(x: origin.x, y: origin.y)
                     .accessibilityHidden(true)
-                LinearGradient(colors: [scheme == .dark ? .black.opacity(0.62) : .white.opacity(0.82), .clear],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: 92)
-                    .allowsHitTesting(false)
+                if scheme == .dark {
+                    LinearGradient(colors: [.black.opacity(0.66), .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 120)
+                }
                 ForEach(Food.allCases, id: \.self) { food in
-                    let point = CGPoint(x: food.center.x * width, y: food.center.y * height - crop)
-                    let leading = food == .bread
-                    let available = leading ? point.x : width - point.x
-                    let selected = selection == food
-                    Button {
-                        guard !selected else { return }
-                        Haptics.tick()
-                        withAnimation(AppMotion(reduceMotion).control) { selection = food }
-                    } label: {
-                        HStack(spacing: 0) {
-                            Circle().fill(.white)
-                                .frame(width: 10, height: 10)
-                                .padding(5)
-                                .background(.white.opacity(0.32), in: Circle())
-                            Rectangle().fill(.white.opacity(0.9)).frame(width: 18, height: 1.5)
-                            estimate(food, selected: selected)
-                                .environment(\.layoutDirection, layoutDirection)
-                        }
-                        .environment(\.layoutDirection, leading ? .rightToLeft : .leftToRight)
-                        .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
-                        .frame(minHeight: 48)
-                        .contentShape(Rectangle())
+                    let point = CGPoint(x: origin.x + width * food.anchor.x, y: origin.y + height * food.anchor.y)
+                    let right = food == .salmon
+                    let labelWidth = min(184, size.width * 0.43)
+                    let inset = labelWidth / 2 + 13
+                    let center = CGPoint(
+                        x: right ? size.width - inset : inset,
+                        y: labelHeight(food, point: point, height: size.height)
+                    )
+                    Path { path in
+                        path.move(to: point)
+                        path.addLine(to: center)
+                    }
+                    .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .shadow(color: .black.opacity(0.32), radius: 2, y: 1)
+                    .allowsHitTesting(false)
+
+                    Button { select(food) } label: {
+                        Circle().fill(.white)
+                            .frame(width: 10, height: 10)
+                            .padding(5)
+                            .background(.white.opacity(0.34), in: Circle())
+                            .shadow(color: .black.opacity(0.28), radius: 5)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(ResponsivePress())
-                    .frame(width: available - 6, alignment: leading ? .trailing : .leading)
-                    .position(x: point.x + (leading ? -1 : 1) * (available / 2 - 13), y: point.y)
-                    .accessibilityLabel("\(food.localizedLabel), \(food.calories) calories")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .position(point)
+                    .accessibilityHidden(true)
+
+                    Button { select(food) } label: {
+                        estimate(food)
+                            .environment(\.layoutDirection, layoutDirection)
+                    }
+                    .buttonStyle(ResponsivePress())
+                    .accessibilityLabel("\(food.name), \(food.nutrient.calories) calories")
+                    .accessibilityValue("\(food.nutrient.name), \(food.nutrient.grams) grams")
+                    .accessibilityAddTraits(selection == food ? .isSelected : [])
+                    .frame(width: labelWidth)
+                    .position(center)
                 }
             }
-            .environment(\.layoutDirection, .leftToRight)
-            .frame(width: width, height: geo.size.height, alignment: .topLeading)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
             .clipped()
+            .environment(\.layoutDirection, .leftToRight)
         }
     }
 
-    private func estimate(_ food: Food, selected: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(food.localizedLabel)
-                .font(.system(.subheadline, design: .rounded, weight: .bold))
-            if selected {
-                HStack(spacing: 4) {
-                    Image(systemName: "flame.fill").foregroundStyle(.orange)
-                    Text("\(food.calories) calories")
+    private func labelHeight(_ food: Food, point: CGPoint, height: CGFloat) -> CGFloat {
+        switch food {
+        case .rice: return max(height < 540 ? 78 : 104, point.y - 78)
+        case .salmon: return point.y - min(86, height * 0.13)
+        case .avocado: return min(height - 84, point.y + 95)
+        }
+    }
+
+    private func select(_ food: Food) {
+        Haptics.tick()
+        withAnimation(AppMotion(reduceMotion).control) {
+            selection = selection == food ? nil : food
+        }
+    }
+
+    private func estimate(_ food: Food) -> some View {
+        let nutrient = food.nutrient
+        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(food.name)
+                .font(.system(.headline, design: .rounded, weight: .bold))
+            HStack(spacing: 5) {
+                if selection == food {
+                    Image(systemName: "flame.fill").foregroundStyle(MacroPalette.flame)
+                    Text("\(nutrient.calories) calories")
+                } else {
+                    Image(systemName: nutrient.symbol).foregroundStyle(nutrient.color)
+                    Text("\(nutrient.grams)g").fixedSize()
+                    Text(nutrient.name)
+                        .foregroundStyle(.primary.opacity(0.7))
+                        .minimumScaleFactor(0.68)
                 }
-                .font(.system(.footnote, design: .rounded, weight: .semibold))
-                .transition(AppMotion(reduceMotion).blurFade)
             }
+            .font(.system(.subheadline, design: .rounded, weight: .semibold))
+            .transition(AppMotion(reduceMotion).blurFade)
         }
-        .foregroundStyle(selected ? Color.black : .white)
-        .lineLimit(2).minimumScaleFactor(0.8)
+        .foregroundStyle(.primary)
+        .lineLimit(1).minimumScaleFactor(0.72)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .padding(.horizontal, 14).padding(.vertical, 10)
+        .padding(.horizontal, 15).padding(.vertical, 11)
         .background {
-            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
             shape.fill(.regularMaterial)
-                .overlay(shape.fill(selected ? .white.opacity(0.82) : .black.opacity(0.70)))
-                .overlay(shape.strokeBorder(.white.opacity(0.38), lineWidth: 1))
+                .overlay(shape.fill(scheme == .dark ? .black.opacity(0.45) : .white.opacity(0.72)))
+                .overlay(shape.strokeBorder(.white.opacity(0.48), lineWidth: 1))
         }
+        .shadow(color: .black.opacity(0.16), radius: 13, y: 5)
     }
 }
 

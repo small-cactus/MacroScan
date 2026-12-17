@@ -591,7 +591,7 @@ final class JournalStore: ObservableObject {
             previewMeal = copy
             thumb = sample.decodedImage()
         } else {
-            let sampleImg = UIImage(named: "WelcomeFood")
+            let sampleImg = UIImage(named: "WelcomeBowl")
             let b64 = sampleImg.flatMap { MacroScanAPI.prepareJPEG(from: $0, maxSide: 640) }
             previewMeal = MealEntry(
                 scanId: "debug-preview-\(Int(Date().timeIntervalSince1970))",
