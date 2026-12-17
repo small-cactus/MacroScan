@@ -1,6 +1,6 @@
 # Camera depth benchmark
 
-This is a local research tool. It never calls a scan service or uses a key. Run outside the app bundle and outside git. The optional download step fetches only the public dataset. Keep the images, learned features, model package and generated output outside the repository.
+This is a local research tool. It never calls a scan service or uses a key. Run outside the app bundle and outside git. The optional download step fetches only the public dataset. Keep the images, learned features, model package and intermediate output outside the repository. Only the fitted parameters and training centroid belong in the app.
 
 The fixed [Nutrition5k](https://github.com/google-research-datasets/Nutrition5k) split uses 549 training plates, 60 development plates and 156 dishes from the official RGB test partition. The IDs in split.json are a subset of Nutrition5k, Thames et al., Google Research, CVPR 2021, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The experiment converts RGB frames to JPEG at quality 80 and retains the raw sensor depth separately. Capture timestamps are separated by at least 120 seconds. This reduces the risk of incremental plates appearing in different splits. A cafeteria rig and its plating patterns are a limited test of handheld scanning.
 
@@ -52,4 +52,17 @@ Compare the output with the same inputs on the host. A successful exit alone doe
 
 `fast-trial.mjs` preserves the v3 one-call prompt, compact schema and optional portion input outside the live Worker. It has no networking or key access. In a private test harness, intercept the offline candidate's plain Fast request for an unmasked public fixture. Pass that JSON body, a supported model name and optionally the corresponding rounded weight from the priors file to `fastTrial`. Omit the weight for the paired control. Use `expandTrialResult` on the decoded meal before the existing formatter. Keep the same model and image for tests of the weight signal. Live API use incurs charges and is separate from the offline checks.
 
-The measured-depth variant on the 156 overhead test dishes reduced mean calorie error with Sol from 87.0 to 67.7 kcal on 155 paired answers. Different views can reverse that benefit. Validate every camera geometry independently before enabling a hint. The current trials do not change customer scans.
+The measured-depth variant on the 156 overhead test dishes reduced mean calorie error with Sol from 87.0 to 67.7 kcal on 155 paired answers. Different views can reverse that benefit. Validate every camera geometry independently before enabling a hint. This research result used the original fixed-rig estimator. The mobile calibration below is a separate model and needs its own evaluation.
+
+## Reproduce the mobile calibration
+
+From the same temporary directory after the Vision step, run the following commands. The output file must not exist yet.
+
+```sh
+OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 python3 "$BENCH/fit_portion.py"
+cmp MealMass.swift "$BENCH/../../MacroScan/Services/MealMass.swift"
+```
+
+The fitting script checks the training IDs against the fixed split. It runs the app's Swift geometry code on sampled RealSense frames, approximating a 465 px focal length for the 640 px rig. It selects ridge regularization and relative feature weighting with five folds on the training set, regresses square root of mass, then folds normalization into the coefficients. The reference vector is a unit training centroid. It rejects incompatible feature prints, including nearly constant outputs observed in the simulator. Compare numeric tolerances if switching toolchains.
+
+Check actual iPhone focal length, alignment, coverage, capture latency and weighed portions before rollout. Rig results do not validate transfer to handheld LiDAR. Include tilted plates, nonstandard containers, cutlery, leftovers, glare and poorly lit meals. Check that flash, lens switching, interrupted shots, masks and barcode scans retain their ordinary behavior. Keep the data credit in the application bundle.

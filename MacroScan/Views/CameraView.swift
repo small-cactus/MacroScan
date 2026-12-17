@@ -131,11 +131,16 @@ final class CameraSessionController: NSObject, ObservableObject {
     private let photoOutput = AVCapturePhotoOutput()
     private let metadataOutput = AVCaptureMetadataOutput()
     private var videoDevice: AVCaptureDevice?
+    private var standardInput: AVCaptureDeviceInput?
+    private var depthInput: AVCaptureDeviceInput?
+    private var lensChangePending = false
+    private var foodMode = false
+    private var currentPreset = 1.0
     private var isConfigured = false
     private var switchOverZoom: CGFloat = 1.0
     // Only accessed on sessionQueue. The terminal delegate may be the only
     // callback on an interrupted capture.
-    private var pendingPhoto: (id: Int64, completion: (UIImage?) -> Void)?
+    private var pendingPhoto: (id: Int64, completion: (UIImage?, PortionMeter?) -> Void)?
     private var barcodeResetWorkItem: DispatchWorkItem?
 
     private var active = false
@@ -224,6 +229,7 @@ final class CameraSessionController: NSObject, ObservableObject {
             let input = try AVCaptureDeviceInput(device: device)
             if session.canAddInput(input) {
                 session.addInput(input)
+                standardInput = input
             } else {
                 session.commitConfiguration()
                 return false
@@ -260,7 +266,11 @@ final class CameraSessionController: NSObject, ObservableObject {
         self.switchOverZoom = switchFactor
 
         // Start cleanly at 1x wide-angle lens
-        applyZoomFactorLocked(device: device, displayPreset: 1.0)
+        if #available(iOS 17, *),
+           let sensor = AVCaptureDevice.default(.builtInLiDARDepthCamera, for: .video, position: .back) {
+            depthInput = try? AVCaptureDeviceInput(device: sensor)
+        }
+        selectLensLocked()
 
         DispatchQueue.main.async {
             self.supportsUltraWide = hasUltraWide
@@ -271,20 +281,63 @@ final class CameraSessionController: NSObject, ObservableObject {
         return true
     }
 
+    func setFoodMode(_ enabled: Bool) {
+        sessionQueue.async { [weak self] in
+            guard let self, self.foodMode != enabled else { return }
+            self.foodMode = enabled
+            self.selectLensLocked()
+        }
+    }
+
+    // Only the standard, unmasked 1x meal shot can use LiDAR. Preserve the
+    // virtual multi-lens camera for barcode focus and optical zoom presets.
+    private func selectLensLocked() {
+        guard pendingPhoto == nil else {
+            lensChangePending = true
+            return
+        }
+        lensChangePending = false
+        guard let standardInput,
+              let current = session.inputs.first as? AVCaptureDeviceInput else { return }
+        let target = foodMode && currentPreset == 1 ? depthInput ?? standardInput : standardInput
+        if current !== target {
+            session.beginConfiguration()
+            if photoOutput.isDepthDataDeliveryEnabled { photoOutput.isDepthDataDeliveryEnabled = false }
+            session.removeInput(current)
+            if session.canAddInput(target) {
+                session.addInput(target)
+            }
+            if !session.inputs.contains(where: { $0 === target }) ||
+                (target === depthInput && !photoOutput.isDepthDataDeliverySupported) {
+                if session.inputs.contains(where: { $0 === target }) { session.removeInput(target) }
+                if session.canAddInput(current) { session.addInput(current) }
+                if target === depthInput { depthInput = nil }
+            }
+            if session.inputs.contains(where: { $0 === depthInput }), photoOutput.isDepthDataDeliverySupported {
+                photoOutput.isDepthDataDeliveryEnabled = true
+            }
+            session.commitConfiguration()
+        }
+        guard let activeInput = session.inputs.first as? AVCaptureDeviceInput else { return }
+        videoDevice = activeInput.device
+        applyZoomFactorLocked(device: activeInput.device, displayPreset: currentPreset)
+    }
+
     func setZoomPreset(_ preset: Double) {
         DispatchQueue.main.async {
             self.activeZoomPreset = preset
         }
         sessionQueue.async { [weak self] in
-            guard let self, let device = self.videoDevice else { return }
-            self.applyZoomFactorLocked(device: device, displayPreset: preset)
+            guard let self else { return }
+            self.currentPreset = preset
+            self.selectLensLocked()
         }
     }
 
     private func applyZoomFactorLocked(device: AVCaptureDevice, displayPreset: Double) {
         // The UI's supportsUltraWide flag is published after configuration.
         // Use the device switch point already available on this queue.
-        let rawFactor = CGFloat(displayPreset) * switchOverZoom
+        let rawFactor = CGFloat(displayPreset) * (device.deviceType == .builtInLiDARDepthCamera ? 1 : switchOverZoom)
         let clamped = min(
             max(rawFactor, device.minAvailableVideoZoomFactor),
             min(device.maxAvailableVideoZoomFactor, 8.0)
@@ -302,7 +355,7 @@ final class CameraSessionController: NSObject, ObservableObject {
         flashSetting = flashSetting.next
     }
 
-    func capturePhoto(completion: @escaping (UIImage?) -> Void) {
+    func capturePhoto(completion: @escaping (UIImage?, PortionMeter?) -> Void) {
         guard !isCapturing else { return }
         isCapturing = true
         let requestedFlash = flashSetting.avFlashMode
@@ -310,13 +363,19 @@ final class CameraSessionController: NSObject, ObservableObject {
         sessionQueue.async { [weak self] in
             guard let self else { return }
             guard self.isConfigured, self.session.isRunning else {
-                DispatchQueue.main.async { self.isCapturing = false; completion(nil) }
+                DispatchQueue.main.async { self.isCapturing = false; completion(nil, nil) }
                 return
             }
             let settings = AVCapturePhotoSettings()
             self.pendingPhoto = (settings.uniqueID, completion)
             if self.photoOutput.supportedFlashModes.contains(requestedFlash) {
                 settings.flashMode = requestedFlash
+            }
+            if self.foodMode, self.currentPreset == 1, requestedFlash == .off,
+               self.photoOutput.isDepthDataDeliveryEnabled,
+               self.videoDevice?.deviceType == .builtInLiDARDepthCamera {
+                settings.isDepthDataDeliveryEnabled = true
+                settings.embedsDepthDataInPhoto = false
             }
             self.photoOutput.capturePhoto(with: settings, delegate: self)
         }
@@ -329,7 +388,9 @@ extension CameraSessionController: AVCapturePhotoCaptureDelegate {
         didFinishProcessingPhoto photo: AVCapturePhoto,
         error: Error?
     ) {
-        finishPhoto(id: photo.resolvedSettings.uniqueID, data: error == nil ? photo.fileDataRepresentation() : nil)
+        finishPhoto(id: photo.resolvedSettings.uniqueID,
+                    data: error == nil ? photo.fileDataRepresentation() : nil,
+                    measurement: error == nil ? PortionMeter.from(photo.depthData) : nil)
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor settings: AVCaptureResolvedPhotoSettings,
@@ -337,14 +398,15 @@ extension CameraSessionController: AVCapturePhotoCaptureDelegate {
         finishPhoto(id: settings.uniqueID, data: nil)
     }
 
-    private func finishPhoto(id: Int64, data: Data?) {
+    private func finishPhoto(id: Int64, data: Data?, measurement: PortionMeter? = nil) {
         sessionQueue.async { [weak self] in
             guard let self, let pending = self.pendingPhoto, pending.id == id else { return }
             self.pendingPhoto = nil
+            if self.lensChangePending { self.selectLensLocked() }
             Task { @MainActor in
                 let image: UIImage? = if let data { await MacroScanAPI.decodePhoto(data) } else { nil }
                 self.isCapturing = false
-                pending.completion(image)
+                pending.completion(image, measurement)
             }
         }
     }
@@ -420,7 +482,7 @@ private struct CameraPreviewView: UIViewRepresentable {
 struct CameraView: View {
     let initialMode: ScanMode
     let initialUseCircle: Bool
-    let onCapture: (UIImage, String?, ScanMode, Bool) -> Void
+    let onCapture: (UIImage, String?, ScanMode, Bool, PortionMeter?) -> Void
     var onClose: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
@@ -446,7 +508,7 @@ struct CameraView: View {
     init(
         initialMode: ScanMode = .fast,
         initialUseCircle: Bool = false,
-        onCapture: @escaping (UIImage, String?, ScanMode, Bool) -> Void,
+        onCapture: @escaping (UIImage, String?, ScanMode, Bool, PortionMeter?) -> Void,
         onClose: (() -> Void)? = nil
     ) {
         self.initialMode = initialMode
@@ -522,6 +584,7 @@ struct CameraView: View {
         .onAppear {
             visible = true
             controller.isBarcodeModeActive = (captureStyle == .barcode)
+            controller.setFoodMode(captureStyle == .food)
             controller.start()
         }
         .onDisappear {
@@ -539,6 +602,7 @@ struct CameraView: View {
         }
         .onChange(of: captureStyle) { newStyle in
             controller.isBarcodeModeActive = (newStyle == .barcode)
+            controller.setFoodMode(newStyle == .food)
         }
         .alert("Couldn’t read photo", isPresented: $photoFailed) {
             Button("OK", role: .cancel) {}
@@ -957,11 +1021,11 @@ struct CameraView: View {
         let mode = selectedMode
         let useCircle = (captureStyle == .circle)
 
-        controller.capturePhoto { image in
+        controller.capturePhoto { image, measurement in
             guard visible, scenePhase != .background else { return }
             guard let image else { photoFailed = true; return }
             closeView()
-            onCapture(image, capturedBarcode, mode, useCircle)
+            onCapture(image, capturedBarcode, mode, useCircle, measurement)
         }
     }
 
@@ -986,7 +1050,7 @@ struct CameraView: View {
                 await MainActor.run {
                     Haptics.selection()
                     closeView()
-                    onCapture(uiImage, barcode, mode, useCircle)
+                    onCapture(uiImage, barcode, mode, useCircle, nil)
                 }
             } else {
                 photoFailed = true

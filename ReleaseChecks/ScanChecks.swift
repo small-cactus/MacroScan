@@ -34,6 +34,33 @@ final class ScanChecks: XCTestCase {
     return try XCTUnwrap(journal.activePreviewJob?.meal)
   }
 
+  func testDepthGateAndCalibration() throws {
+    let flat = [Float](repeating: 360, count: 80 * 60)
+    func meter(_ z: [Float], span: Float = 1.35) -> PortionMeter {
+      PortionMeter(distances: z, horizontalSpan: span)
+    }
+    let mound = flat.indices.map { index -> Float in
+      let distance = hypot(Float(index % 80 - 40), Float(index / 80 - 30))
+      return 360 - max(0, 40 - distance*3)
+    }
+    let geometry = try XCTUnwrap(meter(mound).features())
+    XCTAssertEqual(geometry.count, 52)
+    let grams = try XCTUnwrap(PortionMeter.predict(geometry: geometry, appearance: MealMass.reference))
+    XCTAssertTrue((60...650).contains(grams))
+    XCTAssertTrue(grams.isMultiple(of: 10))
+    XCTAssertNil(PortionMeter.from(nil))
+    XCTAssertNil(meter([]).features())
+    XCTAssertNil(meter(flat).features())
+    XCTAssertNil(meter(mound, span: .nan).features())
+    XCTAssertNil(meter(mound.map { $0 * 2 }).features())
+    XCTAssertNil(meter(mound.indices.map { $0 % 2 == 0 ? .nan : mound[$0] }).features())
+    XCTAssertNil(meter(mound.indices.map { mound[$0] + Float($0 % 80)*2 }).features())
+    XCTAssertNil(PortionMeter.predict(geometry: geometry, appearance: []))
+    XCTAssertNil(PortionMeter.predict(geometry: geometry, appearance: [1] + [Float](repeating: 0, count: 767)))
+    XCTAssertNil(PortionMeter.predict(geometry: geometry, appearance: [Float](repeating: .nan, count: 768)))
+    XCTAssertNil(meter(mound).estimate(jpeg: "broken"))
+  }
+
   func testCameraDataToWorkerAndBack() async throws {
     let (journal, plan, photo) = try setupJournal()
     let bytes = NSMutableData()

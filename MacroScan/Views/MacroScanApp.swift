@@ -200,7 +200,7 @@ struct RootTabContainer: View {
             CameraView(
                 initialMode: journal.scanMode,
                 initialUseCircle: journal.circleToScanEnabled && journal.canCircle(subscription),
-                onCapture: { image, barcode, mode, useCircle in
+                onCapture: { image, barcode, mode, useCircle, measurement in
                     journal.setScanMode(mode)
                     selectedTab = .home
                     if useCircle {
@@ -208,7 +208,7 @@ struct RootTabContainer: View {
                     } else {
                         pendingScan = ScanInput(
                             image: image, barcode: barcode, selection: "all",
-                            mode: mode, preview: journal.previewBeforeLogging
+                            mode: mode, preview: journal.previewBeforeLogging, measurement: measurement
                         )
                     }
                 }

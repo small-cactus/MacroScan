@@ -1,0 +1,9 @@
+Portion estimation
+
+The model coefficients and reference vector were derived by MacroScan from a subset of Nutrition5k, published by Thames et al., Google Research, CVPR 2021. We sampled depth and image features and fitted a regression to estimate edible mass.
+
+Dataset and authors
+https://github.com/google-research-datasets/Nutrition5k
+
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/

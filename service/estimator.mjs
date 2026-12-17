@@ -1,3 +1,11 @@
+import {
+  cameraPortion,
+  compactPortionRequest,
+  expandPortionResult,
+  portionCheck,
+  detailedPhotoPrompt,
+  resolveConflict,
+} from "./portion-evidence.mjs";
 import { journalCopy } from "./meal-copy.mjs";
 import { findFoods, photoView, publicResearch, researchTool } from "./evidence.mjs";
 
@@ -239,7 +247,16 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   const fast = mode === "fast";
   const route = profile.routes[fast && !image && !barcode ? "fastText" : mode];
   const { model } = route;
+  const measured = cameraPortion(input);
+  const compact = fast && measured !== undefined;
+  const checkPhoto = !fast && measured !== undefined;
   const budget = { ...limits[mode] };
+  // Give the first lookup priority. The portion check runs in parallel, not
+  // as a reason to ask another browser about an unmeasurable plate.
+  if (checkPhoto) {
+    budget.perLookup = mode === "accurate" ? 2 : 1;
+    budget.web = mode === "accurate" ? 2 : 4;
+  }
   const deadline = Date.now() + budget.ms;
   const records = new Map(),
     refs = new Map(),
@@ -249,7 +266,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   if (known) {
     trace.push("lookup_foods");
     const result = finalize(known, { records, refs, trace, deps, input, model: "USDA FoodData Central" });
-    return { ...result, profile: profile.version + "-research2", tools: trace };
+    return { ...result, profile: profile.version + "-portion3", tools: trace };
   }
   if (barcode) progress("barcode");
   const product = barcode ? await deps.packaged(barcode, fetcher) : null;
@@ -275,6 +292,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         hint,
         product,
         usda: seed,
+        cameraGrams: mode === "search" ? measured : undefined,
         photo: image ? (images ? "crop available" : input.tiles ? "quadrants available" : "full view") : undefined,
       }),
     },
@@ -287,7 +305,13 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     });
   const messages = [{ role: "user", content }];
   const schema = resultSchema(profile.schema);
-  const prompt = instructions(profile, input, deps.directions);
+  const prompt = checkPhoto
+    ? mode === "search"
+      ? detailedPhotoPrompt()
+      : instructions(profile, input, deps.directions) +
+        "\nUse the first investigation to identify the largest uncertain food and inspect its boundary. Independently estimate a total edible mass and divide it across the foods before scaling. The optional visualCheck gives rough grams for the entire visible plate. cameraGrams is an independent estimate from measured depth and appearance. Both can be wrong. Compare them to portion counts and apparent volume. Prefer a credible camera estimate to arbitrary serving sizes. Never treat either as added food, a weighed fact, or a reason to override a printed label, correction or consumed fraction. Never expose internal checks or tools in the response. Compare summed ingredient grams to serving grams. Check kcal against protein, carbohydrate and fat, allowing for fiber. Use web searches for identity, density and cooking yield, never to set the pictured serving. " +
+        resolveConflict
+    : instructions(profile, input, deps.directions);
   const request = async (body, timeout, reserve = 0) => {
     const remaining = deadline - Date.now() - reserve;
     if (remaining < 500) throw Error("deadline");
@@ -297,7 +321,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       method: "POST",
       redirect: "manual",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
-      body: JSON.stringify(body),
+      body: JSON.stringify(compact ? compactPortionRequest(body, measured) : body),
       signal: signal ? AbortSignal.any([signal, timer]) : timer,
     });
     if (!response.ok) throw Error("provider_" + response.status);
@@ -311,6 +335,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   };
   progress(image ? "inspect" : "analyze");
   const previous = new Set();
+  let checked = false;
   for (let round = 0; round <= budget.rounds; round++) {
     const tools = [];
     if (round < budget.rounds && deadline - Date.now() > budget.reserve + 5000) {
@@ -358,10 +383,11 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       if (!fast && !round) throw Error("missing_tool");
       const text = result.output.flatMap((o) => o.content || []).find((c) => c.type === "output_text")?.text;
       if (!text) throw Error("no_result");
-      const data = JSON.parse(text);
+      const parsed = JSON.parse(text);
+      const data = compact ? expandPortionResult(parsed) : parsed;
       if (!fast && data.found && !trace.includes("lookup_foods")) throw Error("missing_tool");
       const formatted = finalize(data, { records, refs, trace, deps, input, model });
-      return { ...formatted, profile: profile.version + "-research2", tools: trace };
+      return { ...formatted, profile: profile.version + "-portion3", tools: trace };
     }
     const [call] = calls;
     if (
@@ -394,17 +420,33 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       if (foods.length) trace.push("lookup_foods");
       if (foods.length && !subjects.length) subjects.push("standard edible food portions");
       const topic = JSON.stringify([subjects, question]);
-      const [photos, web] = await Promise.all([
+      const shouldCheck = checkPhoto && foods.length > 0 && !checked && deadline - Date.now() > budget.reserve + 10000;
+      if (shouldCheck) checked = true;
+      const [photos, web, visualCheck] = await Promise.all([
         photoView(input, view, images, seen),
         seen.has(topic)
           ? null
           : publicResearch({ request: researchRequest, model, subjects, question, budget, refs, trace }),
+        shouldCheck
+          ? portionCheck(image, model, mode === "search", (body, ms) => request(body, ms, budget.reserve))
+          : undefined,
       ]);
+      signal?.throwIfAborted();
       seen.add(topic);
       if (photos.length) trace.push("inspect_photo");
       progress(photos.length ? "inspect" : web ? "compare" : "analyze");
+      if (visualCheck || measured) progress("compare");
       output = [
-        { type: "input_text", text: JSON.stringify({ usda: groups, web, webBudget: budget.web }) },
+        {
+          type: "input_text",
+          text: JSON.stringify({
+            usda: groups,
+            web,
+            webBudget: budget.web,
+            visualCheck,
+            cameraGrams: mode === "accurate" ? measured : undefined,
+          }),
+        },
         ...photos,
       ];
     } else {

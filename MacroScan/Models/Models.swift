@@ -380,6 +380,7 @@ struct ScanInput {
     var selection: String = "all"
     var mode: ScanMode = .fast
     var preview: Bool = true
+    var measurement: PortionMeter?
 }
 
 enum ScanStage: String, Equatable, Sendable {

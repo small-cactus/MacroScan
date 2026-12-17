@@ -421,6 +421,17 @@ final class JournalStore: ObservableObject {
             return
         }
 
+        let portionGrams: Int?
+        if let measurement = input.measurement, let jpeg = preparedBase64,
+           replacesId == nil, input.base64JPEG == nil, input.selection == "all",
+           input.hint == nil, input.description == nil, input.barcode == nil {
+            portionGrams = await Task.detached(priority: .userInitiated) {
+                measurement.estimate(jpeg: jpeg)
+            }.value
+        } else {
+            portionGrams = nil
+        }
+        if Task.isCancelled { return }
         let tiles: [String]? = if let b64 = preparedBase64, detailed {
             await Task.detached(priority: .userInitiated) {
                 MacroScanAPI.quadrantTiles(from: b64)
@@ -438,6 +449,7 @@ final class JournalStore: ObservableObject {
             async let response = MacroScanAPI.shared.scanMeal(
                 base64Image: preparedBase64,
                 tiles: tiles,
+                portionGrams: portionGrams,
                 description: input.description,
                 hint: input.hint,
                 barcode: input.barcode,

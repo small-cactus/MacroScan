@@ -95,7 +95,7 @@ function citation(annotation) {
 export async function publicResearch({ request, model, subjects, question, budget, refs, trace }) {
   // All subjects come from the bundled food index or the fixed list above.
   if (!subjects.length || !budget.web) return null;
-  const calls = Math.min(3, budget.web);
+  const calls = Math.min(budget.perLookup ?? 3, budget.web);
   budget.web -= calls;
   try {
     const result = await request(
@@ -115,7 +115,7 @@ export async function publicResearch({ request, model, subjects, question, budge
     );
     const used = result.output.filter((o) => o.type === "web_search_call" && o.status === "completed").length;
     if (!used) return null;
-    budget.web += Math.max(0, calls - used);
+    budget.web = Math.max(0, budget.web + calls - used);
     trace.push("web_search");
     const findings = [];
     for (const part of result.output.flatMap((o) => o.content || [])) {

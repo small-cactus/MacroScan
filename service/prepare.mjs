@@ -41,11 +41,11 @@ splice("    if (!ok)\n      await statement(", '\n  }\n}\n__name(handler', "    
 // Integrate the source modules into the offline export without a bundler.
 // Keep the pinned export's schema, validation, lookup, Apple and USDA code.
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8")
-  .replace(/^import .*;$/gm, "").replace(/^export /gm, "");
+  .replace(/^import\s+\{[^}]+\}\s+from\s+"[^"]+";$/gm, "").replace(/^export /gm, "");
 splice("// tools.mjs", "// scan-profile.json", "");
 splice("async function analyze(", "// worker.mjs", [
   'import { Buffer } from "node:buffer";',
-  source("evidence.mjs"), source("meal-copy.mjs"), source("estimator.mjs"), source("progress.mjs"),
+  source("evidence.mjs"), source("meal-copy.mjs"), source("portion-evidence.mjs"), source("estimator.mjs"), source("progress.mjs"),
   "function analyze(input, key, fetcher = fetch, profile = defaultProfile, images, progress, signal) {",
   "  const config = {...profile, prompts:profile.prompts ?? defaultProfile.prompts};",
   "  return estimate(input, key, fetcher, config, {validate, directions, lookup, packaged, portionTool, scalePortions, formatResult}, images, progress, signal);",

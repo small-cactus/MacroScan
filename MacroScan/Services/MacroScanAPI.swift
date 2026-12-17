@@ -175,6 +175,7 @@ actor MacroScanAPI {
     func scanMeal(
         base64Image: String?,
         tiles: [String]?,
+        portionGrams: Int? = nil,
         description: String?,
         hint: String?,
         barcode: String?,
@@ -190,6 +191,11 @@ actor MacroScanAPI {
         ]
         if let base64Image, !base64Image.isEmpty { body["image"] = base64Image }
         if let tiles, tiles.count == 4 { body["tiles"] = tiles }
+        if let portionGrams, base64Image?.isEmpty == false, selection == "all",
+           hint == nil, description == nil, barcode == nil,
+           (60...650).contains(portionGrams), portionGrams.isMultiple(of: 10) {
+            body["portionGrams"] = portionGrams
+        }
         if let description, !description.isEmpty { body["description"] = description }
         if let hint, !hint.isEmpty { body["hint"] = hint }
         if let barcode, !barcode.isEmpty { body["barcode"] = barcode }

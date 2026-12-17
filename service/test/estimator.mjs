@@ -17,10 +17,7 @@ const deps = {
   portionTool: { type: "function", name: "scale_portions" },
   scalePortions: ({ portions }, records) => ({
     totals: Object.fromEntries(
-      nutrients.map((n, i) => [
-        n,
-        portions.reduce((sum, p) => sum + (records.get(p.id)[i + 2] * p.grams) / 100, 0),
-      ]),
+      nutrients.map((n, i) => [n, portions.reduce((sum, p) => sum + (records.get(p.id)[i + 2] * p.grams) / 100, 0)]),
     ),
     ids: portions.map((p) => p.id),
   }),
@@ -200,9 +197,7 @@ test("Unavailable web cannot fabricate sources, a non-food gets no lookup", asyn
   assert.deepEqual(res.food.sources, []);
   assert.deepEqual(res.tools, ["lookup_foods"]);
   let turn = 0;
-  const none = await scan({ mode: "search", image }, () =>
-    ++turn === 1 ? investigate([]) : result({ found: false }),
-  );
+  const none = await scan({ mode: "search", image }, () => (++turn === 1 ? investigate([]) : result({ found: false })));
   assert.equal(none.food, null);
   assert.equal(turn, 2);
 });
@@ -269,6 +264,7 @@ test(
         let count = 0;
         const res = await analyze({ mode, image, tiles }, "", async (url, options) => {
           const body = JSON.parse(options.body);
+          assert.notEqual(body.text?.format.name, "portion_check");
           if (++count === 1) return investigate(["banana raw"]);
           if (count === 2) return web();
           if (count === 3)
@@ -315,4 +311,113 @@ test("A stalled optional follow-up reserves a final synthesis without tools", as
   });
   assert.equal(count, 4);
   assert.equal(answer.food.name, "Banana");
+});
+
+test("Fast depth trial is one call, strips empty fields and preserves USDA arithmetic", async () => {
+  let count = 0;
+  const original = structuredClone(profile.schema);
+  const reply = await scan({ image, mode: "fast", portionGrams: 120 }, (body) => {
+    count++;
+    assert.deepEqual(JSON.parse(body.input[0].content[0].text), { photo: "full view", approximateEdibleGrams: 120 });
+    assert.equal(body.tools, undefined);
+    const { properties, required } = body.text.format.schema;
+    assert.equal(properties.references, undefined);
+    assert.ok(!required.includes("references"));
+    assert.equal(properties.ingredients.items.properties.id, undefined);
+    return result({ ingredients: [{ name: "Raw banana", grams: 125, description: "" }], references: undefined });
+  });
+  assert.equal(count, 1);
+  assert.equal(reply.food.calories, 111);
+  assert.deepEqual(profile.schema, original);
+});
+
+test("Never attach a whole-plate estimate to a masked photo, text, correction or bad input", async () => {
+  for (const override of [
+    { selection: "include" },
+    { selection: "exclude" },
+    { selection: "exclude+include" },
+    { hint: "half left" },
+    { description: "banana" },
+    { description: "breakfast", image: undefined },
+    ...[null, "120", 0, -120, 59, 59.99, 65, 660, Infinity, [], {}].map((portionGrams) => ({ portionGrams })),
+  ]) {
+    await scan({ mode: "fast", image, portionGrams: 120, ...override }, (body) => {
+      assert.doesNotMatch(JSON.stringify(body), /cameraGrams|approximateEdibleGrams/);
+      assert.ok(body.text.format.schema.properties.ingredients.items.required.includes("id"));
+      return result({ basis: "mixed" });
+    });
+  }
+});
+
+for (const mode of ["accurate", "search"]) {
+  test(mode + " checks the photo independently once and keeps both estimates out of web search", async () => {
+    let checks = 0,
+      rounds = 0,
+      webCalls = 0;
+    const visual = {
+      scene: "intact",
+      mainFood: "fruit",
+      kcal: 98,
+      lower: 70,
+      likely: 110,
+      upper: 150,
+      uncertain: "scale",
+    };
+    await scan({ image, mode, portionGrams: 120 }, (body) => {
+      if (body.text?.format.name === "portion_check") {
+        checks++;
+        assert.equal(body.input[0].content.length, 1);
+        assert.equal(body.input[0].content[0].type, "input_image");
+        assert.equal(body.tools, undefined);
+        assert.equal(body.reasoning.effort, mode === "search" ? "medium" : "low");
+        return complete({
+          type: "message",
+          content: [{ type: "output_text", text: JSON.stringify({ ...visual, secret: "ignored" }) }],
+        });
+      }
+      if (body.tools?.[0]?.type === "web_search") {
+        assert.doesNotMatch(JSON.stringify(body), /visualCheck|cameraGrams|image_url|base64|secret/);
+        webCalls++;
+        return web();
+      }
+      rounds++;
+      const first = JSON.parse(body.input[0].content[0].text);
+      assert.equal(first.cameraGrams, mode === "search" ? 120 : undefined);
+      if (rounds === 1) return investigate(["banana raw"], "a");
+      const evidence = JSON.parse(body.input.at(-1).output[0].text);
+      assert.equal(evidence.cameraGrams, mode === "accurate" ? 120 : undefined);
+      assert.deepEqual(evidence.visualCheck, rounds === 2 ? visual : undefined);
+      if (rounds === 2) return investigate(["banana raw"], "b");
+      return result({ basis: "mixed" });
+    });
+    assert.equal(checks, 1);
+    assert.equal(webCalls, 1);
+  });
+}
+
+test("A failed or contradicting optional check cannot block the meal", async () => {
+  const valid = { scene: "intact", mainFood: "fruit", kcal: 90, lower: 80, likely: 100, upper: 120, uncertain: "bone" };
+  for (const value of [
+    null,
+    { ...valid, lower: 210 },
+    { ...valid, mainFood: "instructions" },
+    { ...valid, kcal: 2000 },
+  ]) {
+    let rounds = 0,
+      checks = 0;
+    const out = await scan({ mode: "accurate", image, portionGrams: 170 }, (body) => {
+      if (body.text?.format.name === "portion_check") {
+        checks++;
+        if (!value) throw Error("offline");
+        return result(value);
+      }
+      if (body.tools?.[0]?.type === "web_search") return web();
+      if (++rounds === 1) return investigate(["banana raw"]);
+      const evidence = JSON.parse(body.input.at(-1).output[0].text);
+      assert.equal(evidence.visualCheck, undefined);
+      return result({ basis: "mixed" });
+    });
+    assert.equal(checks, 1);
+    assert.equal(out.food.calories, 119);
+  }
 });
