@@ -62,6 +62,8 @@ final class SubscriptionManager: ObservableObject {
     @Published var alertMessage: String?
 
     private var onPaywallDismiss: ((Bool) -> Void)?
+    private var entitlementRevision = 0
+    private var expirationTask: Task<Void, Never>?
     private var updatesTask: Task<Void, Never>?
 
     var isUnlimited: Bool {
@@ -83,7 +85,11 @@ final class SubscriptionManager: ObservableObject {
         updatesTask = Task { [weak self] in
             for await result in Transaction.updates {
                 if case let .verified(tx) = result, Self.allPlanIDs.contains(tx.productID) {
-                    await self?.refreshEntitlements()
+                    if let self, Self.isActive(tx), tx.productID != Self.plusID || !self.isUnlimited {
+                        self.apply(tx, proof: result.jwsRepresentation)
+                    } else {
+                        await self?.refreshEntitlements()
+                    }
                     await tx.finish()
                     if self?.paywallPresented == true && self?.isUnlimited == true && self?.isPurchasing == false {
                         self?.dismissPaywall(didPurchase: true)
@@ -99,6 +105,7 @@ final class SubscriptionManager: ObservableObject {
 
     deinit {
         updatesTask?.cancel()
+        expirationTask?.cancel()
     }
 
     func presentPaywall(placement: String = "fortune", onDismiss: ((Bool) -> Void)? = nil) {
@@ -166,25 +173,38 @@ final class SubscriptionManager: ObservableObject {
         }
     }
 
+    private static func isActive(_ tx: StoreKit.Transaction) -> Bool {
+        allPlanIDs.contains(tx.productID) && !tx.isUpgraded && tx.revocationDate == nil
+            && (tx.expirationDate.map { $0 > Date() } ?? false)
+    }
+
+    private func apply(_ tx: StoreKit.Transaction?, proof: String?) {
+        entitlementRevision += 1
+        expirationTask?.cancel()
+        jwsToken = proof
+        activeProductID = tx?.productID
+        guard let expiry = tx?.expirationDate else { return }
+        expirationTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow) + 0.2)) }
+            catch { return }
+            await self?.refreshEntitlements()
+        }
+    }
+
     func refreshEntitlements() async {
-        var matchedID: String?
-        var matchedJWS: String?
-
+        let revision = entitlementRevision
+        var best: StoreKit.Transaction?
+        var proof: String?
         for await result in Transaction.currentEntitlements {
-            guard case let .verified(tx) = result else { continue }
-            guard Self.allPlanIDs.contains(tx.productID) else { continue }
-            if tx.isUpgraded || tx.revocationDate != nil { continue }
-            if let exp = tx.expirationDate, exp <= Date() { continue }
-
-            // Prioritize Unlimited over Plus
-            if matchedID == nil || matchedID == Self.plusID {
-                matchedID = tx.productID
-                matchedJWS = result.jwsRepresentation
+            guard case let .verified(tx) = result, Self.isActive(tx) else { continue }
+            if best == nil || best?.productID == Self.plusID {
+                best = tx
+                proof = result.jwsRepresentation
             }
         }
-
-        self.activeProductID = matchedID
-        self.jwsToken = matchedJWS
+        // A snapshot started before a verified purchase cannot override its delivery.
+        guard revision == entitlementRevision else { return }
+        apply(best, proof: proof)
     }
 
     func purchase(_ option: PlanOption) async {
@@ -197,12 +217,9 @@ final class SubscriptionManager: ObservableObject {
             let result = try await option.product.purchase()
             switch result {
             case let .success(verification):
-                if case let .verified(tx) = verification, tx.productID == option.id {
-                    await refreshEntitlements()
-                    guard isUnlimited else {
-                        alertMessage = "Your plan is not active yet. Try Restore Purchases once the App Store confirms it."
-                        return
-                    }
+                if case let .verified(tx) = verification, tx.productID == option.id, Self.isActive(tx) {
+                    // The StoreKit entitlement sequence can lag the signed purchase result.
+                    apply(tx, proof: verification.jwsRepresentation)
                     await tx.finish()
                     Haptics.success()
                     LocalMetrics.record(.purchased)
