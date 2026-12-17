@@ -264,6 +264,7 @@ final class Checks: XCTestCase {
   func testOnboardingEstimatesMatchPhotoComparison() {
     let errors = PracticeBenchmark.differences
     XCTAssertEqual(errors.count, 48)
+    XCTAssertEqual([50, 100, 150].map { PracticeBenchmark.count(within: $0) }, [19, 30, 39])
     XCTAssertEqual((errors.reduce(0, +) / 48).rounded(), 6)
     XCTAssertEqual((errors.map(abs).reduce(0, +) / 48).rounded(), 91)
     XCTAssertNotNil(UIImage(named: "PracticeBowl"))

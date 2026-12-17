@@ -227,7 +227,7 @@ struct WelcomeOnboardingView: View {
 
     private var continueIndex: Int {
         switch step {
-        case .accuracy: 8
+        case .accuracy: 7
         case .practice: 5
         case .age: 3
         case .body: 4
@@ -818,60 +818,186 @@ enum PracticeBenchmark {
         64.22, 70.75, 72.19, 81.57, 89.82, 123.34, 124.51, 136.71,
         145.12, 146.85, 157.79, 165.49, 166.72, 178.84, 200.00, 274.69
     ]
+    static func count(within tolerance: Int) -> Int {
+        differences.filter { abs($0) <= Double(tolerance) }.count
+    }
 }
 
 private struct AccuracyStep: View {
     let compact: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revealed = false
+    @State private var showStudy = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: compact ? 10 : 15) {
-                Text("How accurate is a scan?")
+            VStack(alignment: .leading, spacing: compact ? 12 : 20) {
+                Text("A photo vs. a scale")
                     .font(compact ? .title.bold() : .largeTitle.bold())
                     .tracking(-0.8)
                     .accessibilityAddTraits(.isHeader)
                     .setupEntrance(1)
-                Text("We tested Accurate mode on 48 Nutrition5k photos. We compared each scan with calories calculated from weighed ingredients.")
+                Text("We put Accurate mode to the test with 48 meals. Here’s how the averages compared.")
                     .setupEntrance(2)
-                VStack(spacing: 7) {
-                    chart
-                    Text("Each bar is one meal. Above zero means we estimated too high.")
-                        .font(.footnote)
-                        .foregroundStyle(.primary.opacity(0.72))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(spacing: compact ? 14 : 20) {
+                    comparison("Weighed ingredients", symbol: "scalemass.fill", calories: 303, color: .primary)
+                    comparison("Photo scans", symbol: "camera.fill", calories: 309, color: ScanMode.accurate.accentColor)
                 }
+                .padding(.vertical, compact ? 5 : 10)
                 .setupEntrance(3)
-                Text("Overall, we averaged 6 calories high. Counting misses in both directions, we were off by 91 calories per meal on average.")
-                    .fontWeight(.semibold)
-                    .setupEntrance(4)
-                Text("We use those misses to improve how our models estimate portions.")
-                    .setupEntrance(5)
-                VStack(alignment: .leading, spacing: compact ? 6 : 9) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Just 6 calories apart")
+                        .font(.system(compact ? .title2 : .title, design: .rounded, weight: .bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("High and low estimates balance out. For a single meal, the average difference was 91 calories.")
+                }
+                .setupEntrance(4)
+                VStack(alignment: .leading, spacing: 5) {
                     Text("What about food labels?")
-                        .font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                    Text(verbatim: String(localized: "In a study of 24 U.S. snacks, the median calorie count was 4.3% above the label."))
+                        .font(.headline).accessibilityAddTraits(.isHeader)
                     Text(verbatim: String(localized: "The FDA allows a tested batch to average up to 20% more calories than the label says."))
                 }
-                .padding(.top, compact ? 3 : 9)
-                .setupEntrance(6)
-                HStack(spacing: 18) {
-                    source("Nutrition5k", "https://github.com/google-research-datasets/Nutrition5k")
-                    source("PubMed", "https://pubmed.ncbi.nlm.nih.gov/23505182/")
-                    source("FDA", "https://www.govinfo.gov/content/pkg/CFR-2025-title21-vol2/pdf/CFR-2025-title21-vol2-sec101-9.pdf#page=27")
+                .setupEntrance(5)
+                Button {
+                    Haptics.selection()
+                    showStudy = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("How we tested")
+                        Image(systemName: "chevron.forward").imageScale(.small)
+                    }
+                    .font(.subheadline.bold())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .font(.footnote.weight(.medium))
-                .setupEntrance(7)
+                .buttonStyle(ResponsivePress())
+                .setupEntrance(6)
             }
             .font(compact ? .subheadline : .body)
-            .lineSpacing(compact ? 1 : 2)
+            .lineSpacing(1)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, compact ? 4 : 8)
+            .padding(.vertical, compact ? 4 : 10)
         }
         .scrollBounceBehavior(.basedOnSize)
         .onAppear { revealed = true }
+        .sheet(isPresented: $showStudy) {
+            AccuracyStudy().macroPanel([.fraction(0.86), .large])
+        }
+    }
+
+    private func comparison(_ label: LocalizedStringKey, symbol: String, calories: Int, color: Color) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: symbol).foregroundStyle(color).accessibilityHidden(true)
+                Text(label).fontWeight(.medium)
+                Spacer(minLength: 0)
+                Text("\(calories) calories")
+                    .font(.system(compact ? .headline : .title3, design: .rounded, weight: .bold))
+                    .multilineTextAlignment(.trailing)
+            }
+            GeometryReader { geo in
+                Capsule().fill(.primary.opacity(0.07))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(color)
+                            .frame(width: geo.size.width * (revealed || reduceMotion ? CGFloat(calories) / 350 : 0))
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.58)
+                                .delay(calories == 303 ? 0.23 : 0.35), value: revealed)
+                    }
+            }
+            .frame(height: compact ? 12 : 16)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct AccuracyStudy: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var tolerance = 100
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("How we tested").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.headline)
+                        .frame(width: 44, height: 44)
+                        .background(.primary.opacity(0.07), in: Circle())
+                }
+                .buttonStyle(ResponsivePress())
+                .accessibilityLabel("Close")
+            }
+            .padding(.vertical, 16)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 17) {
+                    Text("We used 48 Nutrition5k photos. For 32, we also estimated portion weight from depth data.")
+                    Text(verbatim: String(localized: "In this test, Accurate mode reduced the average calorie error by 11% compared with Fast."))
+                        .fontWeight(.medium)
+                    Text("How close was each scan?").font(.title3.bold())
+                    chart
+                    Text("We use those misses to improve how our models estimate portions.")
+                    Text("What about food labels?").font(.headline)
+                    Text(verbatim: String(localized: "In a study of 24 U.S. snacks, the median calorie count was 4.3% above the label."))
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 18) { sources }
+                        VStack(alignment: .leading) { sources }
+                    }
+                    .font(.footnote.weight(.medium))
+                }
+                .padding(.bottom, 22)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .padding(.horizontal, 22)
+    }
+
+    private var chart: some View {
+        let hits = PracticeBenchmark.count(within: tolerance)
+        let total = PracticeBenchmark.differences.count
+        let color = ScanMode.accurate.accentColor
+        return VStack(spacing: 14) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { result(hits, total) }
+                VStack { result(hits, total) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 12), spacing: 8) {
+                ForEach(0..<total, id: \.self) { index in
+                    let included = index < hits
+                    Circle()
+                        .fill(included ? color : Color.primary.opacity(0.14))
+                        .scaleEffect(included ? 1 : 0.68)
+                        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.75)
+                            .delay(Double(index % 12) * 0.012), value: included)
+                }
+            }
+            .accessibilityHidden(true)
+            Picker("Calorie difference", selection: $tolerance) {
+                ForEach([50, 100, 150], id: \.self) { amount in
+                    Text(verbatim: "±" + amount.formatted()).tag(amount)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(minHeight: 44)
+            .onChange(of: tolerance) { _ in Haptics.selection() }
+        }
+    }
+
+    @ViewBuilder private func result(_ hits: Int, _ total: Int) -> some View {
+        Text(verbatim: hits.formatted() + " / " + total.formatted())
+            .font(.system(.title, design: .rounded, weight: .bold))
+            .monospacedDigit()
+            .contentTransition(.numericText())
+            .animation(reduceMotion ? nil : AppMotion(false).control, value: hits)
+        Text("Within \(tolerance) calories").font(.subheadline.weight(.medium))
+    }
+
+    @ViewBuilder private var sources: some View {
+        source("Nutrition5k", "https://github.com/google-research-datasets/Nutrition5k")
+        source("PubMed", "https://pubmed.ncbi.nlm.nih.gov/23505182/")
+        source("FDA", "https://www.govinfo.gov/content/pkg/CFR-2025-title21-vol2/pdf/CFR-2025-title21-vol2-sec101-9.pdf#page=27")
     }
 
     private func source(_ name: String, _ path: String) -> some View {
@@ -882,33 +1008,6 @@ private struct AccuracyStep: View {
             }
             .frame(minHeight: 44)
         }
-    }
-
-    private var chart: some View {
-        let values = PracticeBenchmark.differences
-        let peak = values.map(abs).max() ?? 1
-        return HStack(spacing: 2.5) {
-            ForEach(values.indices, id: \.self) { index in
-                let delta = values[index]
-                let length = CGFloat(abs(delta) / peak) * (compact ? 29 : 41)
-                Capsule()
-                    .fill(delta < 0 ? MacroPalette.carbs : MacroPalette.protein)
-                    .frame(height: max(1.5, length))
-                    .offset(y: delta < 0 ? length / 2 : -length / 2)
-                    .scaleEffect(x: 1, y: revealed || reduceMotion ? 1 : 0)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.32).delay(0.2 + Double(index) * 0.009),
-                               value: revealed)
-            }
-        }
-        .frame(height: compact ? 94 : 120)
-        .background { Rectangle().fill(.primary.opacity(0.2)).frame(height: 1) }
-        .overlay(alignment: .topTrailing) { Text(verbatim: "+275") }
-        .overlay(alignment: .bottomLeading) { Text(verbatim: "−354") }
-        .environment(\.layoutDirection, .leftToRight)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .font(.caption.monospacedDigit().weight(.semibold))
-        .foregroundStyle(.primary.opacity(0.75))
-        .accessibilityHidden(true)
     }
 }
 
