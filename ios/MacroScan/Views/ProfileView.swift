@@ -18,10 +18,12 @@ struct ProfileView: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var photo: PhotosPickerItem?
     @State private var loadingPhoto = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draftName = ""
+    @State private var editingName = false
     @FocusState private var isNameFocused: Bool
 
     @State private var showGoalsEditor = false
@@ -34,38 +36,45 @@ struct ProfileView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                accountSections
-            }
-            .animation(AppMotion(reduceMotion).handoff, value: subscription.isUnlimited)
-            .listStyle(.insetGrouped)
-            .modifier(CompactListSectionSpacing())
-            .scrollContentBackground(.hidden)
-            .background(MacroCanvasBackground())
-            .safeAreaInset(edge: .bottom) {
-                Color.clear.frame(height: 86)
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
+            ScrollView(showsIndicators: false) {
                 MacroHeader {
                     Button {
                         Haptics.selection()
                         isNameFocused = false
                         showSettingsSheet = true
                     } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 17, weight: .semibold))
-                            .frame(width: 40, height: 40)
-                            .macroGlass(in: Circle(), interactive: true)
+                        Label("Settings", systemImage: "gearshape.fill")
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .padding(.horizontal, 15)
+                            .frame(height: 38)
+                            .macroGlass(in: Capsule(), interactive: true)
+                            .frame(minHeight: 44)
                     }
                     .buttonStyle(ResponsivePress())
-                    .accessibilityLabel("Settings")
                 }
+                VStack(spacing: 16) {
+                    identitySection.padding(.vertical, 6)
+                    if !subscription.isUnlimited {
+                        unlimitedPromoSection.transition(AppMotion(reduceMotion).row)
+                    }
+                    goalsCard
+                    weekSection
+                    restoreSection
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 16)
+                .padding(.bottom, 20)
+                .animation(AppMotion(reduceMotion).handoff, value: subscription.isUnlimited)
             }
+            .background(MacroCanvasBackground())
             .toolbar(.hidden, for: .navigationBar)
             .scrollDismissesKeyboard(.interactively)
             .onAppear { draftName = displayName }
             .onChange(of: isNameFocused) { focused in
-                if !focused { commitNameEdit() }
+                if !focused {
+                    commitNameEdit()
+                    editingName = false
+                }
             }
             .onDisappear { if isNameFocused { commitNameEdit() } }
             .task(id: photo) {
@@ -131,14 +140,6 @@ struct ProfileView: View {
 
     // MARK: - Account Sections
 
-    @ViewBuilder
-    private var accountSections: some View {
-        identitySection
-        if !subscription.isUnlimited { unlimitedPromoSection }
-        activitySection
-        restoreSection
-    }
-
     private var displayName: String {
         let trimmed = journal.profile?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty || (trimmed == "MacroScan" && journal.profile?.appleLinked != true) ? "Guest" : trimmed
@@ -155,235 +156,295 @@ struct ProfileView: View {
 
     private var identitySection: some View {
         let avatar = journal.avatar
-        return Section {
-            HStack(spacing: 14) {
-                PhotosPicker(selection: $photo, matching: .images) {
-                    ZStack {
-                        Circle().fill(Color.primary)
-                        if let avatar {
-                            Image(uiImage: avatar).resizable().scaledToFill()
-                        } else {
-                            Text(avatarInitials)
-                                .roundedFont(21, weight: .bold)
-                                .foregroundStyle(colorScheme == .dark ? .black : .white)
-                        }
-                        if loadingPhoto { ProgressView().tint(.white) }
+        return HStack(spacing: 18) {
+            PhotosPicker(selection: $photo, matching: .images) {
+                ZStack {
+                    Circle().fill(Color(uiColor: .systemBackground))
+                    if let avatar {
+                        Image(uiImage: avatar).resizable().scaledToFill()
+                    } else if displayName == "Guest" {
+                        Image(systemName: "person.fill")
+                            .font(.system(size: 33, weight: .medium))
+                            .foregroundStyle(.primary)
+                    } else {
+                        Text(avatarInitials)
+                            .roundedFont(32, weight: .bold)
+                            .lineLimit(1).minimumScaleFactor(0.5)
+                            .foregroundStyle(.primary)
                     }
-                    .animation(AppMotion(reduceMotion).fade, value: loadingPhoto)
-                    .animation(AppMotion(reduceMotion).control, value: avatar != nil)
-                    .frame(width: 64, height: 64)
-                    .clipShape(Circle())
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "camera.fill").font(.caption2)
-                            .frame(width: 23, height: 23)
-                            .background(Color(uiColor: .systemBackground), in: Circle())
-                            .shadow(color: .black.opacity(0.12), radius: 3)
+                    if loadingPhoto {
+                        Circle().fill(.black.opacity(0.45))
+                        ProgressView().tint(.white)
                     }
+                }
+                .animation(AppMotion(reduceMotion).fade, value: loadingPhoto)
+                .animation(AppMotion(reduceMotion).control, value: avatar != nil)
+                .frame(width: 76, height: 76)
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.08)))
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .frame(width: 28, height: 28)
+                        .background(Color.primary, in: Circle())
+                        .overlay(Circle().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 2))
+                }
+            }
+            .buttonStyle(ResponsivePress())
+            .accessibilityLabel("Change profile photo")
+            .contextMenu {
+                if avatar != nil {
+                    Button("Remove photo", role: .destructive) { journal.setAvatar(nil) }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                nameControl
+                    .font(.system(.title, design: .rounded, weight: .bold))
+                    .frame(minHeight: 44)
+                HStack(spacing: 5) {
+                    if subscription.isUnlimited { Image(systemName: "crown.fill") }
+                    Text(subscription.planLabel)
+                }
+                .font(.system(.subheadline, design: .rounded, weight: .medium))
+                .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var nameControl: some View {
+        if editingName {
+            HStack(spacing: 0) {
+                TextField("Display name", text: $draftName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($isNameFocused)
+                    .onSubmit { isNameFocused = false }
+                    .onAppear { isNameFocused = true }
+                Button { isNameFocused = false } label: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.title2)
+                        .frame(width: 44, height: 44)
                 }
                 .buttonStyle(ResponsivePress())
-                .accessibilityLabel("Change profile photo")
-                .contextMenu {
-                    if avatar != nil {
-                        Button("Remove photo", role: .destructive) { journal.setAvatar(nil) }
-                    }
+                .accessibilityLabel("Save name")
+            }
+        } else {
+            Button {
+                Haptics.selection()
+                draftName = displayName == "Guest" ? "" : displayName
+                editingName = true
+            } label: {
+                HStack(spacing: 8) {
+                    Text(displayName)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    Image(systemName: "pencil")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(ResponsivePress())
+            .accessibilityLabel("Change name")
+            .accessibilityValue(displayName)
+        }
+    }
 
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        TextField("Display name", text: $draftName)
-                            .font(.system(.title3, design: .rounded, weight: .semibold))
-                            .textInputAutocapitalization(.words)
-                            .autocorrectionDisabled()
-                            .submitLabel(.done)
-                            .focused($isNameFocused)
-                            .onSubmit { isNameFocused = false }
-                        Button {
-                            isNameFocused.toggle()
-                        } label: {
-                            Image(systemName: isNameFocused ? "checkmark.circle.fill" : "pencil")
-                                .contentTransition(.opacity)
-                                .animation(AppMotion(reduceMotion).control, value: isNameFocused)
-                                .foregroundStyle(isNameFocused ? Color.primary : .secondary)
-                                .frame(width: 44, height: 44)
+    private var goalsCard: some View {
+        let goals = journal.goals
+        return Button {
+            isNameFocused = false
+            Haptics.play(.unfold)
+            showGoalsEditor = true
+        } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                let layout = textSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                    : AnyLayout(HStackLayout())
+                layout {
+                    Text("Daily goals")
+                        .font(.system(.headline, design: .rounded))
+                    if !textSize.isAccessibilitySize { Spacer() }
+                    Label(goals == nil ? "Set goals" : "Edit", systemImage: goals == nil ? "plus" : "pencil")
+                        .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 15)
+                        .frame(minHeight: 34)
+                        .background(Color.primary, in: Capsule())
+                }
+                if let goals {
+                    if goals.hasCalorieGoal {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(goals.calories, format: .number)
+                                .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                                .monospacedDigit()
+                            Text("calories")
+                                .font(.system(.body, design: .rounded, weight: .semibold))
+                                .foregroundStyle(.secondary)
                         }
-                        .buttonStyle(ResponsivePress())
-                        .accessibilityLabel(isNameFocused ? "Save name" : "Change name")
                     }
-
-                    HStack(spacing: 6) {
-                        planBadge
+                    HStack(spacing: 8) {
+                        goal("Protein", goals.proteins, MacroPalette.proteinIcon, MacroPalette.protein)
+                        goal("Carbs", goals.carbohydrates, MacroPalette.carbsIcon, MacroPalette.carbs)
+                        goal("Fat", goals.fats, MacroPalette.fatIcon, MacroPalette.fat)
                     }
                 }
-
-                Spacer(minLength: 0)
             }
-            .padding(.vertical, 4)
+            .padding(16)
+            .background(MacroPalette.cardSurface(for: colorScheme), in: RoundedRectangle(cornerRadius: 26))
+            .contentShape(Rectangle())
         }
-        .listRowBackground(MacroPalette.cardSurface(for: colorScheme))
+        .buttonStyle(ResponsivePress())
+        .accessibilityLabel("Daily goals")
+        .accessibilityValue(formattedGoalsSummary)
+        .accessibilityHint("Edit calorie and nutrient targets")
     }
 
-    private var planBadge: some View {
-        HStack(spacing: 4) {
-            if subscription.isUnlimited {
-                Image(systemName: "crown.fill")
-                    .font(.caption2.weight(.semibold))
+    private func goal(_ label: String, _ grams: Int, _ icon: String, _ color: Color) -> some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).foregroundStyle(color)
+                Text(grams > 0 ? "\(grams)g" : "–").monospacedDigit()
             }
-            Text(subscription.planLabel)
-                .font(.caption.weight(.semibold))
+            .font(.system(.headline, design: .rounded))
+            Text(label)
+                .font(.system(.caption, design: .rounded, weight: .medium))
+                .foregroundStyle(.secondary)
         }
-        .foregroundStyle(subscription.isUnlimited ? Color.primary : Color.primary.opacity(0.74))
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(
-            Capsule()
-                .fill(Color.primary.opacity(0.08))
-        )
+        .lineLimit(1).minimumScaleFactor(0.65)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 17))
     }
 
-    private var activitySection: some View {
-        Section {
-            VStack(spacing: 16) {
-                HStack(spacing: 0) {
-                    metricColumn(
-                        value: "\(journal.streak)",
-                        label: "Day Streak",
-                        symbol: "flame.fill",
-                        tint: MacroPalette.flame
-                    )
-
-                    Divider()
-                        .frame(height: 36)
-
-                    metricColumn(
-                        value: "\(journal.entries.count)",
-                        label: "Total Scans",
-                        symbol: "camera.viewfinder",
-                        tint: .primary
-                    )
-
-                    Divider()
-                        .frame(height: 36)
-
-                    metricColumn(
-                        value: "\(journal.uniqueFoodCount)",
-                        label: "Unique Foods",
-                        symbol: "fork.knife",
-                        tint: .primary
-                    )
-                }
-
-                Divider()
-
-                weekRhythmStrip
-
-                if journal.isStreakContinuable {
-                    HStack(spacing: 6) {
-                        Image(systemName: "flame.fill")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(MacroPalette.flame)
-                        Text("Log today to keep your \(journal.streak)-day streak going")
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.primary.opacity(0.06))
-                    )
-                }
-            }
-            .padding(.vertical, 6)
-        } header: {
-            Text("Activity")
+    private var activityTotals: some View {
+        HStack(alignment: .top, spacing: 0) {
+            metricColumn(journal.streak, label: "Day streak", showFlame: true)
+            Divider().frame(height: 32)
+            metricColumn(journal.entries.count, label: "Meals logged")
+            Divider().frame(height: 32)
+            metricColumn(journal.uniqueFoodCount, label: "Unique foods")
         }
-        .listRowBackground(MacroPalette.cardSurface(for: colorScheme))
+        .padding(.vertical, 4)
     }
 
-    private func metricColumn(value: String, label: String, symbol: String, tint: Color) -> some View {
+    private func metricColumn(_ value: Int, label: String, showFlame: Bool = false) -> some View {
         VStack(spacing: 4) {
             HStack(spacing: 4) {
-                Image(systemName: symbol)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(tint)
-                Text(value)
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                if showFlame {
+                    Image(systemName: "flame.fill")
+                        .font(.headline)
+                        .foregroundStyle(MacroPalette.flame)
+                        .accessibilityHidden(true)
+                }
+                Text(value, format: .number)
+                    .font(.system(.title2, design: .rounded, weight: .bold))
                     .monospacedDigit()
-                    .foregroundStyle(.primary)
+                    .lineLimit(1).minimumScaleFactor(0.6)
             }
             Text(label)
-                .font(.caption)
+                .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
-    private var weekRhythmStrip: some View {
-        let dayLabels = ["M", "T", "W", "T", "F", "S", "S"]
+    private var weekSection: some View {
         let completed = journal.weekCompleted
-        let weekday = Calendar.current.component(.weekday, from: Date())
-        let todayIndex = (weekday + 5) % 7
+        let count = completed.filter { $0 }.count
+        return VStack(spacing: 16) {
+            HStack {
+                Text("Activity")
+                    .font(.system(.headline, design: .rounded))
+                Spacer()
+                Text("\(count) of 7 days this week")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            weekRhythmStrip(completed)
+            if journal.isStreakContinuable {
+                Text("Log today to keep your \(journal.streak)-day streak going")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            Divider()
+            activityTotals
+        }
+        .padding(16)
+        .background(MacroPalette.cardSurface(for: colorScheme), in: RoundedRectangle(cornerRadius: 26))
+    }
 
-        return HStack(spacing: 8) {
-            ForEach(0..<7, id: \.self) { index in
-                let done = index < completed.count ? completed[index] : false
+    private func weekRhythmStrip(_ completed: [Bool]) -> some View {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let todayIndex = (calendar.component(.weekday, from: today) + 5) % 7
+        return HStack(spacing: 4) {
+            ForEach(completed.indices, id: \.self) { index in
+                let date = calendar.date(byAdding: .day, value: index - todayIndex, to: today) ?? today
+                let done = completed[index]
                 let isToday = index == todayIndex
-
-                VStack(spacing: 6) {
+                VStack(spacing: 7) {
+                    Text(date, format: .dateTime.weekday(.abbreviated))
+                        .font(.system(.caption, design: .rounded, weight: isToday ? .bold : .medium))
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                        .foregroundStyle(isToday ? .primary : .secondary)
                     ZStack {
-                        Capsule()
-                            .fill(done ? Color.primary : Color.primary.opacity(0.07))
-                            .frame(width: 28, height: 28)
-
                         if done {
+                            Circle().fill(Color.primary)
                             Image(systemName: "checkmark")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(colorScheme == .dark ? .black : .white)
-                        } else if isToday {
-                            Circle()
-                                .strokeBorder(Color.primary, lineWidth: 1.75)
-                                .frame(width: 28, height: 28)
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Color(uiColor: .systemBackground))
+                        } else {
+                            Circle().strokeBorder(
+                                Color.primary.opacity(isToday ? 1 : 0.18),
+                                style: StrokeStyle(lineWidth: isToday ? 2 : 1.2, dash: isToday ? [] : [3, 3])
+                            )
+                            Text(date, format: .dateTime.day())
+                                .font(.system(size: 13, weight: isToday ? .bold : .medium, design: .rounded))
+                                .foregroundStyle(isToday ? .primary : .secondary)
                         }
                     }
-
-                    Text(dayLabels[index])
-                        .font(.system(size: 11, weight: isToday ? .bold : .medium, design: .rounded))
-                        .foregroundStyle(isToday ? .primary : .secondary)
+                    .frame(maxWidth: 34, maxHeight: 34)
+                    .aspectRatio(1, contentMode: .fit)
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(fullDayName(for: index)): \(done ? "Logged" : (isToday ? "Today, not logged yet" : "Not logged"))")
+                .accessibilityLabel(date.formatted(.dateTime.weekday(.wide).month().day()))
+                .accessibilityValue((isToday ? "Today, " : "") + (done ? "Logged" : "Not logged"))
             }
         }
     }
 
     private var restoreSection: some View {
-        Section {
-            VStack(spacing: 0) {
-                if subscription.isUnlimited || subscription.isPlus {
-                    Button("Manage plan") { subscription.openManageSubscriptions() }
-                        .frame(minHeight: 44)
-                }
-                Button {
-                    Haptics.selection()
-                    Task { await subscription.restore() }
-                } label: {
-                    HStack {
-                        if subscription.isRestoring { ProgressView().controlSize(.small) }
-                        Text("Restore purchases")
-                    }
+        VStack(spacing: 0) {
+            if subscription.isUnlimited || subscription.isPlus {
+                Button("Manage plan") { subscription.openManageSubscriptions() }
                     .frame(minHeight: 44)
-                }
-                .animation(AppMotion(reduceMotion).fade, value: subscription.isRestoring)
-                .disabled(subscription.isRestoring)
             }
-            .buttonStyle(.plain)
-            .font(.footnote).foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity)
+            Button {
+                Haptics.selection()
+                Task { await subscription.restore() }
+            } label: {
+                HStack {
+                    if subscription.isRestoring { ProgressView().controlSize(.small) }
+                    Text("Restore purchases")
+                }
+                .frame(minHeight: 44)
+            }
+            .animation(AppMotion(reduceMotion).fade, value: subscription.isRestoring)
+            .disabled(subscription.isRestoring)
         }
-        .listRowBackground(Color.clear)
+        .buttonStyle(.plain)
+        .font(.footnote).foregroundStyle(.secondary)
     }
 
     private var dangerZoneSection: some View {
@@ -421,39 +482,43 @@ struct ProfileView: View {
 
     private var unlimitedPromoSection: some View {
         let trial = subscription.options.first(where: \.isTrialEligible)?.trialPillText
-        return Section {
-            Button {
-                Haptics.play(.unfold)
-                subscription.presentPaywall(placement: "fortune")
-            } label: {
-                HStack(spacing: 12) {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return Button {
+            isNameFocused = false
+            Haptics.play(.unfold)
+            subscription.presentPaywall(placement: "fortune")
+        } label: {
+            layout {
+                if textSize < .xxLarge {
                     Image(systemName: "infinity")
-                        .font(.system(size: 25, weight: .bold, design: .rounded))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Unlimited scans")
-                            .font(.system(.headline, design: .rounded))
-                        Text(trial ?? "View plans")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    Text(trial == nil ? "Upgrade" : "FREE")
-                        .fixedSize()
-                        .font(.system(.subheadline, design: .rounded, weight: .heavy))
-                        .padding(.horizontal, 15).frame(minHeight: 36)
-                        .modifier(UnlimitedPillStyle())
-                        .environment(\.colorScheme, .dark)
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .accessibilityHidden(true)
                 }
-                .foregroundStyle(.white)
-                .padding(.vertical, 7)
-                .contentShape(Rectangle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Unlimited scans")
+                        .font(.system(.headline, design: .rounded))
+                    Text(trial ?? "View plans")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.76))
+                }
+                if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
+                Text(trial == nil ? "Upgrade" : "FREE")
+                    .font(.system(.subheadline, design: .rounded, weight: .heavy))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 15).frame(minHeight: 36)
+                    .modifier(UnlimitedPillStyle())
+                    .environment(\.colorScheme, .dark)
             }
-            .buttonStyle(ResponsivePress())
-            .listRowBackground(
-                RoundedRectangle(cornerRadius: 24).fill(.black)
-                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.18)))
-            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(.white)
+            .padding(.vertical, 16)
+            .padding(.horizontal, 18)
+            .background(.black, in: RoundedRectangle(cornerRadius: 24))
+            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.18)))
         }
+        .buttonStyle(ResponsivePress())
     }
 
     private var scannerSection: some View {
@@ -723,11 +788,6 @@ struct ProfileView: View {
                 accountAlertMessage = error.localizedDescription
             }
         }
-    }
-
-    private func fullDayName(for mondayBasedIndex: Int) -> String {
-        let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-        return names.indices.contains(mondayBasedIndex) ? names[mondayBasedIndex] : "Day"
     }
 }
 
