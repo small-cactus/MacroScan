@@ -1,6 +1,20 @@
 import StoreKit
 import SwiftUI
 
+// Keep diffuse surfaces below the peak reserved for small, bright details.
+// SwiftUI maps the annotated linear whites to the display's available headroom.
+enum PaywallButtonLight {
+    static let surface = white(1.35)
+    static let highlight = white(1.8)
+
+    private static func white(_ level: Double) -> Color {
+        if #available(iOS 26.0, *) {
+            return Color(.sRGBLinear, white: level).headroom(level)
+        }
+        return .white
+    }
+}
+
 struct PaywallView: View {
     @EnvironmentObject private var subscription: SubscriptionManager
     @Environment(\.dismiss) private var dismiss
@@ -148,7 +162,7 @@ struct PaywallView: View {
                 .font(.system(size: 16, weight: .bold, design: .rounded))
                 .foregroundStyle(primaryInk)
                 .frame(width: 44, height: 44)
-                .background(.white.opacity(0.65), in: Circle())
+                .background(PaywallButtonLight.surface.opacity(0.65), in: Circle())
         }
         .buttonStyle(.plain)
         .disabled(subscription.isPurchasing || subscription.isRestoring)
@@ -175,7 +189,7 @@ struct PaywallView: View {
         .frame(maxWidth: 202)
         .frame(height: 57)
         .frame(maxWidth: 300)
-        .background(frost, in: Capsule())
+        .background(frost(.white), in: Capsule())
         .padding(.horizontal, 38)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Unlimited")
@@ -201,8 +215,8 @@ struct PaywallView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var frost: LinearGradient {
-        LinearGradient(colors: [.white.opacity(0.86), .white.opacity(0.54), .white.opacity(0.58)],
+    private func frost(_ light: Color) -> LinearGradient {
+        LinearGradient(colors: [light.opacity(0.86), light.opacity(0.54), light.opacity(0.58)],
                        startPoint: .top, endPoint: .bottom)
     }
 
@@ -222,8 +236,8 @@ struct PaywallView: View {
         let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
         return planCardContent(compact: compact)
             .background(.ultraThinMaterial.opacity(0.5), in: shape)
-            .background(frost, in: shape)
-            .overlay { shape.strokeBorder(.white.opacity(0.38), lineWidth: 1) }
+            .background(frost(PaywallButtonLight.surface), in: shape)
+            .overlay { shape.strokeBorder(PaywallButtonLight.highlight.opacity(0.38), lineWidth: 1) }
     }
 
     @ViewBuilder
@@ -264,7 +278,7 @@ struct PaywallView: View {
                 } label: {
                     Text("Try Again")
                         .font(.system(size: 14, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(PaywallButtonLight.highlight)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 9)
                         .background(Capsule().fill(Color(red: 0.14, green: 0.14, blue: 0.12)))
@@ -345,7 +359,7 @@ struct PaywallView: View {
     private func planBadgePill(_ text: String, selected: Bool) -> some View {
         Text(text)
             .font(.system(size: 15, weight: .bold, design: .rounded))
-            .foregroundStyle(.white)
+            .foregroundStyle(PaywallButtonLight.highlight)
             .lineLimit(2)
             .minimumScaleFactor(0.75)
             .multilineTextAlignment(.center)
@@ -387,7 +401,7 @@ struct PaywallView: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
             .frame(height: 64)
-            .background(frost, in: Capsule())
+            .background(frost(PaywallButtonLight.surface), in: Capsule())
             .opacity(isDisabled && !subscription.isPurchasing ? 0.65 : 1.0)
         }
         .buttonStyle(.plain)
@@ -406,6 +420,22 @@ struct PaywallView: View {
     }
 
     // MARK: - Footer
+
+    private func footerLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold, design: .rounded))
+            .background {
+                if #available(iOS 26.0, *) {
+                    // A fine light edge beneath each letter keeps the link itself dark.
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(PaywallButtonLight.highlight.opacity(0.55))
+                        .offset(y: 0.65)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(minWidth: 54, minHeight: 44)
+    }
 
     private var footerView: some View {
         VStack(spacing: 4) {
@@ -429,9 +459,7 @@ struct PaywallView: View {
                     Haptics.selection()
                     Task { await subscription.restore() }
                 } label: {
-                    Text(subscription.isRestoring ? String(localized: "Restoring…") : String(localized: "Restore"))
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .frame(minWidth: 54, minHeight: 44)
+                    footerLabel(subscription.isRestoring ? String(localized: "Restoring…") : String(localized: "Restore"))
                 }
                 .buttonStyle(.plain)
                 .disabled(subscription.isRestoring || subscription.isPurchasing)
@@ -442,9 +470,7 @@ struct PaywallView: View {
                 Button {
                     openURL(Self.termsURL)
                 } label: {
-                    Text("Terms")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .frame(minWidth: 54, minHeight: 44)
+                    footerLabel(String(localized: "Terms"))
                 }
                 .buttonStyle(.plain)
 
@@ -454,9 +480,7 @@ struct PaywallView: View {
                 Button {
                     openURL(Self.privacyURL)
                 } label: {
-                    Text("Privacy")
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .frame(minWidth: 54, minHeight: 44)
+                    footerLabel(String(localized: "Privacy"))
                 }
                 .buttonStyle(.plain)
             }

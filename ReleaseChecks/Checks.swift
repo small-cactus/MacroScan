@@ -1,5 +1,6 @@
 import StoreKit
 import StoreKitTest
+import SwiftUI
 import UIKit
 import UserNotifications
 import XCTest
@@ -39,6 +40,24 @@ final class Checks: XCTestCase {
     }
     for text in ["", "-70", "0", "70.123", "৭০.২.৫", "1,2.3", "½", "1e2"] {
       XCTAssertNil(WeightUnit.kg.parse(text), text)
+    }
+  }
+
+  func testPaywallButtonWhites() throws {
+    if #available(iOS 26.0, *) {
+      let environment = EnvironmentValues()
+      let surface = PaywallButtonLight.surface.resolveHDR(in: environment)
+      let highlight = PaywallButtonLight.highlight.resolveHDR(in: environment)
+      XCTAssertGreaterThan(surface.linearRed, 1)
+      XCTAssertGreaterThan(highlight.linearRed, surface.linearRed)
+      for white in [surface, highlight] {
+        XCTAssertEqual(white.linearRed, white.linearGreen, accuracy: 0.001)
+        XCTAssertEqual(white.linearRed, white.linearBlue, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(white.headroom), white.linearRed, accuracy: 0.001)
+      }
+    } else {
+      XCTAssertEqual(PaywallButtonLight.surface, .white)
+      XCTAssertEqual(PaywallButtonLight.highlight, .white)
     }
   }
 
