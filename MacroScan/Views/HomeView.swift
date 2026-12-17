@@ -871,12 +871,18 @@ struct HomeView: View {
 }
 
 // Keep a single stable footprint as tools change and repeat. Only actual activity
-// enters the trail. The clock also works against an older, single-response Worker.
+// enters the trail. Give each new action time to read before returning to the name.
 private struct ScanTrail: View {
     let job: ScanJob
     let count: Int
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    @State private var showingAction = true
+
+    private var headline: String {
+        showingAction ? job.currentStage.title : (job.provisionalTitle ?? job.currentStage.title)
+    }
 
     private func breadcrumbs(limit: Int) -> some View {
         HStack(spacing: 5) {
@@ -908,22 +914,13 @@ private struct ScanTrail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(job.provisionalTitle ?? job.currentStage.title)
+            Text(verbatim: headline)
                 .font(.system(.subheadline, design: .rounded, weight: .semibold))
                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 .minimumScaleFactor(0.8)
-                .id(job.provisionalTitle ?? job.currentStage.title)
+                .id(headline)
                 .transition(stepTransition)
             ViewThatFits(in: .horizontal) {
-                if job.provisionalTitle != nil {
-                    HStack(spacing: 5) {
-                        Image(systemName: job.currentStage.symbol)
-                        Text(job.currentStage.title)
-                        if count > 1 { Text(verbatim: "+\(count - 1)") }
-                    }
-                    .font(.system(.caption2, design: .rounded, weight: .medium))
-                    .fixedSize()
-                }
                 if !typeSize.isAccessibilitySize {
                     breadcrumbs(limit: 3)
                     breadcrumbs(limit: 2)
@@ -933,8 +930,13 @@ private struct ScanTrail: View {
             .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(reduced ? nil : AppMotion(false).control, value: job.provisionalTitle)
+        .animation(reduced ? nil : AppMotion(false).control, value: headline)
         .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.92), value: job.trail)
+        .task(id: job.trail) {
+            showingAction = true
+            do { try await Task.sleep(for: .milliseconds(1250)) } catch { return }
+            showingAction = false
+        }
     }
 }
 
