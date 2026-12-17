@@ -679,6 +679,7 @@ struct HomeView: View {
 
     private var pendingTray: some View {
         let jobs = journal.pendingJobs
+        let detailed = jobs.first(where: { $0.mode != .fast })
         let label = jobs.count == 1 ? String(localized: "Analyzing meal") : String(localized: "Analyzing \(jobs.count) meals")
         return VStack(spacing: 0) {
             Button {
@@ -688,23 +689,30 @@ struct HomeView: View {
                 }
             } label: {
                 HStack(spacing: 11) {
-                    if let first = jobs.first {
+                    if let first = detailed ?? jobs.first {
                         ScanActivityIcon(job: first)
                             .id(first.id)
                             .transition(motion.blurFade)
                     }
-                    Text(label).font(.system(.subheadline, design: .rounded, weight: .semibold))
-                        .contentTransition(.numericText())
-                    if expandedQueue { Spacer(minLength: 0) }
+                    if let detailed {
+                        ScanTrail(job: detailed, count: jobs.count)
+                            .id(detailed.id)
+                    } else {
+                        Text(label).font(.system(.subheadline, design: .rounded, weight: .semibold))
+                            .contentTransition(.numericText())
+                        if expandedQueue { Spacer(minLength: 0) }
+                    }
                     Image(systemName: "chevron.up")
                         .font(.caption.bold()).foregroundStyle(MacroPalette.caption)
                         .rotationEffect(.degrees(expandedQueue ? 180 : 0))
                 }
                 .padding(.leading, 8).padding(.trailing, 17)
-                .frame(minHeight: 52).contentShape(Capsule())
+                .frame(maxWidth: detailed != nil && !expandedQueue ? 286 : nil,
+                       minHeight: detailed == nil ? 52 : 58)
+                .contentShape(Capsule())
             }
             .buttonStyle(ResponsivePress())
-            .accessibilityLabel(label)
+            .accessibilityLabel(detailed.map { [$0.mode.label, $0.currentStage.title, jobs.count > 1 ? label : ""].filter { !$0.isEmpty }.joined(separator: ", ") } ?? label)
             .accessibilityHint(expandedQueue ? String(localized: "Hide scans") : String(localized: "Show scans and cancellation controls"))
 
             if expandedQueue {
@@ -719,7 +727,12 @@ struct HomeView: View {
                                 } else {
                                     Image(systemName: "text.alignleft").frame(width: 36)
                                 }
-                                Text(job.label).font(.subheadline).lineLimit(1)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(job.label).font(.subheadline).lineLimit(1)
+                                    if job.mode != .fast {
+                                        Text(job.currentStage.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
                                 Spacer(minLength: 0)
                                 Button {
                                     Haptics.impact(.soft)
@@ -919,6 +932,74 @@ struct HomeView: View {
 
     private static func formatTime(_ date: Date) -> String {
         timeFormatter.string(from: date)
+    }
+}
+
+// Keep a single stable footprint as tools change and repeat. Only actual activity
+// enters the trail. The clock also works against an older, single-response Worker.
+private struct ScanTrail: View {
+    let job: ScanJob
+    let count: Int
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private func breadcrumbs(limit: Int) -> some View {
+        HStack(spacing: 5) {
+            Text(job.mode.shortLabel)
+                .font(.system(.caption2, design: .rounded, weight: .semibold))
+            ForEach(Array(job.trail.indices.suffix(limit)), id: \.self) { index in
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 7, weight: .bold))
+                    .opacity(0.65)
+                Image(systemName: job.trail[index].symbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(index == job.trail.indices.last ? Color.primary : .secondary)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+            if count > 1 {
+                Text(verbatim: "+\(count - 1)").font(.caption2.bold())
+            }
+        }
+        .lineLimit(1)
+        .fixedSize(horizontal: limit > 0, vertical: true)
+    }
+
+    private var stepTransition: AnyTransition {
+        if reduced { return .identity }
+        let soften = AppMotion(false).blurFade
+        return .asymmetric(insertion: .offset(y: 8).combined(with: soften),
+                           removal: .offset(y: -8).combined(with: soften))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(job.currentStage.title)
+                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                .minimumScaleFactor(0.8)
+                .id(job.currentStage)
+                .transition(stepTransition)
+            ViewThatFits(in: .horizontal) {
+                if !typeSize.isAccessibilitySize {
+                    breadcrumbs(limit: 3)
+                    breadcrumbs(limit: 2)
+                }
+                breadcrumbs(limit: 0)
+            }
+            .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.92), value: job.trail)
+        if !typeSize.isAccessibilitySize {
+            Text(job.startedAt, style: .timer)
+                .monospacedDigit()
+                .font(.system(.caption, design: .rounded, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: 40, alignment: .trailing)
+                .multilineTextAlignment(.trailing)
+        }
     }
 }
 

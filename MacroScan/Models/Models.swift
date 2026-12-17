@@ -285,6 +285,38 @@ struct ScanInput {
     var preview: Bool = true
 }
 
+enum ScanStage: String, Equatable, Sendable {
+    case photo, text, analyze, barcode, inspect, usda, web, compare, portions
+
+    var title: String {
+        switch self {
+        case .photo: return String(localized: "Opening photo…")
+        case .text: return String(localized: "Typed")
+        case .analyze: return String(localized: "Analyzing meal")
+        case .barcode: return String(localized: "Barcode")
+        case .inspect: return String(localized: "Inspecting photo")
+        case .usda: return String(localized: "Checking USDA")
+        case .web: return String(localized: "Searching the web")
+        case .compare: return String(localized: "Comparing sources")
+        case .portions: return String(localized: "Calculating macros")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .photo: return "photo"
+        case .text: return "text.alignleft"
+        case .analyze: return "fork.knife"
+        case .barcode: return "barcode.viewfinder"
+        case .inspect: return "viewfinder"
+        case .usda: return "books.vertical.fill"
+        case .web: return "globe"
+        case .compare: return "rectangle.on.rectangle"
+        case .portions: return "sum"
+        }
+    }
+}
+
 enum ScanJobStatus: Equatable {
     case queued
     case scanning
@@ -303,8 +335,18 @@ struct ScanJob: Identifiable, Equatable {
     var originalDescription: String?
     var originalImageBase64: String?
 
+    let startedAt = Date()
+    private(set) var trail: [ScanStage] = []
+    var currentStage: ScanStage { trail.last ?? .analyze }
+
+    mutating func record(_ stage: ScanStage) {
+        guard mode != .fast, status == .scanning, trail.last != stage else { return }
+        trail.append(stage)
+        if trail.count > 40 { trail.removeFirst() }
+    }
+
     static func == (lhs: ScanJob, rhs: ScanJob) -> Bool {
-        lhs.id == rhs.id && lhs.label == rhs.label && lhs.status == rhs.status
+        lhs.id == rhs.id && lhs.label == rhs.label && lhs.status == rhs.status && lhs.trail == rhs.trail
     }
 }
 

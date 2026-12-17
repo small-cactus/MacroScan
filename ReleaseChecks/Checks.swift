@@ -70,6 +70,25 @@ final class Checks: XCTestCase {
     }
   }
 
+  func testScanTrailFollowsOnlyItsOwnRunningJob() {
+    var first = ScanJob(id: "a", label: "meal", status: .scanning, mode: .ultraAccurate)
+    var other = ScanJob(id: "b", label: "text", status: .scanning, mode: .accurate)
+    var fast = ScanJob(id: "c", label: "quick", status: .scanning, mode: .fast)
+    first.record(.photo)
+    other.record(.text)
+    for stage in [ScanStage.inspect, .usda, .web, .web, .compare] {
+      first.record(stage)
+      fast.record(stage)
+    }
+    XCTAssertEqual(first.trail, [.photo, .inspect, .usda, .web, .compare])
+    XCTAssertEqual(other.trail, [.text])
+    XCTAssertTrue(fast.trail.isEmpty)
+    first.status = .failed(message: "canceled", code: nil)
+    first.record(.portions)
+    XCTAssertEqual(first.currentStage, .compare)
+    XCTAssertNil(ScanStage(rawValue: "arbitrary text"))
+  }
+
   func testDetailedImageBudget() throws {
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1

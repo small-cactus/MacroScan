@@ -351,7 +351,7 @@ final class JournalStore: ObservableObject {
             Data(base64Encoded: $0).flatMap(UIImage.init(data:))
         }
 
-        let job = ScanJob(
+        var job = ScanJob(
             id: jobId,
             label: label,
             thumbnail: thumb,
@@ -361,6 +361,7 @@ final class JournalStore: ObservableObject {
             originalDescription: input.description,
             originalImageBase64: input.base64JPEG
         )
+        job.record(thumb == nil ? .text : .photo)
         reviewCandidate = nil
         if input.barcode != nil { LocalMetrics.record(.barcode) }
         if input.selection != "all" { LocalMetrics.record(.circle) }
@@ -419,7 +420,11 @@ final class JournalStore: ObservableObject {
                 mode: input.mode,
                 transactionJWS: transaction,
                 requiresApple: requiresApple
-            )
+            ) { [weak self] stage in
+                guard !Task.isCancelled, let self,
+                      let index = self.jobs.firstIndex(where: { $0.id == jobId }) else { return }
+                self.jobs[index].record(stage)
+            }
             if let preparedBase64 {
                 let thumb = await Task.detached(priority: .userInitiated) {
                     Data(base64Encoded: preparedBase64).flatMap { UIImage(data: $0) }?

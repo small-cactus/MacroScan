@@ -40,6 +40,14 @@ struct ScanAPIResponse: Decodable {
     var alreadyEaten: Bool { looksEaten ?? food?.looksEaten ?? false }
 }
 
+private struct ScanEvent<Result: Decodable>: Decodable {
+    var stage: String?
+    var result: Result?
+    var error: String?
+}
+
+typealias ScanProgress = @MainActor @Sendable (ScanStage) -> Void
+
 private struct ErrorBody: Decodable {
     let error: String?
 }
@@ -172,7 +180,8 @@ actor MacroScanAPI {
         selection: String,
         mode: ScanMode,
         transactionJWS: String?,
-        requiresApple: Bool
+        requiresApple: Bool,
+        progress: @escaping ScanProgress
     ) async throws -> ScanAPIResponse {
         var body: [String: Any] = [
             "mode": mode.rawValue,
@@ -185,13 +194,14 @@ actor MacroScanAPI {
         if let barcode, !barcode.isEmpty { body["barcode"] = barcode }
         if let transactionJWS, !transactionJWS.isEmpty { body["transaction"] = transactionJWS }
 
+        let report: ScanProgress? = mode == .fast ? nil : progress
         let timeout = mode.requestTimeout
         let token = try await ensureSession(requiresApple: requiresApple)
         do {
-            return try await post(path: "/scan", body: body, token: token, timeout: timeout)
+            return try await post(path: "/scan", body: body, token: token, timeout: timeout, progress: report)
         } catch let err as MacroScanAPIError where err.code == "sign_in" {
             let renewed = try await ensureSession(requiresApple: requiresApple, rejected: token)
-            return try await post(path: "/scan", body: body, token: renewed, timeout: timeout)
+            return try await post(path: "/scan", body: body, token: renewed, timeout: timeout, progress: report)
         }
     }
 
@@ -201,7 +211,8 @@ actor MacroScanAPI {
         path: String,
         body: [String: Any],
         token: String?,
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        progress: ScanProgress? = nil
     ) async throws -> T {
         var req = URLRequest(url: endpoint.appendingPathComponent(path))
         req.httpMethod = "POST"
@@ -215,7 +226,36 @@ actor MacroScanAPI {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: req)
+            if let progress {
+                req.setValue("application/x-ndjson", forHTTPHeaderField: "Accept")
+                await progress(.analyze)
+                let (bytes, headers) = try await session.bytes(for: req)
+                response = headers
+                if let http = headers as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                   headers.mimeType == "application/x-ndjson" {
+                    let decoder = JSONDecoder()
+                    for try await line in bytes.lines where !line.isEmpty {
+                        try Task.checkCancellation()
+                        let event = try decoder.decode(ScanEvent<T>.self, from: Data(line.utf8))
+                        if let code = event.error { throw serviceError(code == "busy" ? code : "analysis_failed") }
+                        if let result = event.result { return result }
+                        if let stage = event.stage.flatMap(ScanStage.init(rawValue:)) { await progress(stage) }
+                    }
+                    throw serviceError("analysis_failed")
+                }
+                // Both ordinary JSON results and HTTP errors use the existing decoder.
+                var buffer = Data()
+                for try await byte in bytes { buffer.append(byte) }
+                data = buffer
+            } else {
+                (data, response) = try await session.data(for: req)
+            }
+        } catch let error as MacroScanAPIError {
+            throw error
+        } catch is CancellationError {
+            throw MacroScanAPIError.canceled
+        } catch is DecodingError {
+            throw serviceError("analysis_failed")
         } catch let urlError as URLError where urlError.code == .cancelled {
             throw MacroScanAPIError.canceled
         } catch let urlError as URLError where urlError.code == .timedOut {
@@ -230,17 +270,7 @@ actor MacroScanAPI {
 
         if !(200...299).contains(http.statusCode) {
             let errCode = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
-            let friendly: String = switch errCode {
-            case "app_verification": String(localized: "Could not verify the app download. Check your App Store connection and try again.")
-            case "busy": String(localized: "The scan service is busy. Please try again shortly.")
-            case "upgrade": String(localized: "You’ve reached your scan limit for today.")
-            case "sign_in": String(localized: "Your session expired. Open Profile → Settings → Help & Support for assistance.")
-            case "analysis_failed": String(localized: "Couldn’t finish this estimate. Try a clearer photo or a food description.")
-            case "invalid_input": String(localized: "Choose a smaller photo or shorten the description.")
-            case "size": String(localized: "Choose a smaller image.")
-            default: String(localized: "The scan service is unavailable. Please try again later.")
-            }
-            throw MacroScanAPIError.service(code: errCode, message: friendly)
+            throw serviceError(errCode)
         }
 
         do {
@@ -248,6 +278,20 @@ actor MacroScanAPI {
         } catch {
             throw MacroScanAPIError.service(code: "analysis_failed", message: String(localized: "Couldn’t finish this estimate. Try a clearer photo."))
         }
+    }
+
+    private func serviceError(_ errCode: String?) -> MacroScanAPIError {
+        let friendly: String = switch errCode {
+        case "app_verification": String(localized: "Could not verify the app download. Check your App Store connection and try again.")
+        case "busy": String(localized: "The scan service is busy. Please try again shortly.")
+        case "upgrade": String(localized: "You’ve reached your scan limit for today.")
+        case "sign_in": String(localized: "Your session expired. Open Profile → Settings → Help & Support for assistance.")
+        case "analysis_failed": String(localized: "Couldn’t finish this estimate. Try a clearer photo or a food description.")
+        case "invalid_input": String(localized: "Choose a smaller photo or shorten the description.")
+        case "size": String(localized: "Choose a smaller image.")
+        default: String(localized: "The scan service is unavailable. Please try again later.")
+        }
+        return MacroScanAPIError.service(code: errCode, message: friendly)
     }
 
     // MARK: - Image Preparation (JPEG Resize + 4-Quadrant Detailed Inspection Tiles)
