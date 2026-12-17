@@ -273,7 +273,6 @@ struct MealDetailSheet: View {
     private func energySummary(_ impact: MealImpact) -> some View {
         CalorieReadout(label: String(localized: "This meal"), amount: meal.calories, goal: impact.goal,
                        caption: String(localized: "calories"), progress: impact.total, impact: impact)
-            .environment(\.planRingNamespace, nil)
     }
 
     // MARK: - Nutrition Tab

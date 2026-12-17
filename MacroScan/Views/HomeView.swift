@@ -6,6 +6,7 @@ struct HomeView: View {
     @EnvironmentObject var journal: JournalStore
     @EnvironmentObject var subscription: SubscriptionManager
     @Binding var selectedTab: AppTab
+    let arrivingFromSetup: Bool
     let reviewMeal: MealEntry?
     let reviewPaused: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -33,6 +34,7 @@ struct HomeView: View {
 
     init(
         selectedTab: Binding<AppTab>,
+        arrivingFromSetup: Bool = false,
         selectedDayKey: Binding<String>,
         reviewMeal: MealEntry?,
         reviewPaused: Bool,
@@ -43,6 +45,7 @@ struct HomeView: View {
         onOpenHistory: @escaping () -> Void = {}
     ) {
         self._selectedTab = selectedTab
+        self.arrivingFromSetup = arrivingFromSetup
         self._selectedDayKey = selectedDayKey
         self.reviewMeal = reviewMeal
         self.reviewPaused = reviewPaused
@@ -202,15 +205,20 @@ struct HomeView: View {
             }
             .animation(motion.control, value: journal.scanMode)
             .animation(motion.control, value: journal.streak)
+            .setupEntrance(0, enabled: arrivingFromSetup)
             VStack(alignment: .leading, spacing: 0) {
                 weekAtAGlanceStrip.padding(.top, 14)
+                    .setupEntrance(1, enabled: arrivingFromSetup)
                 calorieSummary.padding(.top, 10)
+                    .setupEntrance(2, enabled: arrivingFromSetup)
                 macroPaginatedSection.padding(.top, 25)
+                    .setupEntrance(3, enabled: arrivingFromSetup)
                 Text("Recently uploaded")
                     .font(.system(size: 17.5, weight: .bold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 25)
                     .padding(.bottom, 12)
+                    .setupEntrance(4, enabled: arrivingFromSetup)
 
                 LazyVStack(spacing: 12) {
                     if activeDayMeals.isEmpty {
@@ -221,6 +229,7 @@ struct HomeView: View {
                             .transition(motion.row)
                     }
                 }
+                .setupEntrance(5, enabled: arrivingFromSetup)
             }
             .animation(motion.handoff, value: journal.entries.map(\.scanId))
             .animation(motion.control, value: journal.goals)

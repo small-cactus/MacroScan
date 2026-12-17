@@ -256,6 +256,14 @@ final class Journeys: XCTestCase {
     XCTAssertFalse(button(app, containing: "Half salmon bowl").exists)
   }
 
+  func testDailyPlanOpensHome() {
+    let app = launch("blueprint", dark: true)
+    XCTAssertTrue(app.staticTexts["Your daily plan"].waitForExistence(timeout: 5))
+    tap(app.buttons["Continue"])
+    XCTAssertTrue(app.staticTexts["Recently uploaded"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["Your daily plan"].exists)
+  }
+
   func testWelcomeBackAndForward() {
     let app = launch("welcome")
     tap(app.buttons["Continue"])

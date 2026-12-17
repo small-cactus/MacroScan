@@ -123,7 +123,7 @@ struct RootTabContainer: View {
     @State private var previewFixHint = ""
     @State private var showPreviewFixAlert = false
 
-    @Namespace private var planNS
+    @State private var arrivingFromSetup = false
     @Namespace private var tabSelectionNS
     @Namespace private var presentationNS
     @Namespace private var glassMorphNS
@@ -150,12 +150,13 @@ struct RootTabContainer: View {
             if shouldShowWelcome {
                 WelcomeOnboardingView(initialStep: forcedOnboardingStep, onComplete: { [firstSetup = !journal.isOnboarded] in
                     // The guest profile is already saved when this callback runs.
+                    arrivingFromSetup = true
+                    selectedTab = .home
                     onboardingOfferPending = firstSetup
                     forcedWelcome = false
                     forcedOnboardingStep = .welcome
                 })
                 .id(forcedOnboardingStep)
-                .environment(\.planRingNamespace, reduceMotion ? nil : planNS)
                 .transition(motion.setup)
                 .zIndex(1)
             } else {
@@ -301,7 +302,7 @@ struct RootTabContainer: View {
                 await subscription.loadOffers()
                 guard !Task.isCancelled, !subscription.options.isEmpty else { return }
             }
-            do { try await Task.sleep(for: .milliseconds(reduceMotion ? 160 : 560)) } catch { return }
+            do { try await Task.sleep(for: motion.setupOfferDelay) } catch { return }
             guard canOfferAfterSetup, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive }),
                 let root = scene.keyWindow?.rootViewController, root.presentedViewController == nil else { return }
@@ -319,6 +320,7 @@ struct RootTabContainer: View {
             journal.refreshMealReminders()
         }
         .onChange(of: selectedTab) { tab in
+            if tab != .home { arrivingFromSetup = false }
             LocalMetrics.visit(tab)
             if tab == .home { homeDay = journal.todayKey }
         }
@@ -385,6 +387,7 @@ struct RootTabContainer: View {
                 case .home:
                     HomeView(
                         selectedTab: $selectedTab,
+                        arrivingFromSetup: arrivingFromSetup,
                         selectedDayKey: $homeDay,
                         reviewMeal: review?.meal,
                         reviewPaused: paused,
@@ -408,7 +411,6 @@ struct RootTabContainer: View {
                             selectedTab = .insights
                         }
                     )
-                    .environment(\.planRingNamespace, reduceMotion ? nil : planNS)
                 case .insights:
                     InsightsView(initialSection: $insightsSection)
                 case .profile:
@@ -455,6 +457,7 @@ struct RootTabContainer: View {
                 .offset(y: reviewing && !reduceMotion ? 18 : 0)
                 .allowsHitTesting(!reviewing)
                 .accessibilityHidden(reviewing)
+                .setupEntrance(6, enabled: arrivingFromSetup)
 
             // Leave the dock available until the scan is ready for review.
             if let active = review {

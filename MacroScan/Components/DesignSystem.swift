@@ -165,6 +165,15 @@ struct AppMotion {
     var control: Animation { reduced ? fade : .spring(response: 0.30, dampingFraction: 0.88) }
     var tab: Animation { reduced ? fade : .easeInOut(duration: 0.22) }
     var handoff: Animation { reduced ? fade : .spring(response: 0.44, dampingFraction: 0.91) }
+    // The dock is last on Home. Allow it to land before presenting an eligible offer.
+    static let setupLead = 0.09
+    static let setupInterval = 0.056
+    static let setupDuration = 0.38
+    var setupOfferDelay: Duration {
+        reduced ? .milliseconds(160) :
+            .seconds(Self.setupLead + 6 * Self.setupInterval + Self.setupDuration + 0.06)
+    }
+
     var setupHandoff: Animation { reduced ? fade : .timingCurve(0.22, 0.78, 0.20, 1, duration: 0.54) }
     var exit: Animation { reduced ? fade : .easeOut(duration: 0.21) }
     var fade: Animation { .easeInOut(duration: 0.16) }
@@ -200,13 +209,13 @@ struct AppMotion {
     var setup: AnyTransition {
         reduced ? .opacity : .asymmetric(
             insertion: .offset(y: 22).combined(with: .opacity),
-            removal: .scale(scale: 1.025).combined(with: .opacity).animation(exit)
+            removal: .offset(y: -16).combined(with: blurFade).animation(.easeIn(duration: 0.17))
         )
     }
 
     var journal: AnyTransition {
         reduced ? .opacity : .asymmetric(
-            insertion: .offset(y: 16).combined(with: .scale(scale: 0.985)).combined(with: .opacity),
+            insertion: .identity,
             removal: .scale(scale: 0.985).combined(with: .opacity).animation(exit)
         )
     }
@@ -682,31 +691,32 @@ struct NutrientPages<Primary: View, Secondary: View>: View {
     }
 }
 
-private struct PlanRingNamespace: EnvironmentKey {
-    static let defaultValue: Namespace.ID? = nil
-}
-
-extension EnvironmentValues {
-    var planRingNamespace: Namespace.ID? {
-        get { self[PlanRingNamespace.self] }
-        set { self[PlanRingNamespace.self] = newValue }
-    }
-}
-
-private struct PlanRingHandoff: ViewModifier {
-    @Environment(\.planRingNamespace) private var namespace
+// Keep every row in its final layout while it arrives. State belongs to the
+// inserted view, so selecting an answer or updating a value never replays it.
+private struct SetupEntrance: ViewModifier {
+    let index: Int
+    let enabled: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var arrived = false
 
     func body(content: Content) -> some View {
-        if let namespace {
-            content.matchedGeometryEffect(id: "dailyEnergy", in: namespace)
-        } else {
-            content
-        }
+        let visible = arrived || !enabled || reduceMotion
+        content
+            .opacity(visible ? 1 : 0)
+            .blur(radius: visible ? 0 : 2.5)
+            .scaleEffect(visible ? 1 : 0.985, anchor: .top)
+            .offset(y: visible ? 0 : 18)
+            .animation(reduceMotion || !enabled ? nil :
+                .timingCurve(0.18, 0.78, 0.24, 1, duration: AppMotion.setupDuration)
+                .delay(AppMotion.setupLead + AppMotion.setupInterval * Double(index)), value: arrived)
+            .onAppear { arrived = true }
     }
 }
 
 extension View {
-    func planRingHandoff() -> some View { modifier(PlanRingHandoff()) }
+    func setupEntrance(_ index: Int, enabled: Bool = true) -> some View {
+        modifier(SetupEntrance(index: index, enabled: enabled))
+    }
 }
 
 private struct MealImpactRing: View {
@@ -776,7 +786,6 @@ struct CalorieReadout: View {
                         }
                     }
                 }
-                .planRingHandoff()
             }
 
             VStack(spacing: 3) {

@@ -142,8 +142,10 @@ struct WelcomeOnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Environment(\.scenePhase) private var phase
-    @Environment(\.layoutDirection) private var layoutDirection
     @State private var step: OnboardingStep
+    // A fast reversal can return to a step before its previous copy exits.
+    // Keep the entrance local to this visit and the answers on the parent.
+    @State private var visit = 0
     @State private var advancing = true
     private var motion: AppMotion { AppMotion(reduceMotion) }
 
@@ -219,6 +221,25 @@ struct WelcomeOnboardingView: View {
         }
     }
 
+    private var continueIndex: Int {
+        switch step {
+        case .age: 3
+        case .body: 4
+        case .gender, .goal: 5
+        case .activity: 2 + OnboardingActivity.allCases.count
+        case .pace: 3 + activePaceOptions.count
+        case .blueprint: 6
+        case .welcome, .loading: 0
+        }
+    }
+
+    private var questionTransition: AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(
+            insertion: .identity,
+            removal: .offset(y: -10).combined(with: motion.blurFade).animation(.easeOut(duration: 0.105))
+        )
+    }
+
     var body: some View {
         ZStack {
             if step == .loading {
@@ -228,19 +249,29 @@ struct WelcomeOnboardingView: View {
                         step = .blueprint
                     }
                 }
-                .transition(motion.blurFade)
+                .transition(reduceMotion ? .opacity : .asymmetric(
+                    insertion: motion.blurFade,
+                    removal: .modifier(active: PlanReveal(remaining: 0), identity: PlanReveal(remaining: 1))
+                        .animation(.timingCurve(0.32, 0.04, 0.23, 1, duration: 0.48))
+                ))
+                .zIndex(3)
             } else if step == .welcome {
                 WelcomeLanding(animateEntrance: advancing, onContinue: advance)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 1.045, anchor: .top).combined(with: .offset(y: -28)))
+                    .transition(reduceMotion ? .opacity : .asymmetric(
+                        insertion: .offset(y: -22).combined(with: .opacity),
+                        removal: .offset(y: -32).combined(with: motion.blurFade).animation(.easeInOut(duration: 0.24))
+                    ))
                     .zIndex(1)
             } else {
                 VStack(spacing: 0) {
                     guidedStepShell
                     OnboardingContinueButton(enabled: canContinueCurrentStep, action: advance)
+                        .setupEntrance(continueIndex)
+                        .id(visit)
+                        .transition(questionTransition)
                 }
                 .background(MacroCanvasBackground())
-                .transition(step == .gender && !reduceMotion ? .openQuestion : motion.journal)
-                .zIndex(step == .gender ? 2 : 0)
+                .transition(motion.journal)
             }
         }
         .background(MacroPalette.canvas(for: colorScheme).ignoresSafeArea())
@@ -279,6 +310,7 @@ struct WelcomeOnboardingView: View {
             .padding(.horizontal, 20)
             .padding(.top, 12)
             .padding(.bottom, 16)
+            .setupEntrance(0)
 
             Group {
                 switch step {
@@ -292,8 +324,8 @@ struct WelcomeOnboardingView: View {
                 default: EmptyView()
                 }
             }
-            .id(step)
-            .transition(motion.page(forward: layoutDirection == .leftToRight ? advancing : !advancing))
+            .id(visit)
+            .transition(questionTransition)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 22)
         }
@@ -323,9 +355,10 @@ struct WelcomeOnboardingView: View {
             Text("Choose your gender")
                 .roundedFont(32, weight: .bold)
                 .tracking(-0.6)
+                .setupEntrance(1)
 
             VStack(spacing: 12) {
-                ForEach(OnboardingGender.allCases) { item in
+                ForEach(Array(OnboardingGender.allCases.enumerated()), id: \.element.id) { index, item in
                     optionCard(
                         title: item.localizedLabel,
                         symbol: item.symbol,
@@ -333,6 +366,7 @@ struct WelcomeOnboardingView: View {
                     ) {
                         gender = item
                     }
+                    .setupEntrance(index + 2)
                 }
             }
             Spacer()
@@ -346,6 +380,7 @@ struct WelcomeOnboardingView: View {
             Text("How old are you?")
                 .roundedFont(32, weight: .bold)
                 .tracking(-0.6)
+                .setupEntrance(1)
 
             Spacer(minLength: 4)
 
@@ -356,6 +391,7 @@ struct WelcomeOnboardingView: View {
             )
             .frame(maxWidth: .infinity)
             .frame(height: 320)
+            .setupEntrance(2)
 
             Spacer(minLength: 4)
         }
@@ -394,6 +430,7 @@ struct WelcomeOnboardingView: View {
                 .padding(3)
                 .macroSurface(in: Capsule(), fallback: Color.primary.opacity(0.07))
             }
+            .setupEntrance(1)
 
             Spacer(minLength: 8)
 
@@ -429,6 +466,7 @@ struct WelcomeOnboardingView: View {
                     .frame(height: 68)
                 }
             }
+            .setupEntrance(2)
 
             Spacer(minLength: 16)
 
@@ -464,6 +502,7 @@ struct WelcomeOnboardingView: View {
                     .frame(height: 68)
                 }
             }
+            .setupEntrance(3)
 
             Spacer(minLength: 8)
         }
@@ -503,9 +542,10 @@ struct WelcomeOnboardingView: View {
             Text("How active is your week?")
                 .roundedFont(32, weight: .bold)
                 .tracking(-0.6)
+                .setupEntrance(1)
 
             VStack(spacing: 12) {
-                ForEach(OnboardingActivity.allCases) { item in
+                ForEach(Array(OnboardingActivity.allCases.enumerated()), id: \.element.id) { index, item in
                     optionCard(
                         title: item.localizedLabel,
                         symbol: item.symbol,
@@ -513,6 +553,7 @@ struct WelcomeOnboardingView: View {
                     ) {
                         activity = item
                     }
+                    .setupEntrance(index + 2)
                 }
             }
             Spacer()
@@ -526,9 +567,10 @@ struct WelcomeOnboardingView: View {
             Text("What’s your goal?")
                 .roundedFont(32, weight: .bold)
                 .tracking(-0.6)
+                .setupEntrance(1)
 
             VStack(spacing: 12) {
-                ForEach(OnboardingGoal.allCases) { item in
+                ForEach(Array(OnboardingGoal.allCases.enumerated()), id: \.element.id) { index, item in
                     optionCard(
                         title: item.localizedLabel,
                         symbol: item.symbol,
@@ -541,6 +583,7 @@ struct WelcomeOnboardingView: View {
                             selectedPace = OnboardingPaceOption.lossOptions[1]
                         }
                     }
+                    .setupEntrance(index + 2)
                 }
             }
             Spacer()
@@ -555,12 +598,14 @@ struct WelcomeOnboardingView: View {
                 Text("Choose your pace")
                     .roundedFont(32, weight: .bold)
                     .tracking(-0.6)
+                    .setupEntrance(1)
 
                 VStack(spacing: 12) {
-                    ForEach(activePaceOptions) { item in
+                    ForEach(Array(activePaceOptions.enumerated()), id: \.element.id) { index, item in
                         optionCard(title: item.label(useMetric: useMetric), symbol: nil, selected: selectedPace == item) {
                             selectedPace = item
                         }
+                        .setupEntrance(index + 2)
                     }
                 }
                 Text("We offer a range of gradual paces to help you reach your goal. What’s safe for you depends on your health and circumstances.")
@@ -568,6 +613,7 @@ struct WelcomeOnboardingView: View {
                     .foregroundStyle(MacroPalette.caption)
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
+                    .setupEntrance(2 + activePaceOptions.count)
             }
         }
     }
@@ -582,13 +628,16 @@ struct WelcomeOnboardingView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Your daily plan").roundedFont(32, weight: .bold).tracking(-0.6)
+                        .setupEntrance(1)
                     Text(objective)
                         .font(.headline).foregroundStyle(MacroPalette.caption)
                         .padding(.top, 8)
+                        .setupEntrance(2)
 
                     Spacer(minLength: 24)
                     PlanEnergyRing(plan: plan, diameter: diameter)
                         .frame(maxWidth: .infinity)
+                        .setupEntrance(3)
                     Spacer(minLength: 24)
 
                     HStack(spacing: 10) {
@@ -596,12 +645,14 @@ struct WelcomeOnboardingView: View {
                         planTarget(String(localized: "Carbs"), plan.carbohydrates, MacroPalette.carbsIcon, MacroPalette.carbs)
                         planTarget(String(localized: "Fat"), plan.fats, MacroPalette.fatIcon, MacroPalette.fat)
                     }
+                    .setupEntrance(4)
                     Text("You can adjust these targets in Insights.")
                         .font(.subheadline.weight(.medium)).foregroundStyle(MacroPalette.caption)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 20)
                         .padding(.bottom, 22)
+                        .setupEntrance(5)
                 }
                 .frame(minHeight: geo.size.height)
             }
@@ -668,6 +719,7 @@ struct WelcomeOnboardingView: View {
     }
 
     private func goBack() {
+        visit += 1
         switch step {
         case .gender: step = .welcome
         case .age: step = .gender
@@ -681,6 +733,7 @@ struct WelcomeOnboardingView: View {
     }
 
     private func goNext() {
+        if step != .blueprint { visit += 1 }
         switch step {
         case .welcome: step = .gender
         case .gender: step = .age
@@ -977,7 +1030,6 @@ private struct PlanEnergyRing: View {
                 segment(second, 1, MacroPalette.fat)
             }
             .rotationEffect(.degrees(-90))
-            .planRingHandoff()
             .accessibilityHidden(true)
             VStack(spacing: 3) {
                 Image(systemName: "flame.fill").font(.system(size: diameter * 0.105))
@@ -1005,36 +1057,6 @@ private struct PlanEnergyRing: View {
             .trim(from: start + 0.015, to: drawn || reduceMotion ? end - 0.015 : start + 0.015)
             .stroke(color, style: StrokeStyle(lineWidth: diameter * 0.068, lineCap: .round))
             .animation(reduceMotion ? nil : .easeOut(duration: 0.58).delay(0.12 + Double(start) * 0.16), value: drawn)
-    }
-}
-
-// Grow the rounded edge of the welcome panel into the first question. The button
-// stays in its final position throughout, even if the user reverses immediately.
-private struct QuestionReveal: AnimatableModifier {
-    var progress: CGFloat
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .mask {
-                GeometryReader { proxy in
-                    let remaining = 1 - min(max(progress, 0), 1)
-                    RoundedRectangle(cornerRadius: 40 * remaining, style: .continuous)
-                        .padding(.bottom, -70)
-                        .offset(y: max(0, proxy.size.height - 232) * remaining)
-                }
-                .ignoresSafeArea()
-            }
-            .opacity(min(1, progress * 6))
-    }
-}
-
-private extension AnyTransition {
-    static var openQuestion: AnyTransition {
-        .modifier(active: QuestionReveal(progress: 0), identity: QuestionReveal(progress: 1))
     }
 }
 
@@ -1699,6 +1721,22 @@ private struct BlackLiquidLoadingView: View {
             Text(status)
                 .font(.system(size: 16, weight: .semibold, design: .rounded))
                 .foregroundStyle(color.opacity(0.75))
+        }
+    }
+}
+
+// Lower the finished fill to uncover the plan in the same order as its rows.
+private struct PlanReveal: AnimatableModifier {
+    var remaining: Double
+    var animatableData: Double {
+        get { remaining }
+        set { remaining = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.mask {
+            LiquidWaveShape(progress: remaining * 1.04 - 0.02, phase: 4 * remaining, amplitude: 14)
+                .ignoresSafeArea()
         }
     }
 }
