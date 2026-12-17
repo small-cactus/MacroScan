@@ -236,8 +236,13 @@ struct PaywallView: View {
     }
 
     private var headlineView: some View {
-        let spent = ["last-scan", "no-scans-fortune"].contains(subscription.paywallPlacement)
-        return Text(spent ? "You’ve used today’s scans.\nGo Unlimited or return tomorrow." : "Unlock all features and unlimited\nmeal scans")
+        let title = switch subscription.paywallPlacement {
+        case "last-scan", "no-scans-fortune": "You’ve used today’s scans.\nGo Unlimited or return tomorrow."
+        case "feature-showcase": "Circle just your portion\nwith Unlimited."
+        case "mode-limit": "Keep using this mode with Unlimited\nor switch to Fast."
+        default: "Unlock all features and unlimited\nmeal scans"
+        }
+        return Text(title)
             .font(.system(size: 21, weight: .bold, design: .rounded))
             .tracking(-0.4)
             .lineSpacing(1.5)

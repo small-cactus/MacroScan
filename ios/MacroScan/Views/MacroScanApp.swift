@@ -178,7 +178,7 @@ struct RootTabContainer: View {
         .fullScreenCover(isPresented: $cameraPresented, onDismiss: submitPendingScan) {
             CameraView(
                 initialMode: journal.scanMode,
-                initialUseCircle: journal.circleToScanEnabled,
+                initialUseCircle: journal.circleToScanEnabled && journal.canCircle(subscription),
                 onCapture: { image, barcode, mode, useCircle in
                     journal.setScanMode(mode)
                     selectedTab = .home
@@ -742,7 +742,7 @@ struct RootTabContainer: View {
                 }
                 Haptics.impact(.light)
                 selectedTab = .home
-                if journal.circleToScanEnabled {
+                if journal.circleToScanEnabled && journal.canCircle(subscription) {
                     circleImageWrapper = CircleImageWrapper(
                         image: image,
                         barcode: nil,

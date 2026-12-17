@@ -289,6 +289,10 @@ final class JournalStore: ObservableObject {
         if (value.scans ?? 0) >= (plus ? 20 : 3) { exhaustedDay = day }
     }
 
+    func canCircle(_ subscription: SubscriptionManager) -> Bool {
+        subscription.isUnlimited || subscription.isPlus || isFirstDayAccess
+    }
+
     func exhausted(isUnlimited: Bool, isPlus: Bool) -> Bool {
         !isUnlimited && !isFirstDayAccess && usage?.day == AppDateKey.utcDayString()
             && (usage?.scans ?? 0) >= (isPlus ? 20 : 3)
@@ -306,8 +310,12 @@ final class JournalStore: ObservableObject {
             return
         }
         let isUnlim = subscription.isUnlimited || isFirstDayAccess
-        if !isUnlim && (exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) || (!subscription.isPlus && input.selection != "all")) {
+        if exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) {
             subscription.presentPaywall(placement: "no-scans-fortune")
+            return
+        }
+        if input.selection != "all" && !canCircle(subscription) {
+            subscription.presentPaywall(placement: "feature-showcase")
             return
         }
         if !isUnlim {
@@ -479,12 +487,24 @@ final class JournalStore: ObservableObject {
                 jobs.removeAll { $0.id == jobId }
             }
         } catch let err as MacroScanAPIError {
+            guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
             if case .canceled = err { return }
-            if err.code == "upgrade", !isFirstDayAccess, !subscription.isUnlimited {
-                jobs.removeAll { $0.id == jobId }
-                refreshUsage()
-                subscription.presentPaywall(placement: "no-scans-fortune")
-                return
+            if err.code == "upgrade", !subscription.isUnlimited {
+                if let latest = await MacroScanAPI.shared.readUsage(requiresApple: profile?.appleLinked == true) {
+                    guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
+                    if let end = latest.introUntil { setIntroEnd(end) }
+                    if pendingJobs.count == 1 { storeUsage(latest) }
+                }
+                guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
+                if !isFirstDayAccess && !subscription.isUnlimited {
+                    jobs.removeAll { $0.id == jobId }
+                    if exhausted(isUnlimited: false, isPlus: subscription.isPlus) {
+                        exhaustedDay = AppDateKey.utcDayString()
+                    } else {
+                        subscription.presentPaywall(placement: input.selection == "all" ? "mode-limit" : "feature-showcase")
+                    }
+                    return
+                }
             }
             updateJob(jobId, status: .failed(message: err.localizedDescription, code: err.code))
         } catch {

@@ -571,13 +571,13 @@ struct ProfileView: View {
                 .tint(MacroPalette.switchTint)
             }
 
-            let canUseCircleToScan = subscription.isUnlimited || subscription.isPlus || journal.isFirstDayAccess
+            let canUseCircleToScan = journal.canCircle(subscription)
             HStack(spacing: 8) {
                 Image(systemName: "scribble.variable").foregroundStyle(.primary).frame(width: 24)
 
                 Toggle(
                     isOn: Binding(
-                        get: { journal.circleToScanEnabled },
+                        get: { journal.circleToScanEnabled && canUseCircleToScan },
                         set: { enabled in
                             if enabled && !canUseCircleToScan {
                                 Haptics.warning()

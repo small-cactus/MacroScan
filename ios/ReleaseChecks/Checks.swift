@@ -14,7 +14,13 @@ final class Checks: XCTestCase {
     journal.usage = UsageCounts(day: today, scans: 3)
     journal.introUntilMs = Date().addingTimeInterval(3600).timeIntervalSince1970 * 1000
     XCTAssertFalse(journal.exhausted(isUnlimited: false, isPlus: false))
+    let plan = SubscriptionManager()
+    XCTAssertTrue(journal.canCircle(plan))
     journal.introUntilMs = 1
+    XCTAssertFalse(journal.canCircle(plan))
+    plan.activeProductID = SubscriptionManager.plusID
+    XCTAssertTrue(journal.canCircle(plan))
+    plan.activeProductID = nil
     XCTAssertTrue(journal.exhausted(isUnlimited: false, isPlus: false))
     XCTAssertFalse(journal.exhausted(isUnlimited: true, isPlus: false))
     XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: true), 17)
