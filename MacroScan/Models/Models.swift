@@ -427,6 +427,7 @@ struct ScanJob: Identifiable, Equatable {
     let id: String
     var label: String
     var thumbnail: UIImage?
+    var scanRelief: UIImage?
     var status: ScanJobStatus
     var replacesId: String?
     var mode: ScanMode
@@ -439,13 +440,15 @@ struct ScanJob: Identifiable, Equatable {
     var currentStage: ScanStage { trail.last ?? .analyze }
 
     mutating func record(_ stage: ScanStage) {
-        guard mode != .fast, status == .scanning, trail.last != stage else { return }
+        guard status == .scanning, trail.last != stage else { return }
+        if mode == .fast && ![.photo, .text, .analyze, .barcode, .inspect].contains(stage) { return }
         trail.append(stage)
         if trail.count > 40 { trail.removeFirst() }
     }
 
     static func == (lhs: ScanJob, rhs: ScanJob) -> Bool {
         lhs.id == rhs.id && lhs.label == rhs.label && lhs.status == rhs.status && lhs.trail == rhs.trail
+            && lhs.thumbnail === rhs.thumbnail && lhs.scanRelief === rhs.scanRelief
     }
 }
 

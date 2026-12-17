@@ -435,6 +435,9 @@ final class JournalStore: ObservableObject {
 
         let portionGrams: Int?
         let cameraEvidence: CameraSample.Evidence?
+        if !detailed, let index = jobs.firstIndex(where: { $0.id == jobId }) {
+            jobs[index].record(input.barcode != nil ? .barcode : preparedBase64 == nil ? .analyze : .inspect)
+        }
         if let measurement = input.measurement, let jpeg = preparedBase64, let photo = input.image,
            replacesId == nil, input.base64JPEG == nil, input.selection == "all",
            input.hint == nil, input.description == nil, input.barcode == nil {
@@ -479,14 +482,20 @@ final class JournalStore: ObservableObject {
                 self.jobs[index].record(stage)
             }
             if let preparedBase64 {
-                let thumb = await Task.detached(priority: .userInitiated) {
-                    Data(base64Encoded: preparedBase64).flatMap { UIImage(data: $0) }?
+                let sample = input.selection == "all" && input.barcode == nil ? input.measurement : nil
+                let (thumb, relief) = await Task.detached(priority: .userInitiated) {
+                    let image = Data(base64Encoded: preparedBase64).flatMap { UIImage(data: $0) }?
                         .preparingThumbnail(of: CGSize(width: 360, height: 360))
+                    let relief = image.flatMap { photo in
+                        sample?.scanRelief(aspect: Double(photo.size.width / max(1, photo.size.height)))
+                    }
+                    return (image, relief)
                 }.value
                 guard !Task.isCancelled, let idx = jobs.firstIndex(where: { $0.id == jobId }) else { return }
                 if let thumb {
                     thumbnails.setObject(thumb, forKey: jobId as NSString)
                     jobs[idx].thumbnail = thumb
+                    jobs[idx].scanRelief = relief
                 }
             }
             let result = try await response
@@ -750,6 +759,7 @@ final class JournalStore: ObservableObject {
         var job = jobs[idx]
         if case .failed = status { LocalMetrics.record(.scanFailed) }
         job.status = status
+        if status != .scanning { job.scanRelief = nil }
         if let label { job.label = label }
         if let imageBase64 { job.originalImageBase64 = imageBase64 }
         // Keep the meal being reviewed stable when other scans finish out of order.

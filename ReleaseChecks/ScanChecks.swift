@@ -34,6 +34,24 @@ final class ScanChecks: XCTestCase {
     return try XCTUnwrap(journal.activePreviewJob?.meal)
   }
 
+  func testScanReliefUsesOnlyValidOrientedDepth() throws {
+    func sample(_ z: [Float], _ orientation: Int) -> CameraSample {
+      CameraSample(metadata: [kCGImagePropertyOrientation as String: orientation],
+                   depth: PortionMeter(distances: z, horizontalSpan: 1.33))
+    }
+    let ramp = (0..<4800).map { Float(300 + $0 % 80) }
+    for o in 1...8 {
+      let aspect = o >= 5 ? 0.75 : 4.0/3.0
+      let relief = try XCTUnwrap(sample(ramp, o).scanRelief(aspect: aspect))
+      XCTAssertEqual(relief.size.width / relief.size.height, aspect, accuracy: 0.01)
+      XCTAssertNil(sample(ramp, o).scanRelief(aspect: 1))
+    }
+    XCTAssertNil(sample(ramp, 0).scanRelief(aspect: 4.0/3.0))
+    for invalid in [Float.nan, 0, 400] {
+      XCTAssertNil(sample(Array(repeating: invalid, count: 4800), 1).scanRelief(aspect: 4.0/3.0))
+    }
+  }
+
   func testOpticsAndUprightGrid() throws {
     var z = [Float](repeating: 400, count: 4800)
     for y in 0..<5 {
@@ -168,7 +186,7 @@ final class ScanChecks: XCTestCase {
         XCTAssertNotNil(journal.thumbnail(for: meal.scanId))
         XCTAssertEqual(
           journal.activePreviewJob?.job.trail,
-          mode == .fast ? [] : [.photo, .analyze, .inspect, .usda, .web, .compare, .portions])
+          mode == .fast ? [.photo, .inspect] : [.photo, .analyze, .inspect, .usda, .web, .compare, .portions])
         XCTAssertTrue(meal.usedUSDA)
         XCTAssertEqual(meal.nutrients.ingredients?.compactMap { $0.grams }, [135, 160, 45])
         XCTAssertEqual(journal.todayTotals, MacroTotals())

@@ -207,7 +207,7 @@ final class Checks: XCTestCase {
     }
     XCTAssertEqual(first.trail, [.photo, .inspect, .usda, .web, .compare])
     XCTAssertEqual(other.trail, [.text])
-    XCTAssertTrue(fast.trail.isEmpty)
+    XCTAssertEqual(fast.trail, [.inspect])
     first.status = .failed(message: "canceled", code: nil)
     first.record(.portions)
     XCTAssertEqual(first.currentStage, .compare)

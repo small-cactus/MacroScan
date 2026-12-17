@@ -669,7 +669,7 @@ struct HomeView: View {
 
     private var pendingTray: some View {
         let jobs = journal.pendingJobs
-        let detailed = jobs.first(where: { $0.mode != .fast })
+        let featured = jobs.first(where: { $0.mode != .fast }) ?? jobs.first
         let label = jobs.count == 1 ? String(localized: "Analyzing meal") : String(localized: "Analyzing \(jobs.count) meals")
         return VStack(spacing: 0) {
             Button {
@@ -679,30 +679,24 @@ struct HomeView: View {
                 }
             } label: {
                 HStack(spacing: 11) {
-                    if let first = detailed ?? jobs.first {
-                        ScanActivityIcon(job: first)
-                            .id(first.id)
+                    if let featured {
+                        ScanActivityIcon(job: featured)
+                            .id(featured.id)
                             .transition(motion.blurFade)
-                    }
-                    if let detailed {
-                        ScanTrail(job: detailed, count: jobs.count)
-                            .id(detailed.id)
-                    } else {
-                        Text(label).font(.system(.subheadline, design: .rounded, weight: .semibold))
-                            .contentTransition(.numericText())
-                        if expandedQueue { Spacer(minLength: 0) }
+                        ScanTrail(job: featured, count: jobs.count)
+                            .id("trail-" + featured.id)
                     }
                     Image(systemName: "chevron.up")
                         .font(.caption.bold()).foregroundStyle(MacroPalette.caption)
                         .rotationEffect(.degrees(expandedQueue ? 180 : 0))
                 }
                 .padding(.leading, 8).padding(.trailing, 17)
-                .frame(maxWidth: detailed != nil && !expandedQueue ? 286 : nil,
-                       minHeight: detailed == nil ? 52 : 58)
+                .frame(maxWidth: !expandedQueue ? 304 : nil,
+                       minHeight: 62)
                 .contentShape(Capsule())
             }
             .buttonStyle(ResponsivePress())
-            .accessibilityLabel(detailed.map { [$0.mode.label, $0.currentStage.title, jobs.count > 1 ? label : ""].filter { !$0.isEmpty }.joined(separator: ", ") } ?? label)
+            .accessibilityLabel(featured.map { [$0.mode.label, $0.currentStage.title, jobs.count > 1 ? label : ""].filter { !$0.isEmpty }.joined(separator: ", ") } ?? label)
             .accessibilityHint(expandedQueue ? String(localized: "Hide scans") : String(localized: "Show scans and cancellation controls"))
 
             if expandedQueue {
@@ -711,17 +705,10 @@ struct HomeView: View {
                     VStack(spacing: 0) {
                         ForEach(jobs) { job in
                             HStack(spacing: 12) {
-                                if let image = job.thumbnail {
-                                    Image(uiImage: image).resizable().scaledToFill().grayscale(1)
-                                        .frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 11))
-                                } else {
-                                    Image(systemName: "text.alignleft").frame(width: 36)
-                                }
+                                ScanActivityIcon(job: job, size: 36, animate: job.id != featured?.id)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(job.label).font(.subheadline).lineLimit(1)
-                                    if job.mode != .fast {
-                                        Text(job.currentStage.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                    }
+                                    Text(job.currentStage.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 Spacer(minLength: 0)
                                 Button {
@@ -986,26 +973,56 @@ private struct ScanTrail: View {
 
 private struct ScanActivityIcon: View {
     let job: ScanJob
+    var size: CGFloat = 46
+    var animate = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var rotating = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.32, style: .continuous)
         ZStack {
             if let image = job.thumbnail {
-                Image(uiImage: image).resizable().scaledToFill().grayscale(1)
-                    .frame(width: 28, height: 28).clipShape(Circle())
+                photo(image)
+                if animate && !reduceMotion && scenePhase == .active {
+                    // One continuous pass reveals the evidence, the return pass
+                    // restores the original. Stage and thumbnail changes keep phase.
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { clock in
+                        let elapsed = max(0, clock.date.timeIntervalSince(job.startedAt))
+                        let fraction = 0.5 - 0.5 * cos(elapsed * 2 * .pi / 3.2)
+                        let edge = (size + 12) * CGFloat(fraction) - 6
+                        ZStack {
+                            Group {
+                                if let relief = job.scanRelief {
+                                    photo(relief).opacity(0.9)
+                                } else {
+                                    photo(image).saturation(0).contrast(1.5)
+                                        .colorMultiply(Color(red: 0.63, green: 0.94, blue: 1))
+                                }
+                            }
+                            .mask(Rectangle().offset(x: edge - size))
+                            Rectangle()
+                                .fill(.white)
+                                .frame(width: 1.25, height: size)
+                                .shadow(color: .cyan, radius: 3)
+                                .offset(x: edge - size / 2)
+                        }
+                        .transaction { $0.animation = nil }
+                    }
+                }
             } else {
-                Image(systemName: "fork.knife").font(.footnote.bold())
+                Color.secondary.opacity(0.1)
+                Image(systemName: job.currentStage.symbol).font(.body.weight(.medium))
             }
-            Circle().stroke(Color.secondary.opacity(0.18), lineWidth: 2)
-            Circle().trim(from: 0, to: 0.32)
-                .stroke(Color.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                .rotationEffect(.degrees(rotating && !reduceMotion ? 360 : 0))
-                .animation(reduceMotion ? nil : .linear(duration: 1.2).repeatForever(autoreverses: false), value: rotating)
         }
-        .frame(width: 34, height: 34)
-        .onAppear { rotating = true }
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(.primary.opacity(0.09), lineWidth: 0.75))
         .accessibilityHidden(true)
+    }
+
+    private func photo(_ image: UIImage) -> some View {
+        Image(uiImage: image).resizable().scaledToFill()
+            .frame(width: size, height: size).clipped()
     }
 }
 
