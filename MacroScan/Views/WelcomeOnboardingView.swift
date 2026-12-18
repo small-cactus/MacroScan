@@ -2470,9 +2470,9 @@ private struct WelcomePhoto: View {
         let ink = lightInk ? Color.white : Color(red: 0.12, green: 0.075, blue: 0.045)
         return ZStack(alignment: .topLeading) {
             Ellipse()
-                .fill(lightInk ? Color.black.opacity(0.66) : Color(red: 1, green: 0.947, blue: 0.876).opacity(0.83))
-                .frame(width: width + 82, height: lightInk ? 130 : 126)
-                .blur(radius: 30)
+                .fill(lightInk ? Color(red: 0.12, green: 0.10, blue: 0.04).opacity(0.38) : Color(red: 1, green: 0.947, blue: 0.876).opacity(0.83))
+                .frame(width: width + (lightInk ? 48 : 82), height: lightInk ? 94 : 126)
+                .blur(radius: lightInk ? 22 : 30)
                 .position(center)
                 .opacity(visible ? 1 : 0)
                 .animation(revealed ? .easeOut(duration: 0.22).delay(delay) : .easeIn(duration: 0.36).delay(0.19), value: revealed)
@@ -2488,7 +2488,7 @@ private struct WelcomePhoto: View {
             Button { select(food) } label: {
                 note(food, compact: compact, revealed: revealed, delay: delay)
                     .foregroundStyle(ink)
-                    .shadow(color: lightInk ? .black.opacity(0.66) : .white.opacity(0.68), radius: 2, y: 1)
+                    .shadow(color: lightInk ? .black.opacity(0.50) : .white.opacity(0.68), radius: lightInk ? 1 : 2, y: 1)
                     .frame(width: width, height: compact ? 64 : 80)
                     .contentShape(Rectangle())
                     .environment(\.layoutDirection, layoutDirection)
