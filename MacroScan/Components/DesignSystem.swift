@@ -316,58 +316,38 @@ struct MacroCanvasBackground: View {
             MacroPalette.canvas(for: colorScheme)
 
             GeometryReader { geo in
-                let topHeight = geo.size.height * (colorScheme == .dark ? 0.40 : 0.45)
-                let w = geo.size.width * 1.25
+                let dark = colorScheme == .dark
+                let topHeight = geo.size.height * (dark ? 0.40 : 0.45)
+                let width = geo.size.width
 
+                // Offset the warm light above the cooler calendar wash.
                 ZStack {
-                    if colorScheme == .dark {
-                        // Warm charcoal fades into a hint of sage above the journal.
-                        RadialGradient(
-                            colors: [Color(red: 0.38, green: 0.30, blue: 0.24).opacity(0.54), .clear],
-                            center: .init(x: 0.16, y: 0.05),
-                            startRadius: 10,
-                            endRadius: w * 0.62
-                        )
-                        RadialGradient(
-                            colors: [Color(red: 0.27, green: 0.30, blue: 0.28).opacity(0.56), .clear],
-                            center: .init(x: 0.54, y: 0.0),
-                            startRadius: 10,
-                            endRadius: w * 0.65
-                        )
-                        RadialGradient(
-                            colors: [Color(red: 0.17, green: 0.36, blue: 0.26).opacity(0.49), .clear],
-                            center: .init(x: 0.88, y: 0.08),
-                            startRadius: 10,
-                            endRadius: w * 0.58
-                        )
-                    } else {
-                        // Soft multi-color pastel aurora (warm peach-rose + sky blue + soft mint-gold)
-                        RadialGradient(
-                            colors: [Color(red: 1.00, green: 0.79, blue: 0.72).opacity(0.75), .clear],
-                            center: .init(x: 0.12, y: 0.02),
-                            startRadius: 8,
-                            endRadius: w * 0.62
-                        )
-                        RadialGradient(
-                            colors: [Color(red: 0.72, green: 0.86, blue: 1.00).opacity(0.78), .clear],
-                            center: .init(x: 0.55, y: 0.0),
-                            startRadius: 8,
-                            endRadius: w * 0.66
-                        )
-                        RadialGradient(
-                            colors: [Color(red: 0.73, green: 0.95, blue: 0.85).opacity(0.72), .clear],
-                            center: .init(x: 0.92, y: 0.06),
-                            startRadius: 8,
-                            endRadius: w * 0.56
-                        )
-                    }
-
-                    // Frosted diffusion veil melting smoothly to zero ~3/4 up the screen
-                    Rectangle()
-                        .fill(.ultraThinMaterial)
-                        .opacity(colorScheme == .dark ? 0.20 : 0.30)
+                    RadialGradient(
+                        colors: [Color(red: 0.63, green: 0.85, blue: 0.98), .clear],
+                        center: .init(x: 0.04, y: 0.37),
+                        startRadius: 0,
+                        endRadius: width * 0.79
+                    )
+                    RadialGradient(
+                        colors: [Color(red: 0.81, green: 0.78, blue: 0.97), .clear],
+                        center: .init(x: 0.43, y: 0.19),
+                        startRadius: 0,
+                        endRadius: width * 0.68
+                    )
+                    RadialGradient(
+                        colors: [Color(red: 1.00, green: 0.72, blue: 0.71), .clear],
+                        center: .init(x: 0.87, y: 0.33),
+                        startRadius: 0,
+                        endRadius: width * 0.74
+                    )
+                    RadialGradient(
+                        colors: [Color(red: 1.00, green: 0.90, blue: 0.55), .clear],
+                        center: .init(x: 0.92, y: 0.0),
+                        startRadius: 0,
+                        endRadius: width * 0.55
+                    )
                 }
-                .opacity(colorScheme == .dark ? 0.20 : 0.73)
+                .opacity(dark ? 0.085 : 0.47)
                 .mask(
                     LinearGradient(
                         stops: [
