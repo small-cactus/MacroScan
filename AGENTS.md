@@ -4,6 +4,17 @@ MacroScan is a native SwiftUI food journal for iPhone. Open the checked-in `Macr
 
 Treat `.legacy/` as a reference archive. Exclude it from routine searches and edits unless the user asks about the old client. The archived React Native app, its workspace and its setup instructions do not build the current app.
 
+## Connect the CodexOffload disk on macOS
+
+If a command fails before it starts because the workspace is missing, set the command's working directory to `/` for these checks. The external drive mounts at `/Volumes/SSD`. Its disk image supplies the separate APFS volume `/Volumes/CodexOffload`.
+
+1. Run `diskutil info /Volumes/CodexOffload`. Reuse it if the mount point matches and the repository is readable. Otherwise check `diskutil info /Volumes/SSD` and `test -f /Volumes/SSD/CodexOffload.sparsebundle/Info.plist`. If the SSD is missing, check `diskutil list` and mount the volume named SSD with `diskutil mount SSD` if present. If absent, reconnect the physical drive.
+2. Check `hdiutil info` for the exact image path. If detached, run `diskutil image attach /Volumes/SSD/CodexOffload.sparsebundle`. If already attached but unmounted, try `diskutil mount CodexOffload`.
+3. If mounting fails after reconnecting the SSD, check the matching image block in `hdiutil info`. Only when all its volumes are unmounted and idle, run `diskutil eject /dev/diskN` using the **whole image device** on the `GUID_partition_scheme` line in that block. Never use the physical SSD or a remembered disk number. Repeat the attach command once. If busy or still failing, report the error. Avoid force, repair, or creating a substitute directory under `/Volumes`.
+4. Verify `diskutil info /Volumes/CodexOffload` and check that the volume is writable before editing. Run `git -C /Volumes/CodexOffload/repos/GitHub/macroscan status -sb`. The older `NutriLens` path is a symlink to that checkout.
+
+The disk checkout can have independent changes and history. For SwiftUI work, verify the intended checkout contains `MacroScan.xcodeproj` at its root and check `git log -1 --oneline`. Mounting the disk does not require switching checkouts, resetting files, or syncing branches.
+
 ## Commit and push every change
 
 After each change, including documentation and configuration edits, run the relevant checks, commit only the files or hunks for that change, and immediately push the commit to the working branch's remote. Verify that the remote branch contains the commit before starting the next change or reporting completion. Preserve unrelated work. If a push fails, keep the local commit, resolve the issue without force-pushing, and retry. Report any remaining blocker and the unpushed commit hash.
