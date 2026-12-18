@@ -319,10 +319,10 @@ struct MacroCanvasBackground: View {
                 let dark = colorScheme == .dark
                 let top = dark
                     ? [rgb(36, 34, 41), rgb(42, 36, 44), rgb(48, 39, 48)]
-                    : [rgb(254, 253, 254), rgb(251, 246, 246), rgb(249, 237, 232)]
+                    : [rgb(237, 243, 250), rgb(243, 237, 241), rgb(250, 232, 220)]
                 let calendar = dark
                     ? [rgb(39, 41, 48), rgb(45, 43, 53), rgb(50, 44, 55)]
-                    : [rgb(244, 249, 249), rgb(236, 240, 245), rgb(239, 235, 239)]
+                    : [rgb(231, 242, 246), rgb(228, 233, 242), rgb(235, 226, 232)]
 
                 // Blend the two rows of gray tones down to the week strip,
                 // then let the journal canvas show through below it.
