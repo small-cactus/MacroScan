@@ -1527,7 +1527,7 @@ private struct AccuracyStudy: View {
 // The preview uses the production card and buttons. Its sample never enters
 // the journal or the upload queue, even when the countdown finishes.
 private struct PracticeScan: View {
-    private enum Step { case camera, opening, inspecting, success, review }
+    private enum Step { case camera, opening, inspecting, review }
     @State private var step = Step.camera
     @State private var demo = ScanJob(id: "practice", label: String(localized: "Salmon bowl"),
                                      thumbnail: UIImage(named: "PracticeBowl"), status: .scanning, mode: .fast)
@@ -1577,7 +1577,7 @@ private struct PracticeScan: View {
                     .font(.title.bold()).accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, 14)
                     .setupEntrance(1)
-                Text("From Home, tap +, then Take Photo. Fit the whole dish in the frame, including any sides, sauces and drinks.")
+                Text("Fit the whole dish in the frame, including any sides, sauces and drinks.")
                     .padding(.horizontal, 14)
                     .setupEntrance(2)
             }
@@ -1604,7 +1604,7 @@ private struct PracticeScan: View {
                     if step == .camera {
                         shutter.transition(motion.row)
                     } else {
-                        ScanProgressHeader(job: demo, complete: step == .success)
+                        ScanProgressHeader(job: demo)
                             .scanTraySurface()
                             .accessibilityIdentifier("PracticeProgress")
                             .transition(motion.tray)
@@ -1677,12 +1677,6 @@ private struct PracticeScan: View {
         case .inspecting:
             try await Task.sleep(for: .milliseconds(1840))
             Haptics.success()
-            withAnimation(motion.control) { step = .success }
-            if voiceOver {
-                UIAccessibility.post(notification: .announcement, argument: String(localized: "Scan complete"))
-            }
-        case .success:
-            try await Task.sleep(for: .milliseconds(voiceOver ? 1600 : 950))
             withAnimation(motion.handoff) { step = .review }
         case .review:
             readResult = true

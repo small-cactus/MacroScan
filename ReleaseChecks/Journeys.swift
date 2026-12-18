@@ -482,7 +482,7 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(app.staticTexts["Even labels are estimates."].waitForExistence(timeout: 4))
     tap(app.buttons["Continue"])
     XCTAssertTrue(app.buttons["Take practice photo"].waitForExistence(timeout: 5))
-    XCTAssertFalse(app.staticTexts["Scan complete"].exists)
+    XCTAssertFalse(app.staticTexts["Inspecting photo"].exists)
     XCTAssertFalse(button(app, containing: "Add to Today").exists)
   }
 
@@ -539,17 +539,16 @@ final class Journeys: XCTestCase {
     let shutter = app.buttons["Take practice photo"]
     XCTAssertTrue(shutter.waitForExistence(timeout: 6))
     XCTAssertGreaterThanOrEqual(shutter.frame.width, 74)
+    XCTAssertTrue(app.staticTexts["Fit the whole dish in the frame, including any sides, sauces and drinks."].exists)
     capture("Practice camera")
     tap(shutter)
     let progress = app.staticTexts["Inspecting photo"]
     XCTAssertTrue(progress.waitForExistence(timeout: 3))
     XCTAssertFalse(button(app, containing: "Add to Today").exists)
     capture("Processing")
-    let success = app.staticTexts["Scan complete"]
-    XCTAssertTrue(success.waitForExistence(timeout: 4))
-    capture("Success")
+    XCTAssertFalse(app.staticTexts["Scan complete"].waitForExistence(timeout: 1.7))
     XCTAssertTrue(button(app, containing: "Salmon bowl, 721").waitForExistence(timeout: 6))
-    XCTAssertFalse(success.exists)
+    XCTAssertFalse(progress.exists)
     let add = button(app, containing: "Add to Today")
     XCTAssertTrue(add.isHittable && app.buttons["Not now"].isHittable)
     capture("Practice estimate")

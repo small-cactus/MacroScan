@@ -869,26 +869,17 @@ struct ScanProgressHeader: View {
     let job: ScanJob
     var count = 1
     var expanded: Bool?
-    var complete = false
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
         HStack(spacing: 11) {
             ZStack {
-                if complete {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 36, weight: .semibold))
-                        .foregroundStyle(MacroPalette.protein)
-                        .transition(reduced ? .opacity : .scale(scale: 0.45).combined(with: .opacity))
-                        .accessibilityHidden(true)
-                } else {
-                    ScanActivityIcon(job: job)
-                        .id(job.id)
-                        .transition(AppMotion(reduced).blurFade)
-                }
+                ScanActivityIcon(job: job)
+                    .id(job.id)
+                    .transition(AppMotion(reduced).blurFade)
             }
             .frame(width: 40, height: 40)
-            ScanTrail(job: job, count: count, complete: complete)
+            ScanTrail(job: job, count: count)
                 .id("trail-" + job.id)
             if let expanded {
                 Image(systemName: "chevron.up")
@@ -908,15 +899,13 @@ struct ScanProgressHeader: View {
 private struct ScanTrail: View {
     let job: ScanJob
     let count: Int
-    let complete: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var showingAction = true
 
     private var headline: String {
-        if complete { return String(localized: "Scan complete") }
-        return showingAction ? job.currentStage.title : (job.provisionalTitle ?? job.currentStage.title)
+        showingAction ? job.currentStage.title : (job.provisionalTitle ?? job.currentStage.title)
     }
 
     private func breadcrumbs(limit: Int) -> some View {
