@@ -301,12 +301,30 @@ final class Checks: XCTestCase {
       } else {
         XCTAssertEqual(english["Ultra Accurate"], "Ultra Accurate")
         XCTAssertNil(english["Deep Search"])
+        for key in [
+          "Nutrition Facts", "2 servings per container", "Serving size", "1 cup (170g)",
+          "Amount per serving", "Calories", "% Daily Value*", "Total Fat", "Saturated Fat",
+          "Cholesterol", "Sodium", "Total Carbohydrate", "Dietary Fiber", "Protein", "Up to",
+          "%@ cal", "%@ g", "%@mg", "%lldg", "Unlimited", "Welcome", "Paywall",
+          "MacroScan Diagnostics", "Plan", "On", "Off", "Support Request", "Privacy Inquiry"
+        ] {
+          XCTAssertNotNil(english[key], "Missing catalog entry for \(key)")
+        }
         XCTAssertEqual(english["Trial"], "Trial")
         XCTAssertEqual(english["Continue for %@"], "Continue for %@")
       }
       for language in languages.subtracting(["en"]) {
         let translated = try strings(language, table)
         XCTAssertEqual(Set(english.keys), Set(translated.keys), language)
+        if table == "Localizable" {
+          for key in ["Nutrition Facts", "2 servings per container", "Paywall", "Unlimited", "Support Request"] {
+            XCTAssertNotEqual(translated[key], key, "\(language) falls back to English for \(key)")
+          }
+          XCTAssertTrue(translated["% Daily Value*"]?.contains("%") == true, language)
+          let explanation = try XCTUnwrap(translated.first { $0.key.hasPrefix("The FDA allows") })
+          let emphasis = try XCTUnwrap(translated["wayyyyy"])
+          XCTAssertTrue(explanation.value.contains(emphasis), language)
+        }
         for (key, source) in english {
           let value = try XCTUnwrap(translated[key], "\(language) · \(key)")
           XCTAssertFalse(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

@@ -930,7 +930,7 @@ struct CameraView: View {
     }
 
     private func zoomLabel(_ value: Double, selected: Bool) -> String {
-        let base: String = value == 0.5 ? ".5" : "\(Int(value))"
+        let base = value.formatted(.number.precision(.fractionLength(0...1)))
         return selected ? "\(base)×" : base
     }
 

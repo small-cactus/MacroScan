@@ -390,7 +390,7 @@ struct HomeView: View {
 
     private var modePillTitle: String {
         if showScanQuotaInPill {
-            return "\(journal.scanMode.shortLabel) · \(remainingScansCount)"
+            return "\(journal.scanMode.shortLabel) · \(remainingScansCount.formatted())"
         }
         return journal.scanMode.shortLabel
     }
@@ -922,7 +922,7 @@ private struct ScanTrail: View {
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
             if count > 1 {
-                Text(verbatim: "+\(count - 1)").font(.caption2.bold())
+                Text((count - 1).formatted(.number.sign(strategy: .always()))).font(.caption2.bold())
             }
         }
         .lineLimit(1)
@@ -1331,7 +1331,7 @@ private struct HomeStreakSheet: View {
                     .foregroundStyle(.primary)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(journal.streak == 1 ? String(localized: "Day streak") + " · 1" : String(localized: "\(journal.streak) day streak"))
+                    Text(journal.streak == 1 ? String(localized: "Day streak") + " · " + 1.formatted() : String(localized: "\(journal.streak) day streak"))
                         .font(.system(size: 26, weight: .bold, design: .rounded))
                         .monospacedDigit()
                     Text(verbatim: [String(localized: "Meals logged") + " " + journal.entries.count.formatted(),

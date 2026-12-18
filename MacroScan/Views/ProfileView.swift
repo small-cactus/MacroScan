@@ -58,11 +58,17 @@ struct ProfileView: View {
                 VStack(spacing: 16) {
                     identitySection.padding(.vertical, 6)
                     #if INTERNAL_TESTFLIGHT
-                    HStack(spacing: 12) {
-                        Text(verbatim: "TestFlight").foregroundStyle(.secondary)
-                        Spacer()
-                        Button { previewWelcome = true } label: { Text(verbatim: "Welcome") }
-                        Button { subscription.previewPaywall() } label: { Text(verbatim: "Paywall") }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            Text(verbatim: "TestFlight").foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                            previewActions
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(verbatim: "TestFlight").foregroundStyle(.secondary)
+                            HStack { previewActions }
+                        }
                     }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
@@ -141,6 +147,13 @@ struct ProfileView: View {
             }
         }
     }
+
+    #if INTERNAL_TESTFLIGHT
+    @ViewBuilder private var previewActions: some View {
+        Button("Welcome") { previewWelcome = true }
+        Button("Paywall") { subscription.previewPaywall() }
+    }
+    #endif
 
     // MARK: - Account Sections
 
@@ -992,7 +1005,10 @@ struct DailyGoalsPanel: View {
     }
 
     private func digits(_ text: Binding<String>) -> Binding<String> {
-        Binding(get: { text.wrappedValue }, set: { input in
+        // Keep the model in ASCII for Int parsing while displaying the keyboard’s local digits.
+        Binding(get: {
+            text.wrappedValue.compactMap { $0.wholeNumberValue?.formatted(.number.grouping(.never)) }.joined()
+        }, set: { input in
             text.wrappedValue = input.compactMap { character -> String? in
                 guard character.isWholeNumber, let digit = character.wholeNumberValue, (0...9).contains(digit) else { return nil }
                 return String(digit)
@@ -1056,6 +1072,14 @@ private struct MacroSettingsRowBackground: View {
     }
 }
 
+private func supportEmail(subject: String) -> URL {
+    var mail = URLComponents()
+    mail.scheme = "mailto"
+    mail.path = "macroscan.help@gmail.com"
+    mail.queryItems = [URLQueryItem(name: "subject", value: subject)]
+    return mail.url ?? URL(string: "mailto:macroscan.help@gmail.com")!
+}
+
 // MARK: - Privacy & Data Detail View
 
 private struct ProfilePrivacyDetailView: View {
@@ -1064,7 +1088,7 @@ private struct ProfilePrivacyDetailView: View {
     let onRequestDelete: () -> Void
 
     private let privacyPolicyURL = URL(string: "https://macroscan-service.antmannacho.workers.dev/privacy")!
-    private let privacyEmailURL = URL(string: "mailto:macroscan.help@gmail.com?subject=Privacy%20Inquiry")!
+    private let privacyEmailURL = supportEmail(subject: String(localized: "Privacy Inquiry"))
 
     var body: some View {
         List {
@@ -1150,7 +1174,7 @@ private struct ProfileSupportDetailView: View {
     @State private var copiedDiagnostics = false
 
     private let supportURL = URL(string: "https://macroscan-service.antmannacho.workers.dev/support")!
-    private let supportEmailURL = URL(string: "mailto:macroscan.help@gmail.com?subject=Support%20Request")!
+    private let supportEmailURL = supportEmail(subject: String(localized: "Support Request"))
 
     private struct FAQItem: Identifiable {
         let id = UUID()
@@ -1248,15 +1272,18 @@ private struct ProfileSupportDetailView: View {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
         let osVersion = UIDevice.current.systemVersion
-        let summary = """
-        MacroScan Diagnostics
-        Version: \(version) (\(build))
-        iOS: \(osVersion)
-        Plan: \(subscription.planLabel)
-        Scan Mode: \(journal.scanMode.rawValue)
-        Preview Before Logging: \(journal.previewBeforeLogging ? "On" : "Off")
-        Circle to Scan: \(journal.circleToScanEnabled ? "On" : "Off")
-        """
+        func state(_ enabled: Bool) -> String {
+            enabled ? String(localized: "On") : String(localized: "Off")
+        }
+        let summary = [
+            String(localized: "MacroScan Diagnostics"),
+            String(localized: "Version \(version) (\(build))"),
+            "iOS \(osVersion)",
+            String(localized: "Plan") + " · " + subscription.planLabel,
+            String(localized: "Scan Mode: \(journal.scanMode.label)"),
+            String(localized: "Preview before logging") + " · " + state(journal.previewBeforeLogging),
+            String(localized: "Circle to Scan") + " · " + state(journal.circleToScanEnabled)
+        ].joined(separator: "\n")
         UIPasteboard.general.string = summary
         Haptics.success()
         copiedDiagnostics = true

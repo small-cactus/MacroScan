@@ -1000,7 +1000,7 @@ private struct LabelExplanation: View {
 
     var body: some View {
         let copy = String(localized: "The FDA allows all nutrition labels to be up to 20% off! That's wayyyyy more than macroscans 2%!")
-        if let range = copy.range(of: "wayyyyy") {
+        if let range = copy.range(of: String(localized: "wayyyyy")) {
             let prefix = Text(verbatim: String(copy[..<range.lowerBound]))
             let emphasis = Text(verbatim: String(copy[range]))
                 .font(.system(.body, design: .rounded, weight: .bold))
@@ -1078,38 +1078,40 @@ private struct FoodLabelsStep: View {
                     .padding(.top, 9)
                     .setupEntrance(2)
 
-                Spacer(minLength: 26)
+                Spacer(minLength: compact ? 14 : 22)
                 NutritionLabelExample()
-                    .frame(height: min(388, max(226, minHeight * 0.56)))
+                    .frame(minHeight: 212, idealHeight: 212, maxHeight: min(388, max(212, minHeight * 0.56)))
+                    .layoutPriority(-1)
                     .setupEntrance(3)
-                Spacer(minLength: 26)
+                Spacer(minLength: compact ? 14 : 22)
 
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
-                        comparison("48-meal average", "+2%", .green)
+                        comparison("48-meal average", 0.02, .green)
                         Divider().frame(height: 16)
-                        comparison("FDA limit", "+20%", .orange)
+                        comparison("FDA limit", 0.20, .orange)
                     }
                     .fixedSize()
                     VStack(alignment: .leading, spacing: 8) {
-                        comparison("48-meal average", "+2%", .green)
-                        comparison("FDA limit", "+20%", .orange)
+                        comparison("48-meal average", 0.02, .green)
+                        comparison("FDA limit", 0.20, .orange)
                     }
                 }
                 .frame(maxWidth: .infinity)
                 .setupEntrance(4)
                 Spacer(minLength: 4).frame(maxHeight: compact ? 15 : 36)
             }
-            .frame(maxWidth: .infinity, minHeight: minHeight)
+            // Propose the viewport as the ideal height, but allow scrolling for accessibility sizes.
+            .frame(maxWidth: .infinity, minHeight: minHeight, idealHeight: minHeight)
         }
         .scrollBounceBehavior(.basedOnSize)
     }
 
-    private func comparison(_ title: LocalizedStringKey, _ value: String, _ color: Color) -> some View {
+    private func comparison(_ title: LocalizedStringKey, _ value: Double, _ color: Color) -> some View {
         HStack(spacing: 5) {
             Circle().fill(color).frame(width: 8, height: 8)
             Text(title).fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: value).fontWeight(.bold).fixedSize()
+            Text(value, format: .percent.sign(strategy: .always())).fontWeight(.bold).fixedSize()
         }
         .font(.subheadline.weight(.medium))
         .accessibilityElement(children: .combine)
@@ -1121,6 +1123,7 @@ private struct FoodLabelsStep: View {
 private struct LabelPaper: Shape {
     var progress: CGFloat
     var fold = false
+    var mirrored: Bool
     var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
@@ -1146,20 +1149,25 @@ private struct LabelPaper: Shape {
             path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
         }
         path.closeSubpath()
+        if mirrored {
+            return path.applying(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: rect.midX * 2, ty: 0))
+        }
         return path
     }
 }
 
 private struct NutritionLabelExample: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.layoutDirection) private var direction
     @State private var peeled = false
 
     var body: some View {
         GeometryReader { geo in
             let scale = min(geo.size.width * 0.88 / 286, geo.size.height / 356)
             let progress: CGFloat = peeled || reduced ? 1 : 0
-            let paper = LabelPaper(progress: progress)
-            let curl = LabelPaper(progress: progress, fold: true)
+            let rtl = direction == .rightToLeft
+            let paper = LabelPaper(progress: progress, mirrored: rtl)
+            let curl = LabelPaper(progress: progress, fold: true, mirrored: rtl)
             let backing = RoundedRectangle(cornerRadius: 12, style: .continuous)
             ZStack {
                 backing
@@ -1182,8 +1190,12 @@ private struct NutritionLabelExample: View {
                             Text("Up to").font(.system(size: 16, weight: .medium))
                                 .frame(maxWidth: 74, alignment: .trailing)
                                 .lineLimit(1).minimumScaleFactor(0.6)
-                            Text(verbatim: "300 cal").font(.system(size: 21, weight: .bold))
-                            Text(verbatim: "(+20%)").font(.system(size: 16, weight: .medium))
+                            Text("\(300.formatted()) cal")
+                                .font(.system(size: 21, weight: .bold))
+                                .frame(maxWidth: 95, alignment: .trailing)
+                                .lineLimit(1).minimumScaleFactor(0.52)
+                            Text(verbatim: "(\(0.2.formatted(.percent.sign(strategy: .always()))))")
+                                .font(.system(size: 16, weight: .medium))
                         }
                         .foregroundStyle(Color(red: 0.29, green: 0.15, blue: 0.01))
                         .padding(.bottom, 12).padding(.trailing, 13)
@@ -1205,7 +1217,6 @@ private struct NutritionLabelExample: View {
             }
             .compositingGroup()
             .frame(width: 286, height: 356)
-            .environment(\.layoutDirection, .leftToRight)
             .scaleEffect(scale)
             .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -1218,49 +1229,59 @@ private struct NutritionLabelExample: View {
         }
     }
 
+    // Leave room for marks above and below the baseline inside the printed rules.
+    private var headingSize: CGFloat {
+        switch Bundle.main.preferredLocalizations.first {
+        case "bn", "kn", "th", "ur": 27
+        default: 36
+        }
+    }
+
     // Printed type scales with the paper. VoiceOver uses the description above.
     private var printPanel: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: "Nutrition Facts")
-                .font(.system(size: 36, weight: .black))
-                .tracking(-1.2)
+            Text("Nutrition Facts")
+                .font(.system(size: headingSize, weight: .black))
+                .minimumScaleFactor(0.46)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 42)
             Rectangle().frame(height: 1)
-            Text(verbatim: "2 servings per container")
+            Text("2 servings per container")
                 .font(.system(size: 16))
                 .frame(height: 21)
             HStack {
-                Text(verbatim: "Serving size")
-                Spacer()
-                Text(verbatim: "1 cup (170g)")
+                Text("Serving size")
+                Spacer(minLength: 9)
+                Text("1 cup (170g)")
             }
             .font(.system(size: 18, weight: .bold))
             .frame(height: 23)
             Rectangle().frame(height: 9).padding(.vertical, 4)
-            Text(verbatim: "Amount per serving")
+            Text("Amount per serving")
                 .font(.system(size: 13, weight: .bold))
+                .frame(height: 17)
             HStack(alignment: .firstTextBaseline) {
-                Text(verbatim: "Calories").font(.system(size: 30, weight: .black))
+                Text("Calories").font(.system(size: 30, weight: .black))
                 Spacer()
-                Text(verbatim: "250").font(.system(size: 37, weight: .black))
+                Text(250, format: .number).font(.system(size: 37, weight: .black))
             }
             .frame(height: 41)
             Rectangle().frame(height: 5)
-            Text(verbatim: "% Daily Value*")
+            Text("% Daily Value*")
                 .font(.system(size: 13, weight: .bold))
                 .frame(maxWidth: .infinity, minHeight: 20, alignment: .trailing)
-            nutrient("Total Fat", "10g", "13%")
-            nutrient("Saturated Fat", "2g", "10%", indented: true)
-            nutrient("Cholesterol", "15mg", "5%")
-            nutrient("Sodium", "320mg", "14%")
-            nutrient("Total Carbohydrate", "30g", "11%")
-            nutrient("Dietary Fiber", "3g", "11%", indented: true)
-            nutrient("Protein", "10g", "")
+            nutrient("Total Fat", "\(10)g", 0.13)
+            nutrient("Saturated Fat", "\(2)g", 0.10, indented: true)
+            nutrient("Cholesterol", "\(15.formatted())mg", 0.05)
+            nutrient("Sodium", "\(320.formatted())mg", 0.14)
+            nutrient("Total Carbohydrate", "\(30)g", 0.11)
+            nutrient("Dietary Fiber", "\(3)g", 0.11, indented: true)
+            nutrient("Protein", "\(10)g")
             Rectangle().frame(height: 7)
         }
         .fontDesign(.default)
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        .minimumScaleFactor(0.52)
         .foregroundStyle(.black)
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1269,14 +1290,16 @@ private struct NutritionLabelExample: View {
         .background(.white)
     }
 
-    private func nutrient(_ name: String, _ amount: String, _ dailyValue: String, indented: Bool = false) -> some View {
+    private func nutrient(_ name: LocalizedStringKey, _ amount: LocalizedStringKey, _ dailyValue: Double? = nil, indented: Bool = false) -> some View {
         VStack(spacing: 0) {
             Rectangle().frame(height: 0.8)
             HStack(spacing: 4) {
-                Text(verbatim: name).fontWeight(indented ? .regular : .bold)
-                Text(verbatim: amount)
+                Text(name).fontWeight(indented ? .regular : .bold)
+                Text(amount).layoutPriority(1)
                 Spacer(minLength: 0)
-                Text(verbatim: dailyValue).bold()
+                if let dailyValue {
+                    Text(dailyValue, format: .percent).bold().layoutPriority(1)
+                }
             }
             .font(.system(size: 14))
             .frame(height: 20)
@@ -1887,7 +1910,7 @@ private struct ScaleScroll: UIViewRepresentable {
                     mark.layer.cornerRadius = mark.bounds.width / 2
                 } else {
                     let label = UILabel()
-                    label.text = String(number)
+                    label.text = number.formatted(.number.grouping(.never))
                     label.font = rounded
                     label.textAlignment = .center
                     label.bounds.size = CGSize(width: 108, height: spacing)

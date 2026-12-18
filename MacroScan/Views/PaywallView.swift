@@ -181,13 +181,24 @@ struct PaywallView: View {
             HStack(spacing: 9) {
                 artwork.frame(width: symbolWidth, height: symbolWidth / 3)
                     .frame(width: symbolWidth * symbolFraction, alignment: .leading).clipped()
-                artwork.frame(width: width, height: width / 3)
-                    .frame(width: width * (1 - symbolFraction), alignment: .trailing).clipped()
+                    .environment(\.layoutDirection, .leftToRight)
+                if Bundle.main.preferredLocalizations.first == "en" {
+                    artwork.frame(width: width, height: width / 3)
+                        .frame(width: width * (1 - symbolFraction), alignment: .trailing).clipped()
+                } else {
+                    // Keep the original scan symbol, but typeset the name in the reader's script.
+                    Text("Unlimited")
+                        .font(.system(size: 32, weight: .heavy, design: .rounded))
+                        .italic()
+                        .foregroundStyle(LinearGradient(colors: [.black, .black, Color(red: 0.68, green: 0.45, blue: 0.04)],
+                                                         startPoint: .top, endPoint: .bottom))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.48)
+                }
             }
             .position(x: width / 2, y: proxy.size.height / 2)
-            .environment(\.layoutDirection, .leftToRight)
         }
-        .frame(maxWidth: 202)
+        .frame(maxWidth: Bundle.main.preferredLocalizations.first == "en" ? 202 : 236)
         .frame(height: 57)
         .frame(maxWidth: 300)
         .background(frost(.white), in: Capsule())

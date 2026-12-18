@@ -483,7 +483,7 @@ struct MealDetailSheet: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             if let grams = item.grams {
-                                Text(verbatim: grams.formatted(.number.precision(.fractionLength(0...3))) + " g")
+                                Text("\(grams.formatted(.number.precision(.fractionLength(0...3)))) g")
                                     .font(.system(.body, design: .rounded, weight: .medium))
                                     .monospacedDigit()
                                     .fixedSize()
@@ -921,9 +921,9 @@ struct CorrectionEditor: View {
             Picker("Serving size", selection: $quarters) {
                 Text(verbatim: "½×").tag(2)
                 Text(verbatim: "¾×").tag(3)
-                Text(verbatim: "1×").tag(4)
-                Text(verbatim: "1½×").tag(6)
-                Text(verbatim: "2×").tag(8)
+                Text(verbatim: "\(1.formatted())×").tag(4)
+                Text(verbatim: "\(1.formatted())½×").tag(6)
+                Text(verbatim: "\(2.formatted())×").tag(8)
             }
             .pickerStyle(.segmented)
             .onChange(of: quarters) { _ in Haptics.selection() }
@@ -952,7 +952,7 @@ struct CorrectionEditor: View {
             .onTapGesture { editing = true }
             .animation(AppMotion(reduceMotion).control, value: editing)
             if hint.utf16.count > 340 {
-                Text(verbatim: "\(hint.utf16.count) / 400")
+                Text(verbatim: "\(hint.utf16.count.formatted()) / \(400.formatted())")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(canSubmit ? Color.secondary : .red)
             }
