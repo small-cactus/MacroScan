@@ -12,7 +12,7 @@ final class JournalStore: ObservableObject {
     @Published private(set) var avatar: UIImage?
     // One measurement per local calendar day. Unit changes never round stored values.
     @Published private(set) var weights: [String: Double] = [:]
-    @Published private(set) var weightUnit: WeightUnit = .lb
+    @Published private(set) var weightUnit: WeightUnit = .preferred()
     @Published var scanMode: ScanMode = .fast
     @Published var previewBeforeLogging: Bool = true
     @Published var circleToScanEnabled: Bool = false
@@ -185,13 +185,12 @@ final class JournalStore: ObservableObject {
         let loggedDays = Set(entries.map { AppDateKey.key(for: $0.parsedDate) })
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
-        let weekday = cal.component(.weekday, from: today) // 1=Sun, 2=Mon...
-        let daysFromMonday = (weekday + 5) % 7
-        guard let monday = cal.date(byAdding: .day, value: -daysFromMonday, to: today) else {
+        let offset = AppDateKey.indexInWeek(today, calendar: cal)
+        guard let weekStart = cal.date(byAdding: .day, value: -offset, to: today) else {
             return Array(repeating: false, count: 7)
         }
         return (0..<7).map { offset in
-            guard let d = cal.date(byAdding: .day, value: offset, to: monday) else { return false }
+            guard let d = cal.date(byAdding: .day, value: offset, to: weekStart) else { return false }
             return loggedDays.contains(AppDateKey.key(for: d))
         }
     }
@@ -770,7 +769,7 @@ final class JournalStore: ObservableObject {
         profile = nil
         avatar = nil
         weights = [:]
-        weightUnit = .lb
+        weightUnit = .preferred()
         scanMode = paidScanModes ? .accurate : .fast
         previewBeforeLogging = true
         circleToScanEnabled = false
@@ -841,7 +840,7 @@ final class JournalStore: ObservableObject {
 
     private func loadState() {
         weights = defaults.dictionary(forKey: "ms_weight_kg") as? [String: Double] ?? [:]
-        weightUnit = WeightUnit(rawValue: defaults.string(forKey: "ms_weight_unit") ?? "") ?? .lb
+        weightUnit = WeightUnit(rawValue: defaults.string(forKey: "ms_weight_unit") ?? "") ?? .preferred()
         avatar = defaults.data(forKey: "ms_avatar").flatMap { UIImage(data: $0) }
         if let data = try? Data(contentsOf: journalFileURL),
            let decoded = try? JSONDecoder().decode([MealEntry].self, from: data) {

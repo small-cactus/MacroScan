@@ -454,7 +454,7 @@ final class ScanChecks: XCTestCase {
       XCTAssertNil(store.profile)
       XCTAssertNil(store.goals)
       XCTAssertNil(store.avatar)
-      XCTAssertEqual(store.weightUnit, .lb)
+      XCTAssertEqual(store.weightUnit, WeightUnit.preferred())
       XCTAssertEqual(store.introUntilMs, expiry)
       XCTAssertEqual(store.usage, quota)
     }

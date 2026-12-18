@@ -278,12 +278,56 @@ final class Checks: XCTestCase {
     XCTAssertNotNil(UIImage(named: "PracticeBowl"))
   }
 
+  func testNutritionExamplesFollowRegionIndependentlyOfLanguage() throws {
+    for (language, region) in NutritionExample.storyRegions {
+      let example = NutritionExample(region: region, language: language)
+      XCTAssertTrue(example.usesCatalogStory, language)
+      XCTAssertFalse(example.isUS, language)
+      let panel = PackagePanel.panel(example)
+      XCTAssertFalse(panel.name.isEmpty, language)
+      XCTAssertTrue(panel.rows.count >= 5, language)
+      XCTAssertTrue(panel.rows.allSatisfy { (2...3).contains($0.count) }, language)
+    }
+    let japanese = NutritionExample(region: "JP", language: "en")
+    XCTAssertEqual(japanese.rule, .energyBand)
+    XCTAssertTrue(japanese.explanation.contains("±20%"))
+    let label = PackagePanel.panel(japanese)
+    XCTAssertEqual(label.rows.map { $0[0] }, ["熱量", "たんぱく質", "脂質", "炭水化物", "食塩相当量"])
+    XCTAssertEqual(label.rows.last?.last, "0.8g")
+    XCTAssertTrue(NutritionExample(region: "US", language: "ja").isUS)
+    XCTAssertEqual(NutritionExample(region: "FR", language: "fr").rule, .carbs)
+    XCTAssertEqual(NutritionExample(region: "CA", language: "fr").rule, .canada)
+    XCTAssertEqual(NutritionExample(region: "IN", language: "bn").rule, .proteinFloor)
+    XCTAssertEqual(NutritionExample(region: "BD", language: "bn").rule, .sodiumStudy)
+    XCTAssertEqual(NutritionExample(region: "BR", language: "pt").rule, .energyCeiling)
+    XCTAssertEqual(NutritionExample(region: "PT", language: "pt").rule, .carbs)
+    XCTAssertEqual(NutritionExample(region: "MX", language: "es").rule, .rounding)
+    XCTAssertEqual(NutritionExample(region: "ES", language: "es").rule, .carbs)
+    XCTAssertEqual(NutritionExample(region: "KR", language: "en").result, "299 kcal")
+    XCTAssertEqual(NutritionExample(region: "CN", language: "en").result, "1260 kJ")
+    XCTAssertEqual(NutritionExample(region: nil, language: "en").reference, "US · FDA")
+    XCTAssertTrue(PackagePanel.panel(NutritionExample(region: "IL", language: "he")).rtl)
+    XCTAssertFalse(PackagePanel.panel(NutritionExample(region: "JP", language: "ar")).rtl)
+  }
+
+  func testRegionalDefaultsAndWeekBoundaries() throws {
+    XCTAssertEqual(WeightUnit.preferred(in: Locale(identifier: "ja_JP")), .kg)
+    XCTAssertEqual(WeightUnit.preferred(in: Locale(identifier: "en_US")), .lb)
+    var calendar = Calendar(identifier: .gregorian)
+    let sunday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 20)))
+    for (first, expected) in [(1, 0), (2, 6), (7, 1)] {
+      calendar.firstWeekday = first
+      XCTAssertEqual(AppDateKey.indexInWeek(sunday, calendar: calendar), expected)
+    }
+  }
+
   func testLocalizedResources() throws {
     let bundle = Bundle.main
     let languages = Set("""
       ar bn ca cs da de el en es fi fr gu he hi hr hu id it ja kn ko ml mr ms nb nl or pa pl pt ro ru sk sl sv ta te th tr uk ur vi zh-Hans zh-Hant
       """.split(separator: " ").map(String.init))
     XCTAssertTrue(languages.isSubset(of: Set(bundle.localizations)))
+    XCTAssertEqual(Set(NutritionExample.storyRegions.keys), languages)
     func strings(_ language: String, _ table: String) throws -> [String: String] {
       let path = bundle.bundleURL.appendingPathComponent("\(language).lproj/\(table).strings")
       let data = try Data(contentsOf: path)
@@ -317,6 +361,14 @@ final class Checks: XCTestCase {
         let translated = try strings(language, table)
         XCTAssertEqual(Set(english.keys), Set(translated.keys), language)
         if table == "Localizable" {
+          for key in ["🌯 Chicken burrito bowl", "🍳 2 eggs & avocado toast", "☕️ Iced oat latte", "🥣 Greek yogurt & berries"] {
+            let sample = try XCTUnwrap(translated[key])
+            XCTAssertEqual(sample.split(separator: " ", maxSplits: 1).first?.count, 1, language)
+            XCTAssertEqual(sample.split(separator: " ", maxSplits: 1).count, 2, language)
+          }
+          let story = try XCTUnwrap(translated["regional.label.example"])
+          XCTAssertFalse(story.contains("FDA"), language)
+          XCTAssertNotEqual(story, english["regional.label.example"], language)
           for key in ["Nutrition Facts", "2 servings per container", "Paywall", "Unlimited", "Support Request"] {
             XCTAssertNotEqual(translated[key], key, "\(language) falls back to English for \(key)")
           }

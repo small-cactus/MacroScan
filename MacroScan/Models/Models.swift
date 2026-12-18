@@ -340,6 +340,10 @@ struct MacroTotals: Equatable {
 enum WeightUnit: String, CaseIterable {
     case lb, kg
 
+    static func preferred(in locale: Locale = .current) -> Self {
+        locale.measurementSystem == .metric ? .kg : .lb
+    }
+
     func kilograms(_ value: Double) -> Double {
         self == .lb ? value * 0.45359237 : value
     }
@@ -470,6 +474,10 @@ struct ScanJob: Identifiable, Equatable {
 }
 
 enum AppDateKey {
+    static func indexInWeek(_ date: Date, calendar: Calendar = .current) -> Int {
+        (calendar.component(.weekday, from: date) - calendar.firstWeekday + 7) % 7
+    }
+
     static func key(for date: Date) -> String {
         let cal = Calendar.current
         let comps = cal.dateComponents([.year, .month, .day], from: date)

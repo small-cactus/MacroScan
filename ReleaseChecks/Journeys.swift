@@ -46,6 +46,28 @@ final class Journeys: XCTestCase {
     app.buttons.containing(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
   }
 
+  func testRegionalLabelAndLocalMealEntry() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    for (language, region, source) in [("ja", "JP", "消費者庁"), ("ko", "KR", "MFDS"), ("fr", "CA", "CFIA / ACIA")] {
+      app.launchArguments = ["--route", "labels", "-AppleLanguages", "(\(language))", "-AppleLocale", "\(language)_\(region)"]
+      app.launch()
+      let panel = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", source)).firstMatch
+      XCTAssertTrue(panel.waitForExistence(timeout: 8), region)
+      XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "FDA")).firstMatch.exists)
+      if region == "KR" { XCTAssertTrue(panel.label.contains("299 kcal"), panel.label) }
+      panel.tap()
+      panel.tap()
+      app.terminate()
+    }
+    app.launchArguments = ["--route", "typemeal", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+    app.launch()
+    tap(app.buttons["鮭おにぎり1個"])
+    tap(app.buttons["納豆ごはん"])
+    let draft = app.descendants(matching: .any).matching(NSPredicate(format: "value == %@", "鮭おにぎり1個、納豆ごはん")).firstMatch
+    XCTAssertTrue(draft.waitForExistence(timeout: 4))
+  }
+
   func testTypedMealClear() {
     let app = launch("typemeal")
     let submit = app.buttons["Estimate meal"]

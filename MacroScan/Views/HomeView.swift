@@ -170,13 +170,12 @@ struct HomeView: View {
     private var weekDays: [WeekDayItem] {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
-        let weekday = cal.component(.weekday, from: today) // 1=Sun, 2=Mon...
-        let daysSinceMonday = (weekday + 5) % 7
-        guard let monday = cal.date(byAdding: .day, value: -daysSinceMonday, to: today) else { return [] }
+        let offset = AppDateKey.indexInWeek(today, calendar: cal)
+        guard let weekStart = cal.date(byAdding: .day, value: -offset, to: today) else { return [] }
         let goal = Double(max(1, calorieGoal))
 
         return (0..<7).compactMap { offset in
-            guard let d = cal.date(byAdding: .day, value: offset, to: monday) else { return nil }
+            guard let d = cal.date(byAdding: .day, value: offset, to: weekStart) else { return nil }
             let key = AppDateKey.key(for: d)
             let totals = journal.totalsByDay[key]
             let cals = totals?.calories ?? 0
@@ -1141,12 +1140,31 @@ struct TypeMealSheet: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var panelHeight: CGFloat = 280
 
-    private let suggestions = [
-        ("🌯", String(localized: "Chicken burrito bowl")),
-        ("🍳", String(localized: "2 eggs & avocado toast")),
-        ("☕️", String(localized: "Iced oat latte")),
-        ("🥣", String(localized: "Greek yogurt & berries"))
-    ]
+    // Keep the illustration next to its localized dish, out of the editable text.
+    private let suggestions: [(String, String)] = [
+        String(localized: "🌯 Chicken burrito bowl"),
+        String(localized: "🍳 2 eggs & avocado toast"),
+        String(localized: "☕️ Iced oat latte"),
+        String(localized: "🥣 Greek yogurt & berries")
+    ].compactMap { value in
+        let parts = value.split(separator: " ", maxSplits: 1)
+        guard parts.count == 2 else { return nil }
+        return (String(parts[0]), String(parts[1]))
+    }
+
+    private func appendSuggestion(_ sample: String) {
+        let draft = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !draft.isEmpty else { text = sample; return }
+        let separator: String
+        switch Bundle.main.preferredLocalizations.first {
+        case "ja", "zh-Hant": separator = "、"
+        case "zh-Hans": separator = "，"
+        case "ar", "ur": separator = "، "
+        default: separator = ", "
+        }
+        let hasSeparator = [",", "،", "、", "，"].contains { draft.hasSuffix($0) }
+        text = draft + (hasSeparator ? (separator.hasSuffix(" ") ? " " : "") : separator) + sample
+    }
 
     private var canSubmit: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1197,8 +1215,7 @@ struct TypeMealSheet: View {
                         ForEach(suggestions, id: \.1) { icon, sample in
                             Button {
                                 Haptics.tick()
-                                let draft = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                                text = draft.isEmpty ? sample : draft + (draft.hasSuffix(",") ? " " : ", ") + sample
+                                appendSuggestion(sample)
                                 isFocused = true
                             } label: {
                                 HStack(spacing: 6) {
@@ -1304,10 +1321,10 @@ private struct HomeStreakSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let dayLabels = Calendar.autoupdatingCurrent.veryShortStandaloneWeekdaySymbols
+        let calendar = Calendar.current
+        let dayLabels = calendar.veryShortStandaloneWeekdaySymbols
         let completed = journal.weekCompleted
-        let weekday = Calendar.current.component(.weekday, from: Date())
-        let todayIndex = (weekday + 5) % 7
+        let todayIndex = AppDateKey.indexInWeek(Date(), calendar: calendar)
 
         VStack(spacing: 18) {
             HStack {
@@ -1362,7 +1379,7 @@ private struct HomeStreakSheet: View {
                                     .frame(width: 34, height: 34)
                             }
                         }
-                        Text(dayLabels[(idx + 1) % dayLabels.count])
+                        Text(dayLabels[(idx + calendar.firstWeekday - 1) % dayLabels.count])
                             .font(.system(size: 12, weight: isToday ? .bold : .medium, design: .rounded))
                             .foregroundStyle(isToday ? Color.primary : MacroPalette.caption)
                     }

@@ -408,7 +408,7 @@ struct ProfileView: View {
     private func weekRhythmStrip(_ completed: [Bool]) -> some View {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
-        let todayIndex = (calendar.component(.weekday, from: today) + 5) % 7
+        let todayIndex = AppDateKey.indexInWeek(today, calendar: calendar)
         return HStack(spacing: 4) {
             ForEach(completed.indices, id: \.self) { index in
                 let date = calendar.date(byAdding: .day, value: index - todayIndex, to: today) ?? today

@@ -177,7 +177,7 @@ struct WelcomeOnboardingView: View {
     @State private var gender: OnboardingGender? = nil
     @Namespace private var unitSelection
     @State private var ageInt: Int = 26
-    @State private var useMetric = Locale.current.measurementSystem == .metric
+    @State private var useMetric = WeightUnit.preferred() == .kg
     @State private var heightInchesInt: Int = 69   // 5' 9"
     @State private var heightCmInt: Int = 175
     @State private var weightLbsInt: Int = 165
@@ -994,13 +994,17 @@ private struct AccuracyStep: View {
 }
 
 private struct LabelExplanation: View {
+    let example: NutritionExample
     @AppStorage("ms_label_emphasis_seen") private var seen = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var progress: CGFloat = 0
 
     var body: some View {
-        let copy = String(localized: "The FDA allows all nutrition labels to be up to 20% off! That's wayyyyy more than macroscans 2%!")
-        if let range = copy.range(of: String(localized: "wayyyyy")) {
+        let copy = example.explanation
+        let mark = example.isUS ? copy.range(of: String(localized: "wayyyyy")) :
+            copy.range(of: #"[±%]?\p{Nd}+(?:[.,]\p{Nd}+)?\s*[%％٪]|%\p{Nd}+"#, options: .regularExpression) ??
+            copy.range(of: #"\p{Nd}+(?:[.,]\p{Nd}+)?"#, options: .regularExpression)
+        if let range = mark {
             let prefix = Text(verbatim: String(copy[..<range.lowerBound]))
             let emphasis = Text(verbatim: String(copy[range]))
                 .font(.system(.body, design: .rounded, weight: .bold))
@@ -1057,6 +1061,10 @@ private struct EmphasisWave: TextRenderer {
 }
 
 private struct FoodLabelsStep: View {
+    @Environment(\.locale) private var locale
+    private var example: NutritionExample {
+        NutritionExample(region: locale.region?.identifier, language: Bundle.main.preferredLocalizations.first ?? "en")
+    }
     let compact: Bool
     let minHeight: CGFloat
 
@@ -1070,7 +1078,7 @@ private struct FoodLabelsStep: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, compact ? 8 : 18)
                     .setupEntrance(1)
-                LabelExplanation()
+                LabelExplanation(example: example)
                     .font(.body)
                     .setupSubtitle()
                     .lineSpacing(2)
@@ -1079,7 +1087,7 @@ private struct FoodLabelsStep: View {
                     .setupEntrance(2)
 
                 Spacer(minLength: compact ? 14 : 22)
-                NutritionLabelExample()
+                NutritionLabelExample(example: example)
                     .frame(minHeight: 212, idealHeight: 212, maxHeight: min(388, max(212, minHeight * 0.56)))
                     .layoutPriority(-1)
                     .setupEntrance(3)
@@ -1087,14 +1095,14 @@ private struct FoodLabelsStep: View {
 
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
-                        comparison("48-meal average", 0.02, .green)
+                        baseline
                         Divider().frame(height: 16)
-                        comparison("FDA limit", 0.20, .orange)
+                        reference
                     }
                     .fixedSize()
                     VStack(alignment: .leading, spacing: 8) {
-                        comparison("48-meal average", 0.02, .green)
-                        comparison("FDA limit", 0.20, .orange)
+                        baseline
+                        reference
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -1107,11 +1115,24 @@ private struct FoodLabelsStep: View {
         .scrollBounceBehavior(.basedOnSize)
     }
 
-    private func comparison(_ title: LocalizedStringKey, _ value: Double, _ color: Color) -> some View {
+    @ViewBuilder private var baseline: some View {
+        switch example.rule {
+        case .us, .energyBand, .energyCeiling, .kilojoules, .energyBelow, .canada:
+            comparison(String(localized: "48-meal average"), 0.02.formatted(.percent.sign(strategy: .always())), .green)
+        default:
+            comparison(example.nutrient, [.sodiumStudy, .fatFree, .smallEnergy, .drink].contains(example.rule) ? example.result : example.printedAmount, .green)
+        }
+    }
+
+    private var reference: some View {
+        comparison(example.region == "US" ? String(localized: "FDA limit") : example.reference, example.comparison, .orange)
+    }
+
+    private func comparison(_ title: String, _ value: String, _ color: Color) -> some View {
         HStack(spacing: 5) {
             Circle().fill(color).frame(width: 8, height: 8)
             Text(title).fixedSize(horizontal: false, vertical: true)
-            Text(value, format: .percent.sign(strategy: .always())).fontWeight(.bold).fixedSize()
+            Text(verbatim: value).fontWeight(.bold).fixedSize()
         }
         .font(.subheadline.weight(.medium))
         .accessibilityElement(children: .combine)
@@ -1157,14 +1178,22 @@ private struct LabelPaper: Shape {
 }
 
 private struct NutritionLabelExample: View {
+    let example: NutritionExample
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.layoutDirection) private var direction
     @State private var peeled = false
+    @State private var manuallyToggled = false
+
+    private func togglePeel() {
+        manuallyToggled = true
+        withAnimation(reduced ? nil : .easeInOut(duration: 0.45)) { peeled.toggle() }
+    }
 
     var body: some View {
         GeometryReader { geo in
-            let scale = min(geo.size.width * 0.88 / 286, geo.size.height / 356)
-            let progress: CGFloat = peeled || reduced ? 1 : 0
+            let height = example.height
+            let scale = min(geo.size.width * 0.88 / 286, geo.size.height / height)
+            let progress: CGFloat = peeled ? 1 : 0
             let rtl = direction == .rightToLeft
             let paper = LabelPaper(progress: progress, mirrored: rtl)
             let curl = LabelPaper(progress: progress, fold: true, mirrored: rtl)
@@ -1187,20 +1216,32 @@ private struct NutritionLabelExample: View {
                     }
                     .overlay(alignment: .bottomTrailing) {
                         VStack(alignment: .trailing, spacing: 0) {
-                            Text("Up to").font(.system(size: 16, weight: .medium))
-                                .frame(maxWidth: 74, alignment: .trailing)
-                                .lineLimit(1).minimumScaleFactor(0.6)
-                            Text("\(300.formatted()) cal")
+                            Text(verbatim: example.isUS ? String(localized: "Up to") : example.printedAmount)
+                                .font(.system(size: 16, weight: .medium))
+                                .frame(maxWidth: 80, alignment: .trailing)
+                                .lineLimit(1).minimumScaleFactor(0.52)
+                            Text(verbatim: example.result)
                                 .font(.system(size: 21, weight: .bold))
                                 .frame(maxWidth: 95, alignment: .trailing)
-                                .lineLimit(1).minimumScaleFactor(0.52)
-                            Text(verbatim: "(\(0.2.formatted(.percent.sign(strategy: .always()))))")
-                                .font(.system(size: 16, weight: .medium))
+                                .lineLimit(1).minimumScaleFactor(0.45)
+                            if let change = example.change {
+                                Text(verbatim: "(\(change))")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .frame(maxWidth: 108, alignment: .trailing)
+                                    .lineLimit(1).minimumScaleFactor(0.55)
+                            }
                         }
                         .foregroundStyle(Color(red: 0.29, green: 0.15, blue: 0.01))
                         .padding(.bottom, 12).padding(.trailing, 13)
                     }
-                printPanel.clipShape(paper)
+                Group {
+                    if example.isUS {
+                        printPanel
+                    } else {
+                        PrintedPackage(panel: .panel(example))
+                    }
+                }
+                .clipShape(paper)
                 // The specular strip follows the crease as it moves up the sheet.
                 curl.fill(LinearGradient(stops: [
                     .init(color: Color(white: 0.94), location: 0),
@@ -1216,15 +1257,22 @@ private struct NutritionLabelExample: View {
                 }
             }
             .compositingGroup()
-            .frame(width: 286, height: 356)
+            .frame(width: 286, height: height)
+            .contentShape(Rectangle())
+            .onTapGesture { togglePeel() }
             .scaleEffect(scale)
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("250 calories on the label. Up to 300 calories per serving on average.")
+        .accessibilityLabel(Text(verbatim: example.isUS
+            ? String(localized: "250 calories on the label. Up to 300 calories per serving on average.")
+            : [example.nutrient, example.illustration, example.reference].joined(separator: ", ")))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { togglePeel() }
         .task {
-            guard !reduced else { return }
-            do { try await Task.sleep(for: .milliseconds(675)) } catch { return }
+            guard !reduced else { peeled = true; return }
+            do { try await Task.sleep(for: .milliseconds(900)) } catch { return }
+            guard !manuallyToggled else { return }
             withAnimation(.timingCurve(0.27, 0.72, 0.21, 1, duration: 0.85)) { peeled = true }
         }
     }
@@ -1272,12 +1320,26 @@ private struct NutritionLabelExample: View {
                 .frame(maxWidth: .infinity, minHeight: 20, alignment: .trailing)
             nutrient("Total Fat", "\(10)g", 0.13)
             nutrient("Saturated Fat", "\(2)g", 0.10, indented: true)
+            if example.fullUSPanel {
+                printedUSRow("Trans Fat 0g")
+            }
             nutrient("Cholesterol", "\(15.formatted())mg", 0.05)
             nutrient("Sodium", "\(320.formatted())mg", 0.14)
             nutrient("Total Carbohydrate", "\(30)g", 0.11)
             nutrient("Dietary Fiber", "\(3)g", 0.11, indented: true)
+            if example.fullUSPanel {
+                printedUSRow("Total Sugars 4g")
+                printedUSRow("    Includes 2g Added Sugars", daily: "4%")
+            }
             nutrient("Protein", "\(10)g")
             Rectangle().frame(height: 7)
+            if example.fullUSPanel {
+                printedUSRow("Vitamin D 0mcg 0%  •  Calcium 40mg 4%", inset: 0)
+                printedUSRow("Iron 1mg 6%  •  Potassium 100mg 2%", inset: 0)
+                Rectangle().frame(height: 3)
+                Text(verbatim: "* The % Daily Value (DV) tells you how much a nutrient in a serving of food contributes to a daily diet. 2,000 calories a day is used for general nutrition advice.")
+                    .font(.system(size: 9)).lineLimit(4)
+            }
         }
         .fontDesign(.default)
         .lineLimit(1)
@@ -1288,6 +1350,20 @@ private struct NutritionLabelExample: View {
         .overlay(Rectangle().strokeBorder(.black, lineWidth: 2))
         .padding(7)
         .background(.white)
+    }
+
+    private func printedUSRow(_ text: String, daily: String = "", inset: CGFloat = 14) -> some View {
+        VStack(spacing: 0) {
+            Rectangle().frame(height: 0.8)
+            HStack(spacing: 0) {
+                Text(verbatim: text)
+                Spacer(minLength: 0)
+                Text(verbatim: daily).bold()
+            }
+            .font(.system(size: 13))
+            .frame(height: 16)
+        }
+        .padding(.leading, inset)
     }
 
     private func nutrient(_ name: LocalizedStringKey, _ amount: LocalizedStringKey, _ dailyValue: Double? = nil, indented: Bool = false) -> some View {
@@ -1302,7 +1378,7 @@ private struct NutritionLabelExample: View {
                 }
             }
             .font(.system(size: 14))
-            .frame(height: 20)
+            .frame(height: example.fullUSPanel ? 15 : 20)
         }
         .padding(.leading, indented ? 14 : 0)
     }
