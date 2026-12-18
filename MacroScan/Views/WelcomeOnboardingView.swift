@@ -1138,11 +1138,26 @@ private struct NutritionLabelExample: View {
     var body: some View {
         GeometryReader { geo in
             let scale = min(geo.size.width * 0.88 / 286, geo.size.height / 356)
+            let progress: CGFloat = peeled || reduced ? 1 : 0
+            let paper = LabelPaper(progress: progress)
+            let curl = LabelPaper(progress: progress, fold: true)
+            let backing = RoundedRectangle(cornerRadius: 12, style: .continuous)
             ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(red: 0.91, green: 0.49, blue: 0.01),
-                                                  Color(red: 1, green: 0.75, blue: 0.25)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                backing
+                    .fill(LinearGradient(colors: [Color(red: 0.92, green: 0.52, blue: 0.07),
+                                                  Color(red: 1, green: 0.78, blue: 0.32)],
+                                         startPoint: UnitPoint(x: 0.60, y: 0.69), endPoint: .bottomTrailing))
+                    .overlay {
+                        // Only the exposed backing catches the rolled paper's shadow.
+                        ZStack {
+                            paper.fill(Color.brown.opacity(0.52))
+                                .blur(radius: 12).offset(x: 5, y: 8)
+                            paper.fill(Color.black.opacity(0.22))
+                                .blur(radius: 2.5).offset(x: 1, y: 2)
+                            backing.strokeBorder(.white.opacity(0.32), lineWidth: 1.2)
+                        }
+                        .clipShape(backing)
+                    }
                     .overlay(alignment: .bottomTrailing) {
                         VStack(alignment: .trailing, spacing: 0) {
                             Text("Up to").font(.system(size: 16, weight: .medium))
@@ -1154,15 +1169,20 @@ private struct NutritionLabelExample: View {
                         .foregroundStyle(Color(red: 0.29, green: 0.15, blue: 0.01))
                         .padding(.bottom, 12).padding(.trailing, 13)
                     }
-                printPanel
-                    .clipShape(LabelPaper(progress: peeled || reduced ? 1 : 0))
-                LabelPaper(progress: peeled || reduced ? 1 : 0, fold: true)
-                    .fill(LinearGradient(stops: [
-                        .init(color: .white, location: 0),
-                        .init(color: Color(white: 0.97), location: 0.31),
-                        .init(color: Color(white: 0.79), location: 0.61),
-                        .init(color: Color(white: 0.99), location: 0.92)
-                    ], startPoint: UnitPoint(x: 0.62, y: 0.67), endPoint: UnitPoint(x: 0.75, y: 0.81)))
+                printPanel.clipShape(paper)
+                // The specular strip follows the crease as it moves up the sheet.
+                curl.fill(LinearGradient(stops: [
+                    .init(color: Color(white: 0.94), location: 0),
+                    .init(color: .white, location: 0.23),
+                    .init(color: Color(white: 0.97), location: 0.47),
+                    .init(color: Color(white: 0.77), location: 0.82),
+                    .init(color: Color(red: 0.88, green: 0.85, blue: 0.80), location: 0.95),
+                    .init(color: .white, location: 1)
+                ], startPoint: UnitPoint(x: 1 - 0.36 * progress, y: 1 - 0.30 * progress),
+                   endPoint: UnitPoint(x: 1 - 0.26 * progress, y: 1 - 0.20 * progress)))
+                .overlay {
+                    curl.stroke(.white.opacity(0.72), lineWidth: 0.8)
+                }
             }
             .compositingGroup()
             .frame(width: 286, height: 356)
