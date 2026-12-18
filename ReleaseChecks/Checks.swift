@@ -277,28 +277,37 @@ final class Checks: XCTestCase {
     }
   }
 
-  func testSharedPlateInteraction() {
-    XCTAssertEqual(TacoSelection.example.indices, [0, 1])
+  func testSharedPlateInteraction() throws {
+    XCTAssertEqual(TacoSelection.example.item, 1)
+    XCTAssertEqual(TacoSelection.example.amounts[0], 210, accuracy: 0.01)
     for (i, x) in TacoSelection.centers.enumerated() {
-      XCTAssertEqual(TacoSelection.drawn([CGPoint(x: x, y: 190)])?.indices, [i])
+      let taco = try XCTUnwrap(TacoSelection.drawn([CGPoint(x: x, y: 190)]))
+      XCTAssertEqual(taco.item, i)
+      XCTAssertEqual(taco.name, "1 chicken taco")
+      XCTAssertEqual(taco.amounts[0], 210, accuracy: 0.01)
     }
     let right = [CGPoint(x: 169, y: 80), CGPoint(x: 345, y: 82),
                  CGPoint(x: 350, y: 249), CGPoint(x: 169, y: 245)]
-    XCTAssertEqual(TacoSelection.drawn(right)?.indices, [1, 2])
-    XCTAssertEqual(TacoSelection.drawn([CGPoint(x: 45, y: 60)] + right + [CGPoint(x: 40, y: 310)])?.indices, [0, 1, 2])
-    XCTAssertEqual(TacoSelection.example.amounts[0], 420, accuracy: 0.01)
-    let lime = TacoSelection.drawn([CGPoint(x: 232, y: 314)])
-    XCTAssertEqual(lime?.indices, [3])
+    let all = [CGPoint(x: 45, y: 60)] + right + [CGPoint(x: 40, y: 310)]
+    for loop in [right, all, Array(all.reversed())] {
+      let portion = try XCTUnwrap(TacoSelection.drawn(loop))
+      XCTAssertGreaterThan(portion.amounts[0], 0)
+      XCTAssertLessThanOrEqual(portion.amounts[0], 210)
+      for (i, x) in TacoSelection.centers.enumerated() {
+        XCTAssertEqual(portion.path.contains(CGPoint(x: x, y: 190)), i == portion.item)
+      }
+    }
+    let lime = try XCTUnwrap(TacoSelection.drawn([CGPoint(x: 232, y: 314)]))
+    XCTAssertEqual(lime.item, 3)
+    XCTAssertEqual(lime.amounts[0], 4, accuracy: 0.01)
     let limeLoop = [CGPoint(x: 215, y: 305), CGPoint(x: 242, y: 305),
                     CGPoint(x: 242, y: 327), CGPoint(x: 215, y: 327)]
-    XCTAssertEqual(TacoSelection.drawn(limeLoop)?.indices, [3])
+    XCTAssertEqual(TacoSelection.drawn(limeLoop)?.item, 3)
     XCTAssertNil(TacoSelection.drawn(limeLoop.map { CGPoint(x: $0.x, y: 402 - $0.y) }))
-    XCTAssertEqual(lime?.toggling(0).amounts[0] ?? 0, 214, accuracy: 0.01)
     let partial = TacoSelection.drawn([CGPoint(x: 72, y: 152), CGPoint(x: 122, y: 152),
                                        CGPoint(x: 122, y: 209), CGPoint(x: 72, y: 209)])
-    XCTAssertEqual(partial?.indices, [0])
+    XCTAssertEqual(partial?.item, 0)
     XCTAssertTrue((0.1..<210).contains(partial?.amounts[0] ?? 0))
-    XCTAssertEqual(partial?.toggling(1).toggling(1).amounts, partial?.amounts)
     XCTAssertNil(TacoSelection.drawn([]))
     XCTAssertNil(TacoSelection.drawn([.zero]))
     XCTAssertNil(TacoSelection.drawn([.zero, CGPoint(x: 310, y: 310)]))

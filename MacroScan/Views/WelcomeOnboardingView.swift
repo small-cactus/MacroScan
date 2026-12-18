@@ -1,4 +1,3 @@
-import CoreText
 import StoreKit
 import SwiftUI
 import UIKit
@@ -2259,45 +2258,6 @@ struct WelcomeLanding: View {
     }
 }
 
-// Trace the actual glyphs in writing order. Core Text supplies the shaped runs,
-// including fallback fonts and joined glyphs for scripts such as Arabic.
-private struct PenStrokes: Shape {
-    let text: String
-    static let face = "BradleyHandITCTT-Bold"
-
-    func path(in rect: CGRect) -> Path {
-        let font = UIFont(name: Self.face, size: 29) ?? .systemFont(ofSize: 29)
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
-        var ascent: CGFloat = 0, descent: CGFloat = 0
-        let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
-        guard width > 0, ascent + descent > 0 else { return Path() }
-        let scale = min(rect.width / width, rect.height / (ascent + descent))
-        let baseline = rect.midY + (ascent - descent) * scale / 2
-        var result = Path()
-        guard let runs = CTLineGetGlyphRuns(line) as? [CTRun] else { return result }
-        for run in runs {
-            let attributes = CTRunGetAttributes(run) as NSDictionary
-            guard let typeface = attributes[kCTFontAttributeName] as? UIFont else { continue }
-            let count = CTRunGetGlyphCount(run)
-            var glyphs = [CGGlyph](repeating: 0, count: count)
-            var positions = [CGPoint](repeating: .zero, count: count)
-            CTRunGetGlyphs(run, CFRange(), &glyphs)
-            CTRunGetPositions(run, CFRange(), &positions)
-            let rtl = CTRunGetStatus(run).contains(.rightToLeft)
-            for i in glyphs.indices {
-                let index = rtl ? count - i - 1 : i
-                let origin = positions[index]
-                var transform = CGAffineTransform(a: scale, b: 0, c: 0, d: -scale,
-                    tx: rect.midX + (origin.x - width / 2) * scale, ty: baseline - origin.y * scale)
-                if let outline = CTFontCreatePathForGlyph(typeface as CTFont, glyphs[index], &transform) {
-                    result.addPath(Path(outline))
-                }
-            }
-        }
-        return result
-    }
-}
-
 private struct IngredientTrace: View {
     let diameter: CGSize
     let tilt: Double
@@ -2629,21 +2589,7 @@ private struct WelcomePhoto: View {
     private func note(_ food: Food, compact: Bool, revealed: Bool, delay: Double) -> some View {
         let values = food.estimate
         return VStack(spacing: 2) {
-            Text(food.name)
-                .fontDesign(nil)
-                .font(.custom(PenStrokes.face, size: compact ? 23 : 29, relativeTo: .title2))
-                .mask {
-                    ZStack {
-                        PenStrokes(text: food.name)
-                            .trim(from: 0, to: revealed ? 1 : 0)
-                            .stroke(style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
-                            .animation(revealed ? .timingCurve(0.24, 0.03, 0.61, 1, duration: 0.44).delay(delay)
-                                       : .easeInOut(duration: 0.37).delay(0.18), value: revealed)
-                        // Preserve every diacritic after the pen lifts, including bitmap fallback glyphs.
-                        Rectangle().opacity(revealed ? 1 : 0)
-                            .animation(.linear(duration: 0.07).delay(revealed ? delay + 0.39 : 0.13), value: revealed)
-                    }
-                }
+            HandwrittenIngredientName(name: food.name, size: compact ? 23 : 29, revealed: revealed, delay: delay)
                 .rotationEffect(.degrees(food == .salmon ? 3 : -4))
                 .anchorPreference(key: NameBounds.self, value: .bounds) { $0 }
             ZStack {

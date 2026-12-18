@@ -12,37 +12,32 @@ struct TacoSelection {
         [82, 2, 14, 2], [88, 11.3, 0, 3.9], [32, 0.4, 1.6, 3.1], [5, 0.2, 0.9, 0],
         [2, 0.06, 0.42, 0], [1, 0.04, 0.08, 0], [4, 0.1, 1.3, 0]
     ]
+    // A selection owns exactly one food. A freehand sample can select any
+    // fraction of its ingredients, but can never add a second food.
+    let item: Int
     let path: Path
-    private let counts: [Int]
-    private var freehand = false
+    private var sample: [Int]?
+    var isFreehand: Bool { sample != nil }
+    private var counts: [Int] { sample ?? Self.totals }
 
-    private static func counts(for items: [Int]) -> [Int] {
-        totals.indices.map { $0 > 0 && items.contains(($0 - 1) / 6) ? totals[$0] : 0 }
-    }
-
-    var indices: [Int] {
-        (0..<4).filter { item in
-            let start = item * 6 + 1
-            return counts[start..<min(start + 6, 20)].contains { $0 > 0 }
-        }
+    private static func ids(for item: Int) -> Range<Int> {
+        (1 + item * 6)..<min(7 + item * 6, 20)
     }
 
     var amounts: SIMD4<Double> {
         var value = SIMD4<Double>.zero
-        for i in 1...19 where counts[i] > 0 {
+        for i in Self.ids(for: item) where counts[i] > 0 {
             value += Self.nutrients[i == 19 ? 6 : (i - 1) % 6] * (Double(counts[i]) / Double(Self.totals[i]))
         }
         return value
     }
 
     static let example = TacoSelection(
-        path: IngredientLoop().path(in: CGRect(x: 39, y: 91, width: 220, height: 214)),
-        counts: counts(for: [0, 1])
+        item: 1,
+        path: IngredientLoop().path(in: CGRect(x: 145, y: 96, width: 110, height: 204))
     )
 
-    var isFreehand: Bool { freehand }
-
-    static let outlines: [Path] = [
+    private static let outlines: [Path] = [
         Path { p in
             p.move(to: .init(x: 139, y: 111))
             p.addCurve(to: .init(x: 39, y: 195), control1: .init(x: 96, y: 95), control2: .init(x: 44, y: 130))
@@ -78,25 +73,8 @@ struct TacoSelection {
         return id == 0 ? nil : (id - 1) / 6
     }
 
-    static func preset(_ items: [Int]) -> Self {
-        var path = Path()
-        for i in items { path.addPath(outlines[i]); path.closeSubpath() }
-        return Self(path: path, counts: counts(for: items))
-    }
-
-    func toggling(_ item: Int) -> Self {
-        let range = (1 + 6 * item)..<min(7 + 6 * item, 20)
-        let remove = counts[range] == Self.totals[range]
-        guard freehand else {
-            return .preset(remove ? indices.filter { $0 != item } : indices + [item])
-        }
-        var next = counts
-        for id in range { next[id] = remove ? 0 : Self.totals[id] }
-        let outline = Self.outlines[item].cgPath
-        let merged = remove ? path.cgPath.subtracting(outline, using: .evenOdd)
-                            : path.cgPath.union(outline, using: .evenOdd)
-        return Self(path: next.dropFirst().contains(where: { $0 != 0 }) ? Path(merged) : Path(),
-                    counts: next, freehand: true)
+    static func preset(_ item: Int) -> Self {
+        Self(item: item, path: outlines[item])
     }
 
     // Use the same quadratic segments under the finger and in the finished selection.
@@ -122,7 +100,7 @@ struct TacoSelection {
     static func drawn(_ points: [CGPoint]) -> Self? {
         guard let start = points.first, regions.count == side * side else { return nil }
         if points.allSatisfy({ hypot($0.x - start.x, $0.y - start.y) < 7 }) {
-            return item(at: start).map { preset([$0]) }
+            return item(at: start).map(preset)
         }
         guard points.count >= 3 else { return nil }
         let path = trace(points, closed: true)
@@ -140,33 +118,30 @@ struct TacoSelection {
         }
         var counts = [Int](repeating: 0, count: 20)
         for i in pixels.indices where pixels[i] > 127 { counts[Int(regions[i])] += 1 }
-        guard counts.dropFirst().contains(where: { $0 > 0 }) else { return nil }
-        return Self(path: path, counts: counts, freehand: true)
+        // If a loop crosses a boundary, keep the food with the most
+        // enclosed pixels. Trim the highlight too, not just the macros.
+        let areas = outlines.indices.map { counts[ids(for: $0)].reduce(0, +) }
+        guard let item = areas.indices.max(by: { areas[$0] < areas[$1] }), areas[item] > 0 else { return nil }
+        var highlight = path
+        if areas.indices.contains(where: { $0 != item && areas[$0] > 0 }) {
+            highlight = Path(path.cgPath.intersection(outlines[item].cgPath, using: .evenOdd))
+            guard !highlight.isEmpty else { return nil }
+        }
+        return Self(item: item, path: highlight, sample: counts)
     }
 
     var name: String {
-        let tacos = indices.filter { $0 != 3 }
-        let lime = counts[19] > 0
-        guard !tacos.isEmpty else { return lime ? String(localized: "Lime wedge") : String(localized: "Circle your portion") }
-        let full = tacos.filter { item in
-            let r = (1 + item * 6)..<(7 + item * 6)
-            return counts[r] == Self.totals[r]
+        guard item != 3 else { return String(localized: "Lime wedge") }
+        let ids = Self.ids(for: item)
+        if counts[ids] == Self.totals[ids] { return String(localized: "1 chicken taco") }
+        let mix = counts[ids]
+        guard let dominant = mix.indices.max(by: { mix[$0] < mix[$1] }),
+              Double(mix[dominant]) > Double(mix.reduce(0, +)) * 0.58 else {
+            return String(localized: "Chicken taco portion")
         }
-        let name: String
-        if full.count == tacos.count {
-            name = [String(localized: "1 chicken taco"), String(localized: "2 chicken tacos"), String(localized: "3 chicken tacos")][full.count - 1]
-        } else if !full.isEmpty {
-            name = String(localized: "Chicken taco portions")
-        } else {
-            var mix = [Int](repeating: 0, count: 6)
-            for id in 1...18 { mix[(id - 1) % 6] += counts[id] }
-            let dominant = mix.indices.max { mix[$0] < mix[$1] } ?? 0
-            if counts[19] > mix[dominant] { return String(localized: "Lime wedge") }
-            let ingredients = [String(localized: "Tortilla"), String(localized: "Chicken"), String(localized: "Avocado"),
-                               String(localized: "Tomato"), String(localized: "Onion"), String(localized: "Cilantro")]
-            name = Double(mix[dominant]) > Double(mix.reduce(counts[19], +)) * 0.58 ? ingredients[dominant] : String(localized: "Chicken taco portion")
-        }
-        return lime ? String(localized: "\(name) + lime") : name
+        let ingredients = [String(localized: "Tortilla"), String(localized: "Chicken"), String(localized: "Avocado"),
+                           String(localized: "Tomato"), String(localized: "Onion"), String(localized: "Cilantro")]
+        return ingredients[dominant - ids.lowerBound]
     }
 }
 
@@ -200,8 +175,9 @@ struct PortionDemo: View {
         Haptics.play(.portion)
     }
 
-    private func toggle(_ i: Int) {
-        apply(fresh ? .preset([i]) : selection.toggling(i))
+    private func select(_ item: Int) {
+        guard fresh || selection.isFreehand || selection.item != item else { return }
+        apply(.preset(item))
     }
 
     private func drag(_ s: CGFloat) -> some Gesture {
@@ -221,7 +197,7 @@ struct PortionDemo: View {
                 let start = point(value.startLocation)
                 points.append(point(value.location))
                 if points.allSatisfy({ hypot($0.x - start.x, $0.y - start.y) < 7 }) {
-                    if let id = TacoSelection.item(at: start) { toggle(id) }
+                    if let id = TacoSelection.item(at: start) { select(id) }
                 } else if points.count >= 4 {
                     apply(TacoSelection.drawn(points))
                 }
@@ -229,16 +205,16 @@ struct PortionDemo: View {
     }
 
     private func adjust(_ direction: AccessibilityAdjustmentDirection) {
-        let n: Int = selection.indices.count + (direction == .increment ? 1 : -1)
-        guard n >= 1, n <= 4 else { return }
-        apply(TacoSelection.preset(Array(0..<n)))
+        let next = selection.item + (direction == .increment ? 1 : -1)
+        guard (0...3).contains(next) else { return }
+        select(next)
     }
+
+    // The label and loop start together, once the offer has settled.
+    private var penDelay: Double { hasInteracted ? 0.04 : 0.76 }
 
     private var plate: some View {
         let s = scale
-        // Give the drawing its own beat after the last row settles. Replay and
-        // direct touches don't need to wait for the original entrance.
-        let penDelay = hasInteracted ? 0.04 : 0.76
         return ZStack {
             Image("SharedPlate").resizable()
             if points.count < 2 {
@@ -247,26 +223,16 @@ struct PortionDemo: View {
                     path.addPath(selection.path)
                 }
                 .fill(Color(red: 0.094, green: 0.063, blue: 0.016), style: FillStyle(eoFill: true))
-                .opacity(!entered || selection.path.isEmpty ? 0 : 0.18)
+                .opacity(!entered || selection.path.isEmpty ? 0 : 0.34)
                 .animation(reduced ? nil : .easeOut(duration: 0.32).delay(penDelay + 0.21), value: entered)
             }
             if points.count >= 2 {
                 IngredientStroke(ink: TacoSelection.trace(points, closed: false), immediate: true)
                     .transition(.identity)
             } else if entered {
-                if fresh {
-                    IngredientStroke(ink: selection.path, delay: penDelay)
-                        .transition(.identity)
-                } else if selection.isFreehand {
-                    IngredientStroke(ink: selection.path, immediate: true)
-                        .transition(.identity)
-                } else {
-                    // Keep existing strokes alive when another item is tapped.
-                    ForEach(selection.indices, id: \.self) { index in
-                        IngredientStroke(ink: TacoSelection.outlines[index])
-                            .transition(.identity)
-                    }
-                }
+                IngredientStroke(ink: selection.path, delay: fresh ? penDelay : 0, immediate: selection.isFreehand)
+                    .id(fresh ? -1 : selection.isFreehand ? -2 : selection.item)
+                    .transition(.identity)
             }
         }
         .frame(width: 402, height: 402)
@@ -287,7 +253,21 @@ struct PortionDemo: View {
         .accessibilityLabel("Circle to Scan")
         .accessibilityValue(selection.name)
         .accessibilityAdjustableAction(adjust)
-        .accessibilityAction(named: "Lime wedge") { toggle(3) }
+        .accessibilityAction(named: "Lime wedge") { select(3) }
+    }
+
+    private struct PortionName: View {
+        let name: String
+        let size: CGFloat
+        let delay: Double
+        @Environment(\.offerEntered) private var entered
+        @Environment(\.accessibilityReduceMotion) private var reduced
+        @State private var ready = false
+
+        var body: some View {
+            HandwrittenIngredientName(name: name, size: size, revealed: reduced || (entered && ready), delay: delay)
+                .onAppear { ready = true }
+        }
     }
 
     private var tools: some View {
@@ -298,14 +278,15 @@ struct PortionDemo: View {
                 } label: { tool("arrow.uturn.backward") }
                 .accessibilityLabel("Undo last selection").accessibilityIdentifier("offer.undo")
             }
-            Text(selection.name)
-                // Move the capsule as one piece. Don't dissolve two labels at
-                // different positions when the first selection reveals the tools.
+            PortionName(name: selection.name, size: 26 * scale, delay: penDelay)
+                .id(selection.name)
+                .transition(.identity)
+                .lineLimit(1).minimumScaleFactor(0.62)
+                .dynamicTypeSize(...DynamicTypeSize.large)
                 .contentTransition(.identity)
-                .roundedFont(14.5 * max(0.92, scale), weight: .bold)
-                .tracking(-0.23).lineLimit(1).minimumScaleFactor(0.72)
-                .foregroundStyle(.white).padding(.horizontal, 14 * scale).padding(.vertical, 7 * scale)
-                .background(Color(white: 0.12), in: Capsule())
+                .foregroundStyle(Color(red: 0.12, green: 0.075, blue: 0.045))
+                .rotationEffect(.degrees(-4))
+                .padding(.horizontal, 8)
                 .allowsHitTesting(false)
             if !fresh {
                 Button {
@@ -315,7 +296,7 @@ struct PortionDemo: View {
                 } label: { tool("arrow.counterclockwise") }
                 .accessibilityLabel("Replay").accessibilityIdentifier("offer.replay")
             }
-        }.padding(.horizontal, 8)
+        }.padding(.horizontal, 8).frame(height: 44)
     }
 
     private func tool(_ name: String) -> some View {
@@ -353,30 +334,38 @@ struct PortionDemo: View {
         .padding(.horizontal, 11 * s).frame(height: 48 * s)
         .background(.white, in: Capsule()).overlay(Capsule().strokeBorder(.black.opacity(0.1)))
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("offer.macro.\(i)")
         .animation(reduced ? nil : .easeInOut(duration: 0.28), value: ratio)
-        .transition(reduced ? .opacity : .scale(scale: 0.9).combined(with: .opacity)
-            .animation(.spring(response: 0.36, dampingFraction: 0.86).delay(0.028 * Double(i))))
+        .opacity(entered || reduced ? 1 : 0)
+        .scaleEffect(entered || reduced ? 1 : 0.9)
+        .offset(y: entered || reduced ? 0 : 6 * s)
+        .animation(reduced ? nil : .spring(response: 0.36, dampingFraction: 0.9)
+            .delay(0.86 + 0.038 * Double(i)), value: entered)
     }
 
     var body: some View {
         let s = scale
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                plate.padding(.top, fresh ? 0 : 20 * s)
+                plate.padding(.top, 20 * s)
                     .offset(x: missOffset)
-                if !fresh && !selection.path.isEmpty {
-                    VStack {
-                        HStack { badge(0); Spacer(); badge(1) }
-                        Spacer()
-                        HStack { badge(2); Spacer(); badge(3) }
-                    }
-                    .frame(width: 370 * s, height: 300 * s)
-                    .offset(y: 40 * s)
-                    .opacity(points.count >= 2 ? 0.13 : 1)
-                    .animation(reduced ? nil : .easeOut(duration: 0.14), value: points.count >= 2)
-                    .allowsHitTesting(false)
+                // Follow the rim, leaving the food and the two editing controls clear.
+                ZStack {
+                    badge(0).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .offset(y: 14 * s)
+                    badge(1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .offset(x: -21 * s)
+                    badge(2).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .offset(x: 33 * s, y: 8 * s)
+                    badge(3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .offset(y: -19 * s)
                 }
-                tools.offset(x: fresh ? -44 * s : 0, y: fresh ? 17 * s : -7 * s)
+                .frame(width: 370 * s, height: 300 * s)
+                .offset(y: 40 * s)
+                .opacity(points.count >= 2 ? 0.13 : 1)
+                .animation(reduced ? nil : .easeOut(duration: 0.14), value: points.count >= 2)
+                .allowsHitTesting(false)
+                tools.offset(y: 2 * s - 22)
             }
             .frame(maxWidth: .infinity)
             .frame(height: 352 * s, alignment: .top)
@@ -384,7 +373,7 @@ struct PortionDemo: View {
             Text("Tap a taco or circle any portion")
                 .roundedFont(textSize.isAccessibilitySize ? 19 : 14 * max(s, 0.95), weight: .semibold)
                 .foregroundStyle(Color(white: 0.39)).padding(.horizontal)
-                .padding(.top, fresh ? -5 * s : 15 * s)
+                .padding(.top, 15 * s)
         }
         .animation(reduced ? nil : .spring(response: 0.36, dampingFraction: 0.9), value: fresh)
     }

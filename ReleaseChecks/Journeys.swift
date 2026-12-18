@@ -70,7 +70,10 @@ final class Journeys: XCTestCase {
       if placement == "feature-showcase" {
         let plate = app.descendants(matching: .any)["offer.demo"].firstMatch
         XCTAssertTrue(plate.waitForExistence(timeout: 5))
-        XCTAssertEqual(plate.value as? String, "2 chicken tacos")
+        XCTAssertEqual(plate.value as? String, "1 chicken taco")
+        for index in 0..<4 {
+          XCTAssertTrue(app.descendants(matching: .any)["offer.macro.\(index)"].firstMatch.exists)
+        }
         capture(placement)
         plate.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
         XCTAssertEqual(plate.value as? String, "1 chicken taco")
@@ -79,11 +82,14 @@ final class Journeys: XCTestCase {
         capture("portion")
         let left = plate.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
         left.tap()
-        XCTAssertEqual(plate.value as? String, "2 chicken tacos")
-        left.tap()
         XCTAssertEqual(plate.value as? String, "1 chicken taco")
+        let lime = plate.coordinate(withNormalizedOffset: CGVector(dx: 0.595, dy: 0.84))
+        lime.tap()
+        XCTAssertEqual(plate.value as? String, "Lime wedge")
+        lime.tap()
+        XCTAssertEqual(plate.value as? String, "Lime wedge")
         tap(app.buttons["offer.undo"])
-        XCTAssertEqual(plate.value as? String, "2 chicken tacos")
+        XCTAssertEqual(plate.value as? String, "1 chicken taco")
         tap(app.buttons["offer.replay"])
         XCTAssertTrue(app.buttons["offer.undo"].waitForNonExistence(timeout: 2))
         plate.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
