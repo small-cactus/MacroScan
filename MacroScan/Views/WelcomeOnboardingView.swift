@@ -1617,7 +1617,11 @@ private struct PracticeScan: View {
         .minimumScaleFactor(0.7)
         .multilineTextAlignment(.center)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        // The estimate floats above the physical bottom edge, just like Home.
+        // Keep the shutter and processing chip above the home indicator.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .padding(.bottom, MacroSheetStyle.inset)
+        .ignoresSafeArea(.container, edges: step == .review ? .bottom : [])
         .task(id: scenePhase == .active ? step : nil) {
             guard scenePhase == .active else { return }
             do { try await runStep() } catch { /* Back, backgrounding or another step cancels the delay. */ }
@@ -1689,7 +1693,7 @@ private struct PracticeScan: View {
         return MealPreviewSheet(job: job, meal: sample, onConfirm: advance, onDiscard: advance,
                                 onFix: { editing = true }, onInspectDetails: { details = true },
                                 paused: details || editing || afterDetails != nil || voiceOver,
-                                onDismiss: retake, practiceGoals: .default)
+                                onDismiss: retake)
             .multilineTextAlignment(.leading)
     }
 

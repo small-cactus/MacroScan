@@ -1005,8 +1005,6 @@ private struct ScanActivityIcon: View {
 // MARK: - Meal review
 
 struct MealPreviewSheet: View {
-    @EnvironmentObject var journal: JournalStore
-
     let job: ScanJob
     let meal: MealEntry
     let onConfirm: () -> Void
@@ -1015,13 +1013,9 @@ struct MealPreviewSheet: View {
     let onInspectDetails: () -> Void
     let paused: Bool
     var onDismiss: (() -> Void)? = nil
-    var practiceGoals: DailyGoals? = nil
 
     @GestureState private var dragOffset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var calorieGoal: Int { (practiceGoals ?? journal.goals)?.calories ?? 0 }
-    private var eatenCalories: Int { practiceGoals == nil ? Int(round(journal.todayTotals.calories)) : 0 }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -1074,27 +1068,6 @@ struct MealPreviewSheet: View {
                 nutrient(String(localized: "Protein"), meal.protein, MacroPalette.proteinIcon, MacroPalette.protein)
                 nutrient(String(localized: "Carbs"), meal.carbs, MacroPalette.carbsIcon, MacroPalette.carbs)
                 nutrient(String(localized: "Fat"), meal.fat, MacroPalette.fatIcon, MacroPalette.fat)
-            }
-
-            if calorieGoal > 0 {
-                let before = calorieGoal - eatenCalories
-                let after = before - meal.calories
-                HStack(spacing: 8) {
-                    Text(after < 0 ? String(localized: "Over goal") : String(localized: "Calories left"))
-                        .foregroundStyle(MacroPalette.caption)
-                    Spacer(minLength: 0)
-                    if before >= 0 && after >= 0 {
-                        Text(before.formatted()).foregroundStyle(MacroPalette.caption)
-                        Image(systemName: "arrow.forward").font(.footnote).foregroundStyle(MacroPalette.caption)
-                    }
-                    Text(after < 0 ? String(localized: "\(abs(after).formatted()) cal") : after.formatted())
-                        .fontWeight(.bold)
-                }
-                .roundedFont(16, weight: .medium)
-                .monospacedDigit()
-                .padding(.horizontal, 4)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(after < 0 ? String(localized: "\(abs(after)) calories over goal after adding") : String(localized: "\(before) calories left now, \(after) after adding"))
             }
 
             HStack(spacing: 10) {

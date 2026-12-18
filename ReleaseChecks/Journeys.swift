@@ -143,8 +143,18 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 6))
   }
 
+  private func assertEstimateCard(_ app: XCUIApplication) {
+    let dismiss = app.buttons["Not now"]
+    XCTAssertTrue(dismiss.isHittable)
+    // Equal 8pt outer margins plus the 20pt content inset.
+    XCTAssertEqual(app.frame.maxY - dismiss.frame.maxY, dismiss.frame.minX - app.frame.minX, accuracy: 2)
+    XCTAssertFalse(app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@", "calories left now,")).firstMatch.exists)
+  }
+
   func testIngredientDetailAndDiscard() {
     let app = captureMeal(prior: true)
+    assertEstimateCard(app)
     capture("Camera preview")
     tap(button(app, containing: "Salmon bowl"))
     XCTAssertTrue(app.staticTexts["774 calories left"].waitForExistence(timeout: 5))
@@ -461,6 +471,7 @@ final class Journeys: XCTestCase {
     let retry = app.buttons["Try again"]
     XCTAssertTrue(retry.waitForExistence(timeout: 5))
     XCTAssertTrue(retry.isHittable)
+    assertEstimateCard(app)
     tap(retry)
     tap(app.buttons["Take practice photo"])
     tap(app.buttons["Not now"])
@@ -551,6 +562,7 @@ final class Journeys: XCTestCase {
     XCTAssertFalse(progress.exists)
     let add = button(app, containing: "Add to Today")
     XCTAssertTrue(add.isHittable && app.buttons["Not now"].isHittable)
+    assertEstimateCard(app)
     capture("Practice estimate")
     tap(add)
     XCTAssertTrue(app.staticTexts["One big favor"].waitForExistence(timeout: 5))
