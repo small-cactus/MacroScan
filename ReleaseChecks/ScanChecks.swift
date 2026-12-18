@@ -267,13 +267,18 @@ final class ScanChecks: XCTestCase {
     journal.enqueueMeal(ScanInput(image: photo, barcode: "4006381333931"), subscription: plan)
     let meal = try await preview(journal)
     XCTAssertEqual(meal.hadBarcode, true)
+    UserDefaults.standard.removeObject(forKey: "ms_first_meal_logged")
+    XCTAssertNil(journal.firstMealOfferID)
     journal.commitPreview(jobId: meal.scanId)
     journal.commitPreview(jobId: meal.scanId)
     XCTAssertEqual(journal.entries.count, 1)
     XCTAssertEqual(journal.todayTotals.calories, 546)
+    XCTAssertEqual(journal.firstMealOfferID, meal.scanId)
     try await waitUntil { JournalStore().entries.first?.scanId == meal.scanId }
     XCTAssertNotNil(JournalStore().entries.first?.decodedImage())
     journal.repeatMeal(meal)
+    XCTAssertNil(journal.firstMealOfferID)
+    XCTAssertNil(JournalStore().firstMealOfferID)
     XCTAssertEqual(journal.todayTotals.calories, 1092)
     journal.removeMeal(meal)
     XCTAssertEqual(journal.todayTotals.calories, 546)
@@ -405,7 +410,19 @@ final class ScanChecks: XCTestCase {
     journal.usage?.scans = 3
     journal.enqueueMeal(circle, subscription: plan)
     XCTAssertEqual(PaywallDesign(placement: plan.paywallPlacement), .scanLimit)
+    XCTAssertTrue(plan.hasPendingMeal)
+    XCTAssertTrue(plan.offerImage === photo)
     XCTAssertTrue(journal.pendingJobs.isEmpty)
+    plan.dismissPaywall()
+    XCTAssertNil(plan.offerImage)
+    XCTAssertFalse(plan.hasPendingMeal)
+    XCTAssertTrue(journal.jobs.isEmpty)
+    journal.enqueueMeal(circle, subscription: plan)
+    plan.activeProductID = SubscriptionManager.yearlyID
+    plan.dismissPaywall(didPurchase: true)
+    plan.dismissPaywall(didPurchase: true)
+    XCTAssertEqual(journal.pendingJobs.count, 1)
+    journal.cancelAllJobs()
   }
 
   func testThreeScanConcurrencyAndBlockedEdit() async throws {

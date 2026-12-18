@@ -62,11 +62,25 @@ journal='MacroScan/Services/JournalStore.swift'
 source=File.read(journal)
 inject(source, '        loadState()', <<~'SWIFT')
         loadState()
+        if ProcessInfo.processInfo.environment["CHECK_GOALS"] == "yes" {
+            // Each UI journey seeds its own journal. A previous test's meals can
+            // otherwise trigger a review or offer over an unrelated detail view.
+            entries = []
+            defaults.set(true, forKey: "ms_first_meal_logged")
+        }
         // Seed only account state. The actual settings, onboarding and scan-limit
         // flows must present their own paywalls in the UI tests.
         if let offer = ProcessInfo.processInfo.environment["CHECK_OFFER"] {
             profile = nil
             if offer != "onboarding" { introUntilMs = 1 }
+            if offer == "first-meal" {
+                defaults.removeObject(forKey: "ms_first_meal_logged")
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1))
+                    self.commitEntry(MealEntry(scanId: "first", date: MealEntry.isoString(), productName: "Salmon bowl",
+                        nutrients: FoodNutrients(calories: NutrientAmount(amount: 640))), replacesId: nil)
+                }
+            }
             if offer == "last-scan" {
                 let day = AppDateKey.utcDayString()
                 usage = UsageCounts(day: day, scans: 3)

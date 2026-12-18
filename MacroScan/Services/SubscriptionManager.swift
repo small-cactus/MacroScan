@@ -12,6 +12,10 @@ struct PlanOption: Identifiable {
 
     var displayPrice: String { product.displayPrice }
 
+    var monthlyPrice: String {
+        isYearly ? (product.price / 12).formatted(product.priceFormatStyle) : displayPrice
+    }
+
     var periodPriceText: String {
         isYearly ? String(localized: "\(displayPrice)/year") : String(localized: "\(displayPrice)/month")
     }
@@ -85,6 +89,8 @@ final class SubscriptionManager: ObservableObject {
     @Published var paywallPlacement = "fortune"
     @Published var alertMessage: String?
 
+    private(set) var offerImage: UIImage?
+    private(set) var hasPendingMeal = false
     private var onPaywallDismiss: ((Bool) -> Void)?
     private var hasShownOnboardingOffer = false
     private var entitlementRevision = 0
@@ -144,24 +150,33 @@ final class SubscriptionManager: ObservableObject {
     }
     #endif
 
-    func presentPaywall(placement: String = "fortune", onDismiss: ((Bool) -> Void)? = nil) {
+    func presentPaywall(placement: String = "fortune", image: UIImage? = nil,
+                        hasPendingMeal: Bool = false, onDismiss: ((Bool) -> Void)? = nil) {
         guard !isUnlimited, !paywallPresented else { return }
+        if placement == "first-meal" {
+            guard initialStoreCheckComplete, !isPlus, !options.isEmpty, !isPurchasing,
+                  !isRestoring, alertMessage == nil else { return }
+        }
         if placement == "onboarding" {
             guard initialStoreCheckComplete, !hasShownOnboardingOffer, !isPlus, !options.isEmpty,
                   !isPurchasing, !isRestoring, alertMessage == nil else { return }
             hasShownOnboardingOffer = true
         }
+        offerImage = image
+        self.hasPendingMeal = hasPendingMeal
         self.paywallPlacement = placement
         self.onPaywallDismiss = onDismiss
         LocalMetrics.record(.paywall)
         self.paywallPresented = true
         // Onboarding already waited for the initial StoreKit results.
-        if placement != "onboarding" { Task { await loadOffers() } }
+        if placement != "onboarding" && placement != "first-meal" { Task { await loadOffers() } }
     }
 
     func resetPresentation() {
         onPaywallDismiss = nil
         paywallPresented = false
+        offerImage = nil
+        hasPendingMeal = false
         paywallPlacement = "fortune"
         hasShownOnboardingOffer = false
         alertMessage = nil
@@ -169,6 +184,8 @@ final class SubscriptionManager: ObservableObject {
 
     func dismissPaywall(didPurchase: Bool = false) {
         paywallPresented = false
+        offerImage = nil
+        hasPendingMeal = false
         let cb = onPaywallDismiss
         onPaywallDismiss = nil
         cb?(didPurchase)
@@ -233,7 +250,12 @@ final class SubscriptionManager: ObservableObject {
         expirationTask?.cancel()
         jwsToken = proof
         activeProductID = tx?.productID
-        guard let expiry = tx?.expirationDate else { return }
+        guard let tx, let expiry = tx.expirationDate else {
+            TrialReminder.cancel()
+            return
+        }
+        if tx.offerType != .introductory { TrialReminder.cancel() }
+        TrialReminder.deliverIfRequested(product: tx.productID, introductory: tx.offerType == .introductory, expiry: expiry)
         expirationTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow) + 0.2)) }
             catch { return }
@@ -257,11 +279,16 @@ final class SubscriptionManager: ObservableObject {
         apply(best, proof: proof)
     }
 
-    func purchase(_ option: PlanOption) async {
+    func purchase(_ option: PlanOption, remindBeforeTrial: Bool = false) async {
         guard !isPurchasing, !isRestoring, !isUnlimited else { return }
         LocalMetrics.record(.purchaseStarted)
         isPurchasing = true
-        defer { isPurchasing = false }
+        TrialReminder.setIntent(remindBeforeTrial && option.freePeriod != nil ? option.id : nil)
+        var pending = false
+        defer {
+            if !pending { TrialReminder.setIntent(nil) }
+            isPurchasing = false
+        }
 
         do {
             let result = try await option.product.purchase()
@@ -279,6 +306,7 @@ final class SubscriptionManager: ObservableObject {
                     alertMessage = String(localized: "Could not verify this App Store purchase.")
                 }
             case .pending:
+                pending = true
                 LocalMetrics.record(.purchasePending)
                 alertMessage = String(localized: "Purchase is pending approval.")
             case .userCancelled:

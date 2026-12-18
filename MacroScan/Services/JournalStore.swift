@@ -22,6 +22,7 @@ final class JournalStore: ObservableObject {
     @Published var usage: UsageCounts?
     private let reminders = MealReminders()
     private let diskQueue = DispatchQueue(label: "journal.persistence", qos: .utility)
+    @Published var firstMealOfferID: String?
     @Published var exhaustedDay: String?
     private var usageRevision = 0
     private var introExpiry: Task<Void, Never>?
@@ -52,6 +53,7 @@ final class JournalStore: ObservableObject {
     init() {
         migrateFromReactNativeIfNeeded()
         loadState()
+        if !entries.isEmpty { defaults.set(true, forKey: "ms_first_meal_logged") }
         refreshMealReminders()
         if let data = defaults.data(forKey: "ms_quota") {
             usage = try? JSONDecoder().decode(UsageCounts.self, from: data)
@@ -350,13 +352,22 @@ final class JournalStore: ObservableObject {
             subscription.alertMessage = String(localized: "Meal analysis is off in Profile → Settings → Privacy & Data.")
             return
         }
+        func unlock(_ placement: String) {
+            let generation = resetGeneration
+            subscription.presentPaywall(placement: placement, image: input.image, hasPendingMeal: true) {
+                [weak self, weak subscription] purchased in
+                guard purchased, let self, let subscription, subscription.isUnlimited,
+                      self.resetGeneration == generation, self.analysisEnabled else { return }
+                self.enqueueMeal(input, subscription: subscription, replacesId: replacesId, correctingPreviewID: correctingPreviewID)
+            }
+        }
         let isUnlim = subscription.isUnlimited || isFirstDayAccess
         if exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) {
-            subscription.presentPaywall(placement: "no-scans-fortune")
+            unlock("no-scans-fortune")
             return
         }
         if input.selection != "all" && !canCircle(subscription) {
-            subscription.presentPaywall(placement: "feature-showcase")
+            unlock("feature-showcase")
             return
         }
         if !isUnlim {
@@ -369,7 +380,7 @@ final class JournalStore: ObservableObject {
             if !subscription.isPlus && input.mode != .fast {
                 let specialUsed = input.mode == .accurate ? counts?.accurate : counts?.search
                 if (specialUsed ?? 0) > 0 {
-                    subscription.presentPaywall(placement: "mode-limit")
+                    unlock("mode-limit")
                     return
                 }
                 if pendingJobs.contains(where: { $0.mode == input.mode }) {
@@ -657,6 +668,7 @@ final class JournalStore: ObservableObject {
     func removeMeal(_ meal: MealEntry) {
         thumbnails.removeObject(forKey: meal.scanId as NSString)
         LocalMetrics.record(.deleted)
+        if firstMealOfferID == meal.scanId { firstMealOfferID = nil }
         entries.removeAll { $0.scanId == meal.scanId }
         refreshMealReminders()
         if recentAutoLoggedId == meal.scanId { recentAutoLoggedId = nil }
@@ -669,13 +681,14 @@ final class JournalStore: ObservableObject {
     func repeatMeal(_ meal: MealEntry) {
         var copy = meal
         copy.scanId = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
-        commitEntry(copy, replacesId: nil)
+        commitEntry(copy, replacesId: nil, repeated: true)
     }
 
     func clearJournal() {
         cancelAllJobs()
         reminders.update(lastMeal: nil)
         thumbnails.removeAllObjects()
+        firstMealOfferID = nil
         entries = []
         recentAutoLoggedId = nil
         saveJournalToDisk()
@@ -764,6 +777,7 @@ final class JournalStore: ObservableObject {
         reminders.update(lastMeal: nil)
         thumbnails.removeAllObjects()
         if profile?.appleLinked == true { defaults.set(true, forKey: "ms_requires_apple") }
+        firstMealOfferID = nil
         entries = []
         goals = nil
         profile = nil
@@ -794,6 +808,9 @@ final class JournalStore: ObservableObject {
             // Starting setup again must never silently revoke a privacy opt-out.
             defaults.set(false, forKey: "ms_analysis_enabled")
         }
+        defaults.removeObject(forKey: "ms_first_meal_logged")
+        TrialReminder.setIntent(nil)
+        TrialReminder.cancel()
         LocalMetrics.reset()
         resetGeneration += 1
     }
@@ -818,7 +835,7 @@ final class JournalStore: ObservableObject {
         }
     }
 
-    private func commitEntry(_ meal: MealEntry, replacesId: String?) {
+    private func commitEntry(_ meal: MealEntry, replacesId: String?, repeated: Bool = false) {
         var saved = meal
         if let replacesId {
             guard let index = entries.firstIndex(where: { $0.scanId == replacesId }) else { return }
@@ -827,6 +844,9 @@ final class JournalStore: ObservableObject {
         } else {
             // The local day at confirmation wins, including a scan that crossed midnight.
             saved.date = MealEntry.isoString()
+            firstMealOfferID = !repeated && entries.isEmpty && !defaults.bool(forKey: "ms_first_meal_logged")
+                ? saved.scanId : nil
+            defaults.set(true, forKey: "ms_first_meal_logged")
             entries.insert(saved, at: 0)
         }
         entries.sort { $0.parsedDate > $1.parsedDate }

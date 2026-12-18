@@ -48,9 +48,9 @@ final class Journeys: XCTestCase {
 
   func testContextualOffers() {
     continueAfterFailure = false
-    for placement in ["feature-showcase", "onboarding", "last-scan"] {
+    for placement in ["feature-showcase", "onboarding", "last-scan", "first-meal"] {
       let app = XCUIApplication()
-      let route = placement == "onboarding" ? "blueprint" : placement == "last-scan" ? "home" : "settings"
+      let route = placement == "onboarding" ? "blueprint" : placement == "feature-showcase" ? "settings" : "home"
       app.launchArguments = ["--route", route, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
       app.launchEnvironment["CHECK_GOALS"] = "yes"
       app.launchEnvironment["CHECK_OFFER"] = placement
@@ -65,37 +65,44 @@ final class Journeys: XCTestCase {
       let buy = app.buttons["offer.purchase"]
       XCTAssertTrue(buy.waitForExistence(timeout: 10))
       XCTAssertTrue(buy.isEnabled)
+      // The last link comes in after the CTA. Capture the fully settled frame.
+      Thread.sleep(forTimeInterval: 0.7)
       if placement == "feature-showcase" {
         let plate = app.descendants(matching: .any)["offer.demo"].firstMatch
         XCTAssertTrue(plate.waitForExistence(timeout: 5))
-        XCTAssertEqual(plate.value as? String, "2 tacos")
+        XCTAssertEqual(plate.value as? String, "2 chicken tacos")
         capture(placement)
         plate.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
-        XCTAssertEqual(plate.value as? String, "1 taco")
-        tap(app.buttons["Reset"])
-        XCTAssertEqual(plate.value as? String, "2 tacos")
-        tap(app.buttons["Replay"])
+        XCTAssertEqual(plate.value as? String, "1 chicken taco")
+        capture("portion")
+        tap(app.buttons["offer.undo"])
+        XCTAssertEqual(plate.value as? String, "2 chicken tacos")
+        plate.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+        tap(app.buttons["offer.replay"])
       } else {
         capture(placement)
       }
+      if placement == "onboarding" {
+        let reminder = app.switches["offer.reminder"].firstMatch
+        XCTAssertEqual(reminder.value as? String, "1")
+        reminder.tap()
+        XCTAssertEqual(reminder.value as? String, "0")
+      }
+      let trial = placement == "feature-showcase" ? "Try free for 7 days" : "Continue for $0.00"
+      XCTAssertEqual(buy.label, trial)
       if placement == "last-scan" {
-        XCTAssertEqual(buy.label, "Start my 7-day free trial")
-        tap(app.buttons["offer.alternate"])
-        XCTAssertTrue(buy.label.contains("/month"))
-        tap(app.buttons["offer.alternate"])
-        XCTAssertEqual(buy.label, "Start my 7-day free trial")
+        XCTAssertFalse(app.buttons["offer.plans"].exists)
       } else {
-        let trial = placement == "onboarding" ? "Start my trial" : "Try free for 7 days"
-        XCTAssertEqual(buy.label, trial)
         tap(app.buttons["offer.plans"])
         capture("choose-"+placement)
-        tap(app.buttons["offer.month"])
-        XCTAssertEqual(buy.label, "Subscribe monthly")
-        XCTAssertFalse(app.staticTexts["First payment"].exists)
-        tap(app.buttons["offer.plans"])
-        tap(app.buttons["offer.year"])
-        XCTAssertEqual(buy.label, trial)
       }
+      tap(app.buttons["offer.month"])
+      XCTAssertEqual(buy.label, "Subscribe Monthly")
+      if placement == "last-scan" { capture("monthly") }
+      XCTAssertFalse(app.staticTexts["First payment"].exists)
+      if placement != "last-scan" { tap(app.buttons["offer.plans"]) }
+      tap(app.buttons["offer.year"])
+      XCTAssertEqual(buy.label, trial)
       tap(app.buttons["offer.close"])
       XCTAssertTrue(buy.waitForNonExistence(timeout: 3))
       app.terminate()

@@ -296,7 +296,19 @@ struct RootTabContainer: View {
             do { try await Task.sleep(for: .milliseconds(550)) } catch { return }
             guard shouldOfferUpgrade else { return }
             journal.exhaustedDay = nil
-            subscription.presentPaywall(placement: "last-scan")
+            subscription.presentPaywall(placement: "last-scan", image: recentMealPhoto)
+        }
+        .task(id: journal.firstMealOfferID) {
+            guard let id = journal.firstMealOfferID else { return }
+            do { try await Task.sleep(for: .milliseconds(950)) } catch { return }
+            guard journal.firstMealOfferID == id else { return }
+            journal.firstMealOfferID = nil
+            guard isIdle, !onboardingOfferPending, !shouldOfferUpgrade, selectedTab == .home,
+                  homeDay == journal.todayKey, let meal = journal.entries.first, meal.scanId == id,
+                  let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                    .first(where: { $0.activationState == .foregroundActive }),
+                  let root = scene.keyWindow?.rootViewController, root.presentedViewController == nil else { return }
+            subscription.presentPaywall(placement: "first-meal", image: journal.thumbnail(for: id) ?? meal.decodedImage())
         }
         .task(id: canPromptPostScanReview) {
             guard canPromptPostScanReview else { return }
@@ -353,6 +365,11 @@ struct RootTabContainer: View {
         return review
     }
 
+    private var recentMealPhoto: UIImage? {
+        guard let meal = journal.entries.first, Calendar.current.isDateInToday(meal.parsedDate) else { return nil }
+        return journal.thumbnail(for: meal.scanId) ?? meal.decodedImage()
+    }
+
     private var isIdle: Bool {
         scenePhase == .active && !shouldShowWelcome && !scanMenuExpanded && !cameraPresented &&
         !photoLoadFailed && pendingCircle == nil && pendingScan == nil && !showPhotoPicker && loadingPhotos == 0 && circleImageWrapper == nil && !showTypeMealSheet &&
@@ -372,7 +389,7 @@ struct RootTabContainer: View {
 
     private var canPromptPostScanReview: Bool {
         isIdle && selectedTab == .home && homeDay == journal.todayKey &&
-        !onboardingOfferPending && !shouldOfferUpgrade &&
+        journal.firstMealOfferID == nil && !onboardingOfferPending && !shouldOfferUpgrade &&
         !journal.exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) &&
         ReviewTiming.eligibleForPostScan(journal.entries)
     }
@@ -732,7 +749,7 @@ struct RootTabContainer: View {
         let willOpen = !scanMenuExpanded
         if willOpen && journal.exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) {
             journal.exhaustedDay = nil
-            subscription.presentPaywall(placement: "no-scans-fortune")
+            subscription.presentPaywall(placement: "no-scans-fortune", image: recentMealPhoto)
             return
         }
         Haptics.play(willOpen ? .unfold : .settle)

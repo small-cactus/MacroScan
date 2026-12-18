@@ -618,8 +618,9 @@ struct ProfileView: View {
                         get: { journal.circleToScanEnabled && canUseCircleToScan },
                         set: { enabled in
                             if enabled && !canUseCircleToScan {
-                                Haptics.warning()
-                                subscription.presentPaywall(placement: "feature-showcase")
+                                subscription.presentPaywall(placement: "feature-showcase") { purchased in
+                                    if purchased && journal.canCircle(subscription) { journal.setCircleToScan(true) }
+                                }
                                 return
                             }
                             Haptics.selection()

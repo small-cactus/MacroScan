@@ -8,10 +8,13 @@ import UIKit
 @MainActor
 enum Haptics {
     enum Cue: Sendable {
-        case unfold, settle, shutter, saved, message, reaction
+        case unfold, settle, shutter, saved, message, reaction, offer, plan, portion
 
         var beats: [(time: Double, strength: Float, sharpness: Float)] {
             switch self {
+            case .offer: return [(0, 0.22, 0.16), (0.092, 0.34, 0.42)]
+            case .plan: return [(0, 0.34, 0.77), (0.039, 0.16, 0.31)]
+            case .portion: return [(0, 0.25, 0.22), (0.057, 0.44, 0.72)]
             case .unfold: return [(0, 0.4, 0.3), (0.056, 0.22, 0.76)]
             case .settle: return [(0, 0.18, 0.75), (0.043, 0.36, 0.22)]
             case .shutter: return [(0, 0.68, 0.86), (0.062, 0.32, 0.4)]
@@ -68,8 +71,8 @@ enum Haptics {
             switch cue {
             case .saved: success()
             case .shutter: impact(.rigid)
-            case .settle, .message: impact(.soft)
-            case .unfold, .reaction: impact(.light)
+            case .settle, .message, .offer: impact(.soft)
+            case .unfold, .reaction, .plan, .portion: impact(.light)
             }
         }
     }

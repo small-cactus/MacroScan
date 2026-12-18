@@ -265,6 +265,7 @@ final class Checks: XCTestCase {
   }
 
   func testContextualPaywalls() {
+    XCTAssertEqual(PaywallDesign(placement: "first-meal"), .firstMeal)
     for placement in ["feature-showcase", "mode-limit"] {
       XCTAssertEqual(PaywallDesign(placement: placement), .feature)
     }
@@ -281,10 +282,23 @@ final class Checks: XCTestCase {
     for (i, x) in TacoSelection.centers.enumerated() {
       XCTAssertEqual(TacoSelection.drawn([CGPoint(x: x, y: 190)])?.indices, [i])
     }
-    let right = [CGPoint(x: 152, y: 80), CGPoint(x: 345, y: 82),
-                 CGPoint(x: 350, y: 310), CGPoint(x: 154, y: 290)]
+    let right = [CGPoint(x: 169, y: 80), CGPoint(x: 345, y: 82),
+                 CGPoint(x: 350, y: 249), CGPoint(x: 169, y: 245)]
     XCTAssertEqual(TacoSelection.drawn(right)?.indices, [1, 2])
     XCTAssertEqual(TacoSelection.drawn([CGPoint(x: 45, y: 60)] + right + [CGPoint(x: 40, y: 310)])?.indices, [0, 1, 2])
+    XCTAssertEqual(TacoSelection.example.amounts[0], 420, accuracy: 0.01)
+    let lime = TacoSelection.drawn([CGPoint(x: 232, y: 314)])
+    XCTAssertEqual(lime?.indices, [3])
+    let limeLoop = [CGPoint(x: 215, y: 305), CGPoint(x: 242, y: 305),
+                    CGPoint(x: 242, y: 327), CGPoint(x: 215, y: 327)]
+    XCTAssertEqual(TacoSelection.drawn(limeLoop)?.indices, [3])
+    XCTAssertNil(TacoSelection.drawn(limeLoop.map { CGPoint(x: $0.x, y: 402 - $0.y) }))
+    XCTAssertEqual(lime?.toggling(0).amounts[0] ?? 0, 214, accuracy: 0.01)
+    let partial = TacoSelection.drawn([CGPoint(x: 72, y: 152), CGPoint(x: 122, y: 152),
+                                       CGPoint(x: 122, y: 209), CGPoint(x: 72, y: 209)])
+    XCTAssertEqual(partial?.indices, [0])
+    XCTAssertTrue((0.1..<210).contains(partial?.amounts[0] ?? 0))
+    XCTAssertEqual(partial?.toggling(1).toggling(1).amounts, partial?.amounts)
     XCTAssertNil(TacoSelection.drawn([]))
     XCTAssertNil(TacoSelection.drawn([.zero]))
     XCTAssertNil(TacoSelection.drawn([.zero, CGPoint(x: 310, y: 310)]))
@@ -519,6 +533,32 @@ final class Checks: XCTestCase {
     XCTAssertTrue(cleared.isEmpty)
   }
 
+  func testTrialReminderNeedsAnOptedInVerifiedTrial() async throws {
+    let center = UNUserNotificationCenter.current()
+    let id = SubscriptionManager.yearlyID
+    let end = Date().addingTimeInterval(7 * 86400)
+    defer { TrialReminder.cancel(); TrialReminder.setIntent(nil) }
+    TrialReminder.setIntent(nil)
+    XCTAssertNil(TrialReminder.deliverIfRequested(product: id, introductory: true, expiry: end))
+    TrialReminder.setIntent(id)
+    XCTAssertNil(TrialReminder.deliverIfRequested(product: id, introductory: false, expiry: end))
+    TrialReminder.setIntent(id)
+    XCTAssertNil(TrialReminder.deliverIfRequested(product: id, introductory: true, expiry: Date()))
+    TrialReminder.setIntent(id)
+    XCTAssertNil(TrialReminder.deliverIfRequested(product: SubscriptionManager.monthlyID, introductory: true, expiry: end))
+    await TrialReminder.deliverIfRequested(product: id, introductory: true, expiry: end)?.value
+    XCTAssertNil(TrialReminder.deliverIfRequested(product: id, introductory: true, expiry: end))
+    let pending = await center.pendingNotificationRequests()
+    let reminder = try XCTUnwrap(pending.first { $0.identifier == "ms.trial.reminder" })
+    let trigger = try XCTUnwrap(reminder.trigger as? UNCalendarNotificationTrigger)
+    XCTAssertFalse(trigger.repeats)
+    let scheduled = try XCTUnwrap(trigger.nextTriggerDate())
+    XCTAssertEqual(scheduled.timeIntervalSince(try XCTUnwrap(TrialReminder.date(before: end))), 0, accuracy: 1)
+    TrialReminder.cancel()
+    let cleared = await center.pendingNotificationRequests()
+    XCTAssertFalse(cleared.contains { $0.identifier == reminder.identifier })
+  }
+
   func testTrialDurationsUseTheSelectedLanguage() {
     let english = Locale(identifier: "en_US")
     let spanish = Locale(identifier: "es_ES")
@@ -555,6 +595,8 @@ final class Checks: XCTestCase {
     for id in [SubscriptionManager.plusID, SubscriptionManager.monthlyID] {
       manager.activeProductID = id
       manager.presentPaywall(placement: "onboarding")
+      XCTAssertFalse(manager.paywallPresented)
+      manager.presentPaywall(placement: "first-meal")
       XCTAssertFalse(manager.paywallPresented)
     }
     #if INTERNAL_TESTFLIGHT
@@ -629,7 +671,10 @@ final class Checks: XCTestCase {
     let payment = try XCTUnwrap(yearly.firstPayment(from: start, calendar: calendar))
     XCTAssertEqual(calendar.dateComponents([.year, .month, .day], from: payment),
                    DateComponents(year: 2027, month: 1, day: 4))
-    XCTAssertEqual(yearly.zero, Decimal.zero.formatted(yearly.product.priceFormatStyle.precision(.fractionLength(0))))
+    XCTAssertEqual(yearly.zero, Decimal.zero.formatted(yearly.product.priceFormatStyle))
+    XCTAssertEqual(yearly.monthlyPrice, (yearly.product.price / 12).formatted(yearly.product.priceFormatStyle))
+    let fire = try XCTUnwrap(TrialReminder.date(before: payment, calendar: calendar))
+    XCTAssertEqual(calendar.dateComponents([.year, .month, .day], from: fire), DateComponents(year: 2027, month: 1, day: 2))
     XCTAssertFalse(monthly.startsFreeMonthly)
     XCTAssertFalse(yearly.startsFreeMonthly)
     XCTAssertEqual(monthly.dailyEquivalent, monthly.product.price * 12 / 365)

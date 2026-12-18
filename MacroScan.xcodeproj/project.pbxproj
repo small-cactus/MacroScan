@@ -20,6 +20,7 @@
 		4FD008AA5AA9B8F7C60F0DC8 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86C72DBDBBD89E15CA966048 /* ProfileView.swift */; };
 		89AD0BE2E2F452BC1B4E972B /* SubscriptionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B45D1E441AD3C8F658177118 /* SubscriptionManager.swift */; };
 		943DFE9854AD07A3A6AB573D /* PaywallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E58E60153E77882F2E1EAE /* PaywallView.swift */; };
+		146F478412A155E8456089AB /* PortionDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25B57AFF87158A70576B756A /* PortionDemo.swift */; };
 		A95DAEBB1B2253A6082703C2 /* MealDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED992727D523EB5E79659E56 /* MealDetailSheet.swift */; };
 		A9B548D88A7AB57E135B5C3F /* WelcomeOnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D86E4C1B28673891879D9D40 /* WelcomeOnboardingView.swift */; };
 		DCD1216C46E6BA8986473AD1 /* InsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97C8D1DF62C943DCEE86F2D7 /* InsightsView.swift */; };
@@ -60,6 +61,7 @@
 		EA6E42D90AB0A0CAD1600AC6 /* CameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraView.swift; sourceTree = "<group>"; };
 		ED992727D523EB5E79659E56 /* MealDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealDetailSheet.swift; sourceTree = "<group>"; };
 		F9E58E60153E77882F2E1EAE /* PaywallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallView.swift; sourceTree = "<group>"; };
+		25B57AFF87158A70576B756A /* PortionDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortionDemo.swift; sourceTree = "<group>"; };
 		FE1B68C8397C7FBA40884774 /* MacroScan.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = MacroScan.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1735B8706C112583F6791D0 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A1735B8706C112583F6791D1 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
@@ -132,6 +134,7 @@
 				A19326616A66EC3E5915148A /* MacroScanApp.swift */,
 				ED992727D523EB5E79659E56 /* MealDetailSheet.swift */,
 				F9E58E60153E77882F2E1EAE /* PaywallView.swift */,
+				25B57AFF87158A70576B756A /* PortionDemo.swift */,
 				86C72DBDBBD89E15CA966048 /* ProfileView.swift */,
 				D86E4C1B28673891879D9D40 /* WelcomeOnboardingView.swift */,
 			);
@@ -283,6 +286,7 @@
 				112A30688E3345CFA17B5233 /* PackagePanel.swift in Sources */,
 				1CBA30688E3345CFA17B5233 /* NutritionExample.swift in Sources */,
 				943DFE9854AD07A3A6AB573D /* PaywallView.swift in Sources */,
+				146F478412A155E8456089AB /* PortionDemo.swift in Sources */,
 				4FD008AA5AA9B8F7C60F0DC8 /* ProfileView.swift in Sources */,
 				89AD0BE2E2F452BC1B4E972B /* SubscriptionManager.swift in Sources */,
 				A9B548D88A7AB57E135B5C3F /* WelcomeOnboardingView.swift in Sources */,

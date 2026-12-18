@@ -181,3 +181,53 @@ final class MealReminders {
         return task
     }
 }
+
+// The date on the offer is illustrative until StoreKit confirms the actual expiration.
+@MainActor
+enum TrialReminder {
+    private static let identifier = "ms.trial.reminder"
+    private static let intentKey = "ms_trial_reminder_product"
+    private static var scheduling: Task<Void, Never>?
+
+    static func date(before expiry: Date, calendar: Calendar = .current) -> Date? {
+        calendar.date(byAdding: .day, value: -2, to: expiry)
+    }
+
+    static func setIntent(_ product: String?) {
+        UserDefaults.standard.set(product, forKey: intentKey)
+    }
+
+    static func cancel() {
+        scheduling?.cancel()
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier])
+    }
+
+    @discardableResult
+    static func deliverIfRequested(product: String, introductory: Bool, expiry: Date) -> Task<Void, Never>? {
+        guard UserDefaults.standard.string(forKey: intentKey) == product else { return nil }
+        setIntent(nil)
+        guard introductory, let fire = date(before: expiry), fire > Date() else { return nil }
+        let previous = scheduling
+        previous?.cancel()
+        scheduling = Task {
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            let center = UNUserNotificationCenter.current()
+            let status = await center.notificationSettings().authorizationStatus
+            if status == .denied { return }
+            if status == .notDetermined {
+                guard (try? await center.requestAuthorization(options: [.alert, .provisional])) == true else { return }
+            }
+            guard !Task.isCancelled else { return }
+            let content = UNMutableNotificationContent()
+            content.title = String(localized: "Your free trial ends in two days")
+            content.body = String(localized: "You can manage your MacroScan subscription in Settings.")
+            var components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: fire)
+            components.timeZone = .current
+            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+            try? await center.add(.init(identifier: identifier, content: content, trigger: trigger))
+            if Task.isCancelled { center.removePendingNotificationRequests(withIdentifiers: [identifier]) }
+        }
+        return scheduling
+    }
+}
