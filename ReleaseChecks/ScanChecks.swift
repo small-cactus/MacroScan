@@ -390,6 +390,24 @@ final class ScanChecks: XCTestCase {
     }
   }
 
+  func testFeatureAndQuotaOffersDoNotStartScans() throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.introUntilMs = 1
+    journal.usage = UsageCounts(day: AppDateKey.utcDayString(), scans: 1, accurate: 1)
+    let circle = ScanInput(image: photo, selection: "include")
+    journal.enqueueMeal(circle, subscription: plan)
+    XCTAssertEqual(PaywallDesign(placement: plan.paywallPlacement), .feature)
+    plan.dismissPaywall()
+    journal.enqueueMeal(ScanInput(image: photo, mode: .accurate), subscription: plan)
+    XCTAssertEqual(plan.paywallPlacement, "mode-limit")
+    XCTAssertEqual(PaywallDesign(placement: plan.paywallPlacement), .feature)
+    plan.dismissPaywall()
+    journal.usage?.scans = 3
+    journal.enqueueMeal(circle, subscription: plan)
+    XCTAssertEqual(PaywallDesign(placement: plan.paywallPlacement), .scanLimit)
+    XCTAssertTrue(journal.pendingJobs.isEmpty)
+  }
+
   func testThreeScanConcurrencyAndBlockedEdit() async throws {
     let (journal, plan, photo) = try setupJournal()
     journal.introUntilMs = 1
@@ -404,6 +422,7 @@ final class ScanChecks: XCTestCase {
       subscription: plan, correctingPreviewID: meal.scanId)
     XCTAssertEqual(journal.activePreviewJob?.meal, meal)
     XCTAssertTrue(plan.paywallPresented)
+    XCTAssertEqual(PaywallDesign(placement: plan.paywallPlacement), .scanLimit)
     XCTAssertTrue(journal.pendingJobs.isEmpty)
   }
 

@@ -46,6 +46,62 @@ final class Journeys: XCTestCase {
     app.buttons.containing(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
   }
 
+  func testContextualOffers() {
+    continueAfterFailure = false
+    for placement in ["feature-showcase", "onboarding", "last-scan"] {
+      let app = XCUIApplication()
+      let route = placement == "onboarding" ? "blueprint" : placement == "last-scan" ? "home" : "settings"
+      app.launchArguments = ["--route", route, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+      app.launchEnvironment["CHECK_GOALS"] = "yes"
+      app.launchEnvironment["CHECK_OFFER"] = placement
+      app.launch()
+      if placement == "feature-showcase" {
+        let toggle = app.switches.containing(NSPredicate(format: "label CONTAINS[c] %@", "Circle to scan")).firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+      } else if placement == "onboarding" {
+        tap(app.buttons["Continue"])
+      }
+      let buy = app.buttons["offer.purchase"]
+      XCTAssertTrue(buy.waitForExistence(timeout: 10))
+      XCTAssertTrue(buy.isEnabled)
+      if placement == "feature-showcase" {
+        let plate = app.descendants(matching: .any)["offer.demo"].firstMatch
+        XCTAssertTrue(plate.waitForExistence(timeout: 5))
+        XCTAssertEqual(plate.value as? String, "2 tacos")
+        capture(placement)
+        plate.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
+        XCTAssertEqual(plate.value as? String, "1 taco")
+        tap(app.buttons["Reset"])
+        XCTAssertEqual(plate.value as? String, "2 tacos")
+        tap(app.buttons["Replay"])
+      } else {
+        capture(placement)
+      }
+      if placement == "last-scan" {
+        XCTAssertEqual(buy.label, "Start my 7-day free trial")
+        tap(app.buttons["offer.alternate"])
+        XCTAssertTrue(buy.label.contains("/month"))
+        tap(app.buttons["offer.alternate"])
+        XCTAssertEqual(buy.label, "Start my 7-day free trial")
+      } else {
+        let trial = placement == "onboarding" ? "Start my trial" : "Try free for 7 days"
+        XCTAssertEqual(buy.label, trial)
+        tap(app.buttons["offer.plans"])
+        capture("choose-"+placement)
+        tap(app.buttons["offer.month"])
+        XCTAssertEqual(buy.label, "Subscribe monthly")
+        XCTAssertFalse(app.staticTexts["First payment"].exists)
+        tap(app.buttons["offer.plans"])
+        tap(app.buttons["offer.year"])
+        XCTAssertEqual(buy.label, trial)
+      }
+      tap(app.buttons["offer.close"])
+      XCTAssertTrue(buy.waitForNonExistence(timeout: 3))
+      app.terminate()
+    }
+  }
+
   func testRegionalLabelAndLocalMealEntry() {
     continueAfterFailure = false
     let app = XCUIApplication()

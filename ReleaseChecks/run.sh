@@ -46,7 +46,7 @@ ruby add-test-target.rb
 case "${2:---all}" in
     --all) cases=(-only-testing:Checks -only-testing:Journeys) ;;
     --unit) cases=(-only-testing:Checks) ;;
-    --ui) cases=(-only-testing:Journeys) ;;
+    --ui) cases=(-only-testing:Checks/Checks/testOnboardingOfferRequiresAFreeUserAndAvailablePlansAndOnlyShowsOnce -only-testing:Journeys) ;;
     *) exit 2 ;;
 esac
 if [[ -n "${QA_RESULTS:-}" ]]; then

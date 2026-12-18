@@ -259,6 +259,35 @@ final class Checks: XCTestCase {
   func testPaywallResources() {
     XCTAssertNotNil(UIImage(named: "UnlimitedWordmark"))
     XCTAssertNotNil(UIImage(named: "PaywallFood"))
+    for name in ["SharedPlate", "CarouselSteak", "CarouselPasta"] + (1...7).map({ "OfferMeal\($0)" }) {
+      XCTAssertNotNil(UIImage(named: name), name)
+    }
+  }
+
+  func testContextualPaywalls() {
+    for placement in ["feature-showcase", "mode-limit"] {
+      XCTAssertEqual(PaywallDesign(placement: placement), .feature)
+    }
+    for placement in ["last-scan", "no-scans-fortune"] {
+      XCTAssertEqual(PaywallDesign(placement: placement), .scanLimit)
+    }
+    for placement in ["onboarding", "fortune", "testflight", "deeplink"] {
+      XCTAssertEqual(PaywallDesign(placement: placement), .introduction)
+    }
+  }
+
+  func testSharedPlateInteraction() {
+    XCTAssertEqual(TacoSelection.example.indices, [0, 1])
+    for (i, x) in TacoSelection.centers.enumerated() {
+      XCTAssertEqual(TacoSelection.drawn([CGPoint(x: x, y: 190)])?.indices, [i])
+    }
+    let right = [CGPoint(x: 152, y: 80), CGPoint(x: 345, y: 82),
+                 CGPoint(x: 350, y: 310), CGPoint(x: 154, y: 290)]
+    XCTAssertEqual(TacoSelection.drawn(right)?.indices, [1, 2])
+    XCTAssertEqual(TacoSelection.drawn([CGPoint(x: 45, y: 60)] + right + [CGPoint(x: 40, y: 310)])?.indices, [0, 1, 2])
+    XCTAssertNil(TacoSelection.drawn([]))
+    XCTAssertNil(TacoSelection.drawn([.zero]))
+    XCTAssertNil(TacoSelection.drawn([.zero, CGPoint(x: 310, y: 310)]))
   }
 
   func testOnboardingEstimatesMatchPhotoComparison() throws {
@@ -593,6 +622,14 @@ final class Checks: XCTestCase {
     let monthly = try XCTUnwrap(manager.options.first(where: { !$0.isYearly }))
     let yearly = try XCTUnwrap(manager.options.first(where: { $0.isYearly }))
     XCTAssertNil(monthly.trialDuration)
+    XCTAssertNil(monthly.firstPayment(from: Date()))
+    XCTAssertTrue(yearly.freeWeek)
+    let calendar = Calendar(identifier: .gregorian)
+    let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 28)))
+    let payment = try XCTUnwrap(yearly.firstPayment(from: start, calendar: calendar))
+    XCTAssertEqual(calendar.dateComponents([.year, .month, .day], from: payment),
+                   DateComponents(year: 2027, month: 1, day: 4))
+    XCTAssertEqual(yearly.zero, Decimal.zero.formatted(yearly.product.priceFormatStyle.precision(.fractionLength(0))))
     XCTAssertFalse(monthly.startsFreeMonthly)
     XCTAssertFalse(yearly.startsFreeMonthly)
     XCTAssertEqual(monthly.dailyEquivalent, monthly.product.price * 12 / 365)
@@ -615,6 +652,7 @@ final class Checks: XCTestCase {
     XCTAssertFalse(manager.isUnlimited)
     await manager.loadOffers()
     XCTAssertTrue(manager.options.allSatisfy { !$0.isTrialEligible && !$0.startsFreeMonthly })
+    XCTAssertTrue(manager.options.allSatisfy { $0.firstPayment(from: Date()) == nil })
     await manager.purchase(monthly)
     XCTAssertTrue(manager.isUnlimited)
     XCTAssertEqual(manager.activeProductID, monthly.id)

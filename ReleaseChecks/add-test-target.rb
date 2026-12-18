@@ -26,7 +26,8 @@ ui.build_configurations.each do |c|
 end
 ui.add_file_references([p.main_group.new_file("Journeys.swift")])
 p.save
-File.write(s,File.read(s).sub('<Testables>',%Q{<Testables><TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="#{ui.uuid}" BuildableName="Journeys.xctest" BlueprintName="Journeys" ReferencedContainer="container:MacroScan.xcodeproj"/></TestableReference>}))
+# The hosted StoreKit session must configure the disposable app before UI launches.
+File.write(s,File.read(s).sub('</Testables>',%Q{<TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="#{ui.uuid}" BuildableName="Journeys.xctest" BlueprintName="Journeys" ReferencedContainer="container:MacroScan.xcodeproj"/></TestableReference></Testables>}))
 
 # Only the throwaway simulator host can feed a known frame to the shutter.
 # Preserve the normal black simulator state for the unavailable camera check.
@@ -61,6 +62,18 @@ journal='MacroScan/Services/JournalStore.swift'
 source=File.read(journal)
 inject(source, '        loadState()', <<~'SWIFT')
         loadState()
+        // Seed only account state. The actual settings, onboarding and scan-limit
+        // flows must present their own paywalls in the UI tests.
+        if let offer = ProcessInfo.processInfo.environment["CHECK_OFFER"] {
+            profile = nil
+            if offer != "onboarding" { introUntilMs = 1 }
+            if offer == "last-scan" {
+                let day = AppDateKey.utcDayString()
+                usage = UsageCounts(day: day, scans: 3)
+                defaults.removeObject(forKey: "ms_quota")
+                exhaustedDay = day
+            }
+        }
         if ProcessInfo.processInfo.environment["CHECK_GOALS"] == "yes" {
             goals = .default
             if ProcessInfo.processInfo.environment["CHECK_PRIOR"] == "yes" {

@@ -168,6 +168,7 @@ struct RootTabContainer: View {
             }
         }
         .background(MacroPalette.canvas(for: colorScheme).ignoresSafeArea())
+        .blur(radius: subscription.paywallPresented && PaywallDesign(placement: subscription.paywallPlacement) == .scanLimit ? 2.8 : 0)
         .animation(motion.setupHandoff, value: shouldShowWelcome)
         .tint(.primary)
         .photosPicker(
