@@ -390,8 +390,20 @@ final class Checks: XCTestCase {
     let url = AppReview.writeReviewURL
     XCTAssertEqual(url.scheme, "https")
     XCTAssertEqual(url.host, "apps.apple.com")
-    XCTAssertEqual(url.path, "/app/id6496864219")
+    XCTAssertEqual(url.path, "/app/id6848914305")
     XCTAssertEqual(url.query, "action=write-review")
+  }
+
+  func testPostScanReviewTiming() throws {
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: "macroscan.review.test.\(UUID().uuidString)"))
+    ReviewTiming.reset(defaults: defaults)
+    let one = [MealEntry(scanId: "1", date: MealEntry.isoString(), productName: "Apple", nutrients: FoodNutrients())]
+    let two = one + [MealEntry(scanId: "2", date: MealEntry.isoString(), productName: "Eggs", nutrients: FoodNutrients())]
+    XCTAssertFalse(ReviewTiming.eligibleForPostScan([], defaults: defaults))
+    XCTAssertFalse(ReviewTiming.eligibleForPostScan(one, defaults: defaults))
+    XCTAssertTrue(ReviewTiming.eligibleForPostScan(two, defaults: defaults))
+    ReviewTiming.markRequested(defaults: defaults)
+    XCTAssertFalse(ReviewTiming.eligibleForPostScan(two, defaults: defaults))
   }
 
   func testRatingAndPlanningCopy() throws {

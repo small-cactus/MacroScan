@@ -1,4 +1,5 @@
 import PhotosUI
+import StoreKit
 import SwiftUI
 import UIKit
 
@@ -88,6 +89,7 @@ struct RootTabContainer: View {
     @EnvironmentObject private var subscription: SubscriptionManager
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.requestReview) private var requestReview
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: AppTab = .home
@@ -295,6 +297,17 @@ struct RootTabContainer: View {
             journal.exhaustedDay = nil
             subscription.presentPaywall(placement: "last-scan")
         }
+        .task(id: canPromptPostScanReview) {
+            guard canPromptPostScanReview else { return }
+            do { try await Task.sleep(for: .milliseconds(1200)) } catch { return }
+            guard canPromptPostScanReview,
+                  let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                    .first(where: { $0.activationState == .foregroundActive }),
+                  let root = scene.keyWindow?.rootViewController, root.presentedViewController == nil else { return }
+            ReviewTiming.markRequested()
+            LocalMetrics.record(.reviewRequested)
+            requestReview()
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             homeDay = journal.todayKey
             journal.refreshMealReminders()
@@ -354,6 +367,13 @@ struct RootTabContainer: View {
     private var shouldOfferUpgrade: Bool {
         journal.exhaustedDay == AppDateKey.utcDayString() && isIdle &&
         journal.exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus)
+    }
+
+    private var canPromptPostScanReview: Bool {
+        isIdle && selectedTab == .home && homeDay == journal.todayKey &&
+        !onboardingOfferPending && !shouldOfferUpgrade &&
+        !journal.exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) &&
+        ReviewTiming.eligibleForPostScan(journal.entries)
     }
 
     private var mainAppShell: some View {

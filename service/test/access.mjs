@@ -19,6 +19,9 @@ test("only verified download fields scoped to this app can be used as an account
   const id = downloadIdentity(proof, now);
   assert.ok(id);
   assert.equal(downloadIdentity({...proof, receiptCreationDate:now}, now+dayMs), id);
+  const newAppProof = {receiptType:"Production", bundleId:"com.macroscan.app", appAppleId:6848914305, originalPurchaseDate:now-100, appTransactionId:"5678"};
+  assert.equal(downloadIdentity(newAppProof, now), "download:Production:5678");
+  assert.equal(downloadIdentity({...newAppProof, appAppleId:6496864219}, now), null);
   for (const changes of [{appAppleId:1},{appTransactionId:""},{receiptType:"Xcode"},{bundleId:"other"},{originalPurchaseDate:now+dayMs}])
     assert.equal(downloadIdentity({...proof, ...changes}, now), null);
   assert.equal(downloadIdentity(null, now), null);

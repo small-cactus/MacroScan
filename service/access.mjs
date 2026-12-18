@@ -1,12 +1,17 @@
 // The app download proves access to the introductory day. It never proves a subscription.
 export const dayMs = 86400000;
 export const bundleID = "com.smallcactus.MacroScan";
+export const appIdentities = {
+  "com.smallcactus.MacroScan": 6496864219,
+  "com.macroscan.app": 6848914305,
+};
 
 export function downloadIdentity(payload, now) {
   const environment = payload?.receiptType ?? payload?.environment;
   const id = payload?.appTransactionId;
-  if (payload?.bundleId !== bundleID || !["Production", "Sandbox"].includes(environment) ||
-      (environment === "Production" && Number(payload.appAppleId) !== 6496864219) ||
+  const expectedAppleId = appIdentities[payload?.bundleId];
+  if (!expectedAppleId || !["Production", "Sandbox"].includes(environment) ||
+      (environment === "Production" && Number(payload.appAppleId) !== expectedAppleId) ||
       typeof id !== "string" || !/^[0-9]{1,80}$/.test(id) ||
       !Number.isSafeInteger(payload.originalPurchaseDate) || payload.originalPurchaseDate <= 0 ||
       payload.originalPurchaseDate > now + 300000) return null;

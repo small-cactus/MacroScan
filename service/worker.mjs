@@ -4,9 +4,9 @@ import { Buffer } from "node:buffer";
 import { activeProfile } from "./profile.mjs";
 import { analyze, validate } from "./analysis.mjs";
 import { page } from "./pages.mjs";
-import { reserve, dayMs, downloadIdentity } from "./access.mjs";
+import { reserve, dayMs, downloadIdentity, appIdentities } from "./access.mjs";
 import { streamScan } from "./progress.mjs";
-const bundle = "com.smallcactus.MacroScan";
+const bundles = new Set(Object.keys(appIdentities));
 const keys = createRemoteJWKSet(new URL("https://appleid.apple.com/auth/keys"));
 const root = new X509Certificate(
   "-----BEGIN CERTIFICATE-----\nMIICQzCCAcmgAwIBAgIILcX8iNLFS5UwCgYIKoZIzj0EAwMwZzEbMBkGA1UEAwwS\nQXBwbGUgUm9vdCBDQSAtIEczMSYwJAYDVQQLDB1BcHBsZSBDZXJ0aWZpY2F0aW9u\nIEF1dGhvcml0eTETMBEGA1UECgwKQXBwbGUgSW5jLjELMAkGA1UEBhMCVVMwHhcN\nMTQwNDMwMTgxOTA2WhcNMzkwNDMwMTgxOTA2WjBnMRswGQYDVQQDDBJBcHBsZSBS\nb290IENBIC0gRzMxJjAkBgNVBAsMHUFwcGxlIENlcnRpZmljYXRpb24gQXV0aG9y\naXR5MRMwEQYDVQQKDApBcHBsZSBJbmMuMQswCQYDVQQGEwJVUzB2MBAGByqGSM49\nAgEGBSuBBAAiA2IABJjpLz1AcqTtkyJygRMc3RCV8cWjTnHcFBbZDuWmBSp3ZHtf\nTjjTuxxEtX/1H7YyYl3J6YRbTzBPEVoA/VhYDKX1DyxNB0cTddqXl5dvMVztK517\nIDvYuVTZXpmkOlEKMaNCMEAwHQYDVR0OBBYEFLuw3qFYM4iapIqZ3r6966/ayySr\nMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMAoGCCqGSM49BAMDA2gA\nMGUCMQCD6cHEFl4aXTQY2e3v9GwOAEZLuN+yRhHFD/3meoyhpmvOwgPUnPWTxnS4\nat+qIxUCMG1mihDK1A3UT82NQz60imOlM27jbdoXt2QfyFMm+YhidDkLF1vLUagM\n6BgD56KyKA==\n-----END CERTIFICATE-----\n",
@@ -52,7 +52,7 @@ async function applePayload(token, now) {
 export async function entitlement(token, now) {
   try {
     const t = await applePayload(token, now);
-    return t.bundleId === bundle &&
+    return bundles.has(t.bundleId) &&
       products.includes(t.productId) &&
       ["Sandbox", "Production"].includes(t.environment) &&
       !t.revocationDate &&

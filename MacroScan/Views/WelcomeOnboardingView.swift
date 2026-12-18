@@ -1,4 +1,5 @@
 import CoreText
+import StoreKit
 import SwiftUI
 import UIKit
 
@@ -168,6 +169,7 @@ struct WelcomeOnboardingView: View {
     // A fast reversal can return to a step before its previous copy exits.
     // Keep the entrance local to this visit and the answers on the parent.
     @Environment(\.openURL) private var openURL
+    @Environment(\.requestReview) private var requestReview
     @State private var openedReview = false
     @State private var visit = 0
     @State private var advancing = true
@@ -269,8 +271,13 @@ struct WelcomeOnboardingView: View {
                     guard step == .privacy, !openedReview else { return }
                     Haptics.selection()
                     openedReview = true
+                    ReviewTiming.markRequested()
                     LocalMetrics.record(.reviewRequested)
-                    openURL(AppReview.writeReviewURL)
+                    if AppReview.isTestFlight {
+                        openURL(AppReview.writeReviewURL)
+                    } else {
+                        requestReview()
+                    }
                 }
                 Button(action: advance) {
                     Text("Build my plan")

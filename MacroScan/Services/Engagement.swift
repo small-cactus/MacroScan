@@ -30,8 +30,46 @@ enum LocalMetrics {
 }
 
 enum AppReview {
-    // An explicit tap uses Apple's review form, including in TestFlight.
-    static let writeReviewURL = URL(string: "https://apps.apple.com/app/id6496864219?action=write-review")!
+    // Explicit tap fallback for TestFlight (where StoreKit's in-app requestReview is suppressed).
+    static let writeReviewURL = URL(string: "https://apps.apple.com/app/id6848914305?action=write-review")!
+
+    static var isTestFlight: Bool {
+        Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+    }
+}
+
+enum ReviewTiming {
+    private static let dateKey = "ms_review_date"
+    private static let versionKey = "ms_review_version"
+    private static let cooldown: TimeInterval = 90 * 86_400
+
+    private static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+    }
+
+    static func eligibleForPostScan(
+        _ entries: [MealEntry],
+        defaults: UserDefaults = .standard,
+        now: Date = Date()
+    ) -> Bool {
+        guard entries.count >= 2 else { return false }
+        if defaults.string(forKey: versionKey) == version { return false }
+        if let last = defaults.object(forKey: dateKey) as? Double,
+           now.timeIntervalSince1970 - last < cooldown {
+            return false
+        }
+        return true
+    }
+
+    static func markRequested(defaults: UserDefaults = .standard, now: Date = Date()) {
+        defaults.set(version, forKey: versionKey)
+        defaults.set(now.timeIntervalSince1970, forKey: dateKey)
+    }
+
+    static func reset(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: versionKey)
+        defaults.removeObject(forKey: dateKey)
+    }
 }
 
 // One upcoming meal, then a different meal on each of the next two local dates.
