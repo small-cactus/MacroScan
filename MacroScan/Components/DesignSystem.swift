@@ -317,12 +317,15 @@ struct MacroCanvasBackground: View {
 
             GeometryReader { geo in
                 let dark = colorScheme == .dark
+                // The last two light stops keep the warm upper-right quarter independent.
                 let top = dark
                     ? [rgb(36, 34, 41), rgb(42, 36, 44), rgb(48, 39, 48)]
-                    : [rgb(237, 243, 250), rgb(243, 237, 241), rgb(250, 232, 220)]
+                    : [rgb(227, 238, 249), rgb(231, 234, 245), rgb(239, 230, 239),
+                       rgb(246.5, 234.5, 230), rgb(250, 232, 220)]
                 let calendar = dark
                     ? [rgb(39, 41, 48), rgb(45, 43, 53), rgb(50, 44, 55)]
-                    : [rgb(231, 242, 246), rgb(228, 233, 242), rgb(235, 226, 232)]
+                    : [rgb(222, 238, 245), rgb(220, 232, 244), rgb(220, 226, 240),
+                       rgb(231.5, 229.5, 237), rgb(235, 226, 232)]
 
                 // Blend the two rows of gray tones down to the week strip,
                 // then let the journal canvas show through below it.
