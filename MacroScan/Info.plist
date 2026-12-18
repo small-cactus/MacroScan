@@ -24,7 +24,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>macroscan</string>
-				<string>com.smallcactus.MacroScan</string>
+				<string>com.macroscan.app</string>
 			</array>
 		</dict>
 	</array>

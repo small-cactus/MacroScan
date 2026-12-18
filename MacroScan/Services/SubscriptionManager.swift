@@ -60,12 +60,14 @@ struct PlanOption: Identifiable {
 
 @MainActor
 final class SubscriptionManager: ObservableObject {
-    static let monthlyID = "macroscan_unlimited"
-    static let yearlyID = "unlimited_yearly"
+    static let monthlyID = "macroscan_app_monthly"
+    static let yearlyID = "macroscan_app_yearly"
     static let plusID = "macroscan_plus"
     static let allPlanIDs = [
         monthlyID,
         yearlyID,
+        "macroscan_unlimited",
+        "unlimited_yearly",
         "macroscan_plusplus_yearly",
         "macroscan_plusplus",
         plusID

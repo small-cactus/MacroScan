@@ -55,7 +55,7 @@ test("mode reservations, failure rollback, legacy Plus and paid access",async()=
   assert.ok(await use("fast"));
   for(let i=3;i<20;i++) assert.ok(await use("accurate","macroscan_plus","include"));
   assert.equal(await use("fast","macroscan_plus"),null);
-  for(const id of ["unlimited_yearly","macroscan_unlimited","macroscan_plusplus","macroscan_plusplus_yearly"])
+  for(const id of ["macroscan_app_monthly","macroscan_app_yearly","unlimited_yearly","macroscan_unlimited","macroscan_plusplus","macroscan_plusplus_yearly"])
     assert.ok(await use("accurate",id,"include"));
   assert.equal(accessFor(now+dayMs,now,null).unlimited,false);
 });

@@ -7,7 +7,7 @@
 
   ],
   "settings" : {
-    "_applicationInternalID" : "6496864219",
+    "_applicationInternalID" : "6848914305",
     "_developerTeamID" : "39XZ43SJ93",
     "_failTransactionsEnabled" : false,
     "_locale" : "en_US",
@@ -62,11 +62,11 @@
   },
   "subscriptionGroups" : [
     {
-      "id" : "21478593",
+      "id" : "22721542",
       "localizations" : [
 
       ],
-      "name" : "MacroScan Extras",
+      "name" : "MacroScan Unlimited",
       "subscriptions" : [
         {
           "adHocOffers" : [
@@ -75,27 +75,22 @@
           "codeOffers" : [
 
           ],
-          "displayPrice" : "2.99",
+          "displayPrice" : "4.99",
           "familyShareable" : false,
-          "groupNumber" : 1,
-          "internalID" : "6739987855",
-          "introductoryOffer" : {
-            "internalID" : "11111111",
-            "numberOfPeriods" : 1,
-            "paymentMode" : "free",
-            "subscriptionPeriod" : "P1W"
-          },
+          "groupNumber" : 2,
+          "internalID" : "6848923614",
+          "introductoryOffer" : null,
           "localizations" : [
             {
-              "description" : "Unlimited food scans, Accurate mode, Ultra Accurate, and Circle to Scan.",
-              "displayName" : "MacroScan Unlimited Monthly",
+              "description" : "Unlimited fast, accurate, Deep Search & Circle scans",
+              "displayName" : "Unlimited AI Food Scans",
               "locale" : "en_US"
             }
           ],
-          "productID" : "macroscan_unlimited",
+          "productID" : "macroscan_app_monthly",
           "recurringSubscriptionPeriod" : "P1M",
-          "referenceName" : "MacroScan Unlimited",
-          "subscriptionGroupID" : "21478593",
+          "referenceName" : "MacroScan Unlimited Monthly",
+          "subscriptionGroupID" : "22721542",
           "type" : "RecurringSubscription"
         },
         {
@@ -108,19 +103,24 @@
           "displayPrice" : "19.99",
           "familyShareable" : false,
           "groupNumber" : 1,
-          "internalID" : "6741813068",
-          "introductoryOffer" : null,
+          "internalID" : "6848923613",
+          "introductoryOffer" : {
+            "internalID" : "22222222",
+            "numberOfPeriods" : 1,
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P1W"
+          },
           "localizations" : [
             {
-              "description" : "Full year of MacroScan Unlimited with 44% savings.",
-              "displayName" : "MacroScan Unlimited Yearly",
+              "description" : "Unlimited scans, USDA Deep Search, and Circle to Scan",
+              "displayName" : "Unlimited Protein & Macro Pro",
               "locale" : "en_US"
             }
           ],
-          "productID" : "unlimited_yearly",
+          "productID" : "macroscan_app_yearly",
           "recurringSubscriptionPeriod" : "P1Y",
           "referenceName" : "MacroScan Unlimited Yearly",
-          "subscriptionGroupID" : "21478593",
+          "subscriptionGroupID" : "22721542",
           "type" : "RecurringSubscription"
         }
       ]

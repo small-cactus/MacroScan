@@ -17,6 +17,8 @@ const hash = async (s) =>
 const json = (body, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const fail = (error, status) => json({ error }, status);
 const products = [
+  "macroscan_app_monthly",
+  "macroscan_app_yearly",
   "macroscan_unlimited",
   "unlimited_yearly",
   "macroscan_plusplus_yearly",
