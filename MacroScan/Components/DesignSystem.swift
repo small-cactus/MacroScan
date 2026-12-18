@@ -317,52 +317,29 @@ struct MacroCanvasBackground: View {
 
             GeometryReader { geo in
                 let dark = colorScheme == .dark
-                let topHeight = geo.size.height * (dark ? 0.40 : 0.45)
-                let width = geo.size.width
+                let top = dark
+                    ? [rgb(36, 34, 41), rgb(42, 36, 44), rgb(48, 39, 48)]
+                    : [rgb(254, 253, 254), rgb(251, 246, 246), rgb(249, 237, 232)]
+                let calendar = dark
+                    ? [rgb(39, 41, 48), rgb(45, 43, 53), rgb(50, 44, 55)]
+                    : [rgb(244, 249, 249), rgb(236, 240, 245), rgb(239, 235, 239)]
 
-                // Offset the warm light above the cooler calendar wash.
+                // Blend the two rows of gray tones down to the week strip,
+                // then let the journal canvas show through below it.
                 ZStack {
-                    RadialGradient(
-                        colors: [Color(red: 0.63, green: 0.85, blue: 0.98), .clear],
-                        center: .init(x: 0.04, y: 0.37),
-                        startRadius: 0,
-                        endRadius: width * 0.79
-                    )
-                    RadialGradient(
-                        colors: [Color(red: 0.81, green: 0.78, blue: 0.97), .clear],
-                        center: .init(x: 0.43, y: 0.19),
-                        startRadius: 0,
-                        endRadius: width * 0.68
-                    )
-                    RadialGradient(
-                        colors: [Color(red: 1.00, green: 0.72, blue: 0.71), .clear],
-                        center: .init(x: 0.87, y: 0.33),
-                        startRadius: 0,
-                        endRadius: width * 0.74
-                    )
-                    RadialGradient(
-                        colors: [Color(red: 1.00, green: 0.90, blue: 0.55), .clear],
-                        center: .init(x: 0.92, y: 0.0),
-                        startRadius: 0,
-                        endRadius: width * 0.55
-                    )
+                    LinearGradient(colors: calendar, startPoint: .leading, endPoint: .trailing)
+                    LinearGradient(colors: top, startPoint: .leading, endPoint: .trailing)
+                        .mask(LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .center))
                 }
-                .opacity(dark ? 0.085 : 0.47)
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black, location: 0.0),
-                            .init(color: .black.opacity(0.75), location: 0.46),
-                            .init(color: .clear, location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(height: topHeight)
+                .mask(LinearGradient(colors: [.black, .clear], startPoint: .center, endPoint: .bottom))
+                .frame(height: geo.size.height * 0.44)
             }
         }
         .ignoresSafeArea()
+    }
+
+    private func rgb(_ red: Double, _ green: Double, _ blue: Double) -> Color {
+        Color(.sRGB, red: red / 255, green: green / 255, blue: blue / 255)
     }
 }
 
