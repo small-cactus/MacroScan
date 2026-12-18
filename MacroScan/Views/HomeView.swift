@@ -1138,11 +1138,14 @@ struct TypeMealSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isFocused: Bool
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var panelHeight: CGFloat = 280
+
     private let suggestions = [
-        String(localized: "2 eggs & avocado toast"),
-        String(localized: "Chicken burrito bowl"),
-        String(localized: "Iced oat latte"),
-        String(localized: "Greek yogurt & berries")
+        ("🌯", String(localized: "Chicken burrito bowl")),
+        ("🍳", String(localized: "2 eggs & avocado toast")),
+        ("☕️", String(localized: "Iced oat latte")),
+        ("🥣", String(localized: "Greek yogurt & berries"))
     ]
 
     private var canSubmit: Bool {
@@ -1151,81 +1154,134 @@ struct TypeMealSheet: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("Log a meal").font(.title2.bold())
-                    Spacer()
-                    Menu {
-                        Picker("Scan mode", selection: $scanMode) {
-                            ForEach(ScanMode.allCases) { mode in
-                                Label(mode.label, systemImage: mode.symbolName).tag(mode)
-                            }
-                        }
-                    } label: {
-                        Label(scanMode.shortLabel, systemImage: scanMode.symbolName)
-                            .font(.subheadline.bold()).padding(.horizontal, 12)
-                            .frame(height: 34).macroSurface(in: Capsule(), fallback: Color.primary.opacity(0.06))
-                    }
+                    Text("Log a meal")
+                        .font(.system(.title2, design: .rounded, weight: .bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
                     PanelCloseButton()
                 }
-                TextField("What did you eat?", text: $text, prompt: Text("What did you eat?")
-                        .foregroundColor(MacroPalette.caption), axis: .vertical)
-                    .font(.body).lineLimit(3...4).focused($isFocused)
-                    .padding(16)
-                    .padding(.trailing, 22)
-                    .macroSurface(in: RoundedRectangle(cornerRadius: 20), fallback: Color.primary.opacity(0.055), tint: .white.opacity(0.09))
-                    .overlay(alignment: .bottomTrailing) {
-                        if !text.isEmpty {
-                            Button { text = "" } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(MacroPalette.caption)
-                                    .frame(width: 40, height: 40)
-                            }
-                            .accessibilityLabel("Clear description")
+                .padding(.trailing, -5)
+
+                HStack(alignment: .top, spacing: 4) {
+                    TextField("What did you eat?", text: $text,
+                              prompt: Text("What did you eat?").foregroundColor(.secondary), axis: .vertical)
+                        .font(.system(.title3, design: .rounded))
+                        .lineLimit(3, reservesSpace: true)
+                        .focused($isFocused)
+                        .tint(.primary)
+                    if !text.isEmpty {
+                        Button {
+                            Haptics.tick()
+                            text = ""
+                            isFocused = true
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.body)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
+                        .accessibilityLabel("Clear description")
+                        .padding(.top, -9)
+                        .padding(.trailing, -6)
                     }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { isFocused = true }
+
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(suggestions, id: \.self) { sample in
+                        ForEach(suggestions, id: \.1) { icon, sample in
                             Button {
                                 Haptics.tick()
-                                text = sample
+                                let draft = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                                text = draft.isEmpty ? sample : draft + (draft.hasSuffix(",") ? " " : ", ") + sample
+                                isFocused = true
                             } label: {
-                                Text(sample).font(.subheadline.weight(.medium))
-                                    .padding(.horizontal, 12).frame(height: 36)
-                                    .macroSurface(in: Capsule(),
-                                                  fallback: Color.primary.opacity(text == sample ? 0.12 : 0.05),
-                                                  tint: .white.opacity(text == sample ? 0.18 : 0.08))
+                                HStack(spacing: 6) {
+                                    Text(verbatim: icon).accessibilityHidden(true)
+                                    Text(verbatim: sample).font(.subheadline.weight(.medium))
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(.primary.opacity(0.055), in: Capsule())
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(ResponsivePress())
+                            .accessibilityLabel(Text(verbatim: sample))
                         }
                     }
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 22)
                 }
-                .padding(.horizontal, -20)
+                .padding(.horizontal, -22)
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 22)
             .padding(.top, 16)
-            .padding(.bottom, 12)
+            .padding(.bottom, 6)
         }
         .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Button {
-                onSubmit(text)
-            } label: {
-                Label("Estimate meal", systemImage: "sparkles")
-                    .font(.headline)
-                    .foregroundStyle(canSubmit ? Color(uiColor: .systemBackground) : .secondary)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(canSubmit ? Color.primary : Color.primary.opacity(0.08), in: Capsule())
+            VStack(spacing: 12) {
+                Divider()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) {
+                        modeMenu.fixedSize()
+                        estimateButton
+                    }
+                    VStack(spacing: 6) {
+                        modeMenu
+                        estimateButton
+                    }
+                }
             }
-            .buttonStyle(ResponsivePress())
-            .disabled(!canSubmit)
             .padding(.horizontal, 20)
             .padding(.bottom, 14)
         }
         .animation(AppMotion(reduceMotion).control, value: canSubmit)
         .animation(AppMotion(reduceMotion).control, value: scanMode)
         .onAppear { isFocused = true }
+        .macroPanel(typeSize.isAccessibilitySize ? [.large] : [.height(max(276, panelHeight))])
+    }
+
+    private var modeMenu: some View {
+        Menu {
+            Picker("Scan mode", selection: $scanMode) {
+                ForEach(ScanMode.allCases) { mode in
+                    Label(mode.label, systemImage: mode.symbolName).tag(mode)
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: scanMode.symbolName).foregroundStyle(scanMode.accentColor)
+                Text(scanMode.shortLabel).font(.headline)
+                Image(systemName: "chevron.up.chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .tint(.primary)
+        .accessibilityLabel("Scan mode \(scanMode.label)")
+    }
+
+    private var estimateButton: some View {
+        Button { onSubmit(text) } label: {
+            Text("Estimate meal")
+                .font(.system(.headline, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
+                .foregroundStyle(canSubmit ? Color(uiColor: .systemBackground) : .secondary)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(canSubmit ? Color.primary : Color.primary.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(ResponsivePress())
+        .disabled(!canSubmit)
     }
 }
 

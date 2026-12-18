@@ -189,7 +189,6 @@ struct RootTabContainer: View {
                     submitManualMeal(submitted)
                 }
             )
-            .macroPanel([.height(304), .large])
         }
         .fullScreenCover(isPresented: $subscription.paywallPresented) {
             PaywallView()
