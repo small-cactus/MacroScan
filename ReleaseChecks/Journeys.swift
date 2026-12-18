@@ -479,7 +479,7 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Continue"])
     tap(app.buttons["Take practice photo"])
     tap(app.buttons["Back"])
-    XCTAssertTrue(app.staticTexts["What about food labels?"].waitForExistence(timeout: 4))
+    XCTAssertTrue(app.staticTexts["Even labels are estimates."].waitForExistence(timeout: 4))
     tap(app.buttons["Continue"])
     XCTAssertTrue(app.buttons["Take practice photo"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.staticTexts["Scan complete"].exists)
@@ -501,6 +501,14 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(app.staticTexts["Choose your gender"].waitForExistence(timeout: 5))
   }
 
+  func testLeavingMessagesCancelsRating() {
+    let app = launch("privacy")
+    tap(app.buttons["Build my plan"])
+    XCTAssertTrue(app.staticTexts["Choose your gender"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Not Now"].waitForExistence(timeout: 7))
+    XCTAssertTrue(app.buttons["Female"].isHittable)
+  }
+
   func testWelcomeBackAndForward() {
     let app = launch("welcome")
     tap(app.buttons["Continue"])
@@ -520,9 +528,13 @@ final class Journeys: XCTestCase {
     capture("Results")
     tap(app.buttons["Close"])
     tap(app.buttons["Continue"])
-    XCTAssertTrue(app.staticTexts["What about food labels?"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.descendants(matching: .any)["Nutrition label showing 250 calories per serving"].exists)
+    XCTAssertTrue(app.staticTexts["Even labels are estimates."].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.descendants(matching: .any)["250 calories on the label. Up to 300 calories per serving on average."].exists)
+    XCTAssertTrue(app.buttons["How we tested"].isHittable)
     capture("Nutrition label")
+    tap(app.buttons["How we tested"])
+    XCTAssertTrue(app.staticTexts["Within 100 calories"].waitForExistence(timeout: 4))
+    tap(app.buttons["Close"])
     tap(app.buttons["Continue"])
     let shutter = app.buttons["Take practice photo"]
     XCTAssertTrue(shutter.waitForExistence(timeout: 6))
@@ -542,8 +554,30 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(add.isHittable && app.buttons["Not now"].isHittable)
     capture("Practice estimate")
     tap(add)
-    XCTAssertTrue(app.staticTexts["Before we build your plan"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["One big favor"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Build my plan"].isHittable)
+    XCTAssertTrue(app.staticTexts["Would you take a second to rate us?"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.staticTexts["Ready to build your daily plan?"].exists)
+    XCTAssertFalse(app.staticTexts["Your meals stay right on this iPhone."].exists)
+    for text in [
+      "This app is made by humans, for humans.",
+      "There’s never ANY ads.",
+      "The app is always free.",
+      "And, we never sell your data to ANYONE."
+    ] {
+      XCTAssertTrue(app.staticTexts[text].exists, text)
+    }
     capture("Privacy")
+    // StoreKit controls presentation. Dismiss only when the system offers it.
+    let decline = app.buttons["Not Now"]
+    if decline.waitForExistence(timeout: 4) {
+      // The remote StoreKit sheet exposes its controls during the spring in.
+      Thread.sleep(forTimeInterval: 0.65)
+      capture("Native rating request")
+      decline.tap()
+      let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: decline)
+      XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 4), .completed)
+    }
     tap(app.buttons["Build my plan"])
     XCTAssertTrue(app.staticTexts["Choose your gender"].waitForExistence(timeout: 6))
     let answer = app.buttons["Female"]

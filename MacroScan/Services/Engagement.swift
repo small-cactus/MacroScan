@@ -52,9 +52,18 @@ enum ReviewTiming {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
     }
 
-    static func markRequested() {
-        UserDefaults.standard.set(version, forKey: "ms_review_version")
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "ms_review_date")
+    // Reserve before calling StoreKit, which can suspend our scene and never
+    // reports whether the system actually showed the review sheet.
+    @MainActor static func reserveOnboardingRequest(defaults: UserDefaults = .standard) -> Bool {
+        guard defaults.object(forKey: "ms_review_date") == nil,
+              defaults.object(forKey: "ms_review_version") == nil else { return false }
+        markRequested(defaults: defaults)
+        return true
+    }
+
+    static func markRequested(defaults: UserDefaults = .standard) {
+        defaults.set(version, forKey: "ms_review_version")
+        defaults.set(Date().timeIntervalSince1970, forKey: "ms_review_date")
     }
 }
 

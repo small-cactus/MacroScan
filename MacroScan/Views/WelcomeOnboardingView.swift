@@ -1,4 +1,5 @@
 import CoreText
+import StoreKit
 import SwiftUI
 import UIKit
 
@@ -229,9 +230,9 @@ struct WelcomeOnboardingView: View {
     private var continueIndex: Int {
         switch step {
         case .accuracy: 6
-        case .labels: 4
+        case .labels: 6
         case .practice: 5
-        case .privacy: 5
+        case .privacy: 2
         case .age: 3
         case .body: 4
         case .gender, .goal: 5
@@ -342,7 +343,9 @@ struct WelcomeOnboardingView: View {
                 case .practice: PracticeScan(advance: advance)
                 case .privacy:
                     GeometryReader { geo in
-                        PrivacySetupBridgeStep(compact: geo.size.height < 600, minHeight: geo.size.height)
+                        PromiseMessagesStep(compact: geo.size.height < 600, minHeight: geo.size.height) { [visit] in
+                            step == .privacy && self.visit == visit
+                        }
                     }
                 case .gender: genderStep
                 case .age: ageStep
@@ -992,206 +995,395 @@ private struct AccuracyStep: View {
 private struct FoodLabelsStep: View {
     let compact: Bool
     let minHeight: CGFloat
+    @State private var showStudy = false
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 0) {
-                Spacer(minLength: 8)
-                NutritionLabelExample()
-                    .frame(height: min(475, max(275, minHeight * 0.65)))
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Even labels are estimates.")
+                    .font(.system(compact ? .title : .largeTitle, design: .rounded, weight: .bold))
+                    .tracking(-0.9)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, compact ? 8 : 18)
                     .setupEntrance(1)
-                Spacer(minLength: 22)
-                IntroHeading(title: "What about food labels?", compact: compact)
-                    .setupEntrance(2)
                 Text(verbatim: String(localized: "The FDA allows a tested batch to average up to 20% more calories than the label says."))
                     .font(.body)
-                    .foregroundStyle(.primary.opacity(0.72))
-                    .lineSpacing(3)
-                    .padding(.top, 12)
+                    .foregroundStyle(.secondary)
+                    .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 9)
+                    .setupEntrance(2)
+
+                Spacer(minLength: 26)
+                NutritionLabelExample()
+                    .frame(height: min(265, max(175, minHeight * 0.415)))
                     .setupEntrance(3)
-                Spacer(minLength: 14)
+                Spacer(minLength: 26)
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        comparison("48-meal average", "+2%", .green)
+                        Divider().frame(height: 16)
+                        comparison("FDA limit", "+20%", .orange)
+                    }
+                    .fixedSize()
+                    VStack(alignment: .leading, spacing: 8) {
+                        comparison("48-meal average", "+2%", .green)
+                        comparison("FDA limit", "+20%", .orange)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .setupEntrance(4)
+                Button {
+                    Haptics.selection()
+                    showStudy = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Text("How we tested")
+                        Image(systemName: "chevron.forward").imageScale(.small)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(ResponsivePress())
+                .padding(.top, 5)
+                .frame(maxWidth: .infinity)
+                .setupEntrance(5)
+                Spacer(minLength: 4).frame(maxHeight: compact ? 15 : 36)
             }
-            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: minHeight)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .sheet(isPresented: $showStudy) {
+            AccuracyStudy().macroPanel([.fraction(0.86), .large])
+        }
+    }
+
+    private func comparison(_ title: LocalizedStringKey, _ value: String, _ color: Color) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(title).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: value).fontWeight(.bold).fixedSize()
+        }
+        .font(.subheadline.weight(.medium))
+        .accessibilityElement(children: .combine)
     }
 }
 
-// A printed US package, with a localized VoiceOver description. Preserve the
-// label's proportions and reading direction independently of the surrounding UI.
+// The face and the turned corner share a curved edge. Grow both from the
+// lower-right corner so that the printed type stays fixed to the flat paper.
+private struct LabelPaper: Shape {
+    var progress: CGFloat
+    var fold = false
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.maxX - rect.width * progress * (1 - x / 320),
+                    y: rect.maxY - rect.height * progress * (1 - y / 250))
+        }
+        var path = Path()
+        path.move(to: point(320, 48))
+        path.addCurve(to: point(293, 122), control1: point(320, 97), control2: point(314, 106))
+        path.addLine(to: point(175, 216))
+        path.addCurve(to: point(73, 250), control1: point(143, 242), control2: point(120, 250))
+        if fold {
+            path.addCurve(to: point(210, 130), control1: point(190, 250), control2: point(197, 176))
+            path.addCurve(to: point(222, 121), control1: point(212, 122), control2: point(214, 120))
+            path.addCurve(to: point(320, 48), control1: point(295, 134), control2: point(320, 127))
+        } else {
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
 private struct NutritionLabelExample: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var marked = false
+    @State private var peeled = false
 
     var body: some View {
         GeometryReader { geo in
-            let scale = min(geo.size.width / 266, geo.size.height / 480)
-            printPanel
-                .frame(width: 266, height: 480)
-                .scaleEffect(scale)
-                .frame(width: geo.size.width, height: geo.size.height)
+            let scale = min(geo.size.width * 0.91 / 320, geo.size.height / 250)
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(red: 0.91, green: 0.49, blue: 0.01),
+                                                  Color(red: 1, green: 0.75, blue: 0.25)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay(alignment: .bottomTrailing) {
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text("Up to").font(.system(size: 18, weight: .medium))
+                                .frame(maxWidth: 74, alignment: .trailing)
+                                .lineLimit(1).minimumScaleFactor(0.6)
+                            Text(verbatim: "300 cal").font(.system(size: 24, weight: .bold))
+                            Text(verbatim: "(+20%)").font(.system(size: 18, weight: .medium))
+                        }
+                        .foregroundStyle(Color(red: 0.29, green: 0.15, blue: 0.01))
+                        .padding(.bottom, 15).padding(.trailing, 16)
+                    }
+                printPanel
+                    .clipShape(LabelPaper(progress: peeled || reduced ? 1 : 0))
+                    .shadow(color: .black.opacity(0.22), radius: 8, x: 2, y: 6)
+                    .shadow(color: .black.opacity(0.09), radius: 1, y: 2)
+                LabelPaper(progress: peeled || reduced ? 1 : 0, fold: true)
+                    .fill(LinearGradient(stops: [
+                        .init(color: .white, location: 0),
+                        .init(color: Color(white: 0.97), location: 0.31),
+                        .init(color: Color(white: 0.79), location: 0.61),
+                        .init(color: Color(white: 0.99), location: 0.92)
+                    ], startPoint: UnitPoint(x: 0.62, y: 0.47), endPoint: UnitPoint(x: 0.75, y: 0.69)))
+                    .shadow(color: .black.opacity(0.14), radius: 5, x: -2, y: 2)
+            }
+            .compositingGroup()
+            .frame(width: 320, height: 250)
+            .environment(\.layoutDirection, .leftToRight)
+            .scaleEffect(scale)
+            .frame(width: geo.size.width, height: geo.size.height)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Nutrition label showing 250 calories per serving")
-        .onAppear { marked = true }
+        .accessibilityLabel("250 calories on the label. Up to 300 calories per serving on average.")
+        .task {
+            guard !reduced else { return }
+            do { try await Task.sleep(for: .milliseconds(675)) } catch { return }
+            withAnimation(.timingCurve(0.27, 0.72, 0.21, 1, duration: 0.85)) { peeled = true }
+        }
     }
 
     private var printPanel: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(verbatim: "Nutrition Facts")
-                .font(.system(size: 46, weight: .black, design: .default))
-                .tracking(-1.55)
-                .lineLimit(1).minimumScaleFactor(0.75)
-            rule(1)
-            Text(verbatim: "8 servings per container").font(.system(size: 15))
-            HStack {
-                Text(verbatim: "Serving size")
-                Spacer()
-                Text(verbatim: "1 bar (55g)")
-            }
-            .font(.system(size: 18, weight: .bold))
-            rule(9)
-            Text(verbatim: "Amount per serving").font(.system(size: 12, weight: .bold))
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(verbatim: "Calories").font(.system(size: 30, weight: .black))
-                Spacer()
-                Text(verbatim: "250")
-                    .font(.system(size: 38, weight: .black))
-                    .background {
-                        Rectangle().fill(Color(red: 1, green: 0.88, blue: 0.38))
-                            .padding(.horizontal, -3).padding(.vertical, 5)
-                            .scaleEffect(x: marked || reduced ? 1 : 0, anchor: .leading)
-                            .animation(reduced ? nil : .easeOut(duration: 0.44).delay(0.55), value: marked)
-                    }
-            }
-            .padding(.top, -5)
-            rule(5)
-            Text(verbatim: "% Daily Value*")
-                .font(.system(size: 12, weight: .bold))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            nutrient("Total Fat", "10g", "13%")
-            nutrient("Saturated Fat", "3g", "15%", indent: 12)
-            nutrient("Trans Fat", "0g", "", indent: 12)
-            nutrient("Cholesterol", "0mg", "0%")
-            nutrient("Sodium", "180mg", "8%")
-            nutrient("Total Carbohydrate", "35g", "13%")
-            nutrient("Dietary Fiber", "3g", "11%", indent: 12)
-            nutrient("Total Sugars", "12g", "", indent: 12)
-            nutrient("Includes 9g Added Sugars", "", "18%", indent: 24)
-            nutrient("Protein", "5g", "")
-            rule(8)
-            nutrient("Vitamin D", "0mcg", "0%", vitamin: true)
-            nutrient("Calcium", "40mg", "4%", vitamin: true)
-            nutrient("Iron", "1.8mg", "10%", vitamin: true)
-            nutrient("Potassium", "150mg", "4%", vitamin: true)
-            rule(4)
-            Text(verbatim: "* Daily values are based on a 2,000 calorie diet.")
-                .font(.system(size: 10))
+                .font(.system(size: 42, weight: .black))
+                .tracking(-1.3).lineLimit(1).minimumScaleFactor(0.72)
+            Rectangle().frame(height: 6).padding(.vertical, 7)
+            Text(verbatim: "Calories").font(.system(size: 33, weight: .bold))
+            Text(verbatim: "250").font(.system(size: 74, weight: .black))
+                .tracking(-2).padding(.top, -9)
+            Spacer(minLength: 0)
         }
         .fontDesign(.default)
-        .multilineTextAlignment(.leading)
-        .environment(\.layoutDirection, .leftToRight)
         .foregroundStyle(.black)
-        .padding(.horizontal, 8).padding(.vertical, 5)
-        .overlay(Rectangle().strokeBorder(.black, lineWidth: 1.6))
-        .padding(5)
-        .background(.white.shadow(.drop(color: .black.opacity(0.15), radius: 13, y: 7)))
-    }
-
-    private func rule(_ width: CGFloat) -> some View {
-        Rectangle().frame(height: width).padding(.vertical, 2)
-    }
-
-    private func nutrient(_ name: String, _ amount: String, _ dailyValue: String,
-                          indent: CGFloat = 0, vitamin: Bool = false) -> some View {
-        VStack(spacing: 0) {
-            Rectangle().frame(height: 0.7)
-            HStack(spacing: 4) {
-                Text(verbatim: name).fontWeight(indent == 0 && !vitamin ? .bold : .regular)
-                if !amount.isEmpty { Text(verbatim: amount) }
-                Spacer(minLength: 0)
-                Text(verbatim: dailyValue).fontWeight(vitamin ? .regular : .bold)
-            }
-            .font(.system(size: vitamin ? 12 : 13))
-            .lineLimit(1).minimumScaleFactor(0.85)
-            .frame(height: vitamin ? 15 : 17)
-        }
-        .padding(.leading, indent)
+        .padding(.horizontal, 15).padding(.top, 11)
+        .overlay(Rectangle().strokeBorder(.black, lineWidth: 2))
+        .padding(12)
+        .background(LinearGradient(colors: [Color(white: 0.98), .white, Color(white: 0.94)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 }
 
-private struct PrivacySetupBridgeStep: View {
+private struct PromiseMessagesStep: View {
     let compact: Bool
     let minHeight: CGFloat
+    let isCurrent: () -> Bool
+    @Environment(\.requestReview) private var requestReview
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var filledRings = 0
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.scenePhase) private var scene
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.layoutDirection) private var direction
+
+    private let messages: [LocalizedStringKey] = [
+        "This app is made by humans, for humans.",
+        "There’s never ANY ads.",
+        "The app is always free.",
+        "And, we never sell your data to ANYONE.",
+        "Would you take a second to rate us?"
+    ]
+    @State private var count = 0
+    @State private var typing = false
+    @State private var readAt: Date?
+    @State private var reacted = false
+    private var instant: Bool { reduced || voiceOver }
+    private var visible: Int { instant ? messages.count : count }
+    private var bubbleColor: Color { scheme == .dark ? Color(white: 0.18) : Color(uiColor: .systemGray5) }
 
     var body: some View {
-        let size: CGFloat = compact ? 53 : 64
         ScrollView(showsIndicators: false) {
             VStack(spacing: 0) {
-                Spacer(minLength: 16)
-                VStack(spacing: compact ? 16 : 20) {
-                    ring(.primary, "flame.fill", size * 1.62, 0.76, 0)
-                    HStack(spacing: size * 0.45) {
-                        ring(MacroPalette.protein, MacroPalette.proteinIcon, size, 0.68, 1)
-                        ring(MacroPalette.carbs, MacroPalette.carbsIcon, size, 0.58, 2)
-                        ring(MacroPalette.fat, MacroPalette.fatIcon, size, 0.72, 3)
+                Text("One big favor")
+                    .roundedFont(32, weight: .bold)
+                    .tracking(-0.6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                    .setupEntrance(1)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(messages.indices, id: \.self) { index in
+                        line(index)
                     }
+                    receipt
                 }
-                .accessibilityHidden(true)
-                .setupEntrance(1)
-                .task(id: reduced) {
-                    guard !reduced else { filledRings = 4; return }
-                    for index in 1...4 {
-                        do { try await Task.sleep(for: .milliseconds(index == 1 ? 225 : 72)) }
-                        catch { return }
-                        filledRings = index
-                    }
-                }
-                Spacer(minLength: compact ? 24 : 34)
-                IntroHeading(title: "Before we build your plan", compact: compact)
-                    .setupEntrance(2)
-                Text("We use your answers to set your daily calorie and macro goals.")
-                    .foregroundStyle(.primary.opacity(0.72))
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
-                    .setupEntrance(3)
-                Spacer(minLength: compact ? 18 : 28)
-                VStack(alignment: .leading, spacing: compact ? 13 : 18) {
-                    note("checkmark.circle", "Free to track, with no ads.")
-                    note("lock", "We never sell your meal data.")
-                    note("iphone", "Your journal stays on this iPhone. Photos you scan go to OpenAI for analysis.")
-                }
-                .frame(maxWidth: 354)
-                .padding(.horizontal, 6)
-                .setupEntrance(4)
-                Spacer(minLength: 15)
+                .fontDesign(.default)
+                .padding(.top, compact ? 25 : 38)
+                .padding(.leading, 3)
+                .padding(.trailing, compact ? 32 : 46)
+
+                Spacer(minLength: 18)
             }
-            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: minHeight)
         }
         .scrollBounceBehavior(.basedOnSize)
-    }
-
-    private func note(_ icon: String, _ title: LocalizedStringKey) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: icon).frame(width: 22).accessibilityHidden(true)
-            Text(title).fixedSize(horizontal: false, vertical: true)
+        .task(id: scene == .active && !instant) { await play() }
+        .task(id: readAt != nil && scene == .active) {
+            guard readAt != nil, scene == .active else { return }
+            // Let the question and its read receipt settle before asking StoreKit.
+            let delay = voiceOver ? 18.0 : (reduced ? 6.5 : 1.6)
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard isCurrent(), scene == .active, !Task.isCancelled,
+                  ReviewTiming.reserveOnboardingRequest() else { return }
+            LocalMetrics.record(.reviewRequested)
+            requestReview()
         }
-        .multilineTextAlignment(.leading)
-        .font((compact ? Font.subheadline : .body).weight(.medium))
     }
 
-    private func ring(_ color: Color, _ symbol: String, _ size: CGFloat,
-                      _ progress: Double, _ index: Int) -> some View {
-        MacroRingView(progress: reduced || index < filledRings ? progress : 0, size: size, lineWidth: size * 0.097, color: color) {
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.37, weight: .semibold))
-                .foregroundStyle(color)
+    // Keep the transcript's final layout from the first frame. The next row
+    // takes the typing indicator's place without moving previous messages.
+    private func line(_ index: Int) -> some View {
+        let shown = index < visible
+        let privacyPromise = index == messages.count - 2
+        return Text(messages[index])
+            .font(compact ? .body : .title3)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 15).padding(.vertical, 10)
+            .background {
+                RoundedRectangle(cornerRadius: 21, style: .continuous).fill(bubbleColor)
+                    .overlay(alignment: .bottomLeading) {
+                        MessageTail().fill(bubbleColor)
+                            .frame(width: 20, height: 18)
+                            .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
+                            .padding(.leading, -6)
+                            .opacity(index == visible - 1 ? 1 : 0)
+                    }
+            }
+            .overlay(alignment: .topTrailing) {
+                if privacyPromise {
+                    reaction
+                        .scaleEffect(reacted || instant ? 1 : 0.01, anchor: .bottom)
+                        .opacity(reacted || instant ? 1 : 0)
+                        .offset(x: direction == .rightToLeft ? -16 : 16, y: -21)
+                }
+            }
+            .scaleEffect(shown ? 1 : 0.62, anchor: .bottomLeading)
+            .offset(y: shown ? 0 : 15)
+            .opacity(shown ? 1 : 0)
+            .accessibilityHidden(!shown)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topLeading) {
+                if !instant && typing && index == count {
+                    TypingBubble(color: bubbleColor)
+                        .transition(.scale(scale: 0.45, anchor: .bottomLeading).combined(with: .opacity))
+                        .accessibilityHidden(true)
+                }
+            }
+    }
+
+    private var reaction: some View {
+        Circle().fill(bubbleColor)
+            .frame(width: 39, height: 39)
+            .overlay(Circle().strokeBorder(scheme == .dark ? Color.black : .white, lineWidth: 2))
+            .overlay(alignment: .bottomTrailing) {
+                Circle().fill(bubbleColor).frame(width: 10, height: 10)
+                    .overlay(Circle().fill(bubbleColor).frame(width: 5, height: 5).offset(x: 8, y: 8))
+            }
+            .overlay(Text(verbatim: "❤️").font(.system(size: 21)))
+            .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+            .accessibilityHidden(true)
+    }
+
+    private var receipt: some View {
+        ZStack(alignment: .leading) {
+            if let date = readAt {
+                Text("Read \(date.formatted(date: .omitted, time: .shortened))")
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                Text("Delivered").transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .padding(.leading, 8)
+        .clipped()
+        .opacity(visible == messages.count ? 1 : 0)
+        .accessibilityHidden(true)
+    }
+
+    @MainActor private func play() async {
+        guard scene == .active, readAt == nil else { return }
+        guard !instant else {
+            count = messages.count
+            readAt = Date()
+            reacted = true
+            typing = false
+            return
+        }
+        Haptics.prepare()
+        do {
+            for index in count..<messages.count {
+                if index == messages.count - 1 && !reacted {
+                    try await Task.sleep(for: .milliseconds(470))
+                    guard isCurrent() else { return }
+                    withAnimation(.spring(response: 0.37, dampingFraction: 0.56)) { reacted = true }
+                    Haptics.play(.reaction)
+                }
+                try await Task.sleep(for: .milliseconds(index == 0 ? 245 : 270))
+                guard isCurrent() else { return }
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.77)) { typing = true }
+                try await Task.sleep(for: .milliseconds(index == 1 ? 390 : 605))
+                guard isCurrent() else { return }
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.79)) {
+                    typing = false
+                    count = index + 1
+                }
+                Haptics.play(.message)
+            }
+            try await Task.sleep(for: .milliseconds(520))
+            guard isCurrent() else { return }
+            withAnimation(.easeOut(duration: 0.22)) { readAt = Date() }
+        } catch { return }
+    }
+}
+
+private struct MessageTail: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: 6, y: 0))
+        path.addCurve(to: CGPoint(x: 0, y: 18), control1: CGPoint(x: 6, y: 10), control2: CGPoint(x: 6, y: 15))
+        path.addCurve(to: CGPoint(x: 20, y: 10), control1: CGPoint(x: 9, y: 18), control2: CGPoint(x: 15, y: 16))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct TypingBubble: View {
+    let color: Color
+    @Environment(\.layoutDirection) private var direction
+    @State private var start = Date()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 60)) { tick in
+            let time = tick.date.timeIntervalSince(start)
+            HStack(spacing: 4) {
+                ForEach(0..<3) { i in
+                    let lift = max(0, sin((time - 0.11 * Double(i)) * 9))
+                    Circle().fill(Color.secondary).frame(width: 8, height: 8)
+                        .opacity(0.44 + 0.56 * lift)
+                        .offset(y: -3 * lift)
+                }
+            }
+            .frame(width: 63, height: 38)
+            .background(color, in: Capsule())
+            .overlay(alignment: .bottomLeading) {
+                Circle().fill(color).frame(width: 11, height: 11)
+                    .overlay(Circle().fill(color).frame(width: 5, height: 5)
+                        .offset(x: direction == .rightToLeft ? 8 : -8, y: 8))
+            }
         }
     }
 }

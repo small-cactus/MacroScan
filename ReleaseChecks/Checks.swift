@@ -316,6 +316,23 @@ final class Checks: XCTestCase {
     }
   }
 
+  func testOnboardingReviewSharesMealCooldown() throws {
+    let name = "review-" + UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    XCTAssertTrue(ReviewTiming.reserveOnboardingRequest(defaults: defaults))
+    XCTAssertFalse(ReviewTiming.reserveOnboardingRequest(defaults: defaults))
+    let version = try XCTUnwrap(defaults.string(forKey: "ms_review_version"))
+    let date = defaults.double(forKey: "ms_review_date")
+    XCTAssertGreaterThan(date, 0)
+    XCTAssertFalse(ReviewTiming.qualifies(mealCount: 5, days: 3, version: version, previous: version,
+                                         lastRequest: date, now: date + 121 * 86400))
+    XCTAssertFalse(ReviewTiming.qualifies(mealCount: 5, days: 3, version: "next", previous: version,
+                                         lastRequest: date, now: date + 119 * 86400))
+    defaults.removeObject(forKey: "ms_review_date")
+    XCTAssertFalse(ReviewTiming.reserveOnboardingRequest(defaults: defaults))
+  }
+
   func testReview() {
     func qualifies(_ meals: Int = 5, _ days: Int = 3, _ v: String? = nil, _ interval: Double = 120)
       -> Bool
