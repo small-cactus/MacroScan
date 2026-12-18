@@ -2298,40 +2298,15 @@ private struct PenStrokes: Shape {
     }
 }
 
-// A single loose pen loop. The slight overrun and varying radius leave a visible join.
-private struct IngredientLoop: Shape {
-    func path(in rect: CGRect) -> Path {
-        var line = Path()
-        for i in 0...108 {
-            let t = CGFloat(i) / 100
-            let angle = 2 * CGFloat.pi * t - 1.23
-            let radius = 1.035 - t * 0.07 + sin(3 * angle) * 0.023 + cos(5 * angle) * 0.017
-            let p = CGPoint(x: rect.midX + rect.width * 0.5 * radius * cos(angle),
-                            y: rect.midY + rect.height * 0.5 * radius * sin(angle))
-            if i == 0 { line.move(to: p) } else { line.addLine(to: p) }
-        }
-        return line
-    }
-}
-
 private struct IngredientTrace: View {
     let diameter: CGSize
     let tilt: Double
     let lifting: Bool
-    @State private var drawn = false
 
     var body: some View {
-        IngredientLoop()
-            .trim(from: lifting ? 1 : 0, to: drawn ? 1 : 0)
-            .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+        IngredientStroke(ink: IngredientLoop(), lifting: lifting)
             .frame(width: diameter.width, height: diameter.height)
             .rotationEffect(.degrees(tilt))
-            .shadow(color: .black.opacity(0.55), radius: 2, y: 1)
-            .animation(.timingCurve(0.35, 0.01, 0.22, 1, duration: 0.58), value: drawn)
-            .animation(.easeInOut(duration: 0.39), value: lifting)
-            .onAppear { drawn = true }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 }
 

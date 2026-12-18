@@ -102,6 +102,7 @@ struct RootTabContainer: View {
     @State private var showFirstViewLabels = true
 
     @State private var cameraPresented = false
+    @State private var offerCoverPresented = false
     @State private var showPhotoPicker = false
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var showTypeMealSheet = false
@@ -140,7 +141,7 @@ struct RootTabContainer: View {
 
     private var subscriptionAlertBinding: Binding<Bool> {
         Binding(
-            get: { subscription.alertMessage != nil && !subscription.paywallPresented },
+            get: { subscription.alertMessage != nil && !subscription.paywallPresented && !offerCoverPresented },
             set: { if !$0 { subscription.alertMessage = nil } }
         )
     }
@@ -169,6 +170,7 @@ struct RootTabContainer: View {
         }
         .background(MacroPalette.canvas(for: colorScheme).ignoresSafeArea())
         .blur(radius: subscription.paywallPresented && PaywallDesign(placement: subscription.paywallPlacement) == .scanLimit ? 2.8 : 0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.32), value: subscription.paywallPresented)
         .animation(motion.setupHandoff, value: shouldShowWelcome)
         .tint(.primary)
         .photosPicker(
@@ -193,7 +195,20 @@ struct RootTabContainer: View {
                 }
             )
         }
-        .fullScreenCover(isPresented: $subscription.paywallPresented) {
+        .task(id: subscription.paywallPresented) {
+            // Hold the transparent modal until the card and backdrop have independently
+            // settled. A new presentation cancels a pending removal.
+            let presenting = subscription.paywallPresented
+            guard presenting != offerCoverPresented else { return }
+            if !presenting {
+                do { try await Task.sleep(for: .seconds(PaywallView.exitDuration)) } catch { return }
+            }
+            guard !Task.isCancelled else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { offerCoverPresented = presenting }
+        }
+        .fullScreenCover(isPresented: $offerCoverPresented) {
             PaywallView()
                 .environmentObject(subscription)
         }

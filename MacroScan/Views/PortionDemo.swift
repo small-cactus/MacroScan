@@ -35,16 +35,14 @@ struct TacoSelection {
         return value
     }
 
-    static let example = TacoSelection(path: Path { p in
-        p.move(to: CGPoint(x: 182, y: 108))
-        p.addCurve(to: CGPoint(x: 38, y: 188), control1: CGPoint(x: 118, y: 94), control2: CGPoint(x: 44, y: 109))
-        p.addCurve(to: CGPoint(x: 143, y: 293), control1: CGPoint(x: 32, y: 257), control2: CGPoint(x: 73, y: 295))
-        p.addCurve(to: CGPoint(x: 247, y: 233), control1: CGPoint(x: 223, y: 296), control2: CGPoint(x: 243, y: 296))
-        p.addCurve(to: CGPoint(x: 211, y: 108), control1: CGPoint(x: 251, y: 183), control2: CGPoint(x: 256, y: 113))
-        p.addQuadCurve(to: CGPoint(x: 157, y: 109), control: CGPoint(x: 185, y: 104))
-    }, counts: counts(for: [0, 1]))
+    static let example = TacoSelection(
+        path: IngredientLoop().path(in: CGRect(x: 39, y: 91, width: 220, height: 214)),
+        counts: counts(for: [0, 1])
+    )
 
-    private static let outlines: [Path] = [
+    var isFreehand: Bool { freehand }
+
+    static let outlines: [Path] = [
         Path { p in
             p.move(to: .init(x: 139, y: 111))
             p.addCurve(to: .init(x: 39, y: 195), control1: .init(x: 96, y: 95), control2: .init(x: 44, y: 130))
@@ -101,21 +99,33 @@ struct TacoSelection {
                     counts: next, freehand: true)
     }
 
+    // Use the same quadratic segments under the finger and in the finished selection.
+    static func trace(_ points: [CGPoint], closed: Bool) -> Path {
+        guard let first = points.first, let last = points.last else { return Path() }
+        func middle(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
+            CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+        }
+        var path = Path()
+        path.move(to: closed ? middle(last, first) : first)
+        for (previous, point) in zip(points, points.dropFirst()) {
+            path.addQuadCurve(to: middle(previous, point), control: previous)
+        }
+        if closed {
+            path.addQuadCurve(to: middle(last, first), control: last)
+            path.closeSubpath()
+        } else {
+            path.addLine(to: last)
+        }
+        return path
+    }
+
     static func drawn(_ points: [CGPoint]) -> Self? {
         guard let start = points.first, regions.count == side * side else { return nil }
         if points.allSatisfy({ hypot($0.x - start.x, $0.y - start.y) < 7 }) {
             return item(at: start).map { preset([$0]) }
         }
         guard points.count >= 3 else { return nil }
-        var path = Path()
-        func middle(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
-            CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
-        }
-        path.move(to: middle(points[points.count - 1], start))
-        for (i, point) in points.enumerated() {
-            path.addQuadCurve(to: middle(point, points[(i + 1) % points.count]), control: point)
-        }
-        path.closeSubpath()
+        let path = trace(points, closed: true)
         // Rasterize just once at lift-off. The live stroke never runs the portion calculation.
         var pixels = [UInt8](repeating: 0, count: side * side)
         pixels.withUnsafeMutableBytes { storage in
@@ -165,13 +175,12 @@ struct PortionDemo: View {
     let goals: DailyGoals
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.offerEntered) private var entered
     @State private var selection = TacoSelection.example
     @State private var history: [TacoSelection] = []
     @GestureState private var drawing = false
     @State private var points: [CGPoint] = []
-    @State private var progress: CGFloat = 0
-    @State private var replay = 0
-    @State private var revision = 0
+    @State private var hasInteracted = false
     @State private var missOffset: CGFloat = 0
     private var fresh: Bool { history.isEmpty }
 
@@ -186,9 +195,8 @@ struct PortionDemo: View {
         }
         if history.count >= 32 { history.remove(at: 1) }
         history.append(selection)
-        progress = 1
         selection = next
-        revision += 1
+        hasInteracted = true
         Haptics.play(.portion)
     }
 
@@ -203,7 +211,7 @@ struct PortionDemo: View {
             .onChanged { value in
                 let next = point(value.location)
                 if let previous = points.last {
-                    guard hypot(next.x - previous.x, next.y - previous.y) >= 1.6 else { return }
+                    guard hypot(next.x - previous.x, next.y - previous.y) >= (points.count == 1 ? 7 : 1.6) else { return }
                     if points.count == 2 { Haptics.tick() }
                 } else { Haptics.prepare() }
                 points.append(next)
@@ -228,6 +236,9 @@ struct PortionDemo: View {
 
     private var plate: some View {
         let s = scale
+        // Give the drawing its own beat after the last row settles. Replay and
+        // direct touches don't need to wait for the original entrance.
+        let penDelay = hasInteracted ? 0.04 : 0.76
         return ZStack {
             Image("SharedPlate").resizable()
             if points.count < 2 {
@@ -236,11 +247,27 @@ struct PortionDemo: View {
                     path.addPath(selection.path)
                 }
                 .fill(Color(red: 0.094, green: 0.063, blue: 0.016), style: FillStyle(eoFill: true))
-                .opacity(selection.path.isEmpty ? 0 : 0.18)
+                .opacity(!entered || selection.path.isEmpty ? 0 : 0.18)
+                .animation(reduced ? nil : .easeOut(duration: 0.32).delay(penDelay + 0.21), value: entered)
             }
-            let stroke = points.count < 2 ? selection.path.trimmedPath(from: 0, to: progress) : Path { $0.addLines(points) }
-            stroke.stroke(.white, style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round))
-                .shadow(color: Color(red: 0.1, green: 0.063, blue: 0.024).opacity(0.36), radius: 1.8, y: 1.5)
+            if points.count >= 2 {
+                IngredientStroke(ink: TacoSelection.trace(points, closed: false), immediate: true)
+                    .transition(.identity)
+            } else if entered {
+                if fresh {
+                    IngredientStroke(ink: selection.path, delay: penDelay)
+                        .transition(.identity)
+                } else if selection.isFreehand {
+                    IngredientStroke(ink: selection.path, immediate: true)
+                        .transition(.identity)
+                } else {
+                    // Keep existing strokes alive when another item is tapped.
+                    ForEach(selection.indices, id: \.self) { index in
+                        IngredientStroke(ink: TacoSelection.outlines[index])
+                            .transition(.identity)
+                    }
+                }
+            }
         }
         .frame(width: 402, height: 402)
         .offset(x: 1)
@@ -248,7 +275,10 @@ struct PortionDemo: View {
         .clipShape(Circle())
         .scaleEffect(s)
         .frame(width: 332 * s, height: 332 * s)
-        .shadow(color: .brown.opacity(0.19), radius: 9 * s, y: 8 * s)
+        .background {
+            // The shadow follows the fixed rim, independent of the changing ink.
+            Circle().fill(.white).shadow(color: .brown.opacity(0.19), radius: 9 * s, y: 8 * s)
+        }
         .contentShape(Circle())
         .highPriorityGesture(drag(s))
         .onChange(of: drawing) { if !$0 { points.removeAll(keepingCapacity: true) } }
@@ -258,25 +288,20 @@ struct PortionDemo: View {
         .accessibilityValue(selection.name)
         .accessibilityAdjustableAction(adjust)
         .accessibilityAction(named: "Lime wedge") { toggle(3) }
-        .task(id: replay) {
-            guard fresh else { return }
-            if reduced { progress = 1; return }
-            progress = 0
-            do { try await Task.sleep(for: .milliseconds(290)) } catch { return }
-            guard fresh else { return }
-            withAnimation(.timingCurve(0.45, 0.05, 0.28, 1, duration: 0.95)) { progress = 1 }
-        }
     }
 
     private var tools: some View {
         HStack(spacing: 0) {
             if !fresh {
                 Button {
-                    if let last = history.popLast() { selection = last; revision += 1; Haptics.selection() }
+                    if let last = history.popLast() { selection = last; Haptics.selection() }
                 } label: { tool("arrow.uturn.backward") }
                 .accessibilityLabel("Undo last selection").accessibilityIdentifier("offer.undo")
             }
             Text(selection.name)
+                // Move the capsule as one piece. Don't dissolve two labels at
+                // different positions when the first selection reveals the tools.
+                .contentTransition(.identity)
                 .roundedFont(14.5 * max(0.92, scale), weight: .bold)
                 .tracking(-0.23).lineLimit(1).minimumScaleFactor(0.72)
                 .foregroundStyle(.white).padding(.horizontal, 14 * scale).padding(.vertical, 7 * scale)
@@ -286,7 +311,6 @@ struct PortionDemo: View {
                 Button {
                     history.removeAll()
                     selection = .example
-                    replay += 1
                     Haptics.play(.unfold)
                 } label: { tool("arrow.counterclockwise") }
                 .accessibilityLabel("Replay").accessibilityIdentifier("offer.replay")
@@ -319,7 +343,9 @@ struct PortionDemo: View {
                 Image(systemName: symbols[i]).foregroundStyle(colors[i]).font(.system(size: 15 * s))
             }.frame(width: 29 * s, height: 29 * s)
             VStack(alignment: .leading, spacing: 0) {
-                Text(number + (i == 0 ? "" : "g")).roundedFont(18 * s, weight: .heavy)
+                Text(number + (i == 0 ? "" : "g"))
+                    .contentTransition(.identity)
+                    .roundedFont(18 * s, weight: .heavy)
                 Text(labels[i]).roundedFont(11 * s, weight: .semibold).foregroundStyle(.secondary)
             }
         }
@@ -327,7 +353,9 @@ struct PortionDemo: View {
         .padding(.horizontal, 11 * s).frame(height: 48 * s)
         .background(.white, in: Capsule()).overlay(Capsule().strokeBorder(.black.opacity(0.1)))
         .accessibilityElement(children: .combine)
-        .offerReveal(i, delay: 0)
+        .animation(reduced ? nil : .easeInOut(duration: 0.28), value: ratio)
+        .transition(reduced ? .opacity : .scale(scale: 0.9).combined(with: .opacity)
+            .animation(.spring(response: 0.36, dampingFraction: 0.86).delay(0.028 * Double(i))))
     }
 
     var body: some View {
@@ -342,10 +370,10 @@ struct PortionDemo: View {
                         Spacer()
                         HStack { badge(2); Spacer(); badge(3) }
                     }
-                    .id(revision)
                     .frame(width: 370 * s, height: 300 * s)
                     .offset(y: 40 * s)
-                    .opacity(drawing ? 0.13 : 1)
+                    .opacity(points.count >= 2 ? 0.13 : 1)
+                    .animation(reduced ? nil : .easeOut(duration: 0.14), value: points.count >= 2)
                     .allowsHitTesting(false)
                 }
                 tools.offset(x: fresh ? -44 * s : 0, y: fresh ? 17 * s : -7 * s)
@@ -353,11 +381,11 @@ struct PortionDemo: View {
             .frame(maxWidth: .infinity)
             .frame(height: 352 * s, alignment: .top)
             .environment(\.layoutDirection, .leftToRight)
-            .animation(reduced ? nil : .spring(response: 0.34, dampingFraction: 0.86), value: fresh)
             Text("Tap a taco or circle any portion")
                 .roundedFont(textSize.isAccessibilitySize ? 19 : 14 * max(s, 0.95), weight: .semibold)
                 .foregroundStyle(Color(white: 0.39)).padding(.horizontal)
                 .padding(.top, fresh ? -5 * s : 15 * s)
         }
+        .animation(reduced ? nil : .spring(response: 0.36, dampingFraction: 0.9), value: fresh)
     }
 }

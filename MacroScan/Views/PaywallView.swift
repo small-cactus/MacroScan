@@ -53,39 +53,53 @@ extension PlanOption {
     var zero: String { Decimal.zero.formatted(product.priceFormatStyle) }
 }
 
-private struct OfferReveal: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var visible = false
-    let index: Int
-    let delay: Double
+private struct OfferEntranceKey: EnvironmentKey {
+    static let defaultValue = true
+}
 
-    func body(content: Content) -> some View {
-        content
-            .blur(radius: visible || reduced ? 0 : 6)
-            .opacity(visible || reduced ? 1 : 0)
-            .offset(y: visible || reduced ? 0 : 14)
-            .scaleEffect(visible || reduced ? 1 : 0.978, anchor: .top)
-            .onAppear {
-                guard !visible else { return }
-                withAnimation(.timingCurve(0.19, 0.86, 0.28, 1, duration: 0.38).delay(delay + Double(index) * 0.047)) {
-                    visible = true
-                }
-            }
+extension EnvironmentValues {
+    var offerEntered: Bool {
+        get { self[OfferEntranceKey.self] }
+        set { self[OfferEntranceKey.self] = newValue }
     }
 }
 
-extension View {
-    func offerReveal(_ index: Int, delay: Double = 0.12) -> some View {
-        modifier(OfferReveal(index: index, delay: delay))
+// All rows read one presentation event. A StoreKit refresh, toggling a plan or
+// returning from the plan picker must never run the entrance a second time.
+private struct OfferReveal: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.offerEntered) private var entered
+    let index: Int
+    let artwork: Bool
+
+    func body(content: Content) -> some View {
+        let visible = reduced || entered
+        content
+            .blur(radius: visible || artwork ? 0 : 3.5)
+            .opacity(visible ? 1 : 0)
+            .offset(y: visible ? 0 : artwork ? 12 : 9)
+            .animation(reduced ? nil : .timingCurve(0.22, 0.7, 0.25, 1, duration: 0.42)
+                // Clear the underlying screen before the first line becomes legible.
+                .delay(0.065 + Double(index) * 0.037), value: entered)
+    }
+}
+
+private extension View {
+    func offerReveal(_ index: Int, artwork: Bool = false) -> some View {
+        modifier(OfferReveal(index: index, artwork: artwork))
     }
 }
 
 struct PaywallView: View {
+    static let exitDuration: Double = 0.24
+    private var showing: Bool { entered && subscription.paywallPresented }
+    private var exit: Animation { .timingCurve(0.4, 0, 0.8, 0.6, duration: Self.exitDuration) }
     @EnvironmentObject private var journal: JournalStore
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var reminderOn = true
     @State private var blocked = false
-    @State private var didAppear = false
+    @State private var entered = false
+    @State private var gallery: [UIImage] = []
     @State private var mealPhoto: UIImage?
     @State private var pendingMeal = false
 
@@ -128,7 +142,8 @@ struct PaywallView: View {
             let inset = usesSheet ? max(top, height - room * min(1.65, max(1, typeScale))) : 0
             ZStack(alignment: .top) {
                 if usesSheet {
-                    Color.black.opacity(firstMeal ? 0.32 : 0.28)
+                    Color.black.opacity(showing ? (firstMeal ? 0.32 : 0.28) : 0)
+                        .animation(showing ? .easeOut(duration: reduced ? 0.15 : 0.32) : exit, value: showing)
                         .contentShape(Rectangle()).onTapGesture { dismiss() }
                 } else if !isIntro {
                     LinearGradient(colors: [Color(red: 1, green: 0.969, blue: 0.922), .white],
@@ -167,9 +182,17 @@ struct PaywallView: View {
                 }
                 .clipShape(OfferTopCorners(radius: usesSheet ? (firstMeal ? 35 : 43) * scale : 0))
                 .padding(.top, inset)
+                .offset(y: showing || reduced ? 0 : usesSheet ? 64 * scale : (entered ? 14 : 0))
+                .opacity(!usesSheet || showing ? 1 : 0)
+                .animation(!showing ? exit : reduced ? .easeOut(duration: 0.15) :
+                    .timingCurve(0.2, 0.78, 0.22, 1, duration: usesSheet ? 0.45 : 0.25), value: showing)
             }
             .frame(width: width, height: height)
+            .opacity(usesSheet || showing ? 1 : 0)
+            .animation(showing ? .easeOut(duration: 0.15) : exit, value: showing)
+            .allowsHitTesting(showing)
         }
+        .environment(\.offerEntered, entered)
         .ignoresSafeArea()
         .foregroundStyle(ink)
         .buttonStyle(ResponsivePress())
@@ -178,13 +201,21 @@ struct PaywallView: View {
         .preferredColorScheme(isIntro ? .dark : .light)
         .presentationBackground(.clear)
         .interactiveDismissDisabled(busy)
-        .onAppear {
-            guard !didAppear else { return }
-            didAppear = true
-            Haptics.prepare()
-            Haptics.play(.offer)
+        .task {
+            guard !entered else { return }
             mealPhoto = subscription.offerImage
             pendingMeal = subscription.hasPendingMeal
+            Haptics.prepare()
+            if isIntro {
+                let tiles = await MealGallery.prepareTiles()
+                guard !Task.isCancelled else { return }
+                gallery = tiles
+            }
+            // Start after the modal's nonanimated installation transaction.
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            entered = true
+            Haptics.play(.offer)
         }
         .task(id: now) {
             guard isIntro else { return }
@@ -195,7 +226,7 @@ struct PaywallView: View {
         .onChange(of: subscription.options.isEmpty) { if $0 { showingPlans = false } }
         .sheet(isPresented: $showingPlans) { planSheet }
         .alert("MacroScan", isPresented: Binding(
-            get: { subscription.alertMessage != nil },
+            get: { subscription.paywallPresented && subscription.alertMessage != nil },
             set: { if !$0 { subscription.alertMessage = nil } }
         )) {
             Button("OK", role: .cancel) { subscription.alertMessage = nil }
@@ -245,14 +276,14 @@ struct PaywallView: View {
                 .tracking(-1.1 * s)
                 .minimumScaleFactor(0.84)
                 .accessibilityAddTraits(.isHeader)
-                .offerReveal(isIntro ? 2 : 1)
+                .offerReveal(isIntro || isLimit ? 2 : 1)
             Text(detail)
                 .font(.system(size: (isLimit ? 16.5 : 17) * typeScale * max(s, 0.92), weight: .medium, design: isLimit ? .rounded : .default))
                 .tracking(-0.35 * s)
                 .lineSpacing(1.5)
                 .foregroundStyle(muted)
                 .frame(maxWidth: (isLimit ? 349 : design == .feature ? 204 : 333) * max(s, 0.94))
-                .offerReveal(isIntro ? 3 : 2)
+                .offerReveal(isIntro || isLimit ? 3 : 2)
         }
         .padding(.horizontal, 15 * s)
         .fixedSize(horizontal: false, vertical: true)
@@ -262,7 +293,8 @@ struct PaywallView: View {
         VStack(spacing: 0) {
             title(String(localized: "Sharing a plate?"), String(localized: "Circle your portion to see its calories and macros."), scale: s)
                 .padding(.top, top + (s < 0.83 ? 54 : 65) * s)
-            PortionDemo(scale: s, goals: journal.goals ?? .default).padding(.top, 29 * s).offerReveal(3)
+            PortionDemo(scale: s, goals: journal.goals ?? .default)
+                .padding(.top, 29 * s).offerReveal(3, artwork: true)
         }
     }
 
@@ -275,9 +307,9 @@ struct PaywallView: View {
             ? String(localized: "See how each meal fits your \(goal.formatted()) kcal plan\nwith a photo, barcode or description.")
             : String(localized: "Check calories and macros with a photo, barcode or description.")
         return VStack(spacing: 0) {
-            MealGallery(width: width, height: height + 45 * s, scale: s)
+            MealGallery(width: width, height: height + 45 * s, scale: s, images: gallery)
                 .frame(width: width, height: height + 45 * s).clipped().accessibilityHidden(true)
-                .offerReveal(0, delay: 0)
+                .offerReveal(0, artwork: true)
             VStack(spacing: 0) {
                 title(headline, detail, scale: s)
                 if let plan = selected {
@@ -385,7 +417,7 @@ struct PaywallView: View {
                     .overlay(Circle().stroke(.white, lineWidth: 3 * s))
                     .shadow(color: Color.brown.opacity(0.19), radius: 9 * s, y: 10 * s)
                     .zIndex(index == 4 ? 1 : 0)
-                    .offerReveal(index == 4 ? 0 : 1)
+                    .offerReveal(index == 4 ? 0 : 1, artwork: true)
                 }
             }
             .environment(\.layoutDirection, .leftToRight)
@@ -399,7 +431,7 @@ struct PaywallView: View {
         VStack(spacing: 0) {
             photo(s, diameter: 112)
                 .shadow(color: .brown.opacity(0.18), radius: 8 * s, y: 7 * s)
-                .offerReveal(0)
+                .offerReveal(0, artwork: true)
             Text("Love your first scan?")
                 .roundedFont(26 * s * typeScale, weight: .heavy).tracking(-0.72)
                 .accessibilityAddTraits(.isHeader)
@@ -634,7 +666,7 @@ struct PaywallView: View {
                             .frame(width: 44, height: 44).background(Color(white: 0.94), in: Circle())
                     }.accessibilityLabel("Close")
                 }
-                .padding(.bottom, 8).offerReveal(0)
+                .padding(.bottom, 8)
                 ForEach(plans) { plan in
                     let current = selected?.id == plan.id
                     Button { choose(plan) } label: {
@@ -666,12 +698,11 @@ struct PaywallView: View {
                     }
                     .accessibilityAddTraits(current ? .isSelected : [])
                     .accessibilityIdentifier("offer.\(plan.isYearly ? "year" : "month")")
-                    .offerReveal(plan.isYearly ? 1 : 2)
                 }
                 if plans.count == 2 {
                     Text("Both plans include unlimited scans. Cancel anytime in Settings.")
                         .font(.subheadline).foregroundStyle(muted).multilineTextAlignment(.center)
-                        .padding(.top, 8).offerReveal(3)
+                        .padding(.top, 8)
                 }
             }.padding(22)
         }
@@ -697,16 +728,37 @@ private struct MealGallery: View {
     let width: CGFloat
     let height: CGFloat
     let scale: CGFloat
-    private let images = ["OfferMeal6", "OfferMeal1", "OfferMeal7", "OfferMeal5", "OfferMeal3",
-                          "OfferMeal2", "CarouselSteak", "OfferMeal4", "CarouselPasta"]
+    let images: [UIImage]
+
+    // Decode off the main actor, before the reveal. A tile is at most
+    // 190 pt × 1.15 at 3x on iPhone. Keep only the display-sized copies.
+    nonisolated static func prepareTiles() async -> [UIImage] {
+        let names = ["OfferMeal6", "OfferMeal1", "OfferMeal7", "OfferMeal5", "OfferMeal3",
+                     "OfferMeal2", "CarouselSteak", "OfferMeal4", "CarouselPasta"]
+        return names.map { name in
+            guard let image = UIImage(named: name) else { return UIImage() }
+            let size = image.size
+            let factor = 660 / max(1, min(size.width, size.height))
+            let target = CGSize(width: size.width * factor, height: size.height * factor)
+            return image.preparingThumbnail(of: target) ?? image.preparingForDisplay() ?? image
+        }
+    }
     var body: some View {
         let s = max(width / 402, scale)
         let side = 190 * s
         ZStack {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 6 * s), count: 3), spacing: 6 * s) {
-                ForEach(images, id: \.self) { image in
-                    Image(image).resizable().scaledToFill().frame(width: side, height: side)
-                        .clipShape(RoundedRectangle(cornerRadius: 5 * s))
+            // All nine tiles belong to one still. Lay them out together before the reveal.
+            Grid(horizontalSpacing: 6 * s, verticalSpacing: 6 * s) {
+                if !images.isEmpty {
+                    ForEach(0..<3) { row in
+                        GridRow {
+                            ForEach(0..<3) { column in
+                                Image(uiImage: images[row * 3 + column]).resizable().scaledToFill()
+                                    .frame(width: side, height: side)
+                                    .clipShape(RoundedRectangle(cornerRadius: 5 * s))
+                            }
+                        }
+                    }
                 }
             }
             .frame(width: 582 * s, height: 582 * s)

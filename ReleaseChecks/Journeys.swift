@@ -74,9 +74,18 @@ final class Journeys: XCTestCase {
         capture(placement)
         plate.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
         XCTAssertEqual(plate.value as? String, "1 chicken taco")
+        // The accessibility value updates at touch-up, before the stroke finishes.
+        Thread.sleep(forTimeInterval: 0.65)
         capture("portion")
+        let left = plate.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        left.tap()
+        XCTAssertEqual(plate.value as? String, "2 chicken tacos")
+        left.tap()
+        XCTAssertEqual(plate.value as? String, "1 chicken taco")
         tap(app.buttons["offer.undo"])
         XCTAssertEqual(plate.value as? String, "2 chicken tacos")
+        tap(app.buttons["offer.replay"])
+        XCTAssertTrue(app.buttons["offer.undo"].waitForNonExistence(timeout: 2))
         plate.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
         tap(app.buttons["offer.replay"])
       } else {
@@ -105,6 +114,9 @@ final class Journeys: XCTestCase {
       XCTAssertEqual(buy.label, trial)
       tap(app.buttons["offer.close"])
       XCTAssertTrue(buy.waitForNonExistence(timeout: 3))
+      let add = app.buttons["Add meal"]
+      XCTAssertTrue(add.waitForExistence(timeout: 3))
+      XCTAssertTrue(add.isHittable)
       app.terminate()
     }
   }

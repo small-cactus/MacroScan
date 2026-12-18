@@ -264,6 +264,103 @@ struct ResponsivePress: ButtonStyle {
     }
 }
 
+// MARK: - Hand-drawn ingredient annotations
+
+// A single loose pen loop. The slight overrun and varying radius leave a visible join.
+struct IngredientLoop: Shape {
+    func path(in rect: CGRect) -> Path {
+        var line = Path()
+        for i in 0...108 {
+            let t = CGFloat(i) / 100
+            let angle = 2 * CGFloat.pi * t - 1.23
+            let radius = 1.035 - t * 0.07 + sin(3 * angle) * 0.023 + cos(5 * angle) * 0.017
+            let p = CGPoint(x: rect.midX + rect.width * 0.5 * radius * cos(angle),
+                            y: rect.midY + rect.height * 0.5 * radius * sin(angle))
+            if i == 0 { line.move(to: p) } else { line.addLine(to: p) }
+        }
+        return line
+    }
+}
+
+// Animate only the two stroke endpoints on the compositor. Neither the photo
+// nor the SwiftUI hierarchy needs to be rendered again for each pen sample.
+struct IngredientStroke<Ink: Shape>: UIViewRepresentable {
+    let ink: Ink
+    var lifting = false
+    var delay: Double = 0
+    var immediate = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    func makeUIView(context: Context) -> PenView { PenView() }
+
+    func updateUIView(_ view: PenView, context: Context) {
+        view.outline = ink.path(in:)
+        view.delay = delay
+        view.lifting = lifting
+        view.animate = !immediate && !reduced
+        view.setNeedsLayout()
+    }
+
+    final class PenView: UIView {
+        override class var layerClass: AnyClass { CAShapeLayer.self }
+        private var pen: CAShapeLayer { layer as! CAShapeLayer }
+        var outline: ((CGRect) -> Path)?
+        var delay: Double = 0
+        var lifting = false
+        var animate = true
+        private var started = false
+
+        init() {
+            super.init(frame: .zero)
+            isOpaque = false
+            isUserInteractionEnabled = false
+            accessibilityElementsHidden = true
+            pen.fillColor = nil
+            pen.strokeColor = UIColor.white.cgColor
+            pen.lineWidth = 3
+            pen.lineJoin = .round
+            pen.lineCap = .round
+            pen.shadowColor = UIColor.black.cgColor
+            pen.shadowOpacity = 0.55
+            pen.shadowRadius = 2
+            pen.shadowOffset = CGSize(width: 0, height: 1)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard !bounds.isEmpty, let outline else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            pen.path = outline(bounds).cgPath
+            let start: CGFloat = lifting ? 1 : 0
+            if !animate {
+                pen.removeAllAnimations()
+            } else if !started {
+                let draw = CABasicAnimation(keyPath: "strokeEnd")
+                draw.fromValue = 0
+                draw.toValue = 1
+                draw.duration = 0.58
+                draw.timingFunction = CAMediaTimingFunction(controlPoints: 0.35, 0.01, 0.22, 1)
+                draw.beginTime = pen.convertTime(CACurrentMediaTime(), from: nil) + delay
+                draw.fillMode = .backwards
+                pen.add(draw, forKey: "draw")
+            } else if pen.strokeStart != start {
+                let lift = CABasicAnimation(keyPath: "strokeStart")
+                lift.fromValue = pen.presentation()?.strokeStart ?? pen.strokeStart
+                lift.toValue = start
+                lift.duration = 0.39
+                lift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                pen.add(lift, forKey: "lift")
+            }
+            pen.strokeStart = start
+            started = true
+        }
+    }
+}
+
 // MARK: - Brand & Semantic Palette (Strict B&W Chrome; Color Reserved for Macro Symbols)
 
 enum MacroPalette {
