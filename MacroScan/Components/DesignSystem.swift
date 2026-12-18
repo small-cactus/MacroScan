@@ -333,7 +333,7 @@ struct MacroCanvasBackground: View {
                 }
                 .mask(LinearGradient(colors: [.black, .clear], startPoint: .center, endPoint: .bottom))
                 .opacity(dark ? 0.27 : 0.84)
-                .frame(height: geo.size.height * 0.44)
+                .frame(height: geo.size.height * (dark ? 0.44 : 0.40))
             }
         }
         .ignoresSafeArea()
