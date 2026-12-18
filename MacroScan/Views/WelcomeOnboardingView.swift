@@ -2,6 +2,24 @@ import CoreText
 import SwiftUI
 import UIKit
 
+
+private struct SetupSubtitle: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    let light: Color
+
+    func body(content: Content) -> some View {
+        let gray = Color(white: contrast == .increased ? 0.74 : 0.55)
+        content.foregroundStyle(scheme == .dark ? gray : light)
+    }
+}
+
+private extension View {
+    func setupSubtitle(light: Color = .secondary) -> some View {
+        modifier(SetupSubtitle(light: light))
+    }
+}
+
 // MARK: - Onboarding Data Models
 
 private enum OnboardingGender: String, CaseIterable, Identifiable {
@@ -420,7 +438,7 @@ struct WelcomeOnboardingView: View {
     private func planHint(_ explanation: LocalizedStringKey) -> some View {
         Text(explanation)
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .setupSubtitle()
             .lineSpacing(2)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -658,7 +676,7 @@ struct WelcomeOnboardingView: View {
                 }
                 Text("We stop here because a faster pace can require bigger changes to your diet than you can realistically keep up.")
                     .font(.subheadline)
-                    .foregroundStyle(MacroPalette.caption)
+                    .setupSubtitle(light: MacroPalette.caption)
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .setupEntrance(2 + activePaceOptions.count)
@@ -678,7 +696,7 @@ struct WelcomeOnboardingView: View {
                     Text("Your daily plan").roundedFont(32, weight: .bold).tracking(-0.6)
                         .setupEntrance(1)
                     Text(objective)
-                        .font(.headline).foregroundStyle(MacroPalette.caption)
+                        .font(.headline).setupSubtitle(light: MacroPalette.caption)
                         .padding(.top, 8)
                         .setupEntrance(2)
 
@@ -695,7 +713,7 @@ struct WelcomeOnboardingView: View {
                     }
                     .setupEntrance(4)
                     Text("You can adjust these targets in Insights.")
-                        .font(.subheadline.weight(.medium)).foregroundStyle(MacroPalette.caption)
+                        .font(.subheadline.weight(.medium)).setupSubtitle(light: MacroPalette.caption)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 20)
@@ -944,6 +962,7 @@ private struct AccuracyStep: View {
                 .setupEntrance(3)
 
                 Text("We weighted, measured, and scanned a bunch of the same dishes, and found on average, macroscan is 6 calories off!")
+                    .setupSubtitle(light: .primary)
                     .font(compact ? .subheadline : .body)
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1053,7 +1072,7 @@ private struct FoodLabelsStep: View {
                     .setupEntrance(1)
                 LabelExplanation()
                     .font(.body)
-                    .foregroundStyle(.secondary)
+                    .setupSubtitle()
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 9)
@@ -1511,6 +1530,7 @@ private struct PracticeScan: View {
                     .accessibilityFocused($readResult)
                     .padding(.horizontal, 14)
                 Text("Add to Today logs the meal. Just checking? Tap Not now before the 15-second timer ends.")
+                    .setupSubtitle(light: .primary)
                     .padding(.horizontal, 14)
             } else {
                 Text("Try a practice scan")
@@ -1520,6 +1540,7 @@ private struct PracticeScan: View {
                     .padding(.horizontal, 14)
                     .setupEntrance(1)
                 Text("Fit the whole dish in the frame, including any sides, sauces and drinks.")
+                    .setupSubtitle(light: .primary)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
@@ -2121,7 +2142,7 @@ struct WelcomeLanding: View {
             }
             Text("Take a photo to see calories and macros.")
                 .font(.system(.body, design: .rounded, weight: .medium))
-                .foregroundStyle(.primary.opacity(0.72))
+                .setupSubtitle(light: .primary.opacity(0.72))
                 .multilineTextAlignment(.center)
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         }
