@@ -918,6 +918,18 @@ struct RootTabContainer: View {
             forcedOnboardingStep = .welcome
             forcedWelcome = true
         #if DEBUG
+        case "accuracy":
+            bypassOnboardingForRoute = false
+            forcedOnboardingStep = .accuracy
+            forcedWelcome = true
+        case "labels":
+            bypassOnboardingForRoute = false
+            forcedOnboardingStep = .labels
+            forcedWelcome = true
+        case "privacy":
+            bypassOnboardingForRoute = false
+            forcedOnboardingStep = .privacy
+            forcedWelcome = true
         case "age":
             bypassOnboardingForRoute = false
             forcedOnboardingStep = .age
