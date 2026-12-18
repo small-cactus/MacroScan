@@ -451,7 +451,6 @@ final class ScanChecks: XCTestCase {
       XCTAssertTrue(store.entries.isEmpty && store.jobs.isEmpty && store.weights.isEmpty)
       XCTAssertTrue(store.previewBeforeLogging)
       XCTAssertFalse(store.circleToScanEnabled || store.isOnboarded || store.hasEverScanned)
-      XCTAssertNil(store.reviewCandidate)
       XCTAssertNil(store.profile)
       XCTAssertNil(store.goals)
       XCTAssertNil(store.avatar)

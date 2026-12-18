@@ -29,42 +29,9 @@ enum LocalMetrics {
     }
 }
 
-enum ReviewTiming {
-    static func qualifies(mealCount: Int, days: Int, version: String, previous: String?,
-                          lastRequest: Double, now: Double) -> Bool {
-        mealCount >= 5 && days >= 3 && previous != version && now - lastRequest >= 120 * 86400
-    }
-
-    static func eligible(_ entries: [MealEntry]) -> Bool {
-        let defaults = UserDefaults.standard
-        guard entries.count >= 5 else { return false }
-        var days = Set<Date>()
-        for meal in entries {
-            days.insert(Calendar.current.startOfDay(for: meal.parsedDate))
-            if days.count >= 3 { break }
-        }
-        return qualifies(mealCount: entries.count, days: days.count, version: version,
-                         previous: defaults.string(forKey: "ms_review_version"),
-                         lastRequest: defaults.double(forKey: "ms_review_date"), now: Date().timeIntervalSince1970)
-    }
-
-    private static var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
-    }
-
-    // Reserve before calling StoreKit, which can suspend our scene and never
-    // reports whether the system actually showed the review sheet.
-    @MainActor static func reserveOnboardingRequest(defaults: UserDefaults = .standard) -> Bool {
-        guard defaults.object(forKey: "ms_review_date") == nil,
-              defaults.object(forKey: "ms_review_version") == nil else { return false }
-        markRequested(defaults: defaults)
-        return true
-    }
-
-    static func markRequested(defaults: UserDefaults = .standard) {
-        defaults.set(version, forKey: "ms_review_version")
-        defaults.set(Date().timeIntervalSince1970, forKey: "ms_review_date")
-    }
+enum AppReview {
+    // An explicit tap uses Apple's review form, including in TestFlight.
+    static let writeReviewURL = URL(string: "https://apps.apple.com/app/id6496864219?action=write-review")!
 }
 
 // One upcoming meal, then a different meal on each of the next two local dates.

@@ -109,7 +109,7 @@ struct PaywallView: View {
                     .padding(.bottom, 10)
             }
             .frame(maxWidth: .infinity)
-            .background { PaywallIllustration() }
+            .background { PaywallIllustration().opacity(0.72) }
 
             planSelectorCard(compact: compact)
                 .padding(.horizontal, 18)
@@ -133,6 +133,7 @@ struct PaywallView: View {
             .init(color: Color(red: 1, green: 0.93, blue: 0.82), location: 0.70),
             .init(color: Color(red: 1, green: 0.82, blue: 0.56), location: 1)
         ], startPoint: .top, endPoint: .bottom)
+        .overlay(.white.opacity(0.30))
         .ignoresSafeArea()
     }
 

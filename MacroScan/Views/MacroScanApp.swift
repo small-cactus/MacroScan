@@ -1,5 +1,4 @@
 import PhotosUI
-import StoreKit
 import SwiftUI
 import UIKit
 
@@ -90,7 +89,6 @@ struct RootTabContainer: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @Environment(\.requestReview) private var requestReview
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: AppTab = .home
     @State private var homeDay = AppDateKey.key(for: Date())
@@ -264,28 +262,11 @@ struct RootTabContainer: View {
         .onChange(of: showTypeMealSheet) { if $0 { LocalMetrics.record(.typed) } }
         .onChange(of: insightsSection) { if $0 == .history { LocalMetrics.record(.history) } }
         .onChange(of: scenePhase) { phase in
-            if phase != .active { journal.reviewCandidate = nil }
             if phase == .active {
                 journal.refreshUsage()
                 journal.refreshMealReminders()
                 Task { await subscription.refreshEntitlements() }
             }
-        }
-        .task(id: journal.reviewCandidate) {
-            guard let id = journal.reviewCandidate else { return }
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            guard journal.reviewCandidate == id else { return }
-            journal.reviewCandidate = nil
-            guard isIdle, selectedTab == .home, homeDay == journal.todayKey,
-                  !journal.exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus),
-                  journal.entries.contains(where: { $0.scanId == id }),
-                  ReviewTiming.eligible(journal.entries),
-                  let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-                    .first(where: { $0.activationState == .foregroundActive }),
-                  let root = scene.keyWindow?.rootViewController, root.presentedViewController == nil else { return }
-            ReviewTiming.markRequested()
-            LocalMetrics.record(.reviewRequested)
-            requestReview()
         }
         .task(id: onboardingOfferPending) {
             // Never surprise someone with a late paywall if the store is offline.
@@ -368,7 +349,7 @@ struct RootTabContainer: View {
 
     private var canOfferAfterSetup: Bool {
         onboardingOfferPending && subscription.initialStoreCheckComplete && isIdle &&
-        selectedTab == .home && journal.reviewCandidate == nil && !shouldOfferUpgrade
+        selectedTab == .home && !shouldOfferUpgrade
     }
 
     private var shouldOfferUpgrade: Bool {

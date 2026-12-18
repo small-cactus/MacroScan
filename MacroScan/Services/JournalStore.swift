@@ -20,7 +20,6 @@ final class JournalStore: ObservableObject {
     @Published var hasEverScanned: Bool = false
     @Published var introUntilMs: Double = 0
     @Published var usage: UsageCounts?
-    @Published var reviewCandidate: String?
     private let reminders = MealReminders()
     private let diskQueue = DispatchQueue(label: "journal.persistence", qos: .utility)
     @Published var exhaustedDay: String?
@@ -400,7 +399,6 @@ final class JournalStore: ObservableObject {
         )
         job.correctingPreviewID = correctingPreviewID
         job.record(thumb == nil ? .text : .photo)
-        reviewCandidate = nil
         if input.barcode != nil { LocalMetrics.record(.barcode) }
         if input.selection != "all" { LocalMetrics.record(.circle) }
         LocalMetrics.record(.scanStarted)
@@ -661,7 +659,6 @@ final class JournalStore: ObservableObject {
         thumbnails.removeObject(forKey: meal.scanId as NSString)
         LocalMetrics.record(.deleted)
         entries.removeAll { $0.scanId == meal.scanId }
-        if reviewCandidate == meal.scanId { reviewCandidate = nil }
         refreshMealReminders()
         if recentAutoLoggedId == meal.scanId { recentAutoLoggedId = nil }
         for job in jobs where job.id == meal.scanId || job.replacesId == meal.scanId {
@@ -678,7 +675,6 @@ final class JournalStore: ObservableObject {
 
     func clearJournal() {
         cancelAllJobs()
-        reviewCandidate = nil
         reminders.update(lastMeal: nil)
         thumbnails.removeAllObjects()
         entries = []
@@ -766,7 +762,6 @@ final class JournalStore: ObservableObject {
         }
         cancelAllJobs()
         usageRevision += 1
-        reviewCandidate = nil
         reminders.update(lastMeal: nil)
         thumbnails.removeAllObjects()
         if profile?.appleLinked == true { defaults.set(true, forKey: "ms_requires_apple") }
@@ -784,7 +779,7 @@ final class JournalStore: ObservableObject {
         recentAutoLoggedId = nil
         for key in ["ms_weight_unit", "ms_weight_kg", "ms_avatar", "ms_profile", "ms_goals",
                     "ms_scan_mode", "ms_paid_scan_mode", "ms_preview_before_logging", "ms_circle_to_scan",
-                    "ms_has_ever_scanned", "ms_scan_orb_opens", "ms_review_date", "ms_review_version",
+                    "ms_has_ever_scanned", "ms_scan_orb_opens", "ms_label_emphasis_seen", "ms_review_date", "ms_review_version",
                     AppAppearance.preferenceKey, "ms_openai_consent", "ms_analysis_enabled"] {
             defaults.removeObject(forKey: key)
         }
@@ -841,7 +836,6 @@ final class JournalStore: ObservableObject {
         LocalMetrics.record(replacesId == nil ? .mealSaved : .corrected)
         if replacesId == nil {
             refreshMealReminders()
-            reviewCandidate = ReviewTiming.eligible(entries) ? saved.scanId : nil
         }
     }
 

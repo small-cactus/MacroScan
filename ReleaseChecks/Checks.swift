@@ -316,37 +316,20 @@ final class Checks: XCTestCase {
     }
   }
 
-  func testOnboardingReviewSharesMealCooldown() throws {
-    let name = "review-" + UUID().uuidString
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
-    XCTAssertTrue(ReviewTiming.reserveOnboardingRequest(defaults: defaults))
-    XCTAssertFalse(ReviewTiming.reserveOnboardingRequest(defaults: defaults))
-    let version = try XCTUnwrap(defaults.string(forKey: "ms_review_version"))
-    let date = defaults.double(forKey: "ms_review_date")
-    XCTAssertGreaterThan(date, 0)
-    XCTAssertFalse(ReviewTiming.qualifies(mealCount: 5, days: 3, version: version, previous: version,
-                                         lastRequest: date, now: date + 121 * 86400))
-    XCTAssertFalse(ReviewTiming.qualifies(mealCount: 5, days: 3, version: "next", previous: version,
-                                         lastRequest: date, now: date + 119 * 86400))
-    defaults.removeObject(forKey: "ms_review_date")
-    XCTAssertFalse(ReviewTiming.reserveOnboardingRequest(defaults: defaults))
+  func testAppReviewLink() throws {
+    let url = AppReview.writeReviewURL
+    XCTAssertEqual(url.scheme, "https")
+    XCTAssertEqual(url.host, "apps.apple.com")
+    XCTAssertEqual(url.path, "/app/id6496864219")
+    XCTAssertEqual(url.query, "action=write-review")
   }
 
-  func testReview() {
-    func qualifies(_ meals: Int = 5, _ days: Int = 3, _ v: String? = nil, _ interval: Double = 120)
-      -> Bool
-    {
-      ReviewTiming.qualifies(
-        mealCount: meals, days: days, version: "2", previous: v, lastRequest: 100000,
-        now: 100000 + 86400 * interval)
+  func testRatingAndPlanningCopy() throws {
+    let english = try XCTUnwrap(Bundle.main.url(forResource: "en", withExtension: "lproj"))
+    let resource = try XCTUnwrap(Bundle(url: english))
+    for key in ["Sure, I’ll rate you", "Build my plan", "Your calorie needs change with age."] {
+      XCTAssertEqual(resource.localizedString(forKey: key, value: "Missing", table: nil), key)
     }
-    XCTAssertTrue(qualifies())
-    XCTAssertFalse(qualifies(4))
-    XCTAssertFalse(qualifies(5, 2))
-    XCTAssertFalse(qualifies(5, 3, "2", 400))
-    XCTAssertFalse(qualifies(6, 4, "1", 119))
-    XCTAssertTrue(qualifies(6, 4, "1", 121))
   }
 
   func testCounters() {

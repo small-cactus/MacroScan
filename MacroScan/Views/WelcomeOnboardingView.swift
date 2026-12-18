@@ -1,5 +1,4 @@
 import CoreText
-import StoreKit
 import SwiftUI
 import UIKit
 
@@ -150,6 +149,8 @@ struct WelcomeOnboardingView: View {
     @State private var step: OnboardingStep
     // A fast reversal can return to a step before its previous copy exits.
     // Keep the entrance local to this visit and the answers on the parent.
+    @Environment(\.openURL) private var openURL
+    @State private var openedReview = false
     @State private var visit = 0
     @State private var advancing = true
     private var motion: AppMotion { AppMotion(reduceMotion) }
@@ -243,8 +244,30 @@ struct WelcomeOnboardingView: View {
         }
     }
 
-    private var continueTitle: LocalizedStringKey {
-        step == .privacy ? "Build my plan" : "Continue"
+    @ViewBuilder private var stepActions: some View {
+        if step == .privacy && !openedReview {
+            VStack(spacing: 0) {
+                OnboardingContinueButton(title: "Sure, I’ll rate you") {
+                    guard step == .privacy, !openedReview else { return }
+                    Haptics.selection()
+                    openedReview = true
+                    LocalMetrics.record(.reviewRequested)
+                    openURL(AppReview.writeReviewURL)
+                }
+                Button(action: advance) {
+                    Text("Build my plan")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ResponsivePress())
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 6)
+            }
+        } else {
+            OnboardingContinueButton(title: step == .privacy ? "Build my plan" : "Continue",
+                                     enabled: canContinueCurrentStep, action: advance)
+        }
     }
 
     private var questionTransition: AnyTransition {
@@ -280,7 +303,7 @@ struct WelcomeOnboardingView: View {
                 VStack(spacing: 0) {
                     guidedStepShell
                     if step != .practice {
-                        OnboardingContinueButton(title: continueTitle, enabled: canContinueCurrentStep, action: advance)
+                        stepActions
                             .transition(motion.row)
                             .setupEntrance(continueIndex)
                             .id(visit)
@@ -347,13 +370,13 @@ struct WelcomeOnboardingView: View {
                             step == .privacy && self.visit == visit
                         }
                     }
-                case .gender: genderStep
+                case .gender: ScrollView(showsIndicators: false) { genderStep }.scrollBounceBehavior(.basedOnSize)
                 case .age: ageStep
                 case .body: bodyStep
                 case .activity:
                     ScrollView(showsIndicators: false) { activityStep }
                         .scrollBounceBehavior(.basedOnSize)
-                case .goal: goalStep
+                case .goal: ScrollView(showsIndicators: false) { goalStep }.scrollBounceBehavior(.basedOnSize)
                 case .pace: paceStep
                 case .blueprint: blueprintStep
                 default: EmptyView()
@@ -383,14 +406,31 @@ struct WelcomeOnboardingView: View {
         .accessibilityLabel("Back")
     }
 
+    private func planHeading(_ title: LocalizedStringKey, _ explanation: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .roundedFont(32, weight: .bold)
+                .tracking(-0.6)
+                .accessibilityAddTraits(.isHeader)
+            planHint(explanation)
+        }
+        .setupEntrance(1)
+    }
+
+    private func planHint(_ explanation: LocalizedStringKey) -> some View {
+        Text(explanation)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     // MARK: - Step 1: Gender
 
     private var genderStep: some View {
         VStack(alignment: .leading, spacing: 26) {
-            Text("Choose your gender")
-                .roundedFont(32, weight: .bold)
-                .tracking(-0.6)
-                .setupEntrance(1)
+            planHeading("Choose your gender", "This helps us estimate how many calories you burn at rest.")
 
             VStack(spacing: 12) {
                 ForEach(Array(OnboardingGender.allCases.enumerated()), id: \.element.id) { index, item in
@@ -412,10 +452,7 @@ struct WelcomeOnboardingView: View {
 
     private var ageStep: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("How old are you?")
-                .roundedFont(32, weight: .bold)
-                .tracking(-0.6)
-                .setupEntrance(1)
+            planHeading("How old are you?", "Your calorie needs change with age.")
 
             Spacer(minLength: 4)
 
@@ -436,16 +473,19 @@ struct WelcomeOnboardingView: View {
 
     private var bodyStep: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    measurementTitle.fixedSize()
-                    Spacer(minLength: 0)
-                    unitSwitch
+            VStack(alignment: .leading, spacing: 5) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        measurementTitle.fixedSize()
+                        Spacer(minLength: 0)
+                        unitSwitch
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        measurementTitle
+                        unitSwitch
+                    }
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    measurementTitle
-                    unitSwitch
-                }
+                planHint("We use both measurements to estimate your daily calorie needs.")
             }
             .setupEntrance(1)
 
@@ -556,10 +596,7 @@ struct WelcomeOnboardingView: View {
 
     private var activityStep: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Text("How active is your week?")
-                .roundedFont(32, weight: .bold)
-                .tracking(-0.6)
-                .setupEntrance(1)
+            planHeading("How active is your week?", "We factor in the calories you burn when you move.")
 
             VStack(spacing: 12) {
                 ForEach(Array(OnboardingActivity.allCases.enumerated()), id: \.element.id) { index, item in
@@ -581,10 +618,7 @@ struct WelcomeOnboardingView: View {
 
     private var goalStep: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Text("What’s your goal?")
-                .roundedFont(32, weight: .bold)
-                .tracking(-0.6)
-                .setupEntrance(1)
+            planHeading("What’s your goal?", "Your goal tells us whether to raise, lower or maintain your calorie target.")
 
             VStack(spacing: 12) {
                 ForEach(Array(OnboardingGoal.allCases.enumerated()), id: \.element.id) { index, item in
@@ -612,10 +646,7 @@ struct WelcomeOnboardingView: View {
     private var paceStep: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 24) {
-                Text("Choose your pace")
-                    .roundedFont(32, weight: .bold)
-                    .tracking(-0.6)
-                    .setupEntrance(1)
+                planHeading("Choose your pace", "Your pace sets how much we adjust your daily calories.")
 
                 VStack(spacing: 12) {
                     ForEach(Array(activePaceOptions.enumerated()), id: \.element.id) { index, item in
@@ -625,7 +656,7 @@ struct WelcomeOnboardingView: View {
                         .setupEntrance(index + 2)
                     }
                 }
-                Text("We offer a range of gradual paces to help you reach your goal. What’s safe for you depends on your health and circumstances.")
+                Text("We stop here because a faster pace can require bigger changes to your diet than you can realistically keep up.")
                     .font(.subheadline)
                     .foregroundStyle(MacroPalette.caption)
                     .lineSpacing(3)
@@ -943,6 +974,69 @@ private struct AccuracyStep: View {
     }
 }
 
+private struct LabelExplanation: View {
+    @AppStorage("ms_label_emphasis_seen") private var seen = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var progress: CGFloat = 0
+
+    var body: some View {
+        let copy = String(localized: "The FDA allows all nutrition labels to be up to 20% off! That's wayyyyy more than macroscans 2%!")
+        if let range = copy.range(of: "wayyyyy") {
+            let prefix = Text(verbatim: String(copy[..<range.lowerBound]))
+            let emphasis = Text(verbatim: String(copy[range]))
+                .font(.system(.body, design: .rounded, weight: .bold))
+                .foregroundColor(.primary)
+            let suffix = Text(verbatim: String(copy[range.upperBound...]))
+            if #available(iOS 18, *) {
+                let word = emphasis.customAttribute(EmphasisWave.Mark())
+                Text("\(prefix)\(word)\(suffix)")
+                    .textRenderer(EmphasisWave(progress: progress))
+                    .accessibilityLabel(Text(verbatim: copy))
+                    .task {
+                        guard !seen, !reduced else { return }
+                        do { try await Task.sleep(for: .milliseconds(520)) } catch { return }
+                        seen = true
+                        withAnimation(.linear(duration: 0.74)) { progress = 1 }
+                    }
+            } else {
+                Text("\(prefix)\(emphasis)\(suffix)")
+            }
+        } else {
+            Text(verbatim: copy)
+        }
+    }
+}
+
+// Move only the marked glyphs, keeping the line breaks and baseline stable.
+@available(iOS 18, *)
+private struct EmphasisWave: TextRenderer {
+    struct Mark: TextAttribute {}
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            for run in line {
+                guard run[Mark.self] != nil, progress > 0, progress < 1 else {
+                    context.draw(run)
+                    continue
+                }
+                for (index, glyph) in run.enumerated() {
+                    let time = progress * 2 - CGFloat(index) / CGFloat(max(1, run.count - 1))
+                    let lift = pow(sin(.pi * min(1, max(0, time))), 2)
+                    var layer = context
+                    layer.translateBy(x: 0, y: -3.5 * lift)
+                    layer.scaleBy(x: 1, y: 1 + 0.10 * lift)
+                    layer.draw(glyph)
+                }
+            }
+        }
+    }
+}
+
 private struct FoodLabelsStep: View {
     let compact: Bool
     let minHeight: CGFloat
@@ -957,7 +1051,7 @@ private struct FoodLabelsStep: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, compact ? 8 : 18)
                     .setupEntrance(1)
-                Text(verbatim: String(localized: "The FDA allows all nutrition labels to be up to 20% off! That's wayyyyy more than macroscans 2%!"))
+                LabelExplanation()
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .lineSpacing(2)
@@ -1156,7 +1250,6 @@ private struct PromiseMessagesStep: View {
     let compact: Bool
     let minHeight: CGFloat
     let isCurrent: () -> Bool
-    @Environment(\.requestReview) private var requestReview
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var scene
@@ -1204,16 +1297,6 @@ private struct PromiseMessagesStep: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .task(id: scene == .active && !instant) { await play() }
-        .task(id: readAt != nil && scene == .active) {
-            guard readAt != nil, scene == .active else { return }
-            // Let the question and its read receipt settle before asking StoreKit.
-            let delay = voiceOver ? 18.0 : (reduced ? 6.5 : 1.6)
-            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-            guard isCurrent(), scene == .active, !Task.isCancelled,
-                  ReviewTiming.reserveOnboardingRequest() else { return }
-            LocalMetrics.record(.reviewRequested)
-            requestReview()
-        }
     }
 
     // Keep the transcript's final layout from the first frame. The next row

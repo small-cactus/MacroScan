@@ -576,16 +576,8 @@ final class Journeys: XCTestCase {
       XCTAssertTrue(app.staticTexts[text].exists, text)
     }
     capture("Privacy")
-    // StoreKit controls presentation. Dismiss only when the system offers it.
-    let decline = app.buttons["Not Now"]
-    if decline.waitForExistence(timeout: 4) {
-      // The remote StoreKit sheet exposes its controls during the spring in.
-      Thread.sleep(forTimeInterval: 0.65)
-      capture("Native rating request")
-      decline.tap()
-      let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: decline)
-      XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 4), .completed)
-    }
+    XCTAssertFalse(app.buttons["Not Now"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["Sure, I’ll rate you"].isHittable)
     tap(app.buttons["Build my plan"])
     XCTAssertTrue(app.staticTexts["Choose your gender"].waitForExistence(timeout: 6))
     let answer = app.buttons["Female"]
