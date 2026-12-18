@@ -547,6 +547,7 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(shutter.waitForExistence(timeout: 6))
     XCTAssertGreaterThanOrEqual(shutter.frame.width, 74)
     XCTAssertTrue(app.staticTexts["Fit the whole dish in the frame, including any sides, sauces and drinks."].exists)
+    XCTAssertEqual(app.staticTexts["Try a practice scan"].frame.minX, 22, accuracy: 2)
     capture("Practice camera")
     tap(shutter)
     let progress = app.staticTexts["Inspecting photo"]

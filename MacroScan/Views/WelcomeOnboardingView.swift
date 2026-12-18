@@ -967,7 +967,7 @@ private struct FoodLabelsStep: View {
 
                 Spacer(minLength: 26)
                 NutritionLabelExample()
-                    .frame(height: min(265, max(175, minHeight * 0.415)))
+                    .frame(height: min(388, max(226, minHeight * 0.56)))
                     .setupEntrance(3)
                 Spacer(minLength: 26)
 
@@ -1016,7 +1016,7 @@ private struct LabelPaper: Shape {
     func path(in rect: CGRect) -> Path {
         func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
             CGPoint(x: rect.maxX - rect.width * progress * (1 - x / 320),
-                    y: rect.maxY - rect.height * progress * (1 - y / 250))
+                    y: rect.maxY - rect.width * progress * (250 - y) / 320)
         }
         var path = Path()
         path.move(to: point(320, 48))
@@ -1043,7 +1043,7 @@ private struct NutritionLabelExample: View {
 
     var body: some View {
         GeometryReader { geo in
-            let scale = min(geo.size.width * 0.91 / 320, geo.size.height / 250)
+            let scale = min(geo.size.width * 0.88 / 286, geo.size.height / 356)
             ZStack {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(LinearGradient(colors: [Color(red: 0.91, green: 0.49, blue: 0.01),
@@ -1051,30 +1051,27 @@ private struct NutritionLabelExample: View {
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
                     .overlay(alignment: .bottomTrailing) {
                         VStack(alignment: .trailing, spacing: 0) {
-                            Text("Up to").font(.system(size: 18, weight: .medium))
+                            Text("Up to").font(.system(size: 16, weight: .medium))
                                 .frame(maxWidth: 74, alignment: .trailing)
                                 .lineLimit(1).minimumScaleFactor(0.6)
-                            Text(verbatim: "300 cal").font(.system(size: 24, weight: .bold))
-                            Text(verbatim: "(+20%)").font(.system(size: 18, weight: .medium))
+                            Text(verbatim: "300 cal").font(.system(size: 21, weight: .bold))
+                            Text(verbatim: "(+20%)").font(.system(size: 16, weight: .medium))
                         }
                         .foregroundStyle(Color(red: 0.29, green: 0.15, blue: 0.01))
-                        .padding(.bottom, 15).padding(.trailing, 16)
+                        .padding(.bottom, 12).padding(.trailing, 13)
                     }
                 printPanel
                     .clipShape(LabelPaper(progress: peeled || reduced ? 1 : 0))
-                    .shadow(color: .black.opacity(0.22), radius: 8, x: 2, y: 6)
-                    .shadow(color: .black.opacity(0.09), radius: 1, y: 2)
                 LabelPaper(progress: peeled || reduced ? 1 : 0, fold: true)
                     .fill(LinearGradient(stops: [
                         .init(color: .white, location: 0),
                         .init(color: Color(white: 0.97), location: 0.31),
                         .init(color: Color(white: 0.79), location: 0.61),
                         .init(color: Color(white: 0.99), location: 0.92)
-                    ], startPoint: UnitPoint(x: 0.62, y: 0.47), endPoint: UnitPoint(x: 0.75, y: 0.69)))
-                    .shadow(color: .black.opacity(0.14), radius: 5, x: -2, y: 2)
+                    ], startPoint: UnitPoint(x: 0.62, y: 0.67), endPoint: UnitPoint(x: 0.75, y: 0.81)))
             }
             .compositingGroup()
-            .frame(width: 320, height: 250)
+            .frame(width: 286, height: 356)
             .environment(\.layoutDirection, .leftToRight)
             .scaleEffect(scale)
             .frame(width: geo.size.width, height: geo.size.height)
@@ -1088,24 +1085,70 @@ private struct NutritionLabelExample: View {
         }
     }
 
+    // Printed type scales with the paper. VoiceOver uses the description above.
     private var printPanel: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(verbatim: "Nutrition Facts")
-                .font(.system(size: 42, weight: .black))
-                .tracking(-1.3).lineLimit(1).minimumScaleFactor(0.72)
-            Rectangle().frame(height: 6).padding(.vertical, 7)
-            Text(verbatim: "Calories").font(.system(size: 33, weight: .bold))
-            Text(verbatim: "250").font(.system(size: 74, weight: .black))
-                .tracking(-2).padding(.top, -9)
-            Spacer(minLength: 0)
+                .font(.system(size: 36, weight: .black))
+                .tracking(-1.2)
+                .frame(height: 42)
+            Rectangle().frame(height: 1)
+            Text(verbatim: "2 servings per container")
+                .font(.system(size: 16))
+                .frame(height: 21)
+            HStack {
+                Text(verbatim: "Serving size")
+                Spacer()
+                Text(verbatim: "1 cup (170g)")
+            }
+            .font(.system(size: 18, weight: .bold))
+            .frame(height: 23)
+            Rectangle().frame(height: 9).padding(.vertical, 4)
+            Text(verbatim: "Amount per serving")
+                .font(.system(size: 13, weight: .bold))
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: "Calories").font(.system(size: 30, weight: .black))
+                Spacer()
+                Text(verbatim: "250").font(.system(size: 37, weight: .black))
+            }
+            .frame(height: 41)
+            Rectangle().frame(height: 5)
+            Text(verbatim: "% Daily Value*")
+                .font(.system(size: 13, weight: .bold))
+                .frame(maxWidth: .infinity, minHeight: 20, alignment: .trailing)
+            nutrient("Total Fat", "10g", "13%")
+            nutrient("Saturated Fat", "2g", "10%", indented: true)
+            nutrient("Cholesterol", "15mg", "5%")
+            nutrient("Sodium", "320mg", "14%")
+            nutrient("Total Carbohydrate", "30g", "11%")
+            nutrient("Dietary Fiber", "3g", "11%", indented: true)
+            nutrient("Protein", "10g", "")
+            Rectangle().frame(height: 7)
         }
         .fontDesign(.default)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
         .foregroundStyle(.black)
-        .padding(.horizontal, 15).padding(.top, 11)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(Rectangle().strokeBorder(.black, lineWidth: 2))
-        .padding(12)
-        .background(LinearGradient(colors: [Color(white: 0.98), .white, Color(white: 0.94)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+        .padding(7)
+        .background(.white)
+    }
+
+    private func nutrient(_ name: String, _ amount: String, _ dailyValue: String, indented: Bool = false) -> some View {
+        VStack(spacing: 0) {
+            Rectangle().frame(height: 0.8)
+            HStack(spacing: 4) {
+                Text(verbatim: name).fontWeight(indented ? .regular : .bold)
+                Text(verbatim: amount)
+                Spacer(minLength: 0)
+                Text(verbatim: dailyValue).bold()
+            }
+            .font(.system(size: 14))
+            .frame(height: 20)
+        }
+        .padding(.leading, indented ? 14 : 0)
     }
 }
 
@@ -1369,9 +1412,13 @@ private struct PracticeScan: View {
             } else {
                 Text("Try a practice scan")
                     .font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
                     .setupEntrance(1)
                 Text("Fit the whole dish in the frame, including any sides, sauces and drinks.")
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
                     .setupEntrance(2)
             }
