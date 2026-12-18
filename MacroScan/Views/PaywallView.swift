@@ -1,8 +1,6 @@
 import StoreKit
 import SwiftUI
 
-// Keep diffuse surfaces below the peak reserved for small, bright details.
-// SwiftUI maps the annotated linear whites to the display's available headroom.
 enum PaywallButtonLight {
     static let surface = white(1.35)
     static let highlight = white(1.8)
@@ -30,11 +28,23 @@ struct PaywallView: View {
            let match = subscription.options.first(where: { $0.id == id }) {
             return match
         }
-        return subscription.options.first(where: \.isTrialEligible) ?? subscription.options.first
+        return subscription.options.first(where: \.isTrialEligible)
+            ?? subscription.options.first(where: \.isYearly)
+            ?? subscription.options.first
     }
 
-    private let primaryInk = Color(white: 0.065)
-    private let secondaryInk = Color(red: 0.24, green: 0.19, blue: 0.15)
+    private var orderedOptions: [PlanOption] {
+        // Place Monthly on the left as the price anchor and Yearly on the right as the hero bargain.
+        subscription.options.sorted { !$0.isYearly && $1.isYearly }
+    }
+
+    private let ink = Color(white: 0.07)
+    private let mutedInk = Color(white: 0.42)
+    private let cardSurface = Color.white
+    private let subtleBorder = Color.black.opacity(0.10)
+    private let emerald = Color(red: 0.09, green: 0.62, blue: 0.36)
+    private let accentOrange = Color(red: 0.96, green: 0.45, blue: 0.12)
+    private let accentBlue = Color(red: 0.15, green: 0.48, blue: 0.96)
 
     private var isAlertPresented: Binding<Bool> {
         Binding(
@@ -45,22 +55,22 @@ struct PaywallView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let isCompactHeight = geo.size.height < 700
+            let isCompact = geo.size.height < 720
 
             ZStack {
-                sunlitBackdrop
+                paywallBackdrop
 
                 VStack(spacing: 0) {
                     topHeader
-                        .padding(.top, isCompactHeight ? 4 : 8)
+                        .padding(.top, isCompact ? 4 : 8)
 
                     ViewThatFits(in: .vertical) {
-                        if !isCompactHeight {
-                            offerContent(isCompactHeight: false)
+                        if !isCompact {
+                            paywallBody(compact: false)
                         }
-                        offerContent(isCompactHeight: true)
-                        ScrollView {
-                            offerContent(isCompactHeight: true)
+                        paywallBody(compact: true)
+                        ScrollView(showsIndicators: false) {
+                            paywallBody(compact: true)
                         }
                     }
                 }
@@ -68,10 +78,7 @@ struct PaywallView: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .preferredColorScheme(.light)
-        .transaction { transaction in
-            transaction.animation = nil
-            transaction.disablesAnimations = true
-        }
+        .fontDesign(.rounded)
         .interactiveDismissDisabled(subscription.isPurchasing)
         .onAppear {
             syncDefaultSelection()
@@ -91,63 +98,61 @@ struct PaywallView: View {
         }
     }
 
-    // Keep the close button reachable when longer translations need scrolling.
-    private func offerContent(isCompactHeight compact: Bool) -> some View {
-        VStack(spacing: 0) {
-            unlimitedCapsule
-                .padding(.top, compact ? 8 : 16)
-            HStack(spacing: 12) {
-                feature(String(localized: "#1 app"), caption: String(localized: "for tracking macros"), compact: compact)
-                feature("USDA", caption: "FoodData Central", compact: compact)
-            }
-            .padding(.horizontal, compact ? 16 : 24)
-            .padding(.top, compact ? 8 : 24)
+    // MARK: - Backdrop & Header
 
-            VStack(spacing: 0) {
-                Spacer(minLength: compact ? 74 : 128)
-                headlineView(compact: compact)
-                    .padding(.bottom, 10)
-            }
-            .frame(maxWidth: .infinity)
-            .background { PaywallIllustration().opacity(0.72) }
-
-            planSelectorCard(compact: compact)
-                .padding(.horizontal, 18)
-            if selectedOption != nil {
-                ctaButton
-                    .padding(.horizontal, 18)
-                    .padding(.top, compact ? 12 : 16)
-            }
-            footerView
-                .padding(.horizontal, 22)
-                .padding(.top, 7)
-                .padding(.bottom, 4)
+    private var paywallBackdrop: some View {
+        ZStack(alignment: .top) {
+            Color(white: 0.982)
+            LinearGradient(
+                stops: [
+                    .init(color: Color(red: 0.92, green: 0.96, blue: 1.0).opacity(0.70), location: 0.0),
+                    .init(color: Color(red: 1.0, green: 0.95, blue: 0.90).opacity(0.35), location: 0.48),
+                    .init(color: Color(white: 0.982).opacity(0.0), location: 1.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 380)
         }
-    }
-
-    private var sunlitBackdrop: some View {
-        LinearGradient(stops: [
-            .init(color: Color(white: 0.93), location: 0),
-            .init(color: Color(white: 0.89), location: 0.20),
-            .init(color: Color(white: 0.90), location: 0.40),
-            .init(color: Color(red: 1, green: 0.93, blue: 0.82), location: 0.70),
-            .init(color: Color(red: 1, green: 0.82, blue: 0.56), location: 1)
-        ], startPoint: .top, endPoint: .bottom)
-        .overlay(.white.opacity(0.30))
         .ignoresSafeArea()
     }
 
     private var topHeader: some View {
         ZStack {
             MacroWordmark()
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 50)
+                .foregroundStyle(ink)
+                .padding(.horizontal, 84)
+
             HStack {
-                closeButton
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundStyle(ink.opacity(0.75))
+                        .frame(width: 40, height: 40)
+                        .background(Color.black.opacity(0.06), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .frame(minWidth: 44, minHeight: 44)
+                .disabled(subscription.isPurchasing || subscription.isRestoring)
+                .accessibilityLabel("Close paywall")
+
                 Spacer()
+
+                Button {
+                    Haptics.selection()
+                    Task { await subscription.restore() }
+                } label: {
+                    Text(subscription.isRestoring ? String(localized: "Restoring…") : String(localized: "Restore"))
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(mutedInk)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 4)
+                }
+                .buttonStyle(.plain)
+                .disabled(subscription.isRestoring || subscription.isPurchasing)
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
         .frame(height: 48)
     }
 
@@ -157,132 +162,233 @@ struct PaywallView: View {
         dismiss()
     }
 
-    private var closeButton: some View {
-        Button(action: close) {
-            Image(systemName: "xmark")
-                .font(.system(size: 16, weight: .bold, design: .rounded))
-                .foregroundStyle(primaryInk)
-                .frame(width: 44, height: 44)
-                .background(PaywallButtonLight.surface.opacity(0.65), in: Circle())
+    // MARK: - Main Content
+
+    private func paywallBody(compact: Bool) -> some View {
+        VStack(spacing: 0) {
+            headlineBlock(compact: compact)
+                .padding(.top, compact ? 4 : 16)
+                .padding(.horizontal, 22)
+
+            Spacer(minLength: compact ? 8 : 20)
+
+            if let selected = selectedOption, let duration = selected.trialDuration {
+                trialTimelineCard(duration: duration, priceText: selected.periodPriceText, compact: compact)
+                    .padding(.horizontal, 20)
+            } else {
+                valueHighlightsCard(compact: compact)
+                    .padding(.horizontal, 20)
+            }
+
+            Spacer(minLength: compact ? 10 : 24)
+
+            planPickerSection(compact: compact)
+                .padding(.horizontal, 18)
+
+            if let selected = selectedOption {
+                reassuranceStrip(isTrial: selected.isTrialEligible, compact: compact)
+                    .padding(.top, compact ? 8 : 16)
+                    .padding(.horizontal, 22)
+
+                ctaButton(compact: compact)
+                    .padding(.horizontal, 18)
+                    .padding(.top, compact ? 6 : 10)
+            }
+
+            footerView(compact: compact)
+                .padding(.horizontal, 22)
+                .padding(.top, compact ? 4 : 10)
+                .padding(.bottom, compact ? 4 : 10)
         }
-        .buttonStyle(.plain)
-        .disabled(subscription.isPurchasing || subscription.isRestoring)
-        .accessibilityLabel("Close paywall")
     }
 
-    private var unlimitedCapsule: some View {
-        // The scan symbol ends at x=590 and the lettering begins at x=610
-        // in the 2172px artwork. Space them independently of the writing direction.
-        let artwork = Image("UnlimitedWordmark").resizable().scaledToFit()
-        return GeometryReader { proxy in
-            let width = proxy.size.width
-            let symbolFraction: CGFloat = 600 / 2172
-            let symbolWidth = width * 0.72
-            HStack(spacing: 9) {
-                artwork.frame(width: symbolWidth, height: symbolWidth / 3)
-                    .frame(width: symbolWidth * symbolFraction, alignment: .leading).clipped()
-                    .environment(\.layoutDirection, .leftToRight)
-                if Bundle.main.preferredLocalizations.first == "en" {
-                    artwork.frame(width: width, height: width / 3)
-                        .frame(width: width * (1 - symbolFraction), alignment: .trailing).clipped()
-                } else {
-                    // Keep the original scan symbol, but typeset the name in the reader's script.
-                    Text("Unlimited")
-                        .font(.system(size: 32, weight: .heavy, design: .rounded))
-                        .italic()
-                        .foregroundStyle(LinearGradient(colors: [.black, .black, Color(red: 0.68, green: 0.45, blue: 0.04)],
-                                                         startPoint: .top, endPoint: .bottom))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.48)
+    private func headlineBlock(compact: Bool) -> some View {
+        let showTrialTitle = selectedOption?.isTrialEligible == true
+        return VStack(spacing: compact ? 4 : 6) {
+            Text(showTrialTitle
+                 ? String(localized: "Start your free trial")
+                 : String(localized: "Get unlimited scans and unlock all features"))
+                .font(.system(size: compact ? 25 : 30, weight: .bold, design: .rounded))
+                .tracking(-0.7)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(ink)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: - Blinkist / Superwall Trial Timeline
+
+    private func trialTimelineCard(duration: String, priceText: String, compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            timelineRow(
+                icon: "lock.open.fill",
+                color: accentOrange,
+                title: String(localized: "Today"),
+                detail: String(localized: "Unlock unlimited AI food scans, Circle to Scan, and USDA Deep Search."),
+                nextColor: accentBlue,
+                isLast: false,
+                compact: compact
+            )
+            timelineRow(
+                icon: "slider.horizontal.3",
+                color: accentBlue,
+                title: String(localized: "Cancel anytime in Apple Settings"),
+                detail: String(localized: "Manage or cancel in two taps—no questions asked."),
+                nextColor: emerald,
+                isLast: false,
+                compact: compact
+            )
+            timelineRow(
+                icon: "crown.fill",
+                color: emerald,
+                title: String(localized: "After \(duration)"),
+                detail: String(localized: "Billed at \(priceText) unless you cancel before then."),
+                nextColor: nil,
+                isLast: true,
+                compact: compact
+            )
+        }
+        .padding(.horizontal, compact ? 15 : 20)
+        .padding(.vertical, compact ? 12 : 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(subtleBorder, lineWidth: 1)
+        }
+        .shadow(color: Color.black.opacity(0.045), radius: 14, x: 0, y: 6)
+    }
+
+    private func timelineRow(
+        icon: String,
+        color: Color,
+        title: String,
+        detail: String,
+        nextColor: Color?,
+        isLast: Bool,
+        compact: Bool
+    ) -> some View {
+        let iconSize: CGFloat = compact ? 30 : 38
+        return HStack(alignment: .top, spacing: compact ? 12 : 14) {
+            VStack(spacing: 0) {
+                ZStack {
+                    Circle()
+                        .fill(color)
+                        .frame(width: iconSize, height: iconSize)
+                    Image(systemName: icon)
+                        .font(.system(size: compact ? 13 : 15.5, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                if !isLast, let nextColor {
+                    Rectangle()
+                        .fill(LinearGradient(colors: [color.opacity(0.55), nextColor.opacity(0.55)], startPoint: .top, endPoint: .bottom))
+                        .frame(width: 3)
+                        .frame(minHeight: compact ? 14 : 22, maxHeight: .infinity)
+                        .padding(.vertical, 3)
                 }
             }
-            .position(x: width / 2, y: proxy.size.height / 2)
-        }
-        .frame(maxWidth: Bundle.main.preferredLocalizations.first == "en" ? 202 : 236)
-        .frame(height: 57)
-        .frame(maxWidth: 300)
-        .background(frost(.white), in: Capsule())
-        .padding(.horizontal, 38)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Unlimited")
-    }
+            .frame(width: iconSize)
 
-    private func feature(_ title: String, caption: String, compact: Bool) -> some View {
-        HStack(spacing: 2) {
-            Image(systemName: "laurel.leading").accessibilityHidden(true)
-            VStack(spacing: 2) {
+            VStack(alignment: .leading, spacing: compact ? 1 : 3) {
                 Text(title)
-                    .font(.system(size: compact ? 16 : 19, weight: .bold, design: .rounded))
-                Text(caption)
-                    .font(.system(size: compact ? 12 : 14, weight: .medium, design: .rounded))
-                    .foregroundStyle(secondaryInk)
+                    .font(.system(size: compact ? 14.5 : 17, weight: .bold, design: .rounded))
+                    .foregroundStyle(ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(detail)
+                    .font(.system(size: compact ? 12.5 : 14.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(mutedInk)
+                    .lineSpacing(1.5)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.68)
-            .frame(maxWidth: .infinity)
-            Image(systemName: "laurel.trailing").accessibilityHidden(true)
+            .padding(.bottom, isLast ? 0 : (compact ? 10 : 18))
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.system(size: compact ? 27 : 36, weight: .regular))
-        .foregroundStyle(primaryInk)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 
-    private func frost(_ light: Color) -> LinearGradient {
-        LinearGradient(colors: [light.opacity(0.86), light.opacity(0.54), light.opacity(0.58)],
-                       startPoint: .top, endPoint: .bottom)
+    private func valueHighlightsCard(compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 12 : 16) {
+            valueRow(
+                icon: "camera.viewfinder",
+                color: accentOrange,
+                text: String(localized: "Unlimited AI photo & barcode scans"),
+                compact: compact
+            )
+            valueRow(
+                icon: "scope",
+                color: accentBlue,
+                text: String(localized: "Circle to Scan & USDA Deep Search"),
+                compact: compact
+            )
+            valueRow(
+                icon: "checkmark.seal.fill",
+                color: emerald,
+                text: String(localized: "No ads, no account required"),
+                compact: compact
+            )
+        }
+        .padding(.horizontal, compact ? 16 : 20)
+        .padding(.vertical, compact ? 16 : 22)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(subtleBorder, lineWidth: 1)
+        }
+        .shadow(color: Color.black.opacity(0.045), radius: 14, x: 0, y: 6)
     }
 
-    private func headlineView(compact: Bool) -> some View {
-        Text("Get unlimited scans and unlock all features")
-            .font(.system(size: compact ? 18 : 21, weight: .bold, design: .rounded))
-            .tracking(-0.4)
-            .lineSpacing(1.5)
-            .multilineTextAlignment(.center)
-            .foregroundStyle(primaryInk)
-            .frame(maxWidth: compact ? 230 : 260)
-            .padding(.horizontal, 22)
-            .fixedSize(horizontal: false, vertical: true)
+    private func valueRow(icon: String, color: Color, text: String, compact: Bool) -> some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle()
+                    .fill(color.opacity(0.14))
+                    .frame(width: compact ? 34 : 38, height: compact ? 34 : 38)
+                Image(systemName: icon)
+                    .font(.system(size: compact ? 15 : 17, weight: .semibold))
+                    .foregroundStyle(color)
+            }
+            Text(text)
+                .font(.system(size: compact ? 15 : 16.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
     }
 
-    private func planSelectorCard(compact: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
-        return planCardContent(compact: compact)
-            .background(.ultraThinMaterial.opacity(0.5), in: shape)
-            .background(frost(PaywallButtonLight.surface), in: shape)
-            .overlay { shape.strokeBorder(PaywallButtonLight.highlight.opacity(0.38), lineWidth: 1) }
-    }
+    // MARK: - Side-by-Side 2-Card Plan Selector
 
     @ViewBuilder
-    private func planCardContent(compact: Bool) -> some View {
-        if !subscription.options.isEmpty {
-            VStack(spacing: 0) {
-                ForEach(Array(subscription.options.enumerated()), id: \.element.id) { index, option in
-                    if index > 0 {
-                        Rectangle()
-                            .fill(Color.black.opacity(0.21))
-                            .frame(height: 2)
-                            .padding(.horizontal, 20)
-                    }
-
-                    planRow(for: option, compact: compact)
+    private func planPickerSection(compact: Bool) -> some View {
+        if !orderedOptions.isEmpty {
+            HStack(spacing: 12) {
+                ForEach(orderedOptions) { option in
+                    planCard(for: option, compact: compact)
                 }
             }
-            .padding(.vertical, 3)
+            .padding(.top, 10)
         } else if subscription.isLoadingOffers {
             HStack(spacing: 10) {
                 ProgressView()
-                    .tint(primaryInk)
+                    .tint(ink)
                 Text("Loading plans…")
                     .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    .foregroundStyle(secondaryInk)
+                    .foregroundStyle(mutedInk)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 158)
+            .frame(height: 132)
+            .background(cardSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(subtleBorder, lineWidth: 1)
+            }
         } else {
             VStack(spacing: 10) {
                 Text("Unable to load App Store plans")
                     .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .foregroundStyle(secondaryInk)
+                    .foregroundStyle(mutedInk)
 
                 Button {
                     Haptics.selection()
@@ -290,105 +396,132 @@ struct PaywallView: View {
                 } label: {
                     Text("Try Again")
                         .font(.system(size: 14, weight: .bold, design: .rounded))
-                        .foregroundStyle(PaywallButtonLight.highlight)
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 9)
-                        .background(Capsule().fill(Color(red: 0.14, green: 0.14, blue: 0.12)))
+                        .background(Capsule().fill(ink))
                 }
                 .buttonStyle(.plain)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 158)
+            .frame(height: 132)
+            .background(cardSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(subtleBorder, lineWidth: 1)
+            }
         }
     }
 
-    private func planRow(for option: PlanOption, compact: Bool) -> some View {
+    private func planCard(for option: PlanOption, compact: Bool) -> some View {
         let isSelected = selectedOption?.id == option.id
+        let hasAnyTrial = orderedOptions.contains(where: \.isTrialEligible)
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
 
         return Button {
             Haptics.selection()
             selectedOptionID = option.id
         } label: {
-            HStack(spacing: compact ? 8 : 12) {
-                ZStack {
-                    Circle()
-                        .stroke(
-                            isSelected ? primaryInk : primaryInk.opacity(0.35),
-                            lineWidth: 2.8
-                        )
-                        .frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: compact ? 5 : 8) {
+                HStack(alignment: .center) {
+                    Text(option.isYearly ? String(localized: "Yearly") : String(localized: "Monthly"))
+                        .font(.system(size: compact ? 15 : 16.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(isSelected ? ink : mutedInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
 
-                    if isSelected {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 13.5, weight: .heavy, design: .rounded))
-                            .foregroundStyle(primaryInk)
-                    }
-                }
+                    Spacer(minLength: 4)
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Group {
-                        if option.startsFreeMonthly {
-                            Text("FREE")
-                        } else {
-                            Text(option.isYearly ? String(localized: "Yearly") : String(localized: "Monthly"))
+                    ZStack {
+                        Circle()
+                            .strokeBorder(isSelected ? ink : Color.black.opacity(0.22), lineWidth: 2)
+                            .background(Circle().fill(isSelected ? ink : .clear))
+                            .frame(width: 22, height: 22)
+
+                        if isSelected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 11, weight: .heavy))
+                                .foregroundStyle(.white)
                         }
                     }
-                    .font(.system(size: compact ? 19 : 22, weight: .bold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-                    Text(option.dailyPriceText)
-                        .strikethrough(option.startsFreeMonthly)
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
-                        // The unselected row already fades as a whole.
-                        .foregroundStyle(Color(white: isSelected ? 0.36 : 0.24))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.72)
                 }
-                .foregroundStyle(primaryInk)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
 
-                Group {
-                    if let trialText = option.trialPillText {
-                        planBadgePill(String(localized: "Trial"), selected: isSelected)
-                            .accessibilityLabel(Text(trialText))
-                    } else if option.isYearly, let savings = option.savingsPercent {
-                        planBadgePill(String(localized: "Save \((Double(savings) / 100).formatted(.percent))"), selected: isSelected)
-                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.periodPriceText)
+                        .font(.system(size: compact ? 18 : 21, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+
+                    Text(option.dailyPriceText)
+                        .font(.system(size: compact ? 12.5 : 13.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(option.isYearly ? emerald : mutedInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
-                .frame(maxWidth: compact ? 118 : 142)
+
+                if let trialText = option.trialPillText {
+                    Text(trialText)
+                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(emerald)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, compact ? 3 : 4)
+                        .background(emerald.opacity(0.12), in: Capsule())
+                } else if hasAnyTrial {
+                    // Keep both cards visually balanced in height when a sibling card displays a trial badge.
+                    Text(" ")
+                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                        .padding(.vertical, compact ? 3 : 4)
+                        .accessibilityHidden(true)
+                }
             }
-            .padding(.horizontal, compact ? 13 : 18)
-            .padding(.vertical, compact ? 8 : 13)
-            .opacity(isSelected ? 1 : 0.68)
-            .contentShape(Rectangle())
+            .padding(.horizontal, compact ? 13 : 15)
+            .padding(.top, compact ? 14 : 18)
+            .padding(.bottom, compact ? 10 : 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isSelected ? cardSurface : Color.white.opacity(0.72), in: shape)
+            .overlay {
+                shape.strokeBorder(isSelected ? ink : subtleBorder, lineWidth: isSelected ? 2.4 : 1)
+            }
+            .shadow(color: Color.black.opacity(isSelected ? 0.06 : 0.02), radius: isSelected ? 12 : 6, x: 0, y: 4)
+            .overlay(alignment: .topLeading) {
+                if option.isYearly, let savings = option.savingsPercent {
+                    Text(String(localized: "Save \((Double(savings) / 100).formatted(.percent))"))
+                        .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(isSelected ? ink : Color(white: 0.35)))
+                        .offset(x: 13, y: -11)
+                }
+            }
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
     }
 
-    private func planBadgePill(_ text: String, selected: Bool) -> some View {
-        Text(text)
-            .font(.system(size: 15, weight: .bold, design: .rounded))
-            .foregroundStyle(PaywallButtonLight.highlight)
-            .lineLimit(2)
-            .minimumScaleFactor(0.75)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(minWidth: 66)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background {
-                Capsule().fill(LinearGradient(colors: selected
-                    ? [Color(red: 0.56, green: 0.37, blue: 0.21), .black]
-                    : [Color(white: 0.45), Color(white: 0.25)], startPoint: .bottom, endPoint: .top))
-            }
+    // MARK: - Reassurance & Primary CTA
+
+    private func reassuranceStrip(isTrial: Bool, compact: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: compact ? 14 : 15, weight: .semibold))
+                .foregroundStyle(emerald)
+            Text(isTrial ? String(localized: "No payment due now") : String(localized: "Cancel anytime"))
+                .font(.system(size: compact ? 13.5 : 14.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(ink.opacity(0.85))
+        }
+        .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Purchase
-
-    private var ctaButton: some View {
+    private func ctaButton(compact: Bool) -> some View {
         let isDisabled = selectedOption == nil || subscription.isPurchasing || subscription.isRestoring || subscription.isUnlimited
 
         return Button {
@@ -399,22 +532,23 @@ struct PaywallView: View {
             Group {
                 if subscription.isPurchasing {
                     ProgressView()
-                        .tint(primaryInk)
+                        .tint(.white)
                 } else {
                     Text(ctaTitle)
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
-                        .tracking(-0.3)
-                        .foregroundStyle(primaryInk)
+                        .font(.system(size: compact ? 17.5 : 18.5, weight: .bold, design: .rounded))
+                        .tracking(-0.2)
+                        .foregroundStyle(.white)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                         .minimumScaleFactor(0.8)
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 16)
             .frame(maxWidth: .infinity)
-            .frame(height: 64)
-            .background(frost(PaywallButtonLight.surface), in: Capsule())
-            .opacity(isDisabled && !subscription.isPurchasing ? 0.65 : 1.0)
+            .frame(height: compact ? 52 : 58)
+            .background(Capsule().fill(ink))
+            .shadow(color: Color.black.opacity(0.16), radius: 12, x: 0, y: 6)
+            .opacity(isDisabled && !subscription.isPurchasing ? 0.55 : 1.0)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
@@ -422,9 +556,6 @@ struct PaywallView: View {
 
     private var ctaTitle: String {
         guard let selected = selectedOption else { return String(localized: "Continue") }
-        guard selected.isTrialEligible || selected.isYearly else {
-            return String(localized: "Unlock Unlimited")
-        }
         let amountDue = selected.isTrialEligible
             ? Decimal.zero.formatted(selected.product.priceFormatStyle)
             : selected.displayPrice
@@ -433,70 +564,44 @@ struct PaywallView: View {
 
     // MARK: - Footer
 
-    private func footerLabel(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 13, weight: .semibold, design: .rounded))
-            .background {
-                if #available(iOS 26.0, *) {
-                    // A fine light edge beneath each letter keeps the link itself dark.
-                    Text(title)
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(PaywallButtonLight.highlight.opacity(0.55))
-                        .offset(y: 0.65)
-                        .accessibilityHidden(true)
-                }
-            }
-            .frame(minWidth: 54, minHeight: 44)
-    }
-
-    private var footerView: some View {
-        VStack(spacing: 4) {
+    private func footerView(compact: Bool) -> some View {
+        VStack(spacing: compact ? 2 : 4) {
             if selectedOption == nil {
                 Text("You can close this screen and keep using your journal.")
                     .multilineTextAlignment(.center)
-                    .font(.system(size: 16, weight: .medium, design: .rounded))
-                    .foregroundStyle(primaryInk.opacity(0.86))
+                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                    .foregroundStyle(ink.opacity(0.8))
             }
 
             Text(billingDisclosureText)
-                .font(.system(size: 15, weight: .medium, design: .rounded))
-                .frame(minHeight: 32)
-                .foregroundStyle(secondaryInk)
+                .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                .foregroundStyle(mutedInk)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
 
-            HStack(spacing: 8) {
-                Button {
-                    Haptics.selection()
-                    Task { await subscription.restore() }
-                } label: {
-                    footerLabel(subscription.isRestoring ? String(localized: "Restoring…") : String(localized: "Restore"))
-                }
-                .buttonStyle(.plain)
-                .disabled(subscription.isRestoring || subscription.isPurchasing)
-
-                Text("·")
-                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
-
+            HStack(spacing: 10) {
                 Button {
                     openURL(Self.termsURL)
                 } label: {
-                    footerLabel(String(localized: "Terms"))
+                    Text("Terms")
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .frame(minWidth: 44, minHeight: compact ? 28 : 34)
                 }
                 .buttonStyle(.plain)
 
                 Text("·")
-                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .font(.system(size: 12, weight: .bold))
 
                 Button {
                     openURL(Self.privacyURL)
                 } label: {
-                    footerLabel(String(localized: "Privacy"))
+                    Text("Privacy")
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .frame(minWidth: 44, minHeight: compact ? 28 : 34)
                 }
                 .buttonStyle(.plain)
             }
-            .foregroundStyle(primaryInk.opacity(0.86))
+            .foregroundStyle(mutedInk)
         }
     }
 
@@ -515,32 +620,8 @@ struct PaywallView: View {
            subscription.options.contains(where: { $0.id == current }) {
             return
         }
-        selectedOptionID = (subscription.options.first(where: \.isTrialEligible) ?? subscription.options.first)?.id
-    }
-}
-
-// The illustration is drawn on a 508 × 660 artboard. Its y=367 line meets
-// the top edge of the plans, with the berry and egg visible through the glass.
-private struct PaywallIllustration: View {
-    var body: some View {
-        GeometryReader { proxy in
-            let width = proxy.size.width
-            let height = proxy.size.height
-            let scale = min(width / 508, height / 367)
-            Image("PaywallFood")
-                .resizable()
-                .frame(width: 508 * scale, height: 660 * scale)
-                .blur(radius: max(2, 3.4 * scale))
-                .shadow(color: Color.orange.opacity(0.14), radius: 24, x: -16, y: 10)
-                .mask {
-                    LinearGradient(stops: [
-                        .init(color: .black, location: 0.73),
-                        .init(color: .clear, location: 0.84)
-                    ], startPoint: .top, endPoint: .bottom)
-                }
-                .position(x: width / 2, y: height - 37 * scale)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        selectedOptionID = (subscription.options.first(where: \.isTrialEligible)
+                            ?? subscription.options.first(where: \.isYearly)
+                            ?? subscription.options.first)?.id
     }
 }
