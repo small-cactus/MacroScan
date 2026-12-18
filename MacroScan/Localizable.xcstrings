@@ -7690,7 +7690,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dni z rzędu — %lld"
+            "value": "Dni z rzędu: %lld"
           }
         },
         "pt": {
@@ -7708,7 +7708,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Дней подряд — %lld"
+            "value": "Дней подряд: %lld"
           }
         },
         "sk": {
@@ -7756,7 +7756,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Днів поспіль — %lld"
+            "value": "Днів поспіль: %lld"
           }
         },
         "ur": {
@@ -18419,7 +18419,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Analiza posiłków — %lld"
+            "value": "Analiza posiłków: %lld"
           }
         },
         "pt": {
@@ -18437,7 +18437,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Анализ блюд — %lld"
+            "value": "Анализ блюд: %lld"
           }
         },
         "sk": {
@@ -18485,7 +18485,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Аналіз страв — %lld"
+            "value": "Аналіз страв: %lld"
           }
         },
         "ur": {
@@ -48530,7 +48530,7 @@
         }
       }
     },
-    "Diagnostics include app version, iOS version, plan tier, and scanner preferences—never your personal details or meal history.": {
+    "Diagnostics include app version, iOS version, plan tier, and scanner preferences, never your personal details or meal history.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -48577,7 +48577,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diagnostics include app version, iOS version, plan tier, and scanner preferences—never your personal details or meal history."
+            "value": "Diagnostics include app version, iOS version, plan tier, and scanner preferences, never your personal details or meal history."
           }
         },
         "es": {
@@ -59423,7 +59423,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cel — %@"
+            "value": "Cel: %@"
           }
         },
         "pt": {
@@ -59441,7 +59441,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Цель — %@"
+            "value": "Цель: %@"
           }
         },
         "sk": {
@@ -59489,7 +59489,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ціль — %@"
+            "value": "Ціль: %@"
           }
         },
         "ur": {
@@ -68267,7 +68267,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dni z rzędu — %lld. Dodaj dziś posiłek, aby przedłużyć serię."
+            "value": "Dni z rzędu: %lld. Dodaj dziś posiłek, aby przedłużyć serię."
           }
         },
         "pt": {
@@ -71855,7 +71855,7 @@
         }
       }
     },
-    "Manage or cancel in two taps—no questions asked.": {
+    "Manage or cancel in two taps, no questions asked.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -71866,7 +71866,7 @@
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "দুই ট্যাপেই ম্যানেজ বা বাতিল করুন—কোনো প্রশ্ন ছাড়াই।"
+            "value": "দুই ট্যাপেই ম্যানেজ বা বাতিল করুন, কোনো প্রশ্ন ছাড়াই।"
           }
         },
         "ca": {
@@ -71902,7 +71902,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Manage or cancel in two taps—no questions asked."
+            "value": "Manage or cancel in two taps, no questions asked."
           }
         },
         "es": {
@@ -71926,7 +71926,7 @@
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "બે ટૅપમાં મેનેજ કરો કે રદ કરો—કોઈ સવાલ નહીં."
+            "value": "બે ટૅપમાં મેનેજ કરો કે રદ કરો, કોઈ સવાલ નહીં."
           }
         },
         "he": {
@@ -71938,7 +71938,7 @@
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "दो टैप में प्रबंधित या रद्द करें—कोई सवाल नहीं।"
+            "value": "दो टैप में प्रबंधित या रद्द करें, कोई सवाल नहीं।"
           }
         },
         "hr": {
@@ -71992,7 +71992,7 @@
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "दोन टॅपमध्ये व्यवस्थापित किंवा रद्द करा—कोणतेही प्रश्न नाहीत."
+            "value": "दोन टॅपमध्ये व्यवस्थापित किंवा रद्द करा, कोणतेही प्रश्न नाहीत."
           }
         },
         "ms": {
@@ -72022,7 +72022,7 @@
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਦੋ ਟੈਪਾਂ ਵਿੱਚ ਪ੍ਰਬੰਧਿਤ ਜਾਂ ਰੱਦ ਕਰੋ—ਬਿਨਾਂ ਕਿਸੇ ਸਵਾਲ ਦੇ।"
+            "value": "ਦੋ ਟੈਪਾਂ ਵਿੱਚ ਪ੍ਰਬੰਧਿਤ ਜਾਂ ਰੱਦ ਕਰੋ, ਬਿਨਾਂ ਕਿਸੇ ਸਵਾਲ ਦੇ।"
           }
         },
         "pl": {
@@ -72094,13 +72094,13 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Керуйте або скасуйте у два дотики — без зайвих запитань."
+            "value": "Керуйте або скасуйте у два дотики, без зайвих запитань."
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "دو ٹیپس میں منظم یا منسوخ کریں—بغیر کسی سوال کے۔"
+            "value": "دو ٹیپس میں منظم یا منسوخ کریں, بغیر کسی سوال کے۔"
           }
         },
         "vi": {
@@ -73654,7 +73654,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "История приёмов пищи, фото и цели остаются на этом iPhone. MacroScan хранит служебный аккаунт, данные сеанса и ежедневные счётчики использования. Выбранные фото, текст и исправления передаются через Cloudflare в OpenAI для анализа. Для сканирования штрихкодов используется Open Food Facts, а в режиме «Сверхточный» — USDA FoodData Central. Если отключить анализ, незавершённые сканирования отменятся. Дневник останется доступен. Оба режима повышенной точности также могут искать в интернете общедоступные названия продуктов."
+            "value": "История приёмов пищи, фото и цели остаются на этом iPhone. MacroScan хранит служебный аккаунт, данные сеанса и ежедневные счётчики использования. Выбранные фото, текст и исправления передаются через Cloudflare в OpenAI для анализа. Для сканирования штрихкодов используется Open Food Facts, а в режиме «Сверхточный»: USDA FoodData Central. Если отключить анализ, незавершённые сканирования отменятся. Дневник останется доступен. Оба режима повышенной точности также могут искать в интернете общедоступные названия продуктов."
           }
         },
         "sk": {
@@ -73702,7 +73702,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Історія прийомів їжі, фото й цілі залишаються на цьому iPhone. MacroScan зберігає службовий обліковий запис, дані сеансу й щоденні лічильники використання. Вибрані фото, текст і виправлення передаються через Cloudflare до OpenAI для аналізу. Для сканування штрихкодів використовується Open Food Facts, а в режимі «Надточний» — USDA FoodData Central. Якщо вимкнути аналіз, незавершені сканування буде скасовано. Щоденник залишиться доступним. Обидва режими підвищеної точності також можуть шукати загальнодоступні назви продуктів в інтернеті."
+            "value": "Історія прийомів їжі, фото й цілі залишаються на цьому iPhone. MacroScan зберігає службовий обліковий запис, дані сеансу й щоденні лічильники використання. Вибрані фото, текст і виправлення передаються через Cloudflare до OpenAI для аналізу. Для сканування штрихкодів використовується Open Food Facts, а в режимі «Надточний»: USDA FoodData Central. Якщо вимкнути аналіз, незавершені сканування буде скасовано. Щоденник залишиться доступним. Обидва режими підвищеної точності також можуть шукати загальнодоступні назви продуктів в інтернеті."
           }
         },
         "ur": {
@@ -105891,7 +105891,7 @@
         }
       }
     },
-    "Take a photo of a shared table or buffet — next you can circle only what you ate.": {
+    "Take a photo of a shared table or buffet, then circle only what you ate.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -105938,7 +105938,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Take a photo of a shared table or buffet — next you can circle only what you ate."
+            "value": "Take a photo of a shared table or buffet, then circle only what you ate."
           }
         },
         "es": {
@@ -106695,7 +106695,7 @@
         }
       }
     },
-    "Tap Fix on any preview or logged meal and describe what changed—like “half the rice” or “no dressing.” MacroScan recomputes the meal in place.": {
+    "Tap Fix on any preview or logged meal and describe what changed, like “half the rice” or “no dressing.” MacroScan recomputes the meal in place.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -106742,7 +106742,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap Fix on any preview or logged meal and describe what changed—like “half the rice” or “no dressing.” MacroScan recomputes the meal in place."
+            "value": "Tap Fix on any preview or logged meal and describe what changed, like “half the rice” or “no dressing.” MacroScan recomputes the meal in place."
           }
         },
         "es": {
@@ -112055,7 +112055,7 @@
         }
       }
     },
-    "This permanently deletes your service account, profile photo, weight history, meals, and daily goals from this iPhone. Deleting your account does not cancel active App Store subscriptions—manage those separately with Apple.": {
+    "This permanently deletes your service account, profile photo, weight history, meals, and daily goals from this iPhone. Deleting your account does not cancel active App Store subscriptions. Manage those separately with Apple.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -112102,7 +112102,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This permanently deletes your service account, profile photo, weight history, meals, and daily goals from this iPhone. Deleting your account does not cancel active App Store subscriptions—manage those separately with Apple."
+            "value": "This permanently deletes your service account, profile photo, weight history, meals, and daily goals from this iPhone. Deleting your account does not cancel active App Store subscriptions. Manage those separately with Apple."
           }
         },
         "es": {
@@ -136460,9 +136460,6 @@
       "shouldTranslate": false
     },
     "–": {
-      "shouldTranslate": false
-    },
-    "—": {
       "shouldTranslate": false
     },
     "≈ %@/day": {

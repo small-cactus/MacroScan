@@ -824,7 +824,7 @@ struct CameraView: View {
         case .barcode:
             return String(localized: "Hold the package barcode steady in the frame, then tap shutter to attach the label.")
         case .circle:
-            return String(localized: "Take a photo of a shared table or buffet — next you can circle only what you ate.")
+            return String(localized: "Take a photo of a shared table or buffet, then circle only what you ate.")
         }
     }
 

@@ -324,11 +324,11 @@ struct MealDetailSheet: View {
                 }
             } secondary: {
                 HStack(spacing: 8) {
-                    nutrientTile(String(localized: "Fiber"), value: meal.nutrients.fiber?.amount == nil ? String(localized: "—") : String(localized: "\(meal.fiber) g"),
+                    nutrientTile(String(localized: "Fiber"), value: meal.nutrients.fiber?.amount == nil ? String(localized: "–") : String(localized: "\(meal.fiber) g"),
                                  icon: "leaf.fill", color: MacroPalette.protein)
-                    nutrientTile(String(localized: "Sodium"), value: meal.nutrients.sodium?.amount == nil ? String(localized: "—") : String(localized: "\(meal.sodium.formatted()) mg"),
+                    nutrientTile(String(localized: "Sodium"), value: meal.nutrients.sodium?.amount == nil ? String(localized: "–") : String(localized: "\(meal.sodium.formatted()) mg"),
                                  icon: "drop.triangle.fill", color: MacroPalette.fat)
-                    nutrientTile(String(localized: "Serving size"), value: serving.isEmpty ? String(localized: "—") : serving,
+                    nutrientTile(String(localized: "Serving size"), value: serving.isEmpty ? String(localized: "–") : serving,
                                  icon: "scalemass.fill", color: MacroPalette.carbs)
                 }
             }

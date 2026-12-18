@@ -132,7 +132,7 @@ struct ProfileView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This permanently deletes your service account, profile photo, weight history, meals, and daily goals from this iPhone. Deleting your account does not cancel active App Store subscriptions—manage those separately with Apple.")
+                Text("This permanently deletes your service account, profile photo, weight history, meals, and daily goals from this iPhone. Deleting your account does not cancel active App Store subscriptions. Manage those separately with Apple.")
             }
             .alert(
                 accountAlertTitle,
@@ -1193,7 +1193,7 @@ private struct ProfileSupportDetailView: View {
         ),
         FAQItem(
             question: String(localized: "What if an estimate or portion is off?"),
-            answer: String(localized: "Tap Fix on any preview or logged meal and describe what changed—like “half the rice” or “no dressing.” MacroScan recomputes the meal in place.")
+            answer: String(localized: "Tap Fix on any preview or logged meal and describe what changed, like “half the rice” or “no dressing.” MacroScan recomputes the meal in place.")
         ),
         FAQItem(
             question: String(localized: "Is there a daily scan limit?"),
@@ -1245,7 +1245,7 @@ private struct ProfileSupportDetailView: View {
             } header: {
                 Text("Get Help")
             } footer: {
-                Text("Diagnostics include app version, iOS version, plan tier, and scanner preferences—never your personal details or meal history.")
+                Text("Diagnostics include app version, iOS version, plan tier, and scanner preferences, never your personal details or meal history.")
             }
             .listRowBackground(MacroSettingsRowBackground())
 
