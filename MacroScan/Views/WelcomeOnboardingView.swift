@@ -168,7 +168,6 @@ struct WelcomeOnboardingView: View {
     @State private var step: OnboardingStep
     // A fast reversal can return to a step before its previous copy exits.
     // Keep the entrance local to this visit and the answers on the parent.
-    @Environment(\.openURL) private var openURL
     @Environment(\.requestReview) private var requestReview
     @State private var openedReview = false
     @State private var visit = 0
@@ -273,11 +272,7 @@ struct WelcomeOnboardingView: View {
                     openedReview = true
                     ReviewTiming.markRequested()
                     LocalMetrics.record(.reviewRequested)
-                    if AppReview.isTestFlight {
-                        openURL(AppReview.writeReviewURL)
-                    } else {
-                        requestReview()
-                    }
+                    requestReview()
                 }
                 Button(action: advance) {
                     Text("Build my plan")
@@ -960,7 +955,7 @@ private struct AccuracyStep: View {
                 Spacer(minLength: 4)
                 HStack(spacing: 10) {
                     stat("Weighed ingredients", calories: 303, color: .primary)
-                    Divider().frame(height: 54).accessibilityHidden(true)
+                    Divider().frame(height: 68).accessibilityHidden(true)
                     stat("Photo scans", calories: 309, color: colorScheme == .dark ? MacroPalette.carbs : .blue)
                 }
                 .padding(.horizontal, 16)
@@ -984,15 +979,21 @@ private struct AccuracyStep: View {
     }
 
     private func stat(_ label: LocalizedStringKey, calories: Int, color: Color) -> some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 2) {
             Text(calories.formatted())
                 .font(.system(size: compact ? 44 : 52, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(color)
+            Text("calories")
+                .font(.system(compact ? .footnote : .subheadline, design: .rounded, weight: .semibold))
+                .foregroundStyle(color.opacity(0.82))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             Text(label)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(MacroPalette.caption)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
