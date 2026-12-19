@@ -143,23 +143,26 @@ final class Checks: XCTestCase {
     journal.usage = nil
     journal.scanMode = .fast
     let plan = SubscriptionManager()
-    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 2)
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 3)
     XCTAssertFalse(journal.exhausted(isUnlimited: false, isPlus: false))
     journal.usage = UsageCounts(day: today, scans: 2)
+    XCTAssertFalse(journal.exhausted(isUnlimited: false, isPlus: false))
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 1)
+    journal.usage = UsageCounts(day: today, scans: 3)
     XCTAssertFalse(journal.canCircle(plan))
     plan.activeProductID = SubscriptionManager.plusID
     XCTAssertTrue(journal.canCircle(plan))
     plan.activeProductID = nil
     XCTAssertTrue(journal.exhausted(isUnlimited: false, isPlus: false))
     XCTAssertFalse(journal.exhausted(isUnlimited: true, isPlus: false))
-    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: true), 18)
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: true), 17)
     journal.usage = UsageCounts(day: "2001-01-01", scans: 3)
-    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 2)
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 3)
     journal.usage = UsageCounts(day: today, scans: 1, accurate: 1)
     journal.scanMode = .accurate
     XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 0)
     journal.scanMode = .fast
-    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 1)
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 2)
   }
 
   func testScanModesAndEvidence() throws {

@@ -178,7 +178,7 @@ final class JournalStore: ObservableObject {
             .filter { !$0.isEmpty }).count
     }
 
-    static func dailyScanLimit(isPlus: Bool) -> Int { isPlus ? 20 : 2 }
+    static func dailyScanLimit(isPlus: Bool) -> Int { isPlus ? 20 : 3 }
 
     func remainingFreeScans(isUnlimited: Bool, isPlus: Bool) -> Int {
         if isUnlimited { return 999 }

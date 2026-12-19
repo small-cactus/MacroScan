@@ -22,7 +22,7 @@ export function accessFor(now, product) {
   const plus = product === "macroscan_plus";
   const unlimited = !!product && !plus;
   return {
-    unlimited, circle: unlimited || plus, limit: plus ? 20 : 2, special: plus ? 20 : 1,
+    unlimited, circle: unlimited || plus, limit: plus ? 20 : 3, special: plus ? 20 : 1,
     window: new Date(now).toISOString().slice(0, 10)
   };
 }

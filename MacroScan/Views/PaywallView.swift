@@ -400,10 +400,10 @@ struct PaywallView: View {
             detail = String(localized: "You’ve reached your scan limit for today.")
         } else if pendingMeal {
             detail = selected?.isTrialEligible == true
-                ? String(localized: "You’ve used your 2 free scans.\nStart your trial to see this meal’s macros.")
-                : String(localized: "You’ve used your 2 free scans.\nUnlock the calories and macros in this meal.")
+                ? String(localized: "You’ve used your 3 free scans.\nStart your trial to see this meal’s macros.")
+                : String(localized: "You’ve used your 3 free scans.\nUnlock the calories and macros in this meal.")
         } else {
-            detail = String(localized: "You’ve used your 2 free scans.\nGet unlimited scans in every mode.")
+            detail = String(localized: "You’ve used your 3 free scans.\nGet unlimited scans in every mode.")
         }
         return VStack(spacing: 27 * s) {
             HStack(spacing: -24 * s) {

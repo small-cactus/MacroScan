@@ -27,18 +27,19 @@ test("only verified download fields scoped to this app can be used as an account
   assert.equal(downloadIdentity(null, now), null);
 });
 
-test("two scans from the first session, concurrent requests, refunds and UTC reset", async () => {
+test("three scans from the first session, concurrent requests, refunds and UTC reset", async () => {
   const db = setup();
   const first = {...guest, created: now};
   assert.equal(await reserve(db,first,now,null,"fast","include"), null);
   const scan = time => reserve(db,first,time,null,"fast","all");
   const results = await Promise.all(Array.from({length:7}, () => scan(now)));
-  assert.equal(results.filter(Boolean).length,2);
+  assert.equal(results.filter(Boolean).length,3);
   await results[0]();
   assert.ok(await scan(now));
   assert.equal(await scan(now),null);
   assert.ok(await scan(now+dayMs));
   await results[1]();
+  assert.ok(await scan(now+dayMs));
   assert.ok(await scan(now+dayMs));
   assert.equal(await scan(now+dayMs),null);
 });
@@ -52,8 +53,10 @@ test("mode reservations, failure rollback, legacy Plus and paid access",async()=
   await release();
   assert.ok(await use("search"));
   assert.ok(await use("accurate"));
+  assert.equal(await use("accurate"),null);
+  assert.ok(await use("fast"));
   assert.equal(await use("fast"),null);
-  for(let i=2;i<20;i++) assert.ok(await use("accurate","macroscan_plus","include"));
+  for(let i=3;i<20;i++) assert.ok(await use("accurate","macroscan_plus","include"));
   assert.equal(await use("fast","macroscan_plus"),null);
   for(const id of ["macroscan_app_monthly","macroscan_app_yearly","unlimited_yearly","macroscan_unlimited","macroscan_plusplus","macroscan_plusplus_yearly"])
     assert.ok(await use("accurate",id,"include"));
@@ -68,5 +71,6 @@ test("midnight resets the quota even within the first 24 hours, but the download
   assert.ok(await use(midnight - 1));
   assert.ok(await use(midnight));
   assert.ok(await use(midnight + 1));
+  assert.ok(await use(midnight + 2));
   assert.equal(await use(now + dayMs), null);
 });

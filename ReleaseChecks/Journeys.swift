@@ -100,7 +100,7 @@ final class Journeys: XCTestCase {
       }
       if placement == "last-scan" {
         XCTAssertTrue(app.staticTexts.containing(
-          NSPredicate(format: "label CONTAINS %@", "2 free scans")).firstMatch.exists)
+          NSPredicate(format: "label CONTAINS %@", "3 free scans")).firstMatch.exists)
       }
       if placement == "onboarding" {
         // At standard text size the trial timeline and footer fit without scrolling.
@@ -437,9 +437,8 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(corrected.label.contains("273"))
     capture("Corrected preview")
     tap(button(app, containing: "Add to Today"))
-    // The correction used the second scan. Resume the journal after the offer.
-    tap(app.buttons["offer.close"])
-    XCTAssertTrue(app.buttons["offer.close"].waitForNonExistence(timeout: 3))
+    // The correction is the second scan. There should still be one left.
+    XCTAssertFalse(app.buttons["offer.close"].waitForExistence(timeout: 1.2))
     XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 6))
     tap(button(app, containing: "Half salmon bowl"))
     capture("Saved correction")

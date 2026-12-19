@@ -413,7 +413,7 @@ final class ScanChecks: XCTestCase {
     XCTAssertEqual(plan.paywallPlacement, "mode-limit")
     XCTAssertEqual(PaywallDesign(placement: plan.paywallPlacement), .feature)
     plan.dismissPaywall()
-    journal.usage?.scans = 2
+    journal.usage?.scans = 3
     journal.enqueueMeal(circle, subscription: plan)
     XCTAssertEqual(PaywallDesign(placement: plan.paywallPlacement), .scanLimit)
     XCTAssertTrue(plan.hasPendingMeal)
@@ -431,7 +431,7 @@ final class ScanChecks: XCTestCase {
     journal.cancelAllJobs()
   }
 
-  func testTwoScanConcurrencyAndBlockedEdit() async throws {
+  func testThreeScanConcurrencyAndBlockedEdit() async throws {
     let (journal, plan, photo) = try setupJournal()
     journal.enqueueMeal(ScanInput(image: photo), subscription: plan)
     let first = try await preview(journal)
@@ -439,11 +439,16 @@ final class ScanChecks: XCTestCase {
     XCTAssertNil(journal.exhaustedDay)
     journal.discardPreview(jobId: first.scanId)
     XCTAssertEqual(JournalStore().usage?.scans, 1)
+    journal.enqueueMeal(ScanInput(image: photo), subscription: plan)
+    let second = try await preview(journal)
+    journal.discardPreview(jobId: second.scanId)
+    XCTAssertNil(journal.exhaustedDay)
+    XCTAssertEqual(JournalStore().usage?.scans, 2)
     for _ in 0..<5 { journal.enqueueMeal(ScanInput(image: photo), subscription: plan) }
     XCTAssertEqual(journal.pendingJobs.count, 1)
     let meal = try await preview(journal)
-    XCTAssertEqual(journal.usage?.scans, 2)
-    XCTAssertEqual(JournalStore().usage?.scans, 2)
+    XCTAssertEqual(journal.usage?.scans, 3)
+    XCTAssertEqual(JournalStore().usage?.scans, 3)
     XCTAssertEqual(journal.exhaustedDay, AppDateKey.utcDayString())
     journal.enqueueMeal(
       meal.correctionInput(hint: "half portion", mode: .fast, preview: true),

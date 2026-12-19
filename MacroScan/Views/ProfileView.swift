@@ -1198,7 +1198,7 @@ private struct ProfileSupportDetailView: View {
         ),
         FAQItem(
             question: String(localized: "Is there a daily scan limit?"),
-            answer: String(localized: "The free plan includes two scans a day, with up to one Accurate scan and one Ultra Accurate scan. MacroScan Unlimited removes daily limits.")
+            answer: String(localized: "The free plan includes three scans a day, with up to one Accurate scan and one Ultra Accurate scan. MacroScan Unlimited removes daily limits.")
         ),
         FAQItem(
             question: String(localized: "Where is my meal history stored?"),

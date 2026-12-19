@@ -175,11 +175,12 @@ test("Worker, full food index and HTTP contract", async (t) => {
     assert.equal(first.last.result.food.name, "Banana");
     assert.equal((await submit("accurate")).status, 402);
     assert.equal((await submit("search", false)).last.food.name, "Banana");
+    assert.equal((await submit("fast", true, "100g raw banana")).last.food.calories.amount, 89);
     const before = requests;
     assert.equal((await submit("fast", true, "100g raw banana")).status, 402);
     assert.equal((await submit("fast")).status, 402);
     assert.equal(requests, before);
-    assert.deepEqual([...Object.values(db.prepare("SELECT scans,accurate,searches FROM accounts").get())], [2, 1, 1]);
+    assert.deepEqual([...Object.values(db.prepare("SELECT scans,accurate,searches FROM accounts").get())], [3, 1, 1]);
   });
   await t.test("Opt-in title across all modes uses one reservation and no extra inference", async () => {
     for (const mode of ["fast","accurate","search"]) {
@@ -205,12 +206,16 @@ test("Worker, full food index and HTTP contract", async (t) => {
     const today = await usage();
     assert.equal(today.introUntil, 1);
     assert.equal(today.scans, 2);
+    assert.equal((await submit("fast", true, "100g raw banana")).last.food.calories.amount, 89);
+    assert.equal((await usage()).scans, 3);
     assert.equal((await submit("fast")).status, 402);
     seed.run(now - 86400000, now - 86400000);
     assert.equal((await usage()).scans, 0);
     assert.equal((await submit("fast", true, "100g raw banana")).last.food.calories.amount, 89);
     assert.equal((await usage()).scans, 1);
     seed.run(now - 100, now);
+    assert.equal((await submit("fast", true, "100g raw banana")).last.food.calories.amount, 89);
+    assert.equal((await usage()).scans, 3);
     assert.equal((await submit("fast")).status, 402);
   });
 });
