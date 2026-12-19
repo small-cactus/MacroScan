@@ -103,6 +103,8 @@ final class Journeys: XCTestCase {
           NSPredicate(format: "label CONTAINS %@", "2 free scans")).firstMatch.exists)
       }
       if placement == "onboarding" {
+        // At standard text size the trial timeline and footer fit without scrolling.
+        XCTAssertTrue(app.buttons["offer.plans"].isHittable)
         let reminder = app.switches["offer.reminder"].firstMatch
         XCTAssertEqual(reminder.value as? String, "1")
         reminder.tap()

@@ -163,14 +163,14 @@ struct PaywallView: View {
                         case .firstMeal:
                             firstMealContent(scale)
                         }
-                        Spacer(minLength: (isLimit ? 36 : firstMeal ? 22 : 10) * scale)
-                        checkout(scale)
+                        Spacer(minLength: (isLimit ? 36 : firstMeal ? 22 : isIntro ? 20 : 10) * scale)
+                        checkout(isIntro ? min(1, scale * 0.92) : scale)
                             .padding(.horizontal, 22 * scale)
                             .padding(.bottom, bottom)
                     }
                     .frame(maxWidth: .infinity, minHeight: height - inset)
                     .overlay(alignment: .top) {
-                        header(scale).padding(.top, usesSheet ? 16 * scale : top)
+                        header(isIntro ? scale * 0.88 : scale).padding(.top, usesSheet ? 16 * scale : top)
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -270,15 +270,15 @@ struct PaywallView: View {
     }
 
     private func title(_ headline: String, _ detail: String, scale s: CGFloat) -> some View {
-        VStack(spacing: 10 * s) {
+        VStack(spacing: (isIntro ? 13 : 10) * s) {
             Text(headline)
-                .roundedFont((design == .feature ? 37 : 35) * s * min(1.3, typeScale), weight: .heavy)
-                .tracking(-1.1 * s)
+                .roundedFont((design == .feature ? 37 : isIntro ? 30 : 35) * s * min(1.3, typeScale), weight: .heavy)
+                .tracking((isIntro ? -0.8 : -1.1) * s)
                 .minimumScaleFactor(0.84)
                 .accessibilityAddTraits(.isHeader)
                 .offerReveal(isIntro || isLimit ? 2 : 1)
             Text(detail)
-                .font(.system(size: (isLimit ? 16.5 : 17) * typeScale * max(s, 0.92), weight: .medium, design: isLimit ? .rounded : .default))
+                .font(.system(size: (isLimit ? 16.5 : isIntro ? 15.5 : 17) * typeScale * max(s, 0.92), weight: .medium, design: isLimit ? .rounded : .default))
                 .tracking(-0.35 * s)
                 .lineSpacing(1.5)
                 .foregroundStyle(muted)
@@ -299,7 +299,7 @@ struct PaywallView: View {
     }
 
     private func introductionContent(_ s: CGFloat, width: CGFloat, compact: Bool) -> some View {
-        let height = (textSize.isAccessibilitySize ? 245 : compact ? 322 : 343) * s
+        let height = (textSize.isAccessibilitySize ? 225 : compact ? 276 : 306) * s
         let headline = selected?.freeWeek == true ? String(localized: "Your first week is free.")
             : selected?.trialPillText ?? String(localized: "Scan without limits.")
         let goal = journal.goals?.calories ?? 0
@@ -328,10 +328,10 @@ struct PaywallView: View {
                             scheduleRow("creditcard", String(localized: "Subscription starts"), String(localized: "Today"), plan.periodPriceText, 2, s)
                         }
                     }
-                    .padding(.horizontal, 31 * s).padding(.top, (compact ? 14 : 24) * s)
+                    .padding(.horizontal, 34 * s).padding(.top, (compact ? 20 : 31) * s)
                 }
             }
-            .padding(.top, 28 * s)
+            .padding(.top, (compact ? 26 : 34) * s)
             .frame(maxWidth: .infinity)
             .background(.white, in: RoundedRectangle(cornerRadius: 37 * s, style: .circular))
             .padding(.top, -45 * s)
@@ -340,19 +340,20 @@ struct PaywallView: View {
 
     private func scheduleRow(_ symbol: String, _ label: String, _ caption: String, _ price: String, _ index: Int, _ s: CGFloat) -> some View {
         let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3)) : AnyLayout(HStackLayout(spacing: 8 * s))
-        return HStack(spacing: 11 * s) {
-            Image(systemName: symbol).font(.system(size: 17 * s, weight: .medium))
+        let diameter = 34 * s
+        return HStack(spacing: 14 * s) {
+            Image(systemName: symbol).font(.system(size: 15 * s, weight: .medium))
                 .overlay {
                     if symbol == "viewfinder" { Circle().stroke(lineWidth: 1.5 * s).frame(width: 6 * s, height: 6 * s) }
                 }
                 .foregroundStyle(index == 0 ? Color(red: 0.71, green: 0.34, blue: 0) : index == 1 ? .brown : ink)
-                .frame(width: 39 * s, height: 39 * s)
+                .frame(width: diameter, height: diameter)
                 .background(index == 0 ? Color(red: 1, green: 0.945, blue: 0.86) : index == 1 ? Color(red: 0.965, green: 0.945, blue: 0.92) : Color(white: 0.94), in: Circle())
                 .accessibilityHidden(true)
             layout {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(label).roundedFont(17 * max(0.9, s) * typeScale, weight: .bold).tracking(-0.43)
-                    Text(caption).font(.system(size: 14 * max(0.94, s) * typeScale)).foregroundStyle(muted)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(label).roundedFont(15.5 * max(0.94, s) * typeScale, weight: .bold).tracking(-0.3)
+                    Text(caption).font(.system(size: 13 * max(1, s) * typeScale)).foregroundStyle(muted)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if symbol == "bell" {
                     Toggle(isOn: Binding(get: { reminderOn && !blocked }, set: {
@@ -364,20 +365,20 @@ struct PaywallView: View {
                     .accessibilityIdentifier("offer.reminder")
                     .disabled(blocked || busy)
                 } else if !price.isEmpty {
-                    Text(price).roundedFont(20 * s * typeScale, weight: .heavy).tracking(-0.6)
+                    Text(price).roundedFont(18 * max(0.88, s) * typeScale, weight: .bold).tracking(-0.45)
                         .lineLimit(1).minimumScaleFactor(0.65).layoutPriority(1)
                 }
             }
         }
         .multilineTextAlignment(.leading)
         .padding(.vertical, 3)
-        .frame(minHeight: 58 * s)
+        .frame(minHeight: 65 * s)
         .background(alignment: .leading) {
             GeometryReader { proxy in
                 let half = proxy.size.height / 2
                 Rectangle().fill(Color(red: 0.92, green: 0.87, blue: 0.82))
                     .frame(width: 2, height: index == 1 ? 2 * half : half)
-                    .padding(.leading, 19.5 * s - 1)
+                    .padding(.leading, diameter / 2 - 1)
                     .padding(.top, index == 0 ? half : 0)
             }
         }
@@ -577,7 +578,7 @@ struct PaywallView: View {
                         .tracking(-0.2).lineSpacing(1.4).foregroundStyle(muted)
                         .frame(maxWidth: 330 * s, minHeight: 33 * s)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 11 * s).offerReveal(8)
+                        .padding(.top, (isIntro ? 15 : 11) * s).offerReveal(8)
                 }
             } else if subscription.isLoadingOffers {
                 ProgressView("Loading plans…").padding()
@@ -605,7 +606,7 @@ struct PaywallView: View {
                 }
             }
             .foregroundStyle(muted).font(.system(size: 13 * max(s, 0.95) * typeScale, weight: .medium))
-            .padding(.top, firstMeal ? 9 * s : 0)
+            .padding(.top, firstMeal ? 9 * s : isIntro ? 5 * s : 0)
             .offerReveal(firstMeal ? 4 : 9)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -731,7 +732,7 @@ private struct MealGallery: View {
     let images: [UIImage]
 
     // Decode off the main actor, before the reveal. A tile is at most
-    // 190 pt × 1.15 at 3x on iPhone. Keep only the display-sized copies.
+    // 168 pt × 1.15 at 3x on iPhone. Keep only the display-sized copies.
     nonisolated static func prepareTiles() async -> [UIImage] {
         let names = ["OfferMeal6", "OfferMeal1", "OfferMeal7", "OfferMeal5", "OfferMeal3",
                      "OfferMeal2", "CarouselSteak", "OfferMeal4", "CarouselPasta"]
@@ -745,10 +746,12 @@ private struct MealGallery: View {
     }
     var body: some View {
         let s = max(width / 402, scale)
-        let side = 190 * s
+        let side = 168 * s
+        let gap = 6 * s
+        let gridSide = 3 * side + 2 * gap
         ZStack {
             // All nine tiles belong to one still. Lay them out together before the reveal.
-            Grid(horizontalSpacing: 6 * s, verticalSpacing: 6 * s) {
+            Grid(horizontalSpacing: gap, verticalSpacing: gap) {
                 if !images.isEmpty {
                     ForEach(0..<3) { row in
                         GridRow {
@@ -761,8 +764,8 @@ private struct MealGallery: View {
                     }
                 }
             }
-            .frame(width: 582 * s, height: 582 * s)
-            .rotationEffect(.degrees(-10)).offset(x: s, y: 174 * scale - height / 2)
+            .frame(width: gridSide, height: gridSide)
+            .rotationEffect(.degrees(-10)).offset(x: s, y: 155 * scale - height / 2)
             LinearGradient(stops: [.init(color: Color(red: 0.094, green: 0.047, blue: 0.016).opacity(0.63), location: 0),
                                    .init(color: .black.opacity(0.36), location: 0.28),
                                    .init(color: .clear, location: 0.63)], startPoint: .top, endPoint: .bottom).frame(width: width, height: height)
