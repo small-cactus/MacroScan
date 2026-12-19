@@ -277,6 +277,34 @@ final class Checks: XCTestCase {
     }
   }
 
+  func testMacroChipsFollowTheCircledPortion() throws {
+    let foods = (0...3).map { TacoSelection.preset($0) }
+    let partial = try XCTUnwrap(TacoSelection.drawn([
+      CGPoint(x: 72, y: 152), CGPoint(x: 122, y: 152),
+      CGPoint(x: 122, y: 209), CGPoint(x: 72, y: 209)
+    ]))
+    let tiny = try XCTUnwrap(TacoSelection.drawn([
+      CGPoint(x: 215, y: 305), CGPoint(x: 242, y: 305),
+      CGPoint(x: 242, y: 327), CGPoint(x: 215, y: 327)
+    ]))
+    for food in foods + [partial, tiny] {
+      let points = (0..<4).map(food.badgeCenter)
+      for (i, p) in points.enumerated() {
+        XCTAssertTrue((34...298).contains(p.x))
+        XCTAssertTrue((33...309).contains(p.y))
+        XCTAssertEqual(p.x < food.portionBounds.midX, i == 0 || i == 3)
+        XCTAssertEqual(p.y < food.portionBounds.midY, i < 2)
+        for other in points.prefix(i) {
+          XCTAssertTrue(abs(p.x - other.x) >= 110 || abs(p.y - other.y) >= 60)
+        }
+      }
+    }
+    XCTAssertLessThan(foods[0].badgeCenter(1).x, foods[1].badgeCenter(1).x)
+    XCTAssertLessThan(foods[1].badgeCenter(0).x, foods[2].badgeCenter(0).x)
+    XCTAssertGreaterThan(foods[3].badgeCenter(0).y, foods[2].badgeCenter(0).y)
+    XCTAssertNotEqual(partial.badgeCenter(1), foods[0].badgeCenter(1))
+  }
+
   func testSharedPlateInteraction() throws {
     XCTAssertEqual(TacoSelection.example.item, 1)
     XCTAssertEqual(TacoSelection.example.amounts[0], 210, accuracy: 0.01)

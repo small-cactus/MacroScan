@@ -32,11 +32,41 @@ struct TacoSelection {
         return value
     }
 
-    static let example = TacoSelection(
-        item: 1,
-        path: IngredientLoop().path(in: CGRect(x: 145, y: 96, width: 110, height: 204))
-    )
+    static let example = preset(1)
 
+    // Hand-placed pen samples in the photo's coordinate space. Trace each with
+    // the same smoothing as a finger stroke and let the pen overrun the join.
+    private static let loops: [Path] = [
+        loop([
+            (86, 107), (108, 97), (126, 103), (145, 121), (154, 149), (159, 194),
+            (157, 232), (146, 275), (126, 290), (104, 297), (81, 287), (58, 261),
+            (42, 232), (34, 191), (43, 153), (57, 132), (71, 116), (95, 105),
+            (118, 107),
+        ]),
+        loop([
+            (225, 109), (206, 98), (180, 105), (156, 129), (147, 151), (140, 186),
+            (145, 233), (156, 264), (182, 293), (203, 301), (221, 294), (241, 272),
+            (255, 229), (258, 199), (254, 166), (244, 133), (230, 114), (216, 107),
+            (194, 106),
+        ]),
+        loop([
+            (346, 238), (336, 266), (310, 287), (287, 296), (265, 288), (246, 263),
+            (241, 221), (242, 177), (250, 139), (268, 116), (283, 108), (301, 103),
+            (319, 108), (346, 130), (358, 154), (364, 192), (357, 227), (341, 256),
+            (323, 270),
+        ]),
+        loop([
+            (185, 310), (200, 297), (237, 279), (257, 277), (270, 285), (272, 309),
+            (259, 331), (241, 344), (213, 350), (194, 344), (181, 332), (181, 318),
+            (193, 301), (213, 294),
+        ]),
+    ]
+
+    private static func loop(_ points: [(CGFloat, CGFloat)]) -> Path {
+        trace(points.map { CGPoint(x: $0.0, y: $0.1) }, closed: false)
+    }
+
+    // Tight food contours are only used for trimming a multi-food gesture.
     private static let outlines: [Path] = [
         Path { p in
             p.move(to: .init(x: 139, y: 111))
@@ -74,7 +104,7 @@ struct TacoSelection {
     }
 
     static func preset(_ item: Int) -> Self {
-        Self(item: item, path: outlines[item])
+        Self(item: item, path: loops[item])
     }
 
     // Use the same quadratic segments under the finger and in the finished selection.
@@ -128,6 +158,38 @@ struct TacoSelection {
             guard !highlight.isEmpty else { return nil }
         }
         return Self(item: item, path: highlight, sample: counts)
+    }
+
+    // Use the visible loop as the anchor, including for a hand-drawn partial serving.
+    // The photo is cropped by 34 points on the left and 35 points at the top.
+    var portionBounds: CGRect {
+        path.boundingRect.offsetBy(dx: -34, dy: -35).intersection(CGRect(x: 0, y: 0, width: 332, height: 332))
+    }
+
+    func badgeCenter(_ index: Int) -> CGPoint {
+        let box = portionBounds
+        let x = box.midX, y = box.midY
+        let rx = box.width / 2, ry = box.height / 2
+        // A quarter turn between nutrients. Change the starting angle with the
+        // food and how it was circled, keeping the same layout on undo.
+        let start: CGFloat = [-130, -113, -141, -122][item]
+        let angle = (start + (isFreehand ? -12 : 0) + CGFloat(index * 90)) * .pi / 180
+        let dx = cos(angle), dy = sin(angle)
+        let radius = 1 / hypot(dx / (rx + 66), dy / (ry + 42))
+        let side: CGFloat = dx < 0 ? -1 : 1
+        let row: CGFloat = dy < 0 ? -1 : 1
+        // When the screen edge blocks one direction, clear the loop in the
+        // other direction. Leave space between neighbors even on tiny lassos.
+        let column = min(241, max(91, x))
+        let band = min(277, max(65, y))
+        var px = x + dx * radius
+        var py = y + dy * radius
+        if abs(min(298, max(34, px)) - x) < 57 { py = y + row * (ry + 32) }
+        if abs(min(309, max(33, py)) - y) < 42 { px = x + side * (rx + 61) }
+        return CGPoint(
+            x: dx < 0 ? max(34, min(column - 57, px)) : min(298, max(column + 57, px)),
+            y: dy < 0 ? max(33, min(band - 32, py)) : min(309, max(band + 32, py))
+        )
     }
 
     var name: String {
@@ -223,7 +285,7 @@ struct PortionDemo: View {
                     path.addPath(selection.path)
                 }
                 .fill(Color(red: 0.094, green: 0.063, blue: 0.016), style: FillStyle(eoFill: true))
-                .opacity(!entered || selection.path.isEmpty ? 0 : 0.34)
+                .opacity(!entered || selection.path.isEmpty ? 0 : 0.24)
                 .animation(reduced ? nil : .easeOut(duration: 0.32).delay(penDelay + 0.21), value: entered)
             }
             if points.count >= 2 {
@@ -349,19 +411,17 @@ struct PortionDemo: View {
             ZStack(alignment: .top) {
                 plate.padding(.top, 20 * s)
                     .offset(x: missOffset)
-                // Follow the rim, leaving the food and the two editing controls clear.
                 ZStack {
-                    badge(0).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .offset(y: 14 * s)
-                    badge(1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                        .offset(x: -21 * s)
-                    badge(2).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                        .offset(x: 33 * s, y: 8 * s)
-                    badge(3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                        .offset(y: -19 * s)
+                    ForEach(0..<4, id: \.self) { index in
+                        let center = selection.badgeCenter(index)
+                        badge(index)
+                            .frame(width: 106 * s)
+                            .position(x: center.x * s, y: center.y * s)
+                            .animation(reduced ? nil : .easeInOut(duration: 0.32), value: center)
+                    }
                 }
-                .frame(width: 370 * s, height: 300 * s)
-                .offset(y: 40 * s)
+                .frame(width: 332 * s, height: 332 * s)
+                .offset(y: 20 * s)
                 .opacity(points.count >= 2 ? 0.13 : 1)
                 .animation(reduced ? nil : .easeOut(duration: 0.14), value: points.count >= 2)
                 .allowsHitTesting(false)
