@@ -27,7 +27,6 @@ enum MacroScanAPIError: LocalizedError {
 
 struct SessionResponse: Decodable {
     let token: String?
-    let introUntil: Double?
 }
 
 struct ScanAPIResponse: Decodable {
@@ -134,7 +133,6 @@ actor MacroScanAPI {
             throw MacroScanAPIError.service(code: nil, message: String(localized: "Unable to start a session."))
         }
         saveToken(token)
-        if let end = resp.introUntil { UserDefaults.standard.set(end, forKey: "ms_intro_until") }
         return token
     }
 

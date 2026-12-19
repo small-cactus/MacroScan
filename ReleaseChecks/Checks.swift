@@ -135,28 +135,31 @@ final class Checks: XCTestCase {
   }
 
   func testQuotas() {
-    let journal = JournalStore()
     let today = AppDateKey.utcDayString()
-    journal.usage = UsageCounts(day: today, scans: 3)
-    journal.introUntilMs = Date().addingTimeInterval(3600).timeIntervalSince1970 * 1000
-    XCTAssertFalse(journal.exhausted(isUnlimited: false, isPlus: false))
+    let defaults = UserDefaults.standard
+    defaults.set(Date().addingTimeInterval(86400).timeIntervalSince1970 * 1000, forKey: "ms_intro_until")
+    defaults.set(today, forKey: "ms_first_use_day")
+    let journal = JournalStore()
+    journal.usage = nil
+    journal.scanMode = .fast
     let plan = SubscriptionManager()
-    XCTAssertTrue(journal.canCircle(plan))
-    journal.introUntilMs = 1
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 2)
+    XCTAssertFalse(journal.exhausted(isUnlimited: false, isPlus: false))
+    journal.usage = UsageCounts(day: today, scans: 2)
     XCTAssertFalse(journal.canCircle(plan))
     plan.activeProductID = SubscriptionManager.plusID
     XCTAssertTrue(journal.canCircle(plan))
     plan.activeProductID = nil
     XCTAssertTrue(journal.exhausted(isUnlimited: false, isPlus: false))
     XCTAssertFalse(journal.exhausted(isUnlimited: true, isPlus: false))
-    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: true), 17)
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: true), 18)
     journal.usage = UsageCounts(day: "2001-01-01", scans: 3)
-    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 3)
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 2)
     journal.usage = UsageCounts(day: today, scans: 1, accurate: 1)
     journal.scanMode = .accurate
     XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 0)
     journal.scanMode = .fast
-    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 2)
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 1)
   }
 
   func testScanModesAndEvidence() throws {
@@ -166,7 +169,6 @@ final class Checks: XCTestCase {
     XCTAssertGreaterThan(ScanMode.accurate.requestTimeout, 95)
     XCTAssertGreaterThan(ScanMode.fast.requestTimeout, 42)
     let journal = JournalStore()
-    journal.introUntilMs = 1
     journal.usage = UsageCounts(day: AppDateKey.utcDayString(), scans: 1, accurate: 0, search: 1)
     journal.scanMode = .ultraAccurate
     XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 0)

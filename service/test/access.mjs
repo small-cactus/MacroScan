@@ -27,18 +27,18 @@ test("only verified download fields scoped to this app can be used as an account
   assert.equal(downloadIdentity(null, now), null);
 });
 
-test("24 hours including the old 250 boundary, then three, then next UTC day", async () => {
+test("two scans from the first session, concurrent requests, refunds and UTC reset", async () => {
   const db = setup();
-  for (let i=0;i<251;i++) assert.ok(await reserve(db,guest,now-1,null,"accurate","include"));
-  const scan = time => reserve(db,guest,time,null,"fast","all");
+  const first = {...guest, created: now};
+  assert.equal(await reserve(db,first,now,null,"fast","include"), null);
+  const scan = time => reserve(db,first,time,null,"fast","all");
   const results = await Promise.all(Array.from({length:7}, () => scan(now)));
-  assert.equal(results.filter(Boolean).length,3);
+  assert.equal(results.filter(Boolean).length,2);
   await results[0]();
   assert.ok(await scan(now));
   assert.equal(await scan(now),null);
   assert.ok(await scan(now+dayMs));
   await results[1]();
-  assert.ok(await scan(now+dayMs));
   assert.ok(await scan(now+dayMs));
   assert.equal(await scan(now+dayMs),null);
 });
@@ -52,10 +52,21 @@ test("mode reservations, failure rollback, legacy Plus and paid access",async()=
   await release();
   assert.ok(await use("search"));
   assert.ok(await use("accurate"));
-  assert.ok(await use("fast"));
-  for(let i=3;i<20;i++) assert.ok(await use("accurate","macroscan_plus","include"));
+  assert.equal(await use("fast"),null);
+  for(let i=2;i<20;i++) assert.ok(await use("accurate","macroscan_plus","include"));
   assert.equal(await use("fast","macroscan_plus"),null);
   for(const id of ["macroscan_app_monthly","macroscan_app_yearly","unlimited_yearly","macroscan_unlimited","macroscan_plusplus","macroscan_plusplus_yearly"])
     assert.ok(await use("accurate",id,"include"));
-  assert.equal(accessFor(now+dayMs,now,null).unlimited,false);
+  assert.equal(accessFor(now,null).unlimited,false);
+});
+
+test("midnight resets the quota even within the first 24 hours, but the download anniversary does not", async () => {
+  const db = setup();
+  const midnight = Date.UTC(2026, 11, 17);
+  const use = at => reserve(db, {...guest, created: now}, at, null, "fast", "all");
+  assert.ok(await use(now));
+  assert.ok(await use(midnight - 1));
+  assert.ok(await use(midnight));
+  assert.ok(await use(midnight + 1));
+  assert.equal(await use(now + dayMs), null);
 });

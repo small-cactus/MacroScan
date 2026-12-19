@@ -18,14 +18,12 @@ final class JournalStore: ObservableObject {
     @Published var circleToScanEnabled: Bool = false
     @Published private(set) var analysisEnabled = true
     @Published var hasEverScanned: Bool = false
-    @Published var introUntilMs: Double = 0
     @Published var usage: UsageCounts?
     private let reminders = MealReminders()
     private let diskQueue = DispatchQueue(label: "journal.persistence", qos: .utility)
     @Published var firstMealOfferID: String?
     @Published var exhaustedDay: String?
     private var usageRevision = 0
-    private var introExpiry: Task<Void, Never>?
 
     @Published var jobs: [ScanJob] = []
     @Published var recentAutoLoggedId: String?
@@ -53,15 +51,12 @@ final class JournalStore: ObservableObject {
     init() {
         migrateFromReactNativeIfNeeded()
         loadState()
+        defaults.removeObject(forKey: "ms_intro_until")
+        defaults.removeObject(forKey: "ms_first_use_day")
         if !entries.isEmpty { defaults.set(true, forKey: "ms_first_meal_logged") }
         refreshMealReminders()
         if let data = defaults.data(forKey: "ms_quota") {
             usage = try? JSONDecoder().decode(UsageCounts.self, from: data)
-        }
-        if introUntilMs <= 0 && defaults.object(forKey: "ms_first_use_day") == nil {
-            setIntroEnd(Date().addingTimeInterval(86400).timeIntervalSince1970 * 1000)
-        } else {
-            setIntroEnd(introUntilMs)
         }
     }
 
@@ -70,25 +65,6 @@ final class JournalStore: ObservableObject {
     var isOnboarded: Bool {
         guard let name = profile?.name.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
         return !name.isEmpty
-    }
-
-    var isFirstDayAccess: Bool {
-        if introUntilMs > 0 { return introUntilMs > Date().timeIntervalSince1970 * 1000 }
-        return defaults.string(forKey: "ms_first_use_day") == AppDateKey.utcDayString()
-    }
-
-    private func setIntroEnd(_ end: Double) {
-        guard end.isFinite, end > 0 else { return }
-        introExpiry?.cancel()
-        introUntilMs = end
-        defaults.set(end, forKey: "ms_intro_until")
-        let delay = end / 1000 - Date().timeIntervalSince1970
-        guard delay > 0 else { return }
-        introExpiry = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(min(delay, 86400) + 0.1)) } catch { return }
-            self?.objectWillChange.send()
-            self?.refreshUsage()
-        }
     }
 
     var pendingJobs: [ScanJob] {
@@ -202,11 +178,13 @@ final class JournalStore: ObservableObject {
             .filter { !$0.isEmpty }).count
     }
 
+    static func dailyScanLimit(isPlus: Bool) -> Int { isPlus ? 20 : 2 }
+
     func remainingFreeScans(isUnlimited: Bool, isPlus: Bool) -> Int {
-        if isUnlimited || isFirstDayAccess { return 999 }
+        if isUnlimited { return 999 }
         let todayUTC = AppDateKey.utcDayString()
         let counts = usage?.day == todayUTC ? usage : nil
-        let general = (isPlus ? 20 : 3) - (counts?.scans ?? 0)
+        let general = Self.dailyScanLimit(isPlus: isPlus) - (counts?.scans ?? 0)
         if scanMode == .fast || isPlus { return max(0, general) }
         let modeUsed = scanMode == .accurate ? (counts?.accurate ?? 0) : (counts?.search ?? 0)
         return max(0, min(general, 1 - modeUsed))
@@ -300,7 +278,6 @@ final class JournalStore: ObservableObject {
         Task {
             guard let latest = await MacroScanAPI.shared.readUsage(requiresApple: profile?.appleLinked == true),
                   revision == usageRevision, isOnboarded else { return }
-            setIntroEnd(latest.introUntil ?? defaults.double(forKey: "ms_intro_until"))
             guard pendingJobs.isEmpty else { return }
             storeUsage(latest)
         }
@@ -313,23 +290,23 @@ final class JournalStore: ObservableObject {
 
     private func completedScan(_ mode: ScanMode, unlimited: Bool, plus: Bool) {
         usageRevision += 1
-        guard !isFirstDayAccess, !unlimited else { return }
+        guard !unlimited else { return }
         let day = AppDateKey.utcDayString()
         var value = usage.flatMap { $0.day == day ? $0 : nil } ?? UsageCounts(day: day)
         value.scans = (value.scans ?? 0) + 1
         if mode == .accurate { value.accurate = (value.accurate ?? 0) + 1 }
         if mode == .ultraAccurate { value.search = (value.search ?? 0) + 1 }
         storeUsage(value)
-        if (value.scans ?? 0) >= (plus ? 20 : 3) { exhaustedDay = day }
+        if (value.scans ?? 0) >= Self.dailyScanLimit(isPlus: plus) { exhaustedDay = day }
     }
 
     func canCircle(_ subscription: SubscriptionManager) -> Bool {
-        subscription.isUnlimited || subscription.isPlus || isFirstDayAccess
+        subscription.isUnlimited || subscription.isPlus
     }
 
     func exhausted(isUnlimited: Bool, isPlus: Bool) -> Bool {
-        !isUnlimited && !isFirstDayAccess && usage?.day == AppDateKey.utcDayString()
-            && (usage?.scans ?? 0) >= (isPlus ? 20 : 3)
+        !isUnlimited && usage?.day == AppDateKey.utcDayString()
+            && (usage?.scans ?? 0) >= Self.dailyScanLimit(isPlus: isPlus)
     }
 
     // MARK: - Scan Queue & Preview-Before-Eat Engine
@@ -361,7 +338,6 @@ final class JournalStore: ObservableObject {
                 self.enqueueMeal(input, subscription: subscription, replacesId: replacesId, correctingPreviewID: correctingPreviewID)
             }
         }
-        let isUnlim = subscription.isUnlimited || isFirstDayAccess
         if exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) {
             unlock("no-scans-fortune")
             return
@@ -370,10 +346,10 @@ final class JournalStore: ObservableObject {
             unlock("feature-showcase")
             return
         }
-        if !isUnlim {
+        if !subscription.isUnlimited {
             let counts = usage?.day == AppDateKey.utcDayString() ? usage : nil
             let used = counts?.scans ?? 0
-            if used + pendingJobs.count >= (subscription.isPlus ? 20 : 3) {
+            if used + pendingJobs.count >= Self.dailyScanLimit(isPlus: subscription.isPlus) {
                 subscription.alertMessage = String(localized: "Your remaining scans are in progress.")
                 return
             }
@@ -597,11 +573,10 @@ final class JournalStore: ObservableObject {
             if err.code == "upgrade", !subscription.isUnlimited {
                 if let latest = await MacroScanAPI.shared.readUsage(requiresApple: profile?.appleLinked == true) {
                     guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
-                    if let end = latest.introUntil { setIntroEnd(end) }
                     if pendingJobs.count == 1 { storeUsage(latest) }
                 }
                 guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
-                if !isFirstDayAccess && !subscription.isUnlimited {
+                if !subscription.isUnlimited {
                     jobs.removeAll { $0.id == jobId }
                     if exhausted(isUnlimited: false, isPlus: subscription.isPlus) {
                         exhaustedDay = AppDateKey.utcDayString()
@@ -797,11 +772,9 @@ final class JournalStore: ObservableObject {
             defaults.removeObject(forKey: key)
         }
         if deletingAccount {
-            introExpiry?.cancel()
-            introUntilMs = 0
             usage = nil
             analysisEnabled = true
-            for key in ["ms_quota", "ms_intro_until", "ms_requires_apple"] {
+            for key in ["ms_quota", "ms_requires_apple"] {
                 defaults.removeObject(forKey: key)
             }
         } else if !analysisEnabled {
@@ -897,7 +870,6 @@ final class JournalStore: ObservableObject {
             ?? defaults.object(forKey: "ms_openai_consent") as? Bool
             ?? true
         hasEverScanned = defaults.bool(forKey: "ms_has_ever_scanned") || !entries.isEmpty
-        introUntilMs = defaults.double(forKey: "ms_intro_until")
     }
 
     private func saveJournalToDisk() {
@@ -981,15 +953,12 @@ final class JournalStore: ObservableObject {
             }
         }
 
-        // 4. Mode, circle, introUntil
+        // 4. Mode and circle
         if let mode = readRNValue("selectedMode") {
             defaults.set(mode, forKey: "ms_scan_mode")
         }
         if readRNValue("foodSelectionEnabled") == "true" {
             defaults.set(true, forKey: "ms_circle_to_scan")
-        }
-        if let untilStr = readRNValue("introUntil"), let until = Double(untilStr) {
-            defaults.set(until, forKey: "ms_intro_until")
         }
     }
 }

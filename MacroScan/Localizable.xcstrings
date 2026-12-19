@@ -17710,270 +17710,270 @@
         }
       }
     },
-    "After first-day access, the free plan includes three daily scans, including up to one Accurate and one Ultra Accurate scan. MacroScan Unlimited removes daily limits.": {
+    "The free plan includes two scans a day, with up to one Accurate scan and one Ultra Accurate scan. MacroScan Unlimited removes daily limits.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "بعد اليوم الأول، تشمل الخطة المجانية ٣ عمليات مسح يوميًا، منها مرة واحدة كحد أقصى لوضع «دقيق» ومرة واحدة لوضع «فائق الدقة». مع MacroScan Unlimited لا يوجد حد يومي."
+            "value": "تتيح الخطة المجانية عمليتَي مسح يوميًا، منها مرة واحدة كحد أقصى لوضع «دقيق» ومرة واحدة لوضع «فائق الدقة». مع MacroScan Unlimited لا يوجد حد يومي."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "প্রথম দিনের পর ফ্রি প্ল্যানে দিনে ৩টি স্ক্যান করতে পারবেন। এর মধ্যে ‘নির্ভুল’ ও ‘অতি নির্ভুল’ মোডে সর্বোচ্চ ১টি করে স্ক্যান করা যাবে। MacroScan Unlimited-এ দৈনিক সীমা নেই।"
+            "value": "ফ্রি প্ল্যানে দিনে ২টি স্ক্যান করতে পারবেন। এর মধ্যে ‘নির্ভুল’ ও ‘অতি নির্ভুল’ মোডে সর্বোচ্চ ১টি করে স্ক্যান করা যাবে। MacroScan Unlimited-এ দৈনিক সীমা নেই।"
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "Després del primer dia, el pla gratuït inclou tres escanejos al dia, com a màxim un en mode Precís i un amb la Ultraprecís. El MacroScan Unlimited elimina els límits diaris."
+            "value": "El pla gratuït inclou dos escanejos al dia, com a màxim un en mode Precís i un amb la Ultraprecís. El MacroScan Unlimited elimina els límits diaris."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Po prvním dni můžeš zdarma skenovat třikrát denně, z toho nejvýš jednou v režimu Přesný a jednou v režimu Velmi přesné. S MacroScan Unlimited denní limity neplatí."
+            "value": "Zdarma můžeš skenovat dvakrát denně, z toho nejvýš jednou v režimu Přesný a jednou v režimu Velmi přesné. S MacroScan Unlimited denní limity neplatí."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Efter den første dag får du tre gratis scanninger om dagen, heraf højst én med Præcis og én med Ekstra præcis. MacroScan Unlimited fjerner de daglige grænser."
+            "value": "Du får to gratis scanninger om dagen, heraf højst én med Præcis og én med Ekstra præcis. MacroScan Unlimited fjerner de daglige grænser."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nach dem ersten Tag hast du im kostenlosen Tarif drei Scans pro Tag. Davon ist je ein Scan in den Modi „Genau“ und „Ultragenau“ möglich. Mit MacroScan Unlimited entfällt das Tageslimit."
+            "value": "Im kostenlosen Tarif hast du zwei Scans pro Tag. Davon ist je ein Scan in den Modi „Genau“ und „Ultragenau“ möglich. Mit MacroScan Unlimited entfällt das Tageslimit."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Μετά την πρώτη μέρα, το δωρεάν πρόγραμμα περιλαμβάνει τρεις σαρώσεις την ημέρα. Από αυτές, μπορείς να κάνεις έως μία ακριβή σάρωση και μία Υψηλή ακρίβεια. Με το MacroScan Unlimited δεν υπάρχουν ημερήσια όρια."
+            "value": "Το δωρεάν πρόγραμμα περιλαμβάνει δύο σαρώσεις την ημέρα. Από αυτές, μπορείς να κάνεις έως μία ακριβή σάρωση και μία Υψηλή ακρίβεια. Με το MacroScan Unlimited δεν υπάρχουν ημερήσια όρια."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "After first-day access, the free plan includes three daily scans, including up to one Accurate and one Ultra Accurate scan. MacroScan Unlimited removes daily limits."
+            "value": "The free plan includes two scans a day, with up to one Accurate scan and one Ultra Accurate scan. MacroScan Unlimited removes daily limits."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tras el primer día, el plan gratuito incluye tres escaneos al día, de los cuales puedes hacer uno en modo Preciso y otro en Ultrapreciso. MacroScan Unlimited elimina los límites diarios."
+            "value": "El plan gratuito incluye dos escaneos al día, de los cuales puedes hacer uno en modo Preciso y otro en Ultrapreciso. MacroScan Unlimited elimina los límites diarios."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ensimmäisen päivän jälkeen ilmaisversioon sisältyy kolme skannausta päivässä. Voit käyttää Tarkka-tilaa ja Erittäin tarkkaa kumpaakin kerran päivässä. MacroScan Unlimited poistaa päivärajat."
+            "value": "Ilmaisversioon sisältyy kaksi skannausta päivässä. Voit käyttää Tarkka-tilaa ja Erittäin tarkkaa kumpaakin kerran päivässä. MacroScan Unlimited poistaa päivärajat."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Après le premier jour, la formule gratuite offre trois scans par jour, dont un maximum en mode Précis et un en mode Ultra précis. MacroScan Unlimited supprime les limites quotidiennes."
+            "value": "La formule gratuite offre deux scans par jour, dont un maximum en mode Précis et un en mode Ultra précis. MacroScan Unlimited supprime les limites quotidiennes."
           }
         },
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "પહેલા દિવસ પછી મફત પ્લાનમાં દરરોજ ત્રણ સ્કૅન મળે છે. તેમાં વધુમાં વધુ એક ચોક્કસ સ્કૅન અને એક અતિ ચોક્કસ સ્કૅન કરી શકાય છે. MacroScan Unlimitedમાં દૈનિક મર્યાદા નથી."
+            "value": "મફત પ્લાનમાં દરરોજ બે સ્કૅન મળે છે. તેમાં વધુમાં વધુ એક ચોક્કસ સ્કૅન અને એક અતિ ચોક્કસ સ્કૅન કરી શકાય છે. MacroScan Unlimitedમાં દૈનિક મર્યાદા નથી."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "אחרי היום הראשון, התוכנית החינמית כוללת 3 סריקות ביום, מהן עד סריקה אחת במצב מדויק ועד אחת בדיוק מרבי. ב‑MacroScan Unlimited אין מגבלה יומית."
+            "value": "התוכנית החינמית כוללת שתי סריקות ביום, מהן עד סריקה אחת במצב מדויק ועד אחת בדיוק מרבי. ב‑MacroScan Unlimited אין מגבלה יומית."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "पहले दिन के बाद मुफ़्त प्लान में रोज़ तीन स्कैन मिलते हैं। इनमें ज़्यादा से ज़्यादा एक सटीक स्कैन और एक अति सटीक स्कैन कर सकते हैं। MacroScan Unlimited में रोज़ की कोई सीमा नहीं है।"
+            "value": "मुफ़्त प्लान में रोज़ दो स्कैन मिलते हैं। इनमें ज़्यादा से ज़्यादा एक सटीक स्कैन और एक अति सटीक स्कैन कर सकते हैं। MacroScan Unlimited में रोज़ की कोई सीमा नहीं है।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nakon prvog dana besplatni plan uključuje tri skeniranja dnevno, od toga najviše jedno u načinu Precizno i jedno u načinu Iznimno precizno. MacroScan Unlimited uklanja dnevna ograničenja."
+            "value": "Besplatni plan uključuje dva skeniranja dnevno, od toga najviše jedno u načinu Precizno i jedno u načinu Iznimno precizno. MacroScan Unlimited uklanja dnevna ograničenja."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Az első nap után az ingyenes csomagban naponta háromszor olvashatsz be ételt, ebből legfeljebb egyszer Pontos és egyszer Rendkívül pontos módban. A MacroScan Unlimited csomagban nincs napi korlát."
+            "value": "Az ingyenes csomagban naponta kétszer olvashatsz be ételt, ebből legfeljebb egyszer Pontos és egyszer Rendkívül pontos módban. A MacroScan Unlimited csomagban nincs napi korlát."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Setelah hari pertama, paket gratis mencakup 3 pemindaian per hari. Dari jumlah itu, kamu bisa menggunakan mode Akurat dan Sangat Akurat masing-masing maksimal sekali. Dengan MacroScan Unlimited, kamu bisa memindai tanpa batas setiap hari."
+            "value": "Paket gratis mencakup 2 pemindaian per hari. Dari jumlah itu, kamu bisa menggunakan mode Akurat dan Sangat Akurat masing-masing maksimal sekali. Dengan MacroScan Unlimited, kamu bisa memindai tanpa batas setiap hari."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dopo il primo giorno, il piano gratuito include tre scansioni al giorno, di cui al massimo una in modalità Preciso e una in Ultra preciso. MacroScan Unlimited elimina i limiti giornalieri."
+            "value": "Il piano gratuito include due scansioni al giorno, di cui al massimo una in modalità Preciso e una in Ultra preciso. MacroScan Unlimited elimina i limiti giornalieri."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "初日の無料期間が終わると、無料プランでは1日3回までスキャンできます。そのうち高精度と超高精度は各1回までです。MacroScan Unlimitedなら1日の回数制限はありません。"
+            "value": "無料プランでは1日2回までスキャンできます。そのうち高精度と超高精度は各1回までです。MacroScan Unlimitedなら1日の回数制限はありません。"
           }
         },
         "kn": {
           "stringUnit": {
             "state": "translated",
-            "value": "ಮೊದಲ ದಿನದ ನಂತರ ಉಚಿತ ಯೋಜನೆಯಲ್ಲಿ ದಿನಕ್ಕೆ ಮೂರು ಬಾರಿ ಸ್ಕ್ಯಾನ್ ಮಾಡಬಹುದು. ಇವುಗಳಲ್ಲಿ ‘ನಿಖರ’ ಮತ್ತು ‘ಅತ್ಯಂತ ನಿಖರ’ ಮೋಡ್‌ಗಳನ್ನು ತಲಾ ಒಂದು ಬಾರಿ ಬಳಸಬಹುದು. MacroScan Unlimited ಯೋಜನೆಯಲ್ಲಿ ದಿನದ ಮಿತಿ ಇಲ್ಲ."
+            "value": "ಉಚಿತ ಯೋಜನೆಯಲ್ಲಿ ದಿನಕ್ಕೆ ಎರಡು ಬಾರಿ ಸ್ಕ್ಯಾನ್ ಮಾಡಬಹುದು. ಇವುಗಳಲ್ಲಿ ‘ನಿಖರ’ ಮತ್ತು ‘ಅತ್ಯಂತ ನಿಖರ’ ಮೋಡ್‌ಗಳನ್ನು ತಲಾ ಒಂದು ಬಾರಿ ಬಳಸಬಹುದು. MacroScan Unlimited ಯೋಜನೆಯಲ್ಲಿ ದಿನದ ಮಿತಿ ಇಲ್ಲ."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "첫날 이후 무료 플랜에서는 하루에 총 3회 스캔할 수 있으며, 이 중 정밀 스캔과 초정밀은 각각 1회까지 이용할 수 있습니다. MacroScan Unlimited를 구독하면 일일 제한이 사라집니다."
+            "value": "무료 플랜에서는 하루에 총 2회 스캔할 수 있으며, 이 중 정밀 스캔과 초정밀은 각각 1회까지 이용할 수 있습니다. MacroScan Unlimited를 구독하면 일일 제한이 사라집니다."
           }
         },
         "ml": {
           "stringUnit": {
             "state": "translated",
-            "value": "ആദ്യ ദിവസത്തിന് ശേഷം സൗജന്യ പ്ലാനിൽ ദിവസവും മൂന്ന് സ്കാൻ ചെയ്യാം. ഇതിൽ ‘കൃത്യം’, ‘അതിസൂക്ഷ്മം’ എന്നിവ ഓരോ തവണ വീതം ഉപയോഗിക്കാം. MacroScan Unlimited പ്ലാനിൽ ദിവസപരിധിയില്ല."
+            "value": "സൗജന്യ പ്ലാനിൽ ദിവസവും രണ്ട് സ്കാൻ ചെയ്യാം. ഇതിൽ ‘കൃത്യം’, ‘അതിസൂക്ഷ്മം’ എന്നിവ ഓരോ തവണ വീതം ഉപയോഗിക്കാം. MacroScan Unlimited പ്ലാനിൽ ദിവസപരിധിയില്ല."
           }
         },
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "पहिल्या दिवसानंतर मोफत प्लॅनमध्ये दररोज तीन स्कॅन मिळतात. यात जास्तीत जास्त एक अचूक स्कॅन आणि एक अतिशय अचूक स्कॅन करता येतो. MacroScan Unlimited मध्ये दररोजच्या स्कॅनवर मर्यादा नाही."
+            "value": "मोफत प्लॅनमध्ये दररोज दोन स्कॅन मिळतात. यात जास्तीत जास्त एक अचूक स्कॅन आणि एक अतिशय अचूक स्कॅन करता येतो. MacroScan Unlimited मध्ये दररोजच्या स्कॅनवर मर्यादा नाही."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Selepas hari pertama, pelan percuma membenarkan 3 imbasan sehari, termasuk maksimum satu imbasan dalam mod Tepat dan satu dalam mod Sangat Tepat. Dengan MacroScan Unlimited, anda boleh mengimbas tanpa had setiap hari."
+            "value": "Pelan percuma membenarkan 2 imbasan sehari, termasuk maksimum satu imbasan dalam mod Tepat dan satu dalam mod Sangat Tepat. Dengan MacroScan Unlimited, anda boleh mengimbas tanpa had setiap hari."
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Etter den første dagen får du tre gratis skanninger per dag, hvorav høyst én med Nøyaktig og én med Ekstra nøyaktig. MacroScan Unlimited fjerner dagsgrensene."
+            "value": "Du får to gratis skanninger per dag, hvorav høyst én med Nøyaktig og én med Ekstra nøyaktig. MacroScan Unlimited fjerner dagsgrensene."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Na de eerste dag kun je gratis drie keer per dag scannen, waarvan maximaal één keer met Nauwkeurig en één keer met Ultranauwkeurig. Met MacroScan Unlimited vervallen de daglimieten."
+            "value": "Je kunt gratis twee keer per dag scannen, waarvan maximaal één keer met Nauwkeurig en één keer met Ultranauwkeurig. Met MacroScan Unlimited vervallen de daglimieten."
           }
         },
         "or": {
           "stringUnit": {
             "state": "translated",
-            "value": "ପ୍ରଥମ ଦିନ ପରେ ମାଗଣା ପ୍ଲାନ୍‌ରେ ଦିନକୁ ୩ଟି ସ୍କାନ୍ କରିପାରିବେ। ଏଥିରୁ ‘ସଠିକ୍’ ଓ ‘ଅତି ସଠିକ୍’ ମୋଡ୍‌ରେ ଅତି ବେଶି ଗୋଟିଏ ଲେଖାଏଁ ସ୍କାନ୍ କରିପାରିବେ। MacroScan Unlimitedରେ ଦୈନିକ ସୀମା ନାହିଁ।"
+            "value": "ମାଗଣା ପ୍ଲାନ୍‌ରେ ଦିନକୁ ୨ଟି ସ୍କାନ୍ କରିପାରିବେ। ଏଥିରୁ ‘ସଠିକ୍’ ଓ ‘ଅତି ସଠିକ୍’ ମୋଡ୍‌ରେ ଅତି ବେଶି ଗୋଟିଏ ଲେଖାଏଁ ସ୍କାନ୍ କରିପାରିବେ। MacroScan Unlimitedରେ ଦୈନିକ ସୀମା ନାହିଁ।"
           }
         },
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਪਹਿਲੇ ਦਿਨ ਤੋਂ ਬਾਅਦ ਮੁਫ਼ਤ ਪਲਾਨ ਵਿੱਚ ਰੋਜ਼ ਤਿੰਨ ਸਕੈਨ ਮਿਲਦੇ ਹਨ। ਇਨ੍ਹਾਂ ਵਿੱਚ ਵੱਧ ਤੋਂ ਵੱਧ ਇੱਕ ਸਟੀਕ ਸਕੈਨ ਤੇ ਇੱਕ ਬਹੁਤ ਸਹੀ ਸਕੈਨ ਕਰ ਸਕਦੇ ਹੋ। MacroScan Unlimited ਵਿੱਚ ਰੋਜ਼ਾਨਾ ਦੀ ਕੋਈ ਹੱਦ ਨਹੀਂ ਹੈ।"
+            "value": "ਮੁਫ਼ਤ ਪਲਾਨ ਵਿੱਚ ਰੋਜ਼ ਦੋ ਸਕੈਨ ਮਿਲਦੇ ਹਨ। ਇਨ੍ਹਾਂ ਵਿੱਚ ਵੱਧ ਤੋਂ ਵੱਧ ਇੱਕ ਸਟੀਕ ਸਕੈਨ ਤੇ ਇੱਕ ਬਹੁਤ ਸਹੀ ਸਕੈਨ ਕਰ ਸਕਦੇ ਹੋ। MacroScan Unlimited ਵਿੱਚ ਰੋਜ਼ਾਨਾ ਦੀ ਕੋਈ ਹੱਦ ਨਹੀਂ ਹੈ।"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Po pierwszym dniu bezpłatny plan obejmuje trzy skany dziennie, w tym najwyżej jeden w trybie „Dokładny” i jeden w trybie „Bardzo dokładny”. Z MacroScan Unlimited nie ma dziennych limitów."
+            "value": "Bezpłatny plan obejmuje dwa skany dziennie, w tym najwyżej jeden w trybie „Dokładny” i jeden w trybie „Bardzo dokładny”. Z MacroScan Unlimited nie ma dziennych limitów."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Após o primeiro dia, o plano grátis inclui três leituras por dia, sendo no máximo uma no modo Preciso e uma na Ultrapreciso. O MacroScan Unlimited elimina os limites diários."
+            "value": "O plano grátis inclui duas leituras por dia, sendo no máximo uma no modo Preciso e uma na Ultrapreciso. O MacroScan Unlimited elimina os limites diários."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "După prima zi, planul gratuit include trei scanări pe zi, dintre care cel mult una în modul Precis și una în modul Foarte precis. MacroScan Unlimited elimină limitele zilnice."
+            "value": "Planul gratuit include două scanări pe zi, dintre care cel mult una în modul Precis și una în modul Foarte precis. MacroScan Unlimited elimină limitele zilnice."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "После первого дня на бесплатном тарифе доступно три сканирования в день. Из них не более одного в режиме «Точный» и одного в режиме «Сверхточный». С MacroScan Unlimited дневных ограничений нет."
+            "value": "На бесплатном тарифе доступно два сканирования в день. Из них не более одного в режиме «Точный» и одного в режиме «Сверхточный». С MacroScan Unlimited дневных ограничений нет."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Po prvom dni môžeš bezplatne skenovať trikrát denne, z toho najviac raz v režime Presný a raz v režime Veľmi presné. S MacroScan Unlimited denné limity neplatia."
+            "value": "Bezplatne môžeš skenovať dvakrát denne, z toho najviac raz v režime Presný a raz v režime Veľmi presné. S MacroScan Unlimited denné limity neplatia."
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Po prvem dnevu brezplačni paket vključuje tri skeniranja na dan, od tega največ eno v načinu Natančno in eno v načinu Izjemno natančno. Z naročnino MacroScan Unlimited ni dnevnih omejitev."
+            "value": "Brezplačni paket vključuje dve skeniranji na dan, od tega največ eno v načinu Natančno in eno v načinu Izjemno natančno. Z naročnino MacroScan Unlimited ni dnevnih omejitev."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Efter första dagen ingår tre skanningar per dag i gratisversionen, varav högst en med Noggrann och en med Extra exakt. MacroScan Unlimited tar bort dagsgränserna."
+            "value": "I gratisversionen ingår två skanningar per dag, varav högst en med Noggrann och en med Extra exakt. MacroScan Unlimited tar bort dagsgränserna."
           }
         },
         "ta": {
           "stringUnit": {
             "state": "translated",
-            "value": "முதல் நாளுக்குப் பிறகு இலவசத் திட்டத்தில் தினமும் மூன்று முறை ஸ்கேன் செய்யலாம். இதில் ‘துல்லியம்’, ‘மிகத் துல்லியம்’ ஆகியவற்றைத் தலா ஒரு முறை வரை பயன்படுத்தலாம். MacroScan Unlimited திட்டத்தில் தினசரி வரம்பு இல்லை."
+            "value": "இலவசத் திட்டத்தில் தினமும் இரண்டு முறை ஸ்கேன் செய்யலாம். இதில் ‘துல்லியம்’, ‘மிகத் துல்லியம்’ ஆகியவற்றைத் தலா ஒரு முறை வரை பயன்படுத்தலாம். MacroScan Unlimited திட்டத்தில் தினசரி வரம்பு இல்லை."
           }
         },
         "te": {
           "stringUnit": {
             "state": "translated",
-            "value": "మొదటి రోజు తర్వాత ఉచిత ప్లాన్‌లో రోజుకు మూడు స్కాన్‌లు చేయవచ్చు. వీటిలో ‘ఖచ్చితం’, ‘అత్యంత కచ్చితం’ మోడ్‌లను ఒక్కోసారి వాడవచ్చు. MacroScan Unlimited ప్లాన్‌లో రోజువారీ పరిమితులు లేవు."
+            "value": "ఉచిత ప్లాన్‌లో రోజుకు రెండు స్కాన్‌లు చేయవచ్చు. వీటిలో ‘ఖచ్చితం’, ‘అత్యంత కచ్చితం’ మోడ్‌లను ఒక్కోసారి వాడవచ్చు. MacroScan Unlimited ప్లాన్‌లో రోజువారీ పరిమితులు లేవు."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "หลังจากวันแรก แผนฟรีให้คุณสแกนได้วันละ 3 ครั้ง โดยใช้โหมดแม่นยำและโหมดแม่นยำสูงสุดได้ไม่เกินโหมดละ 1 ครั้ง ส่วน MacroScan Unlimited สแกนได้ไม่จำกัดต่อวัน"
+            "value": "แผนฟรีให้คุณสแกนได้วันละ 2 ครั้ง โดยใช้โหมดแม่นยำและโหมดแม่นยำสูงสุดได้ไม่เกินโหมดละ 1 ครั้ง ส่วน MacroScan Unlimited สแกนได้ไม่จำกัดต่อวัน"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İlk günden sonra ücretsiz planda günde üç tarama yapabilirsin. Bu üç taramanın en fazla birinde Hassas, birinde de Çok hassas modunu kullanabilirsin. MacroScan Unlimited ile günlük sınırlar kalkar."
+            "value": "Ücretsiz planda günde iki tarama yapabilirsin. Bu iki taramanın en fazla birinde Hassas, birinde de Çok hassas modunu kullanabilirsin. MacroScan Unlimited ile günlük sınırlar kalkar."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Після першого дня на безкоштовному тарифі доступні три сканування на день. З них щонайбільше одне в режимі «Точний» і одне в режимі «Надточний». З MacroScan Unlimited денних обмежень немає."
+            "value": "На безкоштовному тарифі доступні два сканування на день. З них щонайбільше одне в режимі «Точний» і одне в режимі «Надточний». З MacroScan Unlimited денних обмежень немає."
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "پہلے دن کے بعد مفت پلان میں روزانہ ۳ اسکین شامل ہیں، جن میں زیادہ سے زیادہ ایک «درست» اور ایک «انتہائی درست» اسکین ہو سکتا ہے۔ MacroScan Unlimited میں روزانہ کی کوئی حد نہیں۔"
+            "value": "مفت پلان میں روزانہ ۲ اسکین شامل ہیں، جن میں زیادہ سے زیادہ ایک «درست» اور ایک «انتہائی درست» اسکین ہو سکتا ہے۔ MacroScan Unlimited میں روزانہ کی کوئی حد نہیں۔"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sau ngày đầu tiên, gói miễn phí cho phép quét 3 lần mỗi ngày, trong đó có tối đa 1 lần ở chế độ Chính xác và 1 lần ở chế độ Siêu chính xác. Với MacroScan Unlimited, bạn có thể quét không giới hạn mỗi ngày."
+            "value": "Gói miễn phí cho phép quét 2 lần mỗi ngày, trong đó có tối đa 1 lần ở chế độ Chính xác và 1 lần ở chế độ Siêu chính xác. Với MacroScan Unlimited, bạn có thể quét không giới hạn mỗi ngày."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "首日结束后，免费版每天可扫描三次，其中精准扫描和超高精度各限一次。订阅 MacroScan Unlimited 可解除每日次数限制。"
+            "value": "免费版每天可扫描两次，其中精准扫描和超高精度各限一次。订阅 MacroScan Unlimited 可解除每日次数限制。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "首日結束後，免費版每天可掃描三次，其中精準掃描和超高精度各限一次。訂閱 MacroScan Unlimited 可解除每日次數限制。"
+            "value": "免費版每天可掃描兩次，其中精準掃描和超高精度各限一次。訂閱 MacroScan Unlimited 可解除每日次數限制。"
           }
         }
       }
@@ -57370,274 +57370,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "篩選餐點"
-          }
-        }
-      }
-    },
-    "First day · Unlimited scans": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "اليوم الأول · مسح بلا حدود"
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "প্রথম দিন · সীমাহীন স্ক্যান"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Primer dia · Escanejos il·limitats"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "První den · Neomezené skenování"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Første dag · Scan ubegrænset"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Erster Tag · Unbegrenzte Scans"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Πρώτη ημέρα · Απεριόριστες σαρώσεις"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "First day · Unlimited scans"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Primer día · Escaneos ilimitados"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ensimmäinen päivä · Rajattomasti skannauksia"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Premier jour · Scans illimités"
-          }
-        },
-        "gu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "પહેલો દિવસ · અમર્યાદિત સ્કૅન"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "יום ראשון לשימוש · סריקות ללא הגבלה"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "पहला दिन · अनलिमिटेड स्कैन"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prvi dan · Neograničeno skeniranje"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Első nap · Korlátlan beolvasás"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hari pertama · Pemindaian tanpa batas"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Primo giorno · Scansioni illimitate"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "初日 · スキャン回数無制限"
-          }
-        },
-        "kn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ಮೊದಲ ದಿನ · ಅನಿಯಮಿತ ಸ್ಕ್ಯಾನ್‌ಗಳು"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "첫날 · 무제한 스캔"
-          }
-        },
-        "ml": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ആദ്യ ദിവസം · പരിധിയില്ലാത്ത സ്കാനുകൾ"
-          }
-        },
-        "mr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "पहिला दिवस · अमर्याद स्कॅन"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hari pertama · Imbasan tanpa had"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Første dag · Skann ubegrenset"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eerste dag · Onbeperkt scannen"
-          }
-        },
-        "or": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ପ୍ରଥମ ଦିନ · ଅସୀମିତ ସ୍କାନ୍"
-          }
-        },
-        "pa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ਪਹਿਲਾ ਦਿਨ · ਅਸੀਮਤ ਸਕੈਨ"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pierwszy dzień · Skanowanie bez limitu"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Primeiro dia · Leituras ilimitadas"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prima zi · Scanări nelimitate"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Первый день · Сканирование без ограничений"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prvý deň · Neobmedzené skenovanie"
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prvi dan · Neomejeno skeniranje"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Första dagen · Skanna obegränsat"
-          }
-        },
-        "ta": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "முதல் நாள் · வரம்பற்ற ஸ்கேன்கள்"
-          }
-        },
-        "te": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "మొదటి రోజు · అపరిమిత స్కాన్‌లు"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "วันแรก · สแกนไม่จำกัด"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "İlk gün · Sınırsız tarama"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Перший день · Сканування без обмежень"
-          }
-        },
-        "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "پہلا دن · لامحدود اسکین"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ngày đầu tiên · Quét không giới hạn"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "首日 · 无限次扫描"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "首日 · 無限次掃描"
           }
         }
       }
@@ -139671,270 +139403,270 @@
         }
       }
     },
-    "You’ve used your 3 free scans.\nGet unlimited scans in every mode.": {
+    "You’ve used your 2 free scans.\nGet unlimited scans in every mode.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "استخدمت عمليات المسح المجانية الثلاث. امسح بلا حدود في كل الأوضاع."
+            "value": "استخدمت عمليتَي المسح المجانيتين. امسح بلا حدود في كل الأوضاع."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "আপনার ৩টি ফ্রি স্ক্যান শেষ। সব মোডে যত খুশি স্ক্যান করুন।"
+            "value": "আপনার ২টি ফ্রি স্ক্যান শেষ। সব মোডে যত খুশি স্ক্যান করুন।"
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ja has fet els 3 escanejos gratuïts. Escaneja sense límits en tots els modes."
+            "value": "Ja has fet els 2 escanejos gratuïts. Escaneja sense límits en tots els modes."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Máte za sebou 3 bezplatné skeny. Skenujte bez omezení ve všech režimech."
+            "value": "Máte za sebou 2 bezplatné skeny. Skenujte bez omezení ve všech režimech."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du har brugt dine 3 gratis scanninger. Scan ubegrænset i alle tilstande."
+            "value": "Du har brugt dine 2 gratis scanninger. Scan ubegrænset i alle tilstande."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine 3 Gratis-Scans sind aufgebraucht. Scanne in jedem Modus unbegrenzt."
+            "value": "Deine 2 Gratis-Scans sind aufgebraucht. Scanne in jedem Modus unbegrenzt."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Χρησιμοποίησες τις 3 δωρεάν σαρώσεις σου. Σάρωσε χωρίς όρια σε κάθε λειτουργία."
+            "value": "Χρησιμοποίησες τις 2 δωρεάν σαρώσεις σου. Σάρωσε χωρίς όρια σε κάθε λειτουργία."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You’ve used your 3 free scans.\nGet unlimited scans in every mode."
+            "value": "You’ve used your 2 free scans.\nGet unlimited scans in every mode."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ya usaste tus 3 escaneos gratis. Escanea sin límites en todos los modos."
+            "value": "Ya usaste tus 2 escaneos gratis. Escanea sin límites en todos los modos."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Käytit jo 3 ilmaista skannausta. Skannaa rajatta kaikissa tiloissa."
+            "value": "Käytit jo 2 ilmaista skannausta. Skannaa rajatta kaikissa tiloissa."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vous avez utilisé vos 3 scans gratuits. Scannez sans limite dans tous les modes."
+            "value": "Vous avez utilisé vos 2 scans gratuits. Scannez sans limite dans tous les modes."
           }
         },
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "તમારા ૩ મફત સ્કૅન પૂરા થયા છે. દરેક મોડમાં અમર્યાદિત સ્કૅન કરો."
+            "value": "તમારા ૨ મફત સ્કૅન પૂરા થયા છે. દરેક મોડમાં અમર્યાદિત સ્કૅન કરો."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "ניצלת את כל 3 הסריקות בחינם. אפשר לסרוק בלי הגבלה בכל המצבים."
+            "value": "ניצלת את שתי הסריקות בחינם. אפשר לסרוק בלי הגבלה בכל המצבים."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "आपके 3 मुफ़्त स्कैन पूरे हो गए हैं। हर मोड में असीमित स्कैन करें।"
+            "value": "आपके 2 मुफ़्त स्कैन पूरे हो गए हैं। हर मोड में असीमित स्कैन करें।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Iskoristili ste 3 besplatna skeniranja. Skenirajte bez ograničenja u svim načinima rada."
+            "value": "Iskoristili ste 2 besplatna skeniranja. Skenirajte bez ograničenja u svim načinima rada."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mind a 3 ingyenes beolvasást felhasználtad. Olvass be korlátlanul minden módban."
+            "value": "Mind a 2 ingyenes beolvasást felhasználtad. Olvass be korlátlanul minden módban."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kamu sudah memakai 3 pemindaian gratis. Pindai tanpa batas di semua mode."
+            "value": "Kamu sudah memakai 2 pemindaian gratis. Pindai tanpa batas di semua mode."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hai usato le 3 scansioni gratuite. Scansiona senza limiti in ogni modalità."
+            "value": "Hai usato le 2 scansioni gratuite. Scansiona senza limiti in ogni modalità."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "無料のスキャン3回を使い切りました。全モードで回数無制限に。"
+            "value": "無料のスキャン2回を使い切りました。全モードで回数無制限に。"
           }
         },
         "kn": {
           "stringUnit": {
             "state": "translated",
-            "value": "ನಿಮ್ಮ 3 ಉಚಿತ ಸ್ಕ್ಯಾನ್‌ಗಳು ಮುಗಿದಿವೆ. ಎಲ್ಲ ಮೋಡ್‌ಗಳಲ್ಲೂ ಮಿತಿಯಿಲ್ಲದೆ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ."
+            "value": "ನಿಮ್ಮ 2 ಉಚಿತ ಸ್ಕ್ಯಾನ್‌ಗಳು ಮುಗಿದಿವೆ. ಎಲ್ಲ ಮೋಡ್‌ಗಳಲ್ಲೂ ಮಿತಿಯಿಲ್ಲದೆ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "무료 스캔 3회를 모두 사용했어요. 모든 모드에서 무제한으로 스캔하세요."
+            "value": "무료 스캔 2회를 모두 사용했어요. 모든 모드에서 무제한으로 스캔하세요."
           }
         },
         "ml": {
           "stringUnit": {
             "state": "translated",
-            "value": "3 സൗജന്യ സ്കാനുകളും ഉപയോഗിച്ചു. എല്ലാ മോഡിലും പരിധിയില്ലാതെ സ്കാൻ ചെയ്യൂ."
+            "value": "2 സൗജന്യ സ്കാനുകളും ഉപയോഗിച്ചു. എല്ലാ മോഡിലും പരിധിയില്ലാതെ സ്കാൻ ചെയ്യൂ."
           }
         },
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "तुमचे ३ मोफत स्कॅन संपले आहेत. प्रत्येक मोडमध्ये अमर्याद स्कॅन करा."
+            "value": "तुमचे २ मोफत स्कॅन संपले आहेत. प्रत्येक मोडमध्ये अमर्याद स्कॅन करा."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Anda telah menggunakan 3 imbasan percuma. Imbas tanpa had dalam semua mod."
+            "value": "Anda telah menggunakan 2 imbasan percuma. Imbas tanpa had dalam semua mod."
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du har brukt de 3 gratis skanningene dine. Skann ubegrenset i alle moduser."
+            "value": "Du har brukt de 2 gratis skanningene dine. Skann ubegrenset i alle moduser."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Je 3 gratis scans zijn op. Scan onbeperkt in elke modus."
+            "value": "Je 2 gratis scans zijn op. Scan onbeperkt in elke modus."
           }
         },
         "or": {
           "stringUnit": {
             "state": "translated",
-            "value": "ଆପଣଙ୍କ ୩ଟି ମାଗଣା ସ୍କାନ୍ ସରିଛି। ସବୁ ମୋଡ୍‌ରେ ଅସୀମିତ ସ୍କାନ୍ କରନ୍ତୁ।"
+            "value": "ଆପଣଙ୍କ ୨ଟି ମାଗଣା ସ୍କାନ୍ ସରିଛି। ସବୁ ମୋଡ୍‌ରେ ଅସୀମିତ ସ୍କାନ୍ କରନ୍ତୁ।"
           }
         },
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਤੁਹਾਡੇ ੩ ਮੁਫ਼ਤ ਸਕੈਨ ਮੁੱਕ ਗਏ ਹਨ। ਹਰ ਮੋਡ ਵਿੱਚ ਬੇਅੰਤ ਸਕੈਨ ਕਰੋ।"
+            "value": "ਤੁਹਾਡੇ ੨ ਮੁਫ਼ਤ ਸਕੈਨ ਮੁੱਕ ਗਏ ਹਨ। ਹਰ ਮੋਡ ਵਿੱਚ ਬੇਅੰਤ ਸਕੈਨ ਕਰੋ।"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Masz za sobą 3 darmowe skany. Skanuj bez limitu w każdym trybie."
+            "value": "Masz za sobą 2 darmowe skany. Skanuj bez limitu w każdym trybie."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Você já usou seus 3 escaneamentos grátis. Escaneie sem limites em todos os modos."
+            "value": "Você já usou seus 2 escaneamentos grátis. Escaneie sem limites em todos os modos."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ai folosit cele 3 scanări gratuite. Scanează nelimitat în orice mod."
+            "value": "Ai folosit cele 2 scanări gratuite. Scanează nelimitat în orice mod."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Вы использовали 3 бесплатных сканирования. Сканируйте без ограничений в любом режиме."
+            "value": "Вы использовали 2 бесплатных сканирования. Сканируйте без ограничений в любом режиме."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Máte za sebou 3 bezplatné skeny. Skenujte bez obmedzení v každom režime."
+            "value": "Máte za sebou 2 bezplatné skeny. Skenujte bez obmedzení v každom režime."
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Porabili ste 3 brezplačna skeniranja. Skenirajte neomejeno v vseh načinih."
+            "value": "Porabili ste 2 brezplačni skeniranji. Skenirajte neomejeno v vseh načinih."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du har använt dina 3 gratis skanningar. Skanna obegränsat i alla lägen."
+            "value": "Du har använt dina 2 gratis skanningar. Skanna obegränsat i alla lägen."
           }
         },
         "ta": {
           "stringUnit": {
             "state": "translated",
-            "value": "3 இலவச ஸ்கேன்களையும் பயன்படுத்திவிட்டீர்கள். எல்லா முறைகளிலும் வரம்பின்றி ஸ்கேன் செய்யுங்கள்."
+            "value": "2 இலவச ஸ்கேன்களையும் பயன்படுத்திவிட்டீர்கள். எல்லா முறைகளிலும் வரம்பின்றி ஸ்கேன் செய்யுங்கள்."
           }
         },
         "te": {
           "stringUnit": {
             "state": "translated",
-            "value": "మీ 3 ఉచిత స్కాన్‌లు అయిపోయాయి. అన్ని మోడ్‌లలో పరిమితి లేకుండా స్కాన్ చేయండి."
+            "value": "మీ 2 ఉచిత స్కాన్‌లు అయిపోయాయి. అన్ని మోడ్‌లలో పరిమితి లేకుండా స్కాన్ చేయండి."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "คุณสแกนฟรีครบ 3 ครั้งแล้ว สแกนได้ไม่จำกัดทุกโหมด"
+            "value": "คุณสแกนฟรีครบ 2 ครั้งแล้ว สแกนได้ไม่จำกัดทุกโหมด"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "3 ücretsiz taramanı kullandın. Her modda sınırsız tara."
+            "value": "2 ücretsiz taramanı kullandın. Her modda sınırsız tara."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ви використали 3 безкоштовні сканування. Скануйте без обмежень у кожному режимі."
+            "value": "Ви використали 2 безкоштовні сканування. Скануйте без обмежень у кожному режимі."
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "آپ کے تینوں مفت اسکین استعمال ہو چکے ہیں۔ ہر موڈ میں لامحدود اسکین کریں۔"
+            "value": "آپ کے دونوں مفت اسکین استعمال ہو چکے ہیں۔ ہر موڈ میں لامحدود اسکین کریں۔"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bạn đã dùng hết 3 lượt quét miễn phí. Quét không giới hạn ở mọi chế độ."
+            "value": "Bạn đã dùng hết 2 lượt quét miễn phí. Quét không giới hạn ở mọi chế độ."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "3 次免费扫描已用完。解锁所有模式，无限次扫描。"
+            "value": "2 次免费扫描已用完。解锁所有模式，无限次扫描。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已用完 3 次免費掃描。解鎖所有模式，無限次掃描。"
+            "value": "已用完 2 次免費掃描。解鎖所有模式，無限次掃描。"
           }
         }
       }

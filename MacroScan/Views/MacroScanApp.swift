@@ -933,7 +933,7 @@ struct RootTabContainer: View {
                 openSettingsOnProfile = true
             }
         case "paywall":
-            guard !journal.isFirstDayAccess, !subscription.isUnlimited else { return }
+            guard !subscription.isUnlimited else { return }
             forcedWelcome = false
             bypassOnboardingForRoute = true
             DispatchQueue.main.async {

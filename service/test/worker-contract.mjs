@@ -176,20 +176,41 @@ test("Worker, full food index and HTTP contract", async (t) => {
     assert.equal((await submit("accurate")).status, 402);
     assert.equal((await submit("search", false)).last.food.name, "Banana");
     const before = requests;
-    assert.equal((await submit("fast", true, "100g raw banana")).last.food.calories.amount, 89);
+    assert.equal((await submit("fast", true, "100g raw banana")).status, 402);
     assert.equal((await submit("fast")).status, 402);
     assert.equal(requests, before);
-    assert.deepEqual([...Object.values(db.prepare("SELECT scans,accurate,searches FROM accounts").get())], [3, 1, 1]);
+    assert.deepEqual([...Object.values(db.prepare("SELECT scans,accurate,searches FROM accounts").get())], [2, 1, 1]);
   });
   await t.test("Opt-in title across all modes uses one reservation and no extra inference", async () => {
-    db.exec("UPDATE accounts SET scans=0,accurate=0,searches=0");
     for (const mode of ["fast","accurate","search"]) {
+      db.exec("UPDATE accounts SET scans=0,accurate=0,searches=0");
       const before = requests;
       const {events, last} = await submit(mode, true, "banana", undefined, true);
       assert.deepEqual(events.slice(0,-1).filter(x => x.title), [{title:"Banana"}]);
       assert.equal(last.result.food.name, "Banana");
       if (mode === "fast") assert.equal(requests - before, 1);
+      assert.equal(db.prepare("SELECT scans FROM accounts").get().scans, 1);
     }
-    assert.equal(db.prepare("SELECT scans FROM accounts").get().scans, 3);
+  });
+  await t.test("expired intro flags and migration of today's existing scans", async () => {
+    const usage = async () => {
+      const response = await worker.fetch(new Request("http://localhost/usage", {
+        method:"POST", headers:{"Content-Length":"2", Authorization:"Bearer " + "b".repeat(72)}, body:"{}"
+      }), env, {});
+      return response.json();
+    };
+    const now = Date.now();
+    const seed = db.prepare("UPDATE accounts SET created=?, day='intro', scans=2, accurate=1, searches=0, started=?");
+    seed.run(now - 2000, now);
+    const today = await usage();
+    assert.equal(today.introUntil, 1);
+    assert.equal(today.scans, 2);
+    assert.equal((await submit("fast")).status, 402);
+    seed.run(now - 86400000, now - 86400000);
+    assert.equal((await usage()).scans, 0);
+    assert.equal((await submit("fast", true, "100g raw banana")).last.food.calories.amount, 89);
+    assert.equal((await usage()).scans, 1);
+    seed.run(now - 100, now);
+    assert.equal((await submit("fast")).status, 402);
   });
 });

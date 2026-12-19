@@ -4,7 +4,7 @@ import XCTest
 final class Journeys: XCTestCase {
   private func launch(
     _ route: String, dark: Bool = false, large: Bool = false, camera: String? = nil,
-    prior: Bool = false, mode: String = "fast"
+    prior: Bool = false, mode: String = "fast", paidEditor: Bool = false
   ) -> XCUIApplication {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -18,6 +18,7 @@ final class Journeys: XCTestCase {
       ]
     }
     app.launchEnvironment["CHECK_GOALS"] = "yes"
+    if paidEditor { app.launchEnvironment["CHECK_PAID_EDITOR"] = "yes" }
     if prior { app.launchEnvironment["CHECK_PRIOR"] = "yes" }
     app.launchEnvironment["CHECK_CAMERA"] = camera
     app.launch()
@@ -96,6 +97,10 @@ final class Journeys: XCTestCase {
         tap(app.buttons["offer.replay"])
       } else {
         capture(placement)
+      }
+      if placement == "last-scan" {
+        XCTAssertTrue(app.staticTexts.containing(
+          NSPredicate(format: "label CONTAINS %@", "2 free scans")).firstMatch.exists)
       }
       if placement == "onboarding" {
         let reminder = app.switches["offer.reminder"].firstMatch
@@ -232,7 +237,7 @@ final class Journeys: XCTestCase {
   }
 
   func testCameraCircleUndoAndCancel() {
-    let app = launch("camera", camera: "frame")
+    let app = launch("camera", camera: "frame", paidEditor: true)
     tap(app.buttons["Circle"])
     tap(app.buttons["Take Photo"])
     tap(app.buttons["Exclude"])

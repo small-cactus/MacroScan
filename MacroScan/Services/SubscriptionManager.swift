@@ -141,7 +141,7 @@ final class SubscriptionManager: ObservableObject {
     }
 
     #if INTERNAL_TESTFLIGHT
-    // Use the real StoreKit sheet, even during the first day or an active sandbox plan.
+    // Use the real StoreKit sheet, even with an active sandbox plan.
     func previewPaywall() {
         guard !paywallPresented, !isRestoring, !isPurchasing else { return }
         paywallPlacement = "testflight"

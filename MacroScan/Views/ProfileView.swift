@@ -77,7 +77,7 @@ struct ProfileView: View {
                         WelcomeLanding { previewWelcome = false }
                     }
                     #endif
-                    if !subscription.isUnlimited && !journal.isFirstDayAccess {
+                    if !subscription.isUnlimited {
                         unlimitedPromoSection.transition(AppMotion(reduceMotion).row)
                     }
                     goalsCard
@@ -226,7 +226,7 @@ struct ProfileView: View {
                     .frame(minHeight: 44)
                 HStack(spacing: 5) {
                     if subscription.isUnlimited { Image(systemName: "crown.fill") }
-                    Text(journal.isFirstDayAccess && !subscription.isUnlimited ? String(localized: "First day · Unlimited scans") : subscription.planLabel)
+                    Text(subscription.planLabel)
                 }
                 .font(.system(.subheadline, design: .rounded, weight: .medium))
                 .foregroundStyle(MacroPalette.caption)
@@ -1198,7 +1198,7 @@ private struct ProfileSupportDetailView: View {
         ),
         FAQItem(
             question: String(localized: "Is there a daily scan limit?"),
-            answer: String(localized: "After first-day access, the free plan includes three daily scans, including up to one Accurate and one Ultra Accurate scan. MacroScan Unlimited removes daily limits.")
+            answer: String(localized: "The free plan includes two scans a day, with up to one Accurate scan and one Ultra Accurate scan. MacroScan Unlimited removes daily limits.")
         ),
         FAQItem(
             question: String(localized: "Where is my meal history stored?"),

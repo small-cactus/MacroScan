@@ -10,9 +10,9 @@ Copy wrangler.example.json to ignored wrangler.json and fill in the existing D1 
 
 The newest D1 scan_profiles row selects the routes for each scan. The bundled scan-profile.json is the validated fallback. Check configuration changes with checkProfile before adding a new revision. D1 and subscription products are unchanged by this source reconciliation.
 
-Signed App Store downloads get a stable guest identity. Sessions from earlier versions continue working. When no verifiable AppTransaction is available, a new legacy guest can still use the regular daily allowance but receives no new introductory day. Unsigned sessions are not proof against reinstall. Deleting an account removes its server record. Test physical StoreKit receipt eligibility separately from session tests.
+Signed App Store downloads get a stable guest identity. Sessions from earlier versions continue working. When no verifiable AppTransaction is available, a new legacy guest can still use the regular daily allowance. Unsigned sessions are not proof against reinstall. Deleting an account removes its server record. Test physical StoreKit receipt eligibility separately from session tests.
 
-The first 24 hours start with the first verified service session. Existing legacy Plus keeps 20 per UTC day. Free use gets three across all modes with the existing one Accurate and one Ultra Accurate sublimits. The separate intro counter prevents crossing the 24-hour boundary with the next allowance already used. Provider throttles still apply.
+Free accounts get two scans per UTC day starting immediately, including at most one Accurate and one Ultra Accurate scan. Legacy Plus keeps 20 per UTC day. Verified Unlimited subscriptions and their active StoreKit trials have no daily cap. Circle to Scan requires Plus or Unlimited. Old introductory counters with activity today are retained until midnight UTC. They contain a single total, so they can include scans from the prior date until that first reset. Provider throttles still apply.
 
 usage-report.sql is an on-demand snapshot from existing D1 quota state. It requires no analytics upload, background polling, or additional writes. Intro bucket totals span the full intro period and are excluded from calendar-day totals. This query cannot measure onboarding abandonment. The source does not establish consent for usage uploads.
 

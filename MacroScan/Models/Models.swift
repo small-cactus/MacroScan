@@ -372,7 +372,6 @@ struct UserProfile: Codable, Equatable {
 }
 
 struct UsageCounts: Codable, Equatable {
-    var introUntil: Double?
     var day: String?
     var scans: Int?
     var accurate: Int?

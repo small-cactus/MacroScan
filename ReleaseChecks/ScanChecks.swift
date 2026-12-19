@@ -13,10 +13,17 @@ final class ScanChecks: XCTestCase {
     journal.clearJournal()
     journal.setAnalysisEnabled(true)
     journal.setPreviewBeforeLogging(true)
-    journal.introUntilMs = Date().addingTimeInterval(3600).timeIntervalSince1970 * 1000
     journal.usage = nil
     journal.profile = nil
     return (journal, SubscriptionManager(), try XCTUnwrap(UIImage(named: "WelcomeBowl")))
+  }
+
+  // Multi-scan and mask tests explicitly simulate an active paid plan.
+  private func setupUnlimitedJournal() async throws -> (JournalStore, SubscriptionManager, UIImage) {
+    let (journal, plan, photo) = try setupJournal()
+    try await waitUntil { plan.initialStoreCheckComplete }
+    plan.activeProductID = SubscriptionManager.yearlyID
+    return (journal, plan, photo)
   }
 
   private func waitUntil(
@@ -119,7 +126,7 @@ final class ScanChecks: XCTestCase {
   }
 
   func testOpticsTravelOnlyOnPlainDetailedPhoto() async throws {
-    let (journal, plan, photo) = try setupJournal()
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
     let capture = CameraSample(metadata: [
       kCGImagePropertyExifDictionary as String: [kCGImagePropertyExifFocalLength as String: 6.86]
     ], depth: nil)
@@ -193,7 +200,7 @@ final class ScanChecks: XCTestCase {
   }
 
   func testProvisionalTitlePrecedesNutritionWithoutChangingJournal() async throws {
-    let (journal, plan, photo) = try setupJournal()
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
     for mode in ScanMode.allCases {
       journal.enqueueMeal(ScanInput(image: photo, hint: "title", mode: mode), subscription: plan)
       try await waitUntil { journal.pendingJobs.first?.provisionalTitle == "鮭ごはん" }
@@ -211,7 +218,7 @@ final class ScanChecks: XCTestCase {
   }
 
   func testPhotoAllModesMasksAndProgress() async throws {
-    let (journal, plan, photo) = try setupJournal()
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
     for mode in ScanMode.allCases {
       for mask in ["all", "include", "exclude", "exclude+include"] {
         journal.enqueueMeal(
@@ -249,7 +256,7 @@ final class ScanChecks: XCTestCase {
   }
 
   func testMaskedAndPackagePhotosAreNotMistakenForLeftovers() async throws {
-    let (journal, plan, photo) = try setupJournal()
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
     for input in [
       ScanInput(image: photo, hint: "eaten", barcode: "4006381333931"),
       ScanInput(image: photo, hint: "eaten", selection: "exclude"),
@@ -288,7 +295,7 @@ final class ScanChecks: XCTestCase {
   }
 
   func testCorrectionKeepsPhotoPortionAndMaskUntilSuccess() async throws {
-    let (journal, plan, photo) = try setupJournal()
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
     journal.enqueueMeal(
       ScanInput(image: photo, selection: "include", mode: .accurate), subscription: plan)
     let old = try await preview(journal)
@@ -324,7 +331,7 @@ final class ScanChecks: XCTestCase {
   }
 
   func testOutOfOrderAndCancelWhileInspecting() async throws {
-    let (journal, plan, photo) = try setupJournal()
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
     journal.enqueueMeal(ScanInput(image: photo, hint: "slow", mode: .accurate), subscription: plan)
     journal.enqueueMeal(ScanInput(image: photo), subscription: plan)
     try await waitUntil { journal.activePreviewJob != nil }
@@ -347,7 +354,7 @@ final class ScanChecks: XCTestCase {
   }
 
   func testSavedPhotoCorrectionKeepsDayAndDeleteWins() async throws {
-    let (journal, plan, photo) = try setupJournal()
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
     journal.enqueueMeal(ScanInput(image: photo, hint: "eaten"), subscription: plan)
     try await waitUntil { journal.entries.count == 1 }
     XCTAssertEqual(journal.recentAutoLoggedId, journal.entries.first?.scanId)
@@ -374,7 +381,7 @@ final class ScanChecks: XCTestCase {
   }
 
   func testBadResponsesNeverReachCountdownAndRetryWorks() async throws {
-    let (journal, plan, photo) = try setupJournal()
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
     for bad in [
       "busy", "incomplete", "malformed", "nofood", "bad nutrients", "huge", "missing", "disconnect",
     ] {
@@ -397,7 +404,6 @@ final class ScanChecks: XCTestCase {
 
   func testFeatureAndQuotaOffersDoNotStartScans() throws {
     let (journal, plan, photo) = try setupJournal()
-    journal.introUntilMs = 1
     journal.usage = UsageCounts(day: AppDateKey.utcDayString(), scans: 1, accurate: 1)
     let circle = ScanInput(image: photo, selection: "include")
     journal.enqueueMeal(circle, subscription: plan)
@@ -407,7 +413,7 @@ final class ScanChecks: XCTestCase {
     XCTAssertEqual(plan.paywallPlacement, "mode-limit")
     XCTAssertEqual(PaywallDesign(placement: plan.paywallPlacement), .feature)
     plan.dismissPaywall()
-    journal.usage?.scans = 3
+    journal.usage?.scans = 2
     journal.enqueueMeal(circle, subscription: plan)
     XCTAssertEqual(PaywallDesign(placement: plan.paywallPlacement), .scanLimit)
     XCTAssertTrue(plan.hasPendingMeal)
@@ -425,14 +431,19 @@ final class ScanChecks: XCTestCase {
     journal.cancelAllJobs()
   }
 
-  func testThreeScanConcurrencyAndBlockedEdit() async throws {
+  func testTwoScanConcurrencyAndBlockedEdit() async throws {
     let (journal, plan, photo) = try setupJournal()
-    journal.introUntilMs = 1
-    journal.usage = UsageCounts(day: AppDateKey.utcDayString(), scans: 2)
+    journal.enqueueMeal(ScanInput(image: photo), subscription: plan)
+    let first = try await preview(journal)
+    XCTAssertEqual(journal.usage?.scans, 1)
+    XCTAssertNil(journal.exhaustedDay)
+    journal.discardPreview(jobId: first.scanId)
+    XCTAssertEqual(JournalStore().usage?.scans, 1)
     for _ in 0..<5 { journal.enqueueMeal(ScanInput(image: photo), subscription: plan) }
     XCTAssertEqual(journal.pendingJobs.count, 1)
     let meal = try await preview(journal)
-    XCTAssertEqual(journal.usage?.scans, 3)
+    XCTAssertEqual(journal.usage?.scans, 2)
+    XCTAssertEqual(JournalStore().usage?.scans, 2)
     XCTAssertEqual(journal.exhaustedDay, AppDateKey.utcDayString())
     journal.enqueueMeal(
       meal.correctionInput(hint: "half portion", mode: .fast, preview: true),
@@ -468,9 +479,7 @@ final class ScanChecks: XCTestCase {
     journal.enqueueMeal(ScanInput(image: photo, hint: "slow", preview: false), subscription: plan)
     try await Task.sleep(for: .milliseconds(140))
     XCTAssertFalse(journal.pendingJobs.isEmpty)
-    let expiry = journal.introUntilMs
-    defaults.set(expiry, forKey: "ms_intro_until")
-    let quota = UsageCounts(day: AppDateKey.utcDayString(), scans: 3)
+    let quota = UsageCounts(day: AppDateKey.utcDayString(), scans: 2)
     journal.usage = quota
     defaults.set(try JSONEncoder().encode(quota), forKey: "ms_quota")
     try journal.resetApp()
@@ -491,7 +500,6 @@ final class ScanChecks: XCTestCase {
       XCTAssertNil(store.goals)
       XCTAssertNil(store.avatar)
       XCTAssertEqual(store.weightUnit, WeightUnit.preferred())
-      XCTAssertEqual(store.introUntilMs, expiry)
       XCTAssertEqual(store.usage, quota)
     }
     XCTAssertEqual(fresh.scanMode, .fast)
@@ -518,7 +526,7 @@ final class ScanChecks: XCTestCase {
     XCTAssertTrue(journal.entries.isEmpty && journal.jobs.isEmpty && journal.weights.isEmpty)
     XCTAssertNil(journal.profile)
     XCTAssertNil(journal.goals)
-    XCTAssertEqual(journal.introUntilMs, 0)
+    XCTAssertNil(journal.usage)
     XCTAssertTrue(JournalStore().entries.isEmpty)
   }
 

@@ -66,13 +66,13 @@ inject(source, '        loadState()', <<~'SWIFT')
             // Each UI journey seeds its own journal. A previous test's meals can
             // otherwise trigger a review or offer over an unrelated detail view.
             entries = []
+            defaults.removeObject(forKey: "ms_quota")
             defaults.set(true, forKey: "ms_first_meal_logged")
         }
         // Seed only account state. The actual settings, onboarding and scan-limit
         // flows must present their own paywalls in the UI tests.
         if let offer = ProcessInfo.processInfo.environment["CHECK_OFFER"] {
             profile = nil
-            if offer != "onboarding" { introUntilMs = 1 }
             if offer == "first-meal" {
                 defaults.removeObject(forKey: "ms_first_meal_logged")
                 Task { @MainActor in
@@ -83,8 +83,7 @@ inject(source, '        loadState()', <<~'SWIFT')
             }
             if offer == "last-scan" {
                 let day = AppDateKey.utcDayString()
-                usage = UsageCounts(day: day, scans: 3)
-                defaults.removeObject(forKey: "ms_quota")
+                usage = UsageCounts(day: day, scans: Self.dailyScanLimit(isPlus: false))
                 exhaustedDay = day
             }
         }
@@ -97,3 +96,12 @@ inject(source, '        loadState()', <<~'SWIFT')
         }
 SWIFT
 File.write(journal, source)
+
+# Only the isolated camera journey needs the actual paid editor.
+plans='MacroScan/Services/SubscriptionManager.swift'
+source=File.read(plans)
+inject(source, '        guard let id = activeProductID else { return false }', <<~'SWIFT')
+        if ProcessInfo.processInfo.environment["CHECK_PAID_EDITOR"] == "yes" { return true }
+        guard let id = activeProductID else { return false }
+SWIFT
+File.write(plans, source)

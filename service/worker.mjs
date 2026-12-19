@@ -105,8 +105,7 @@ async function handler(request, env, ctx) {
   };
   if (path === "/session") {
     if (!(await throttle("login", 20, 36e5))) return fail("busy", 429);
-    let id,
-      created = now;
+    let id;
     if (data.apple) {
       try {
         const { payload } = await jwtVerify(data.apple, keys, {
@@ -123,14 +122,12 @@ async function handler(request, env, ctx) {
     } else {
       if (data.guest !== true) return fail("sign_in", 401);
       const identity = downloadIdentity(await applePayload(data.appTransaction, now), now);
-      // Older releases and unavailable StoreKit receipts can still scan,
-      // but unsigned new sessions cannot repeatedly start the free day.
+      // Keep older clients and devices without a verified AppTransaction working.
       id = identity ? await hash(identity) : crypto.randomUUID();
-      if (!identity) created = now - dayMs;
     }
     const token = crypto.randomUUID() + crypto.randomUUID();
     await db.batch([
-      statement("INSERT OR IGNORE INTO accounts(id,created) VALUES (?,?)", id, created),
+      statement("INSERT OR IGNORE INTO accounts(id,created) VALUES (?,?)", id, now),
       statement("INSERT INTO sessions VALUES (?,?,?)", await hash(token), id, now + 90 * dayMs),
     ]);
     ctx.waitUntil(
@@ -143,8 +140,8 @@ async function handler(request, env, ctx) {
         ),
       ]),
     );
-    const profile = await statement("SELECT created FROM accounts WHERE id=?", id).first();
-    return json({ token, introUntil: profile.created + dayMs });
+    // Older builds only accept a positive expiry. Send an already expired timestamp.
+    return json({ token, introUntil: 1 });
   }
   const bearer = request.headers.get("Authorization") || "";
   if (!/^Bearer [0-9a-f-]{72}$/.test(bearer)) return fail("sign_in", 401);
@@ -157,11 +154,17 @@ async function handler(request, env, ctx) {
     now,
   ).first();
   if (!account) return fail("sign_in", 401);
+  // Old introductory buckets have a single aggregate and last scan time.
+  // Carry it forward only when used today. Never reset an active counter twice.
+  if (account.day === "intro" && account.started >= now - (now % dayMs) && path !== "/delete") {
+    await statement("UPDATE accounts SET day=? WHERE id=? AND day='intro'", day, account.id).run();
+    account.day = day;
+  }
   if (path === "/usage") {
     const today = account.day === day;
     return json({
       day,
-      introUntil: account.created + dayMs,
+      introUntil: 1,
       scans: today ? account.scans : 0,
       accurate: today ? account.accurate : 0,
       search: today ? account.searches : 0,

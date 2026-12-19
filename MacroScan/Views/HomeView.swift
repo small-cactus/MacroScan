@@ -140,7 +140,7 @@ struct HomeView: View {
     }
 
     private var showScanQuotaInPill: Bool {
-        !subscription.isUnlimited && !journal.isFirstDayAccess
+        !subscription.isUnlimited
     }
 
     private var failedJobAlertBinding: Binding<Bool> {
@@ -295,7 +295,7 @@ struct HomeView: View {
         }
         .mealCorrectionSheet($correction)
         .alert("Scan Couldn't Finish", isPresented: failedJobAlertBinding) {
-            if !journal.isFirstDayAccess, !subscription.isUnlimited, let failed = journal.firstFailedJob,
+            if !subscription.isUnlimited, let failed = journal.firstFailedJob,
                isQuotaError(code: failed.code, message: failed.message) {
                 Button("Upgrade") {
                     subscription.presentPaywall(placement: "no-scans-fortune")
@@ -376,7 +376,7 @@ struct HomeView: View {
             }
         }
 
-        if !subscription.isUnlimited && !journal.isFirstDayAccess {
+        if !subscription.isUnlimited {
             Divider()
             Button {
                 Haptics.selection()

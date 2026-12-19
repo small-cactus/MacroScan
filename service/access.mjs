@@ -1,4 +1,4 @@
-// The app download proves access to the introductory day. It never proves a subscription.
+// A verified download provides a stable guest identity, never a subscription.
 export const dayMs = 86400000;
 export const bundleID = "com.smallcactus.MacroScan";
 export const appIdentities = {
@@ -18,19 +18,17 @@ export function downloadIdentity(payload, now) {
   return ["download", environment, id].join(":");
 }
 
-export function accessFor(created, now, product) {
-  const intro = now >= created && now < created + dayMs;
+export function accessFor(now, product) {
   const plus = product === "macroscan_plus";
-  const unlimited = intro || (!!product && !plus);
+  const unlimited = !!product && !plus;
   return {
-    unlimited, circle: unlimited || plus, limit: plus ? 20 : 3, special: plus ? 20 : 1,
-    // Scans before the anniversary must not consume the next three.
-    window: intro ? "intro" : new Date(now).toISOString().slice(0, 10)
+    unlimited, circle: unlimited || plus, limit: plus ? 20 : 2, special: plus ? 20 : 1,
+    window: new Date(now).toISOString().slice(0, 10)
   };
 }
 
 export async function reserve(db, account, now, product, mode, selection) {
-  const rule = accessFor(account.created, now, product);
+  const rule = accessFor(now, product);
   if (selection && selection !== "all" && !rule.circle) return null;
   const accurate = Number(mode === "accurate"), search = Number(mode === "search");
   const args = [account.id, rule.window];
