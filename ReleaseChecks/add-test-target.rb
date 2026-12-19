@@ -90,6 +90,8 @@ inject(source, '        loadState()', <<~'SWIFT')
         if ProcessInfo.processInfo.environment["CHECK_GOALS"] == "yes" {
             goals = .default
             if ProcessInfo.processInfo.environment["CHECK_PRIOR"] == "yes" {
+                // A second meal can present the system rating sheet over the saved row.
+                ReviewTiming.markRequested()
                 entries = [MealEntry(scanId: "prior", date: MealEntry.isoString(), productName: "Breakfast",
                                      nutrients: FoodNutrients(calories: NutrientAmount(amount: 680)))]
             }

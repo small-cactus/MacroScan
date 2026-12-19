@@ -435,6 +435,9 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(corrected.label.contains("273"))
     capture("Corrected preview")
     tap(button(app, containing: "Add to Today"))
+    // The correction used the second scan. Resume the journal after the offer.
+    tap(app.buttons["offer.close"])
+    XCTAssertTrue(app.buttons["offer.close"].waitForNonExistence(timeout: 3))
     XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 6))
     tap(button(app, containing: "Half salmon bowl"))
     capture("Saved correction")
