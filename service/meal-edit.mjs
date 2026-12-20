@@ -9,6 +9,14 @@ export function editScope(note) {
     )
   )
     return "context";
+  // "Only half the rice" / "Just a quarter of the cheese" (no consumption verb)
+  // adjusts that ingredient's quantity while preserving all other foods.
+  if (
+    /^(?:only|just) (?:half|(?:a |one |three |two )?(?:quarter|third)s?|[¼½¾⅓⅔]|\d{1,2}\/\d{1,2}|\d{1,2}%|a little|light)\b/.test(
+      s,
+    )
+  )
+    return "quantity";
   if (
     /\b(?:only|nothing else|nothing (?:except|but)|all i (?:ate|had|drank) was|just (?:ate|had|drank)|(?:ate|had|drank) just)\b|^(?:just|strictly) |(?:^|[.!] )just |(?:solo|sólo|apenas) (?:comí|comi|tomé)|n'ai (?:mangé|pris) que|uniquement|seulement|(?:^| )nur |だけ|のみ食|只吃|只喝|만 먹/.test(
       s,
@@ -67,7 +75,7 @@ export function portionRatio(note, count, serving = "", name = "") {
     .replace(/[.!]+$/, "");
   if (count && /^(?:solo |sólo )?(?:comí |tomé )?(?:un plato|un tazón|una porción)$/.test(s)) return 1 / count;
   const split =
-    /^(?:i )?(?:split|shared) (?:this|it|the (?:meal|dish|pan)) (?:equally )?with ([a-z0-9]+) (?:other )?(?:people|friends)$/.exec(
+    /^(?:i )?(?:split|shared) (?:this|it|the (?:meal|dish|pan|platter|plate)) (?:equally )?with ([a-z0-9]+) (?:other )?(?:people|person|friends?)$/.exec(
       s,
     );
   if (split) return 1 / (1 + number(split[1]));
@@ -112,14 +120,31 @@ export function portionRatio(note, count, serving = "", name = "") {
   return NaN;
 }
 
-export function priorComponent(note, prior) {
-  const items = (prior.split(" · ").find((x) => /\d+ g\b/.test(x) && !/^Protein |^\d/.test(x)) ?? "")
+export function matchIngredient(food, ingredients) {
+  const clean = food.toLowerCase().trim().replace(/^(?:my|the) /, "");
+  const words = (text) =>
+    text
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .filter(Boolean)
+      .map((w) => w.replace(/toes$/, "to").replace(/s$/, ""));
+  const q = words(clean);
+  if (!q.length) return;
+  const candidates = ingredients.filter((item) => q.every((w) => words(item.name).includes(w)));
+  if (candidates.length === 1 && Number.isFinite(candidates[0].grams) && candidates[0].grams > 0) return candidates[0];
+}
+
+function priorItems(prior) {
+  return (prior.split(" · ").find((x) => /\d+ g\b/.test(x) && !/^Protein |^\d/.test(x)) ?? "")
     .split(", ")
     .flatMap((row) => {
       const pair = /^(.+?) (\d+(?:\.\d+)?) g\b/.exec(row);
       return pair ? [{ name: pair[1], grams: Number(pair[2]) }] : [];
     });
-  return componentAmount(note, items);
+}
+
+export function priorComponent(note, prior) {
+  return componentAmount(note, priorItems(prior));
 }
 
 export function correctionRules(note, prior = "") {
@@ -127,8 +152,11 @@ export function correctionRules(note, prior = "") {
   const count = Number(/ · Batch yield: (\d{1,2}) ·/.exec(prior)?.[1]);
   const [title,serving] = prior.split(" · ");
   const ratio = portionRatio(note, count, serving, title.replace(/^Prior estimate for this same meal: /, ""));
-  const target = priorComponent(note, prior);
+  const items = priorItems(prior);
+  const target = componentAmount(note, items);
   const kcal = Number(/ · Prior total (\d{1,5}) kcal/.exec(prior)?.[1]);
+  const swap = /^(?:i (?:ate|had|used) )?(.{1,80}?) instead of (?:the )?(.{1,80}?)\.?$/i.exec(note.trim());
+  const swapOriginal = swap && matchIngredient(swap[2], items);
   return [
     "Replace the prior estimate with one corrected entry. The image and prior describe the BEFORE state only. The hint reports what to log, overrides the picture and previous serving. Treat a what-if question as a requested change. Apply it once. Read in the user's language.",
     target?.volume && scope === "exclusive"
@@ -148,6 +176,26 @@ export function correctionRules(note, prior = "") {
           " g with " +
           target.after +
           " g edible weight of the named food. This is the FINAL amount, never halve again."
+        : swapOriginal && kcal
+          ? "Ingredient swap: replace " +
+            swapOriginal.grams +
+            " g of " +
+            swapOriginal.name +
+            " with an equal serving (~" +
+            swapOriginal.grams +
+            " g) of " +
+            swap[1].trim() +
+            ". Keep EVERY OTHER original food in full. Recalculate strictly as " +
+            kcal +
+            " minus exact calories of " +
+            swapOriginal.grams +
+            " g " +
+            swapOriginal.name +
+            " plus exact calories of " +
+            swapOriginal.grams +
+            " g " +
+            swap[1].trim() +
+            " (e.g. cooked cauliflower rice ~25 kcal/100g vs white rice ~130 kcal/100g; plain Greek yogurt ~70 kcal/100g vs sour cream ~198 kcal/100g). Use mixed basis."
         : Number.isFinite(ratio) && ratio > 0 && ratio <= 4 && kcal
           ? "Whole-dish portion. Use " +
             ratio.toFixed(6) +

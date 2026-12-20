@@ -195,7 +195,13 @@ test("Unavailable web cannot fabricate sources, a non-food gets no lookup", asyn
   assert.deepEqual(res.food.sources, []);
   assert.deepEqual(res.tools, ["lookup_foods"]);
   let turn = 0;
-  const none = await scan({ mode: "search", image }, () => (++turn === 1 ? investigate([]) : result({ found: false })));
+  const none = await scan({ mode: "search", image }, (body) =>
+    body.text?.format?.name === "macro_check"
+      ? result({ scene: "unclear" })
+      : ++turn === 1
+        ? investigate([])
+        : result({ found: false }),
+  );
   assert.equal(none.food, null);
   assert.equal(turn, 2);
 });
@@ -484,6 +490,7 @@ for (const mode of ["search"])
     let turns = 0,
       searches = 0;
     const output = await scan({ mode, image, tiles }, (body) => {
+      if (body.text?.format?.name === "macro_check") return result({ scene: "unclear" });
       if (body.tools?.[0]?.type === "web_search") {
         ++searches;
         assert.doesNotMatch(JSON.stringify(body), /meal.jpg|base64|image_url/);
@@ -537,6 +544,7 @@ test("A detailed scan can combine a first edit with research and then inspect in
     "fixture",
     async (_, options) => {
       const body = JSON.parse(options.body);
+      if (body.text?.format?.name === "macro_check") return result({ scene: "unclear" });
       if (body.tools?.[0]?.type === "web_search") {
         webCount++;
         assert.doesNotMatch(options.body, /meal.jpg|image_url|base64/);
@@ -909,4 +917,38 @@ test("Fast, Accurate and Ultra resolve every matched USDA staple to the same amo
       }
     }
   }
+});
+
+test("local usda only skips web search when USDA matches exist, and view_image empty fallback does not throw", async () => {
+  for (const mode of ["accurate", "search"]) {
+    let webCalls = 0, turns = 0;
+    const res = await scan({ mode, image }, (body) => {
+      if (body.text?.format?.name === "macro_check") return result({ scene: "unclear" });
+      if (body.tools?.[0]?.type === "web_search") {
+        webCalls++;
+        return web();
+      }
+      if (++turns === 1) return investigate(["banana raw"], "u1", "local usda only");
+      return result({ ingredients: [{ ...fruit, id: 173944 }], references: [173944] });
+    });
+    assert.equal(webCalls, 0);
+    assert.equal(res.food.calories, 111);
+    assert.ok(!res.tools.includes("web_search"));
+  }
+  // Empty view_image result must not throw ReferenceError on undefined measure.
+  let step = 0;
+  const out = await scan({ mode: "search", image, tiles }, (body) => {
+    if (body.text?.format?.name === "macro_check") return result({ scene: "unclear" });
+    if (++step === 1) return investigate(["banana raw"], "v1", "local usda only");
+    if (step === 2) {
+      return complete({
+        type: "function_call",
+        name: "view_image",
+        call_id: "v2",
+        arguments: JSON.stringify({ path: "meal.jpg", crop: { left: 2, top: 5, right: 38, bottom: 47 } }),
+      });
+    }
+    return result({ basis: "mixed" });
+  });
+  assert.equal(out.food.name, "Banana");
 });

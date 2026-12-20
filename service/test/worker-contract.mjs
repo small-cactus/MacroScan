@@ -351,6 +351,12 @@ test("Worker, full food index and HTTP contract", async (t) => {
     assert.equal((await (await ask(measured)).json()).suggestions.length, 1);
     deltas = [0, 55];
     assert.deepEqual((await (await ask(measured)).json()).suggestions, []);
+    deltas = [-5, -10];
+    questions.splice(0, 2, "My spread was almond butter", "My bread was whole wheat");
+    assert.deepEqual((await (await ask(measured)).json()).suggestions, []);
+    deltas = [-60, -80];
+    questions.splice(0, 2, "My sauce was lighter", "I left the outer crust");
+    assert.deepEqual((await (await ask(measured)).json()).suggestions, [{ text: "I left the outer crust", calorieDelta: -80 }]);
     globalThis.fetch = async () => { throw Error("offline"); };
     assert.deepEqual(await (await ask(summary)).json(), { questions: [] });
     assert.deepEqual(db.prepare("SELECT * FROM accounts").get(), before);

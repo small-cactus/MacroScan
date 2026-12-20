@@ -30,7 +30,7 @@ const dishes = [
   "steak",
   "chicken wings",
 ];
-const questions = ["nutrition per 100 g", "edible serving weight", "cooked yield", "preparation and added fat"];
+const questions = ["local usda only", "nutrition per 100 g", "edible serving weight", "cooked yield", "preparation and added fat"];
 const field = (properties) => ({
   type: "object",
   properties,
@@ -44,7 +44,7 @@ export const researchTool = {
   name: "investigate",
   strict: true,
   description:
-    "Look up USDA and research public food facts. Put the most uncertain food first. Batch simple English names with preparation, no quantities. Use an empty list only if no food. Optional view is a rectangle in percent from the top left of the original photo, rotated clockwise after cropping.",
+    "Look up USDA and optionally research public food facts. Put the most uncertain food first. Batch simple English names with preparation, no quantities. Use [] only if no food. Choose question='local usda only' for whole foods, fruits, vegetables, nuts, meats, fish, eggs, grains, dairy, salads and simple home/cafeteria plates already in USDA; use a web question ONLY for branded/packaged products, restaurant dishes, or complex recipes needing web verification. Optional view is a rectangle in percent from the top left of the original photo, rotated clockwise after cropping.",
   parameters: field({
     foods: { type: "array", items: { type: "string", maxLength: 100 }, maxItems: 6 },
     question: { type: "string", enum: questions },

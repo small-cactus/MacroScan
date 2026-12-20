@@ -194,6 +194,23 @@ test("Volumes, multiple targets, unlisted foods and compound portions preserve t
     servingReply(157,d=>assert.equal(d.portion,.5))),157);
 });
 
+test("Only half the X preserves unrelated foods, and known swaps/removals/doubles use exact local math", async () => {
+  const bowl = {
+    prior: {
+      name: "Chicken burrito bowl", language: "en", serving: "1 bowl (520 g)", mealCalories: 780,
+      ingredients: ["Cooked white rice", "Grilled chicken breast", "Sour cream", "Cheddar cheese"],
+      ingredientGrams: [160, 130, 45, 30],
+    },
+    selection: "all", portion: 1, nutrients: { protein: 52, carbs: 74, fat: 31 }, suggestions: [],
+  };
+  assert.equal(await previewEdit({ ...bowl, note: "Only half the rice" }, "offline", assert.fail), 676);
+  assert.equal(await previewEdit({ ...bowl, note: "No rice" }, "offline", assert.fail), 572);
+  assert.equal(await previewEdit({ ...bowl, note: "No sour cream" }, "offline", assert.fail), 691);
+  assert.equal(await previewEdit({ ...bowl, note: "Double chicken" }, "offline", assert.fail), 976);
+  assert.equal(await previewEdit({ ...bowl, note: "Cauliflower rice instead of white rice" }, "offline", assert.fail), 612);
+  assert.equal(await previewEdit({ ...bowl, note: "Greek yogurt instead of sour cream" }, "offline", assert.fail), 724);
+});
+
 test("A serving of the named recipe keeps its original yield without absorbing named sides",async()=>{
   const tray={...pan,prior:{...pan.prior,name:"Baked lasagna",mealCalories:1450}};
   for (const note of ["I ate two slices of this lasagna","I only ate 2 slices of the baked lasagna"]) {
