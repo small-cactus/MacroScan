@@ -168,3 +168,57 @@ test("Plain typed food gets a usable serving without unrelated database matches 
     assert.equal(result.food, null);
   }
 });
+
+test("Preparation defaults survive lookup, explicit fats, individual repeats and final scaling", async () => {
+  for (const homeDefaults of [undefined, ["noOil"], ["noButter"], ["noDressing"]]) {
+    const customized = homeDefaults && !homeDefaults.includes("noDressing");
+    const egg = {mode:"fast", homeDefaults, description:"100 g fried egg"};
+    let calls = 0;
+    const fetcher = async (_, options) => {
+      calls++;
+      assert.ok(customized);
+      const body = JSON.parse(options.body);
+      assert.match(body.instructions, /Browning alone is not evidence/);
+      assert.match(body.instructions, /ordinary unbranded food/);
+      assert.doesNotMatch(JSON.stringify(body.input), /173423/);
+      if (body.text.format.name === "meal_portion") return completed({calories:145});
+      return completed({found:true, looksEaten:false, name:"Egg", serving:"100 g", summary:"",
+        ingredients:[{name:"Fried egg", description:"", grams:100, id:null}], basis:"components",
+        calories:145, proteins:13, carbohydrates:1, fats:10, fiber:0, sodium:130, uncertainty:12, references:[]});
+    };
+    const result = await analyze(egg, "", fetcher);
+    assert.equal(result.food.calories.amount, customized ? 145 : 196);
+    assert.equal(result.tools.includes("scale_portions"), !customized);
+    const name = "Fried egg", grams = 80;
+    const side = await analyze({...egg, description:name, componentGrams:grams}, "", fetcher);
+    const preview = await previewEdit({...draft, note:"another egg",
+      prior:{...draft.prior, homeDefaults}, component:{name, grams}}, "",fetcher);
+    assert.equal(side.food.calories.amount, customized ? 116 : 157);
+    assert.equal(preview, 580 + side.food.calories.amount);
+    assert.equal(calls, customized ? 3 : 0);
+    for (const [description, kcal] of [["100 g olive oil",884],["100 g hard boiled egg",155]]) {
+      const unchanged = await analyze({...egg,description}, "", assert.fail);
+      assert.equal(unchanged.food.calories.amount, kcal);
+    }
+  }
+});
+
+test("Home preparation affects the draft calorie change but cannot change whether a note is complete", async () => {
+  const prior = {...draft.prior, ingredients:["Fried egg","Toast"], ingredientGrams:[100,45]};
+  const edit = {...draft,note:"double fried egg",prior};
+  assert.equal(await previewEdit(edit, "", assert.fail), 776);
+  const adjusted = {...edit,prior:{...prior,homeDefaults:["noOil"]}};
+  const result = await previewEdit(adjusted,"",async (url,options) => {
+    assert.ok(url.endsWith("/decisions"));
+    const {questions} = JSON.parse(options.body);
+    for (const item of questions) {
+      assert.equal(item.instructions.includes("no added cooking oil"), item.type !== "predicate");
+    }
+    return Response.json({answers:[
+      {name:"ready",type:"predicate",probability:1},
+      {name:"sign",type:"choice",choice:"more"},
+      {name:"calories",type:"score",score:5}
+    ]});
+  });
+  assert.equal(result,720);
+});

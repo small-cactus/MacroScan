@@ -1,4 +1,4 @@
-import { fixComponent, homeGuidance, mealQuestion, questionPrompt } from "./meal-context.mjs";
+import { fixComponent, homeGuidance, mealQuestion, questionPrompt, usablePreparation } from "./meal-context.mjs";
 import { correctionRules, editScope, priorComponent } from "./meal-edit.mjs";
 import { defaultProfile } from "./profile.mjs";
 import { readMealStream } from "./meal-stream.mjs";
@@ -157,7 +157,7 @@ function weighed(input, deps, refs, records) {
     if (!pair) return;
     const [term, id] = pair;
     const row = deps.lookup(term).find((row) => row[0] === id);
-    if (!row || row.slice(2).some((n) => n == null)) return;
+    if (!usablePreparation(row, input.homeDefaults) || row.slice(2).some((n) => n == null)) return;
     ingredients.push({ name: friendlyNames.get(id), description: "", grams: +match[1], id, row });
   }
   // Only expose validated records. A partial match must not seed an unrelated correction.
@@ -196,7 +196,7 @@ function singleStapleEdit(input, deps, refs, records) {
   if (!target?.before || !(target.after > 0 && target.after <= 3000)) return;
   const pair = editStaple(target.name);
   if (!pair) return;
-  const result = weighed({description: target.after + " g " + pair[0]}, deps, refs, records);
+  const result = weighed({homeDefaults: input.homeDefaults, description: target.after + " g " + pair[0]}, deps, refs, records);
   if (!result) return;
   result.summary = "Only " + target.name.toLowerCase() + " is included. The estimate uses USDA values for that portion.";
   return result;
@@ -263,7 +263,7 @@ function repeatedComponent(input, deps, refs, records) {
   const match = repeatStaple(input.description);
   if (!match) return;
   const grams = +input.componentGrams.toFixed(2);
-  const result = weighed({ description: grams + " g " + match[0] }, deps, refs, records);
+  const result = weighed({ homeDefaults: input.homeDefaults, description: grams + " g " + match[0] }, deps, refs, records);
   if (!result) return;
   result.name = result.ingredients[0].name = input.description;
   result.summary = "";
@@ -346,7 +346,8 @@ function finalize(data, context) {
       }
       return { id, grams };
     });
-    if (portions.every((p) => records.has(p.id) && Number.isFinite(p.grams) && p.grams > 0 && p.grams <= 10000)) {
+    if (portions.every((p) => usablePreparation(records.get(p.id), input.homeDefaults) &&
+          Number.isFinite(p.grams) && p.grams > 0 && p.grams <= 10000)) {
       const { totals, ids } = deps.scalePortions({ portions }, records);
       for (const [key, value] of Object.entries(totals)) {
         if (value !== null) {
@@ -457,7 +458,8 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     const candidates = !hint && !image && !barcode
       ? deps.lookup(exact?.[0] ?? query).filter(row => row[0] === exact?.[1] || row[1].toLowerCase() === query)
       : deps.lookup(query).slice(0, 2);
-    seed.push(...findFoods([query], () => candidates, records, refs).groups[0]);
+    const usable = candidates.filter(row => usablePreparation(row, input.homeDefaults));
+    seed.push(...findFoods([query], () => usable, records, refs).groups[0]);
   }
   if (seed.length) trace.push("lookup_foods");
   const content = [

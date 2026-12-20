@@ -20,8 +20,26 @@ export function validDefaults(values) {
 
 export function homeGuidance(values) {
   if (!validDefaults(values) || !values?.length) return "";
-  return "Only for the user's own home preparation, assume " + values.map(key => defaults[key]).join(", ") +
-    ". Apply to matching foods only. Explicit details for this meal, visible additions, prior edits and labels override defaults. Never change restaurant, takeout, packaged or someone else's food. Keep intrinsic fats. Do not suggest removing an ingredient already excluded.";
+  return "Preparation defaults for this person: " + values.map(key => defaults[key]).join(", ") +
+    ". Use for home cooking and ordinary unbranded food unless there is evidence someone else made it. " +
+    "Explicit ingredients or corrections for this meal, clear visible additions, labels and prior edits override defaults. " +
+    "Never apply them to a restaurant, takeout, packaged items or another person's cooking. " +
+    "When applicable, omit excluded ingredients AND their calories, including in database matches. Browning alone is not evidence of oil. Keep intrinsic fats. Do not suggest removing an ingredient already excluded. Never send personal defaults to search.";
+}
+
+// A generic cooked record can include the very fat the user excludes.
+// If its preparation is uncertain, let the estimator use the actual evidence.
+// Never filter a label or the explicitly logged oil, dressing or butter itself.
+export function usablePreparation(row, values) {
+  if (!row) return false;
+  if (!values?.length || row[0] <= 0) return true;
+  const name = row[1];
+  if (values.includes("noOil") || values.includes("noButter")) {
+    if (/\b(?:fried|pan[- ]?fried|scrambled|omelets?|sauteed|fat added|cooked in (?:oil|butter))\b/i.test(name) &&
+        !/\b(?:no fat added|without added fat|fat not added|without oil)\b/i.test(name)) return false;
+  }
+  if (values.includes("noDressing") && /\bsalad\b.*\bwith (?:\w+ )?dressing\b/i.test(name)) return false;
+  return true;
 }
 
 export function validContext(input) {
