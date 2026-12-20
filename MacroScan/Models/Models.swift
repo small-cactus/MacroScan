@@ -65,6 +65,14 @@ struct MealEditSuggestion: Decodable, Equatable, Sendable {
     }
 }
 
+// Ephemeral lookup key only. Draft text never belongs to the saved entry or metrics.
+struct CalorieDraft: Equatable, Sendable {
+    let note: String
+    let scale: Double
+    let selected: Set<String>
+    let suggestions: [MealEditSuggestion]
+}
+
 struct MealIngredient: Codable, Equatable, Identifiable {
     var id: String { "\(name)-\(description ?? "")-\(grams ?? 0)" }
     var name: String

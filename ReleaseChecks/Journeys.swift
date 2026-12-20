@@ -515,7 +515,8 @@ final class Journeys: XCTestCase {
     let note = app.textFields["correction.note"]
     tap(note)
     note.typeText("Brown rice")
-    XCTAssertEqual(app.staticTexts["correction.calories"].label, "237 calories")
+    let updated = app.staticTexts["correction.calories"]
+    XCTAssertTrue(updated.wait(for: \.label, toEqual: "240 calories", timeout: 4))
     capture("Edit with keyboard")
     let back = app.buttons["correction.keyboard"]
     let apply = app.buttons["Apply"]

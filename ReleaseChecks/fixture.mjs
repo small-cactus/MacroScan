@@ -83,6 +83,13 @@ async function serve(req, res) {
   if (!req.headers.authorization?.startsWith("Bearer local-")) return reply({ error: "sign_in" }, 401);
   if (req.url === "/usage") return reply({ scans: denials.delete(req.headers.authorization) ? 3 : 0, day: new Date().toISOString().slice(0, 10) });
   if (req.url === "/delete") return reply({ deleted: true });
+  if (req.url === "/edit-preview") {
+    if (data.note !== "Brown rice") return reply({calories: null});
+    if (!data.image?.startsWith("/9j/") || data.prior?.mealCalories !== 546 || data.nutrients?.protein !== 36 ||
+        data.prior.editClues?.length !== 1 || data.portion !== 0.5 || data.suggestions?.length !== 2 ||
+        !data.suggestions[0].selected || data.suggestions[1].selected) return reply({},400);
+    return reply({calories: 240});
+  }
   if (req.url === "/edit-suggestions") {
     if (data.name === "Salmon bowl" && data.editClues?.[0] !== "Rice under salmon: full cup vs half") return reply({}, 400);
     if (data.image || data.hint || data.assumption !== "Assumed a cup of cooked rice." || !Array.isArray(data.ingredients)) return reply({}, 400);

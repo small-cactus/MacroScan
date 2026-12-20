@@ -905,8 +905,22 @@ struct CorrectionEditor: View {
     private var originalCalories: Int {
         Int(((meal.nutrients.calories?.amount ?? 0) * originalScale).rounded())
     }
-    // Only preview portion and ingredient choices we can price locally. A note
-    // is interpreted on Apply and must not reset the preview while typing.
+    @Environment(\.scenePhase) private var phase
+    @State private var previewImage: String?
+    @State private var preparedImage = false
+    @State private var liveEstimate: (draft: CalorieDraft, calories: Int)?
+
+    private var draft: CalorieDraft? {
+        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard practicePortion == nil, journal.analysisEnabled, canSubmit, text.utf16.count >= 2 else { return nil }
+        return CalorieDraft(note: text, scale: scale, selected: selectedChanges, suggestions: suggestions)
+    }
+
+    private var lookup: CalorieDraft? {
+        guard phase == .active, editing, updating == nil else { return nil }
+        return draft
+    }
+
     private var previewBase: Double? {
         guard let amount = meal.nutrients.calories?.amount else { return nil }
         let adjusted = suggestions.reduce(amount) { total, suggestion in
@@ -915,6 +929,7 @@ struct CorrectionEditor: View {
         return adjusted > 0 ? adjusted : nil
     }
     private var calories: Int {
+        if let liveEstimate, liveEstimate.draft == draft { return liveEstimate.calories }
         guard let previewBase else { return originalCalories }
         return Int((previewBase * scale).rounded())
     }
@@ -1022,6 +1037,26 @@ struct CorrectionEditor: View {
         .padding(.bottom, editing ? 8 : 14)
         .macroPanel(typeSize >= .xxLarge ? [.large] : editing ? [.height(306)] : [.height(panelHeight), .large])
         .interactiveDismissDisabled(updating != nil)
+        .task(id: lookup) {
+            guard let key = lookup, liveEstimate?.draft != key else { return }
+            do { try await Task.sleep(for: .milliseconds(340)) } catch { return }
+            guard !Task.isCancelled, lookup == key else { return }
+            let entry = meal
+            if !preparedImage {
+                let image = await Task.detached(priority: .userInitiated) {
+                    entry.decodedImage(original: true).flatMap {
+                        MacroScanAPI.prepareJPEG(from: $0, maxSide: 512, maxBase64Bytes: 240_000)
+                    }
+                }.value
+                guard !Task.isCancelled, lookup == key else { return }
+                previewImage = image
+                preparedImage = true
+            }
+            guard let total = await MacroScanAPI.shared.editPreview(
+                meal: entry, draft: key, image: previewImage, requiresApple: journal.profile?.appleLinked == true
+            ), !Task.isCancelled, key == lookup else { return }
+            liveEstimate = (key, total)
+        }
         .task(id: updating) {
             guard let id = updating else { return }
             let error = await journal.finishInlineEdit(id)
@@ -1041,6 +1076,9 @@ struct CorrectionEditor: View {
         .task(id: journal.analysisEnabled) {
             selectedChanges.removeAll()
             suggestions = []
+            liveEstimate = nil
+            previewImage = nil
+            preparedImage = false
             guard practicePortion == nil, journal.analysisEnabled else { return }
             if !opened {
                 opened = true
