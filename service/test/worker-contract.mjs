@@ -257,6 +257,8 @@ test("Worker, full food index and HTTP contract", async (t) => {
     questions[0] = "¿Y si eran 160 g?";
     assert.deepEqual((await (await ask(summary)).json()).questions, [questions[1]]);
     assert.deepEqual(JSON.parse(sent.input), { name: "Banana", serving: "100 g", ingredients: ["Banana"] });
+    questions.splice(0, 2, "Did you add syrup?", "What if I added honey?");
+    assert.deepEqual((await (await ask({ ...summary, language: "en" })).json()).questions, [questions[1]]);
     globalThis.fetch = async () => { throw Error("offline"); };
     assert.deepEqual(await (await ask(summary)).json(), { questions: [] });
     assert.deepEqual(db.prepare("SELECT * FROM accounts").get(), before);
