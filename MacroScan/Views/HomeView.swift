@@ -1293,17 +1293,30 @@ struct TypeMealSheet: View {
     @EnvironmentObject private var journal: JournalStore
     @Environment(\.dismiss) private var dismiss
     @State private var result: MealIntent = .estimate
+    @State private var settledResult: MealIntent = .estimate
     @State private var selection: (text: String, item: MealReference?)?
 
+    // “One more serving” can become “one more serving of rice” on the
+    // next keystroke. Let that prefix settle before offering the whole
+    // plate or asking which item. Named sides and taps stay immediate.
+    private var presentedResult: MealIntent {
+        guard selection == nil, result != settledResult else { return result }
+        switch result {
+        case .clarify: return .estimate
+        case .reuse(let item) where item.index == nil: return .estimate
+        default: return result
+        }
+    }
+
     private var title: LocalizedStringKey {
-        if case let .clarify(options) = result { return options.isEmpty ? "What did you eat?" : "Which one?" }
+        if case let .clarify(options) = presentedResult { return options.isEmpty ? "What did you eat?" : "Which one?" }
         if case .preference = result { return "For future meals" }
         return "Log a meal"
     }
 
     private var actionTitle: LocalizedStringKey {
         if case let .preference(rules) = result { return rules.allSatisfy(\.revoked) ? "Reset" : "Save preference" }
-        return result.match == nil ? "Estimate meal" : "Log again"
+        return presentedResult.match == nil ? "Estimate meal" : "Log again"
     }
 
     private func interpret(entries: [MealEntry]? = nil) {
@@ -1356,7 +1369,7 @@ struct TypeMealSheet: View {
     }
 
     private var canSubmit: Bool {
-        !result.needsAnswer && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !presentedResult.needsAnswer && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
@@ -1400,9 +1413,9 @@ struct TypeMealSheet: View {
                 .contentShape(Rectangle())
                 .onTapGesture { isFocused = true }
 
-                if let item = result.match {
+                if let item = presentedResult.match {
                     ServingMatchRow(options: [item], selected: item, select: select)
-                } else if case let .clarify(options) = result, !options.isEmpty {
+                } else if case let .clarify(options) = presentedResult, !options.isEmpty {
                     ServingMatchRow(options: options, selected: nil, select: select)
                 } else if case let .preference(rules) = result {
                     Label {
@@ -1447,6 +1460,13 @@ struct TypeMealSheet: View {
         .animation(AppMotion(reduceMotion).control, value: scanMode)
         .onAppear { interpret(); isFocused = true }
         .onChange(of: text) { _ in interpret() }
+        .task(id: result) {
+            let candidate = result
+            if presentedResult != candidate {
+                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            }
+            if !Task.isCancelled, candidate == result { settledResult = candidate }
+        }
         .onReceive(journal.$entries.dropFirst()) { updated in
             if let item = selection?.item, !updated.contains(where: { item.matches($0) }) {
                 selection = nil
@@ -1521,7 +1541,11 @@ struct TypeMealSheet: View {
 
     private var estimateButton: some View {
         Button {
-            if case let .preference(rules) = result {
+            // A quick tap should surface the question straight away, never
+            // spend a scan on a partial reference while its choices settle.
+            if result.needsAnswer {
+                settledResult = result
+            } else if case let .preference(rules) = result {
                 journal.remember(rules)
                 Haptics.play(.saved)
                 dismiss()

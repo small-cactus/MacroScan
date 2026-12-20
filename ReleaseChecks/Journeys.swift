@@ -306,6 +306,18 @@ final class Journeys: XCTestCase {
     tap(selected)
     XCTAssertTrue(app.buttons["Estimate meal"].exists)
     tap(app.buttons["Clear description"])
+    // A pause can make the whole meal a valid choice. Completing the
+    // thought must narrow it to the side, then release it for a new meal.
+    field.typeText("one more serving")
+    XCTAssertTrue(selected.waitForExistence(timeout: 4))
+    XCTAssertTrue(selected.label.contains("Salmon bowl"))
+    field.typeText(" of rice")
+    XCTAssertTrue(selected.waitForExistence(timeout: 4))
+    XCTAssertTrue(selected.label.contains("White rice") && selected.label.contains("160"))
+    field.typeText(" and a coffee")
+    XCTAssertFalse(selected.exists)
+    XCTAssertTrue(app.buttons["Estimate meal"].isEnabled)
+    tap(app.buttons["Clear description"])
     field.typeText("one more")
     XCTAssertTrue(app.staticTexts["Which one?"].waitForExistence(timeout: 4))
     XCTAssertFalse(app.buttons["Estimate meal"].isEnabled)
