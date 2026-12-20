@@ -18,6 +18,7 @@ import {
   cameraPortion,
   picturedPortion,
   compactPortionRequest,
+  reconcileMass,
   expandPortionResult,
   portionCheck,
   macroCheck,
@@ -394,7 +395,10 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     if (remaining < 500) throw Error("deadline");
     const timer = AbortSignal.timeout(Math.min(remaining, timeout));
     signal?.throwIfAborted();
-    if (compact) compactPortionRequest(body, measured);
+    if (compact) {
+      compactPortionRequest(body);
+      body.input[0].content[0].text = JSON.stringify({ photo: "full view" });
+    }
     if (body.text?.format?.name === "meal") {
       body.instructions += "\n" + naming;
       if (withClues) body.instructions += [
@@ -499,7 +503,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const text = result.output.flatMap((o) => o.content || []).find((c) => c.type === "output_text")?.text;
       if (!text) throw Error("no_result");
       const parsed = JSON.parse(text);
-      const data = compact ? expandPortionResult(parsed) : parsed;
+      const data = compact ? reconcileMass(expandPortionResult(parsed), measured) : parsed;
       if (!fast && data.found && !trace.includes("lookup_foods")) throw Error("missing_tool");
       const display = allowPhoto && data.found ? data.display : null;
       delete data.display;

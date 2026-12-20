@@ -307,7 +307,8 @@ test("Fast depth trial is one call, strips empty fields and preserves USDA arith
   const original = structuredClone(profile.schema);
   const reply = await scan({ image, mode: "fast", portionGrams: 120 }, (body) => {
     count++;
-    assert.deepEqual(JSON.parse(body.input[0].content[0].text), { photo: "full view", approximateEdibleGrams: 120 });
+    assert.deepEqual(JSON.parse(body.input[0].content[0].text), { photo: "full view" });
+    assert.doesNotMatch(JSON.stringify(body.input),/approximateEdibleGrams|cameraGrams/);
     assert.equal(body.tools, undefined);
     const { properties, required } = body.text.format.schema;
     assert.equal(properties.references, undefined);
@@ -834,4 +835,32 @@ test("Photo edits override the whole dish, resolve the reported portion once and
       return result({basis:"mixed"});
     });
   }
+});
+
+test("Camera mass is a bounded second estimate, with consistent serving, ingredients and nutrition", async()=>{
+  const {reconcileMass}=await import("../portion-evidence.mjs");
+  const dish={...meal,basis:"mixed",name:"Rice and chicken",serving:"1 plate (about 200 g)",calories:360,
+    proteins:30,carbohydrates:33,fats:12,fiber:3,sodium:400,ingredients:[
+      {name:"Chicken",grams:101,description:"Grilled"},{name:"Rice",grams:99,description:"Cooked"}]};
+  for(const [sensor,weight] of [[100,140],[150,170],[250,230],[650,272]]) {
+    const result=reconcileMass(dish,sensor);
+    assert.equal(result.serving,"1 plate (about "+weight+" g)");
+    assert.equal(result.ingredients.reduce((v,i)=>v+i.grams,0),weight);
+    assert.equal(result.calories,Math.round(360*weight/200));
+    assert.equal(result.sodium,2*weight);
+    for(const k of ["proteins","carbohydrates","fats","fiber"])
+      assert.equal(result[k], Math.round(dish[k]*weight/20)/10);
+  }
+  assert.equal(dish.ingredients[0].grams,101);
+  assert.equal(dish.calories,360);
+  for(const override of [{basis:"label"},{batch:"3|1 bowl|1½ bowls|2 bowls"},{serving:"6 oz (200 g)"},
+    {serving:"2 × 100 g"},{serving:"1 plate (400 g)"},{serving:"100 g and 100 g"},{serving:"1 glass"},
+    {summary:"Includes 60 g of cheese"},{ingredients:[{grams:null}]},{ingredients:[]},{calories:NaN},
+    {ingredients:[{grams:200,description:"150 g in sauce"}]}]) {
+    const fixed={...dish,...override};
+    assert.equal(reconcileMass(fixed,250),fixed);
+  }
+  for (const bad of [undefined,90.1,50,660,-1,Infinity,NaN]) assert.equal(reconcileMass(dish,bad),dish);
+  const answer=await scan({image,mode:"fast",portionGrams:250},()=>result(dish));
+  assert.equal(answer.food.calories,414);
 });

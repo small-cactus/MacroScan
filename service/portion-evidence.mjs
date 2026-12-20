@@ -221,3 +221,57 @@ export async function macroCheck(image, model, grams, request) {
     return;
   }
 }
+
+// Estimate mass from the image before exposing the depth prediction. In
+// testing, including it in the prompt made the two totals nearly identical.
+// Use one bounded adjustment on complete, unmeasured portions only.
+export function reconcileMass(food, measured) {
+  if (
+    !food.found ||
+    food.basis === "label" ||
+    food.batch ||
+    !Number.isSafeInteger(measured) ||
+    measured < 60 ||
+    measured > 650 ||
+    measured % 10 ||
+    !Array.isArray(food.ingredients) ||
+    !food.ingredients.length ||
+    !food.ingredients.every((item) => Number.isFinite(item?.grams) && item.grams > 0 && item.grams <= 10000) ||
+    typeof food.serving !== "string"
+  )
+    return food;
+  const rows = food.ingredients;
+  const mass = rows.reduce((sum, item) => sum + item.grams, 0);
+  const weights = [...food.serving.matchAll(/(?<![\d.,])(\d+(?:\.\d+)?)\s*(?:g\b|grams?\b|克|グラム)/giu)];
+  // Skip conflicting unit counts, packages, mixed units and incomplete lists.
+  if (
+    mass > 10000 ||
+    weights.length !== 1 ||
+    Math.abs(Number(weights[0][1]) - mass) > Math.max(3, mass * 0.05) ||
+    /(?:\d\s*(?:oz|lbs?|ml|cups?|kg|fl|tbsp|tsp)\b|per\s+\d|×|pack(?:age)?\b|bottle\b)/iu.test(food.serving) ||
+    [food.summary, ...rows.map((row) => row.description)].some((s) =>
+      /\d\s*(?:g\b|grams?\b|oz\b|ml\b|克|グラム)/iu.test(s),
+    )
+  )
+    return food;
+  const metrics = ["calories", "proteins", "carbohydrates", "fats", "fiber", "sodium"];
+  if (!metrics.every((k) => Number.isFinite(food[k]) && food[k] >= 0) || food.calories <= 0) return food;
+  // Give the independent depth estimate slightly more weight than RGB.
+  // Limit the effect of scale errors (e.g. another plate in the depth frame).
+  const adjusted = Math.round(mass + 0.6 * (Math.min(mass * 1.6, Math.max(mass * 0.5, measured)) - mass));
+  if (Math.abs(adjusted - mass) <= 3 || adjusted < rows.length) return food;
+  const scale = adjusted / mass;
+  const ingredients = rows.map((item) => ({ ...item, grams: Math.max(1, Math.round(item.grams * scale)) }));
+  const largest = ingredients.reduce((a, b) => (a.grams > b.grams ? a : b));
+  largest.grams += adjusted - ingredients.reduce((sum, item) => sum + item.grams, 0);
+  if (largest.grams < 1) return food;
+  const { index } = weights[0];
+  const serving = food.serving.slice(0, index) + adjusted + food.serving.slice(index + weights[0][1].length);
+  const result = { ...food, ingredients, serving };
+  for (const k of metrics) {
+    const unit = k === "calories" || k === "sodium" ? 1 : 10;
+    result[k] = Math.round((food[k] * adjusted * unit) / mass) / unit;
+    if (result[k] > (k === "sodium" ? 100000 : 30000)) return food;
+  }
+  return result;
+}
