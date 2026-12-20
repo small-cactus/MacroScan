@@ -522,7 +522,6 @@ struct ScanJob: Identifiable, Equatable {
     var inlineEdit = false
     var source: ScanSource = .photo
 
-    private(set) var previewLabels: [String] = []
     private(set) var provisionalTitle: String?
     private(set) var trail: [ScanStage] = []
     var currentStage: ScanStage { trail.last ?? .analyze }
@@ -532,11 +531,6 @@ struct ScanJob: Identifiable, Equatable {
         switch update {
         case .stage(let stage):
             record(stage)
-        case .label(let raw):
-            guard previewLabels.count < 6, raw.utf16.count <= 64 else { return }
-            let label = MealCopy.clean(raw)
-            guard !label.isEmpty, label.count <= 26, !previewLabels.contains(label) else { return }
-            previewLabels.append(label)
         case .title(let raw):
             guard provisionalTitle == nil, raw.utf16.count <= 200 else { return }
             let title = MealCopy.clean(raw)
@@ -554,7 +548,7 @@ struct ScanJob: Identifiable, Equatable {
 
     static func == (lhs: ScanJob, rhs: ScanJob) -> Bool {
         lhs.id == rhs.id && lhs.label == rhs.label && lhs.status == rhs.status && lhs.trail == rhs.trail
-            && lhs.provisionalTitle == rhs.provisionalTitle && lhs.previewLabels == rhs.previewLabels
+            && lhs.provisionalTitle == rhs.provisionalTitle
             && lhs.thumbnail === rhs.thumbnail
     }
 }

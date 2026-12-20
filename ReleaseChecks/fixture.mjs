@@ -159,7 +159,7 @@ async function serve(req, res) {
     return reply({ error: "invalid_input" }, 400);
   if (data.barcode && data.barcode !== "4006381333931") return reply({ error: "invalid_input" }, 400);
   const stream = req.headers.accept === "application/x-ndjson";
-  if (!stream || req.headers["x-scan-title"] !== "1") return reply({ error: "invalid_input" }, 400);
+  if (!stream || req.headers["x-scan-title"] !== "1" || req.headers["x-scan-labels"] !== undefined) return reply({ error: "invalid_input" }, 400);
   const result = estimate(data, scenario);
   if (data.image && !scenario && !data.barcode && data.selection === "all" && data.mode === "fast") {
     result.menuCrop = [20, 25, 80, 75];
@@ -188,6 +188,8 @@ async function serve(req, res) {
     await sleep(scenario === "visible" ? 550 : 12);
   }
   if (scenario === "title") {
+    // A stale server may still send a label. The dish title must survive it.
+    res.write(JSON.stringify({ label: "Rice" }) + "\n");
     const title = Buffer.from(JSON.stringify({title:"鮭ごはん"}) + "\n");
     res.write(title.subarray(0, title.indexOf("鮭") + 1));
     await sleep(15);

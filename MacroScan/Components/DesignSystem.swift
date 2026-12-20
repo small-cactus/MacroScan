@@ -9,12 +9,10 @@ import UIKit
 @MainActor
 enum Haptics {
     enum Cue: Sendable {
-        case unfold, settle, shutter, saved, message, reaction, offer, plan, portion, inkLaunch, inkReturn
+        case unfold, settle, shutter, saved, message, reaction, offer, plan, portion
 
         var beats: [(time: Double, strength: Float, sharpness: Float)] {
             switch self {
-            case .inkLaunch: return [(0, 0.16, 0.29), (0.047, 0.23, 0.62)]
-            case .inkReturn: return [(0, 0.12, 0.76), (0.064, 0.19, 0.54), (0.104, 0.33, 0.18)]
             case .offer: return [(0, 0.22, 0.16), (0.092, 0.34, 0.42)]
             case .plan: return [(0, 0.34, 0.77), (0.039, 0.16, 0.31)]
             case .portion: return [(0, 0.25, 0.22), (0.057, 0.44, 0.72)]
@@ -74,7 +72,7 @@ enum Haptics {
             switch cue {
             case .saved: success()
             case .shutter: impact(.rigid)
-            case .settle, .message, .offer, .inkLaunch, .inkReturn: impact(.soft)
+            case .settle, .message, .offer: impact(.soft)
             case .unfold, .reaction, .plan, .portion: impact(.light)
             }
         }
@@ -1102,218 +1100,5 @@ struct UnlimitedPillStyle: ViewModifier {
                 tint: colorScheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.22),
                 fallbackOpacity: 0.24
             )
-    }
-}
-
-// The renderer owns the clock. An interrupted SwiftUI update cannot skip the
-// launch or restart a word when a new ingredient arrives.
-struct ScanInk: UIViewRepresentable {
-    let job: ScanJob
-    @Environment(\.scenePhase) private var phase
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.layoutDirection) private var direction
-
-    func makeUIView(context: Context) -> InkStage { InkStage() }
-
-    func updateUIView(_ stage: InkStage, context: Context) {
-        stage.configure(labels: job.previewLabels, active: phase == .active,
-                        dark: scheme == .dark, rtl: direction == .rightToLeft)
-    }
-
-    static func dismantleUIView(_ stage: InkStage, coordinator: ()) { stage.stop() }
-}
-
-final class InkStage: UIView {
-    private var labels: [String] = []
-    private var active = false
-    private var dark = false
-    private var rtl = false
-    private var sequence: Task<Void, Never>?
-    private let topics = [String(localized: "Serving size"), String(localized: "Protein"),
-                          String(localized: "Carbs"), String(localized: "Fat"), String(localized: "Calories")]
-
-    func configure(labels: [String], active: Bool, dark: Bool, rtl: Bool) {
-        self.labels = labels
-        if !active || dark != self.dark || rtl != self.rtl { stop() }
-        self.active = active
-        self.dark = dark
-        self.rtl = rtl
-        startIfNeeded()
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        if window == nil { stop() } else { startIfNeeded() }
-    }
-
-    func stop() {
-        sequence?.cancel()
-        sequence = nil
-        layer.sublayers?.forEach { $0.removeFromSuperlayer() }
-    }
-
-    private func startIfNeeded() {
-        guard active, window != nil, sequence == nil else { return }
-        isUserInteractionEnabled = false
-        sequence = Task { [weak self] in
-            var shown = Set<String>()
-            var index = 0, topic = 0
-            do {
-                try await Task.sleep(for: .milliseconds(260))
-                while !Task.isCancelled {
-                    guard let self else { return }
-                    let label: String
-                    if let next = labels.first(where: { !shown.contains($0) && $0.count <= 18 }) {
-                        label = next
-                        shown.insert(next)
-                    } else {
-                        label = topics[topic % topics.count]
-                        topic += 1
-                    }
-                    launch(label, index: index)
-                    if index < 4 { Haptics.play(.inkLaunch) }
-                    try await Task.sleep(for: .milliseconds(1410))
-                    if index < 4 { Haptics.play(.inkReturn) }
-                    try await Task.sleep(for: .milliseconds(index < 6 ? 165 : 330))
-                    index += 1
-                }
-            } catch { return }
-        }
-    }
-
-    // A soft tapered ink stroke stands in for the lettering during fast travel.
-    // Draw the feathered edge once, rather than blurring or sampling every glyph.
-    private static func brush(_ ink: UIColor) -> CGImage? {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 2
-        return UIGraphicsImageRenderer(size: CGSize(width: 100, height: 28), format: format).image { image in
-            let c = image.cgContext
-            for i in 1...22 {
-                let radius = CGFloat(i) * 0.57
-                let path = CGMutablePath()
-                path.move(to: CGPoint(x: 0, y: 14))
-                path.addCurve(to: CGPoint(x: 99, y: 14),
-                              control1: CGPoint(x: 49, y: 14 - radius * 0.4),
-                              control2: CGPoint(x: 95, y: 14 - radius * 1.6))
-                path.addCurve(to: CGPoint(x: 0, y: 14),
-                              control1: CGPoint(x: 96, y: 14 + radius * 1.6),
-                              control2: CGPoint(x: 43, y: 14 + radius * 0.4))
-                c.setFillColor(ink.withAlphaComponent(0.15 * (1 - CGFloat(i) / 23)).cgColor)
-                c.addPath(path)
-                c.fillPath()
-            }
-        }.cgImage
-    }
-
-    private static let lightStroke = brush(.black)
-    private static let darkStroke = brush(.white)
-
-    private func launch(_ text: String, index: Int) {
-        let font = UIFont(name: PenStrokes.face, size: 24) ?? .systemFont(ofSize: 23, weight: .semibold)
-        let ink: UIColor = dark ? .white : .black
-        let paper: UIColor = dark ? .black : .white
-        let attr: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink]
-        let size = (text as NSString).size(withAttributes: attr)
-        let width = ceil(size.width) + 8
-        let height = ceil(size.height) + 8
-        guard width > 8, width < 1024, height < 128 else { return }
-        let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height)).image { _ in
-            var edge = attr
-            edge[.strokeWidth] = 12
-            edge[.strokeColor] = paper.withAlphaComponent(0.92)
-            let origin = CGPoint(x: 4, y: 4)
-            (text as NSString).draw(at: origin, withAttributes: edge)
-            (text as NSString).draw(at: origin, withAttributes: attr)
-        }
-        let scale = min(1, 142 / width)
-        let high = index.isMultiple(of: 2)
-        let sign: CGFloat = rtl ? -1 : 1
-        let x: CGFloat = high ? 104 : 173
-        let lift: CGFloat = high ? 93 : 71
-        let lean: CGFloat = high ? -0.10 : 0.063
-        let duration = 1.55
-        func point(_ dx: CGFloat, _ dy: CGFloat) -> CGPoint {
-            CGPoint(x: rtl ? bounds.width - dx : dx, y: bounds.height - 12 - dy)
-        }
-        func track(_ key: String, _ times: [NSNumber], _ values: [Any]) -> CAKeyframeAnimation {
-            let a = CAKeyframeAnimation(keyPath: key)
-            a.values = values
-            a.keyTimes = times
-            a.duration = duration
-            return a
-        }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let flight = CALayer()
-        flight.frame = bounds
-        // Separate curved strokes on the way out and back. Their heads catch
-        // the baseline in flight, with no glyphs stretched into the thumbnail.
-        for returning in [false, true] {
-            let stroke = CALayer()
-            stroke.bounds = CGRect(x: 0, y: 0, width: 100, height: 28)
-            stroke.contents = dark ? Self.darkStroke : Self.lightStroke
-            stroke.opacity = 0
-            flight.addSublayer(stroke)
-            var centers = [NSValue](), transforms = [NSValue]()
-            let times = (0...32).map { NSNumber(value: Double($0) / 32) }
-            for sample in times {
-                let t = CGFloat(sample.doubleValue)
-                let u = returning ? 1 - t * t : 1 - (1 - t) * (1 - t)
-                let bend: CGFloat = returning ? 12 : -23
-                let dx = 28 + (x - 28) * u + bend * sin(.pi * u)
-                let dy = 2 + (lift - 2) * u + 9 * sin(.pi * u)
-                let vx = sign * (x - 28 + bend * .pi * cos(.pi * u))
-                let vy = 2 - lift - 9 * .pi * cos(.pi * u)
-                let angle = atan2(vy, vx) + (returning ? .pi : 0)
-                let sweep = sin(.pi * u)
-                let length = 0.07 + (high ? 0.56 : 0.76) * sweep
-                let pose = CGAffineTransform(rotationAngle: angle).scaledBy(x: length, y: 0.45 + 0.65 * sweep)
-                centers.append(NSValue(cgPoint: point(dx, dy)))
-                transforms.append(NSValue(caTransform3D: CATransform3DMakeAffineTransform(pose)))
-            }
-            let streak = CAAnimationGroup()
-            streak.duration = 0.31
-            streak.beginTime = returning ? duration - streak.duration : 0
-            let alpha = track("opacity", [0, 0.15, 0.42, 0.75, 1],
-                              returning ? [0, 0.22, 0.92, 1, 0] : [0, 1, 0.94, 0.3, 0])
-            let paths = [track("position", times, centers), track("transform", times, transforms), alpha]
-            for path in paths { path.duration = streak.duration }
-            streak.animations = paths
-            let clock = CAAnimationGroup()
-            clock.animations = [streak]
-            clock.duration = duration
-            stroke.add(clock, forKey: "streak")
-        }
-
-        let word = CALayer()
-        word.bounds = CGRect(x: 0, y: 0, width: width * scale, height: height * scale)
-        word.contents = image.cgImage
-        word.contentsScale = image.scale
-        word.opacity = 0
-        flight.addSublayer(word)
-        // A slight overshoot, a long readable hang, then a small anticipatory lift.
-        let times: [NSNumber] = [0, 0.07, 0.14, 0.24, 0.38, 0.66, 0.76, 0.85, 0.94, 1]
-        let positions = [point(28, 0), point(x - 32, lift - 28), point(x - 9, lift - 3),
-                         point(x, lift + 5), point(x + 2, lift), point(x + 4, lift - 2),
-                         point(x + 7, lift + 4), point(x + 1, lift - 2),
-                         point(x - 26, lift - 29), point(28, 0)]
-        let floats = track("position", times, positions.map { NSValue(cgPoint: $0) })
-        floats.calculationMode = .cubic
-        let angles: [CGFloat] = [-0.22, -0.22, lean - 0.07, lean, lean, lean + 0.025,
-                                 lean + 0.06, lean, 0.18, 0.18]
-        let group = CAAnimationGroup()
-        group.duration = duration
-        group.animations = [
-            floats,
-            track("transform.rotation.z", times, angles.map { $0 * sign }),
-            track("transform.scale", times, [0.86, 0.86, 0.96, 1.035, 1, 1, 1.02, 1, 0.92, 0.92]),
-            track("opacity", times, [0, 0, 0.82, 1, 1, 1, 1, 0.88, 0, 0])
-        ]
-        word.add(group, forKey: "hang")
-        layer.addSublayer(flight)
-        CATransaction.commit()
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.16) { [weak flight] in
-            flight?.removeFromSuperlayer()
-        }
     }
 }
