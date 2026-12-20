@@ -104,17 +104,21 @@ export function portionRatio(note, count, serving = "") {
   return NaN;
 }
 
-export function correctionRules(note, prior = "") {
-  const scope = editScope(note);
-  const count = Number(/ · Batch yield: (\d{1,2}) ·/.exec(prior)?.[1]);
-  const ratio = portionRatio(note, count, prior.split(" · ")[1]);
+export function priorComponent(note, prior) {
   const items = (prior.split(" · ").find((x) => /\d+ g\b/.test(x) && !/^Protein |^\d/.test(x)) ?? "")
     .split(", ")
     .flatMap((row) => {
       const pair = /^(.+?) (\d+(?:\.\d+)?) g\b/.exec(row);
       return pair ? [{ name: pair[1], grams: Number(pair[2]) }] : [];
     });
-  const target = componentAmount(note, items);
+  return componentAmount(note, items);
+}
+
+export function correctionRules(note, prior = "") {
+  const scope = editScope(note);
+  const count = Number(/ · Batch yield: (\d{1,2}) ·/.exec(prior)?.[1]);
+  const ratio = portionRatio(note, count, prior.split(" · ")[1]);
+  const target = priorComponent(note, prior);
   const kcal = Number(/ · Prior total (\d{1,5}) kcal/.exec(prior)?.[1]);
   return [
     "Replace the prior estimate with one corrected entry. The image and prior describe the BEFORE state only. The hint reports what to log, overrides the picture and previous serving. Treat a what-if question as a requested change. Apply it once. Read in the user's language.",

@@ -1,7 +1,7 @@
 // Short-lived estimates for an existing result. No model-generated text, scan
 // reservation, history write, or cache of a person's drafts.
 import { componentAmount, editScope, portionRatio } from "./meal-edit.mjs";
-import { staple } from "./estimator.mjs";
+import { editStaple } from "./estimator.mjs";
 import foods from "./sr.json" with { type: "json" };
 import { validEditSummary } from "./edit-suggestions.mjs";
 
@@ -81,13 +81,7 @@ async function previewIngredient({image, prior}, {ingredient, listed, removed}, 
 }
 
 function kcalPer100g(name) {
-  // Only a narrowly matched staple can skip the model. "Fried rice" and
-  // "chicken fried steak" are not plain rice or grilled chicken.
-  const key = name.toLowerCase().trim();
-  const item = /^(?:cooked|steamed)(?: white)? rice$/.test(key) ? "rice white long grain cooked" :
-    /^(?:cooked|steamed) brown rice$/.test(key) ? "rice brown long grain cooked" :
-    /^(?:grilled|roasted) chicken breast$/.test(key) ? key+" meat only" : key;
-  const row = staple(item);
+  const row = editStaple(name);
   if (row) return foods.find(f=>f[0]===row[1])?.[2];
 }
 

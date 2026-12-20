@@ -1,4 +1,4 @@
-import { correctionRules } from "./meal-edit.mjs";
+import { correctionRules, editScope, priorComponent } from "./meal-edit.mjs";
 import { defaultProfile } from "./profile.mjs";
 import { readMealStream } from "./meal-stream.mjs";
 import {
@@ -104,6 +104,16 @@ const friendlyNames = new Map([
   [168411, "Edamame"],
 ]);
 
+export function editStaple(name) {
+  // Only a narrowly matched staple can skip the model. "Fried rice" and
+  // "chicken fried steak" are not plain rice or grilled chicken.
+  const key = name.toLowerCase().trim();
+  const item = /^(?:cooked|steamed)(?: white)? rice$/.test(key) ? "rice white long grain cooked" :
+    /^(?:cooked|steamed) brown rice$/.test(key) ? "rice brown long grain cooked" :
+    /^(?:grilled|roasted) chicken breast$/.test(key) ? key+" meat only" : key;
+  return staple(item);
+}
+
 // A zero-call estimate is safe only when every amount and preparation matches.
 // Do not silently ignore an unweighed addition or apply this shortcut to edits.
 function weighed(input, deps, refs, records) {
@@ -143,6 +153,24 @@ function weighed(input, deps, refs, records) {
     references: ingredients.map((i) => i.id),
     uncertainty: 10,
   };
+}
+
+// An exclusive edit of a known ingredient has no remaining visual question.
+// Use exactly the same prepared food and edible weight as the live preview.
+// Keep mixed meals, uncertain identities, labels and compound edits on the model.
+function singleStapleEdit(input, deps, refs, records) {
+  const { hint, description, selection = "all" } = input;
+  if (!hint || !description?.startsWith("Prior estimate for this same meal: ") ||
+      !description.includes(" · Prior total ") || selection !== "all" || input.barcode ||
+      editScope(hint) !== "exclusive") return;
+  const target = priorComponent(hint, description);
+  if (!target?.before || !(target.after > 0 && target.after <= 3000)) return;
+  const pair = editStaple(target.name);
+  if (!pair) return;
+  const result = weighed({description: target.after + " g " + pair[0]}, deps, refs, records);
+  if (!result) return;
+  result.summary = "Only " + target.name.toLowerCase() + " is included. The estimate uses USDA values for that portion.";
+  return result;
 }
 
 function seedQueries(text) {
@@ -321,7 +349,9 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     refs = new Map(),
     seen = new Set(),
     trace = [];
-  const known = !input.language || input.language === "en" ? weighed(input, deps, refs, records) : undefined;
+  const known = !input.language || input.language === "en"
+    ? singleStapleEdit(input, deps, refs, records) ?? weighed(input, deps, refs, records)
+    : undefined;
   if (known) {
     trace.push("lookup_foods");
     const result = finalize(known, { records, refs, trace, deps, input, model: "USDA FoodData Central" });

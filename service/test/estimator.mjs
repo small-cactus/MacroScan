@@ -864,3 +864,48 @@ test("Camera mass is a bounded second estimate, with consistent serving, ingredi
   const answer=await scan({image,mode:"fast",portionGrams:250},()=>result(dish));
   assert.equal(answer.food.calories,414);
 });
+
+test("An exclusive staple edit uses the preview's USDA serving across modes, ignoring the rest of the pan", async()=>{
+  const description = "Prior estimate for this same meal: Paella · 1 full pan (1,350 g) · Batch yield: 4 · Prior total 2190 kcal · Protein 107 g, carbs 253 g, fat 83 g · Cooked rice 820 g Broth-seasoned base, Seared beef 120 g Darker strips, Cooking oil 40 g";
+  for(const mode of ["fast","accurate","search"]) {
+    const out=await analyze({mode,image,description,hint:"I only ate 100g of the rice",language:"en"},"",assert.fail);
+    assert.equal(out.food.calories.amount,130);
+    assert.equal(out.food.carbohydrates.amount,28.2);
+    assert.equal(out.food.ingredients.length,1);
+    assert.equal(out.food.ingredients[0].grams,100);
+    assert.equal(out.food.details.batch,undefined);
+  }
+  for(const overrides of [{hint:"I only ate the rice and beef"},{hint:"I only ate half the beef"},
+    {hint:"I had 100 g of the rice"},{language:"fr"},{selection:"include"},
+    {description:description.replace("Cooked rice","Fried rice")},{description:description.replace("Seared beef","Brown rice")}]){
+    let calls=0;
+    await scan({mode:"fast",image,description,hint:"I only ate 100g of the rice",...overrides},()=>{
+      calls++;
+      return result({basis:"mixed"});
+    });
+    assert.equal(calls,1);
+  }
+});
+
+test("Fast, Accurate and Ultra resolve every matched USDA staple to the same amount as the preview",async()=>{
+  const {previewEdit} = await import("../edit-preview.mjs");
+  const {lookup} = await import("../analysis.mjs");
+  for(const [term,id] of staples) {
+    const row=lookup(term).find(x=>x[0]===id);
+    const ingredient=term.replace("butter salted","salted butter");
+    const food=term==="olive oil" ? term : term.split(" ")[0];
+    const prior={name:"Meal",serving:"1 pan (1500 g)",language:"en",ingredients:[ingredient,"vegetable mix"],
+      ingredientGrams:[240,1260],mealCalories:3000};
+    const description="Prior estimate for this same meal: Meal · 1 pan (1500 g) · Batch yield: 6 · Prior total 3000 kcal · Protein 120 g, carbs 375 g, fat 90 g · "+ingredient+" 240 g, vegetable mix 1260 g";
+    for(const [quantity,grams] of [["half of the ",120],["100g of the ",100],["the ",240]]) {
+      const hint="I only ate "+quantity+food;
+      const preview=await previewEdit({prior,note:hint,image,portion:1,selection:"all",suggestions:[],servings:6},"",assert.fail);
+      assert.equal(preview,Math.round(grams*row[2]/100),hint);
+      for(const mode of ["fast","accurate","search"]) {
+        const saved=await analyze({mode,image,description,hint,language:"en"},"",assert.fail);
+        assert.equal(saved.food.calories.amount,preview,hint);
+        assert.equal(saved.food.ingredients[0].grams,grams,hint);
+      }
+    }
+  }
+});
