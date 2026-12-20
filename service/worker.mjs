@@ -1,3 +1,4 @@
+import { ingestMetrics } from "./metrics.mjs";
 import { createRemoteJWKSet, jwtVerify, compactVerify, decodeProtectedHeader } from "jose";
 import { X509Certificate } from "node:crypto";
 import { Buffer } from "node:buffer";
@@ -74,6 +75,7 @@ async function handler(request, env, ctx) {
   const db = env.DB;
   const statement = (query, ...args) => db.prepare(query).bind(...args);
   const path = new URL(request.url).pathname;
+  if (path === "/metrics") return ingestMetrics(request, env);
   if (request.method === "GET" && ["/privacy", "/support"].includes(path)) return page(path);
   if (path === "/health")
     return json({

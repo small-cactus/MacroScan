@@ -10,7 +10,7 @@ const support = `
 <p>Contact our team below. Include your app version and the steps that led to the issue. Please leave out passwords, receipts and private meal photos.</p>`;
 const privacy = `
 <h1>Privacy policy</h1>
-<p>Updated December 17, 2026 for the new MacroScan scanner.</p>
+<p>Updated December 20, 2026.</p>
 <h2>Your journal</h2>
 <p>MacroScan saves meal history, photos, goals and preferences on your device. Your device\u2019s backup settings may also apply. We do not store a copy of your meal journal in our service database.</p>
 <h2>Meal analysis</h2>
@@ -18,6 +18,9 @@ const privacy = `
 <p>With analysis enabled, we prepare suggestions for Fix estimate after a scan or when you edit a saved meal. We send the estimated meal name, serving, ingredient names, the estimate’s assumption, up to two uncertain food details and app language through Cloudflare to OpenAI. This step does not send the photo again or include your draft edits. You can review or change the text before requesting a new estimate.</p>
 <p>Barcodes go to Open Food Facts. We use a local USDA food index. Detailed modes can look up public food names and nutrition references online without sending the photo or your notes to web search. For orders, the service can check public restaurant and delivery menus using recognized public names, and retrieve a matching restaurant photo. Your original remains available in meal details.</p>
 <p>We disable storage of model responses. OpenAI may retain inputs and outputs in abuse monitoring logs for up to 30 days, or longer when legally required. Read <a href="https://developers.openai.com/api/docs/guides/your-data/">OpenAI\u2019s data controls</a>. You can withdraw consent in Privacy &amp; Data to stop future analysis and revoke camera or photo access in iOS Settings.</p>
+<h2>Optional usage counts</h2>
+<p>If you choose to share usage counts, your device groups actions such as opening screens, using scan modes, seeing and applying suggestions, and interacting with subscription offers. It classifies submitted edits on the device. Usage reports contain broad categories, counters, speed ranges, app build and release channel. They do not include your meals, photos, correction text, health measurements, account or a device identifier. Meal analysis is a separate request described above.</p>
+<p>Cloudflare processes network traffic and stores daily totals for up to 90 days and random one-use upload receipts for up to three days, cleaned up as new reports arrive. We use totals to improve the app. We do not use them for ads or to follow you across apps. Stop sharing at any time in Privacy &amp; Data to discard unsent counts. Already combined totals cannot be separated by person.</p>
 <h2>Access and purchases</h2>
 <p>You may use a guest account or Sign in with Apple. If you share a name or email through Apple, the app stores it locally. Cloudflare processes network requests and hosts our database of pseudonymous account identifiers, expiring session records and usage counters. We use temporary rate limits to prevent abuse. We verify Apple\u2019s signed purchase details to provide access to paid features.</p>
 <p>Apple handles payments. Older releases use Superwall, which processes identifiers, device information, app interactions and subscription activity for offer delivery and analytics. See <a href="https://superwall.com/privacy">Superwall\u2019s privacy policy</a>. MacroScan does not sell your meal data.</p>

@@ -10,10 +10,25 @@
       "binding": "DB",
       "database_name": "EXISTING_DATABASE_NAME",
       "database_id": "EXISTING_DATABASE_ID"
+    },
+    {
+      "binding": "METRICS",
+      "database_name": "macroscan-metrics",
+      "database_id": "METRICS_DATABASE_ID"
     }
   ],
   "images": {
     "binding": "IMAGES"
   },
-  "send_metrics": false
+  "send_metrics": false,
+  "ratelimits": [
+    {
+      "name": "METRICS_LIMIT",
+      "namespace_id": "64319",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ]
 }
