@@ -236,12 +236,13 @@ test("Worker, full food index and HTTP contract", async (t) => {
     }
     assert.equal(requests, calls);
     const questions = ["Lo comí frito", "Le puse miel"];
+    let targets = ["Banana", "Honey"];
     let sent, redirect;
     globalThis.fetch = async (url, options) => {
       redirect = options.redirect;
       sent = JSON.parse(options.body);
       return Response.json({ status: "completed", output: [
-        { content: [{ type: "output_text", text: JSON.stringify({ questions }) }] }
+        { content: [{ type: "output_text", text: JSON.stringify({ edits: questions.map((text, i) => ({ text, target: targets[i] })) }) }] }
       ] });
     };
     const response = await ask(summary);
@@ -266,7 +267,14 @@ test("Worker, full food index and HTTP contract", async (t) => {
     questions.splice(0, 2, "Did you add syrup?", "I added honey");
     assert.deepEqual((await (await ask({ ...summary, language: "en" })).json()).questions, [questions[1]]);
     const bowl = { name: "Chipotle bowl", serving: "1 bowl", ingredients: ["Rice", "Chicken"], language: "en" };
-    for (const extra of ["My avocado was whole", "I had less rice", "I had two Chipotle bowls", "I had a second bowl", "I ate twice as much", "I had another burrito", "I ate six ounces of steak", "I ate double the portion", "What if I had the dressing?"]) {
+    assert.deepEqual(sent.text.format.schema.properties.edits.items.required, ["target", "text"]);
+    targets = [" Rice ", "rice."];
+    questions.splice(0, 2, "I skipped the rice", "I had half the rice");
+    assert.deepEqual((await (await ask(bowl)).json()).questions, ["I skipped the rice"]);
+    targets = ["Chicken", "Rice"];
+    questions.splice(0, 2, "I had tofu instead of chicken", "I had half the rice");
+    assert.deepEqual((await (await ask(bowl)).json()).questions, questions);
+    for (const extra of ["I ate half", "I had a quarter of the meal", "My avocado was whole", "I had less rice", "I had two Chipotle bowls", "I had a second bowl", "I ate twice as much", "I had another burrito", "I ate six ounces of steak", "I ate double the portion", "What if I had the dressing?"]) {
       questions.splice(0, 2, extra, "I ate half the rice");
       assert.deepEqual((await (await ask(bowl)).json()).questions, [questions[1]]);
     }

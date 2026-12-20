@@ -193,7 +193,7 @@ function instructions(profile, input, directions) {
     image ? p.photo : p.text,
     // An older active D1 profile can still say to assume a single serving per package.
     image ? defaultProfile.prompts.label : p.label,
-    hint ? p.correction + " Treat a what-if question as a requested change. Apply it once to the prior estimate, preserving all other ingredients and the selected serving unless explicitly replaced. If only quantity changes, scale the prior total and macros exactly once without re-estimating the food. For ingredient edits change only affected amounts." : "",
+    hint ? p.correction + " Treat a what-if question as a requested change. Apply it once to the prior estimate, preserving all other ingredients and the selected serving unless explicitly replaced. If only quantity changes, scale the prior total and macros exactly once without re-estimating the food. For ingredient edits, start from the prior totals and apply only the difference for each affected component. Preserve the amounts and macros of every untouched ingredient. Explicit written details override conflicting suggestions." : "",
     "Exclude bones, pits, peels and vessels. Do not infer liquid type from an opaque cup.",
     "Use edible grams. Match cooked vs raw, drained vs packed and skin/bones. Apply explicit fractions once. Include likely absorbed fats/sauces once. Do not add a recipe to its own ingredients. Trust a legible label over conflicting lookups.",
     p.nutrition,
@@ -398,7 +398,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       body.instructions += "\n" + naming;
       if (withClues) body.instructions += [
         "\nIn editClues give up to two short corrections a diner might actually make to THIS photo, most likely first. Each is a hypothetical alternative, never a change to the estimate.",
-        "Prefer a distinctive part a diner might leave behind (crust, fat edge, dip, half a side) and a consequential visual ambiguity (identity, hidden dressing, filling). State ONLY the proposed change. Prefer visible evidence to guesses about oil or cuts of meat. For a partial amount use left half of the topping, never an ambiguous size. Avoid trivial swaps between similar ingredients.",
+        "Prefer a distinctive part a diner might leave behind (crust, fat edge, dip, half a side) and a consequential visual ambiguity (identity, hidden dressing, filling). State ONLY the proposed change. Prefer visible evidence to guesses about oil or cuts of meat. For a partial amount use left half of the topping, never an ambiguous size. Avoid trivial swaps between similar ingredients. Target different components. For an obvious single fruit or clearly labeled package return []. Never contradict legible packaging.",
         "Use concrete everyday actions. For a mixed plate, think about which side was shared, which topping was skipped, or which visible sauce was only partly used. Avoid guessing a different meat cut unless the image supports it. No vague portion sizes, weights, numbers, extra servings, invisible add-ons, repeated facts, personal information or reasoning. Respect masks and explicit edits. Max 8 words each. Return [] if nothing fits.",
       ].join(" ");
     }
