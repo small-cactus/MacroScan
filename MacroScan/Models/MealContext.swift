@@ -44,43 +44,88 @@ enum CookingHabit: String, CaseIterable, Codable {
         var group: String { habit.group }
     }
 
+    private static func preparationPhrase(_ text: String) -> String {
+        var s = foldedMealText(text)
+        if s.hasPrefix("please ") { s.removeFirst("please ".count) }
+        if s.hasPrefix("remember ") || s.hasPrefix("when i cook ") || s.hasPrefix("from now on ") {
+            s = s.replacingOccurrences(of: #"^(?:remember (?:that )?|when i cook (?=(?:i|we) )|from now on )"#, with: "", options: .regularExpression)
+        }
+        if s.contains("coffee") {
+            s = s.replacingOccurrences(of: #"^every (?:day|morning) (i|we) "#, with: "$1 always ", options: .regularExpression)
+                .replacingOccurrences(of: #"\b(my|our) (?:morning|daily) coffee\b"#, with: "$1 coffee", options: .regularExpression)
+                .replacingOccurrences(of: #"^(?:i|we)(?:'ve| have)? (?:just )?switched to (?:drinking )?"#,
+                                      with: "i always have ", options: .regularExpression)
+        }
+        if s.contains("dressing"),
+           s.range(of: #"^(?:(?:i|we) (?:always )?(?:eat|have|take) (?:my|our) salads? without (?:any )?dressing|never (?:add|put) (?:salad )?dressing (?:on|to) (?:my|our) salads?)$"#,
+                   options: .regularExpression) != nil {
+            return "i never use dressing"
+        }
+        if s.hasPrefix("stop adding ") {
+            s = s.replacingOccurrences(of: #"^stop adding (oil|butter|dressing) to (?:my|our) (?:food|meals)$"#,
+                                       with: "i never add $1", options: .regularExpression)
+        }
+        return s
+    }
+
     static func signals(in text: String) -> [Evidence] {
-        let s = foldedMealText(text)
+        signals(for: preparationPhrase(text))
+    }
+
+    private static func signals(for s: String) -> [Evidence] {
         guard !s.isEmpty else { return [] }
         func contains(_ pattern: String) -> Bool {
             s.range(of: pattern, options: .regularExpression) != nil
         }
         if homeWithoutOil.contains(s) { return [Evidence(habit: .noOil, recurring: true)] }
-        let personal = contains(#"\b(i (?:never|always|don'?t|do not|usually)|we (?:never|always|don'?t|do not)|at home|my kitchen|from now on|as usual|every time|i only use)\b"#)
-        if !personal && contains(#"\b(delivery|restaurant|takeout|ordered|takeaway|bought|store bought|their|they|menu|cafe|packaged|starbucks)\b"#) { return [] }
-        let oneOff = contains(#"\b(this time|today|tonight|this one|this meal|just now|for once|yesterday|this morning|for this|this dish)\b"#)
-        guard !oneOff, !contains(#"\b(?:sometimes|occasionally|except|unless|if i|on weekends|on weekdays|when i (?:make|prepare)|for this recipe)\b"#) else { return [] }
+        // Do not generalize a restaurant order, someone else's preferences,
+        // an occasional exception or a rule limited to one recipe.
+        guard !contains(#"\b(?:delivery|restaurant|takeout|ordered|takeaway|bought|store bought|they|menu|cafe|packaged|starbucks|(?:my|our) (?:friend|wife|husband|partner|mom|mum|dad|brother|sister|kid|child|daughter|son)(?:'s)?|he|she|him|her|his|their)\b"#),
+              !contains(#"\b(?:this time|today|tonight|this one|this meal|just now|for once|yesterday|this morning|for this|this dish|sometimes|occasionally|rarely|except|unless|if i|on weekends|on weekdays|when i (?:make|prepare|cook (?!without|with|i\b))|for this recipe|i (?:cook|fry) (?:my |the )?\w+ without)\b"#)
+        else { return [] }
+
+        guard !contains(#"\b(?:(?:didn'?t|did not|never) (?:say|mean|ask|tell)|no (?:butter|oil|dressing) left|ran out of|out of (?:oil|butter|dressing))\b"#) else { return [] }
+
         var result: [Evidence] = []
+        let doubleNegative = contains(#"\b(?:never|don'?t|do not|didn'?t|did not|not) (?:always |usually )?(?:(?:cook|fry|make|eat|have) )?(?:without|skip|omit|remove)\b"#)
+        let paired = #"(?:(?:any|added|cooking) )*(?:oil (?:or|and) (?:added )?butter|butter (?:or|and) (?:added )?oil)"#
         for (habit, food) in [(Self.noOil, "(?:(?:any|added|extra|cooking|olive|vegetable|canola|avocado|coconut|sesame) )*oil"),
                               (.noButter, "(?:any |added )*butter"), (.noDressing, "(?:salad )?dressing")] {
             let forget = contains(#"\b(?:forget|reset|clear) (?:my |the )?(?:no )?"# + food + #" (?:rule|preference|default)\b"#)
-            let stops = contains(#"\b(?:i |we )?(?:use |cook with |add )?"# + food + #" (?:now|again|from now on)\b"#)
-                || contains(#"\b(?:i|we) (?:now|always) (?:use|cook with|add) "# + food + #"\b"#)
+            let stops = contains(#"\b(?:(?:i|we) (?:use |cook with |add )"# + food + #" (?:now|again|from now on)|(?:i|we) (?:now|always) (?:use|cook with|add) "# + food + #")\b"#)
             // Declining a particular kind of oil doesn't rule out other oils.
             if habit == .noOil, contains(#"\b(?:olive|vegetable|canola|avocado|coconut|sesame|peanut|sunflower) oil\b"#), !stops { continue }
-            let rule = contains(#"\b(?:(?:i|we) (?:never|don'?t|do not|no longer) (?:use |cook with |add |fry (?:with|in) )|(?:i|we) (?:always |usually )?(?:cook|fry) (?:without|with no) |never (?:use|add) |always (?:without|no) )"# + food + #"\b"#)
-            let omitted = contains(#"\b(?:no |without |didn'?t (?:use|add) |did not (?:use|add) |omit |remove |skip )"# + food + #"\b"#)
+            let target = habit == .noDressing ? food : "(?:" + paired + "|" + food + ")"
+            let rule = contains(#"\b(?:(?:i|we) (?:still )?(?:never|don'?t|do not|no longer) (?:use |cook with |add |fry (?:with|in) )|(?:i|we) stopped (?:cooking with|using|adding) |(?:i|we) (?:always |usually )?(?:cook|fry) (?:without|with no) |never (?:use|add) |always (?:without|no) )"# + target + #"\b"#)
+            let omitted = contains(#"\b(?:no |without |didn'?t (?:use|add) |did not (?:use|add) |omit |remove |skip )"# + target + #"\b"#)
+            if (stops || rule) && contains(#"\b"# + target + #" (?:in|on|for|with|to|when (?!i cook$)|while)\b"#) { continue }
             if forget || (stops && !rule && !omitted) {
                 result.append(Evidence(habit: habit, recurring: true, revoked: true))
-            } else if rule || omitted {
+            } else if (rule || omitted) && !doubleNegative {
                 result.append(Evidence(habit: habit, recurring: rule))
             }
         }
-        if contains(#"\b(coffee|latte|cappuccino|espresso|flat white|cold brew)\b"#) {
+        // Bind milk to the drink itself, not to cereal or another dish in the
+        // same note. Never learn the exact opposite of a negative statement.
+        let drink = #"(?:coffee|latte|cappuccino|espresso|flat white|cold brew)"#
+        let isBlack = contains(#"\b(?:black (?:iced |hot )?(?:coffee|espresso|cold brew)|(?:coffee|espresso|cold brew) black)\b"#)
+        let coffeeClause = isBlack
+            ? s.replacingOccurrences(of: #"\b(?:no|without) (?:milk|sugar|cream)\b"#, with: "", options: .regularExpression)
+            : s
+        if contains(#"\b"# + drink + #"\b"#),
+           coffeeClause.range(of: #"\b(?:never|don'?t|didn'?t|haven'?t|do not|did not|have not|no longer|not|can'?t|cannot|isn'?t|wasn'?t|weren'?t|without|no|skip|remove)\b"#,
+                              options: .regularExpression) == nil {
             let matches = [(Self.blackCoffee, "black"), (.oatMilk, "oat milk"), (.almondMilk, "almond milk"),
-                           (.soyMilk, "soy milk"), (.skimMilk, "skim milk"), (.wholeMilk, "whole milk")].filter {
-                if $0.0 == .blackCoffee {
-                    return contains(#"\b(?:black (?:iced |hot )?(?:coffee|espresso|cold brew)|(?:coffee|espresso|cold brew) black)\b"#)
-                }
-                return s.contains($0.1) && !s.contains("no " + $0.1) && !s.contains("without " + $0.1)
+                           (.soyMilk, "soy milk"), (.skimMilk, "skim milk"), (.wholeMilk, "whole milk")].filter { habit, milk in
+                if habit == .blackCoffee { return isBlack }
+                return contains(#"\b(?:"# + drink + #" (?:made )?(?:with|using) (?:a splash of |some )?"# + milk
+                                + "|" + milk + #" (?:(?:in|for|with) (?:my |the |our )?)?(?:iced |hot )?"# + drink + #")\b"#)
             }
-            if let (habit, _) = matches.first, matches.count == 1 {
-                let rule = contains(#"\b(?:i |we )?(?:always|only|usually|from now on|every time)\b|\b(?:take|drink) my coffee black\b"#)
+            if let (habit, _) = matches.first, matches.count == 1,
+               !contains(#"\bmilk (?:and|or) (?:oat|almond|soy|skim|whole) milk\b"#) {
+                let rule = contains(#"\b(?:always|usually|every time) (?:take|use|put|drink|have|make|add)\b"#)
+                    || contains(#"\b(?:i|we) only (?:take|use|drink|have)\b"#)
+                    || contains(#"\b(?:i|we) (?:take|drink) (?:my |our )?coffee\b|\b(?:use|put|add) (?:oat|almond|soy|skim|whole) milk in my coffee\b"#)
                 result.append(Evidence(habit: habit, recurring: rule))
             }
         }
@@ -120,12 +165,26 @@ enum CookingHabit: String, CaseIterable, Codable {
 
     // A standalone preference is a local action, never a new zero-calorie meal.
     static func standalone(_ text: String) -> [Evidence]? {
-        let s = foldedMealText(text)
+        guard text.count < 146 else { return nil }
+        let s = preparationPhrase(text)
         if homeWithoutOil.contains(s) { return [Evidence(habit: .noOil, recurring: true)] }
-        guard !s.isEmpty, s.count < 110,
-              s.range(of: #"^(?:(?:at home )?(?:i |we )?(?:never|don'?t|do not|no longer|now|always|usually|only)? ?(?:use|cook|cook with|cook without|add|fry in|fry with|take|drink|have)(?: any| added| cooking| olive| my| coffee| with| without| no| salad| oat| whole| almond| soy| skim| and)* (?:oil|butter|dressing|milk|black)(?: (?:at home|now|again|from now on|in my coffee|for coffee|when i cook))?|(?:forget|clear|reset) (?:my |the )?(?:no )?(?:oil|butter|dressing) (?:rule|preference|default))$"#,
-                      options: .regularExpression) != nil else { return nil }
-        let rules = signals(in: text).filter(\.recurring)
+        guard !s.isEmpty, s.count < 110 else { return nil }
+
+        // Most entries begin with a food or a repeat. Only instructions
+        // can become preferences without creating a meal.
+        guard let start = s.split(separator: " ", maxSplits: 1).first,
+              ["i", "we", "at", "always", "never", "clear", "reset", "forget", "use", "add", "take", "put", "drink"].contains(start)
+        else { return nil }
+        let subject = #"^(?:at home )?(?:i |we )?(?:still )?(?:(?:never|don'?t|do not|no longer|now|always|usually|only) )?"#
+        let action = #"(?:use|cook|cook with|cook without|add|fry in|fry with|take|drink|have|put|stopped cooking with|stopped using|stopped adding) "#
+        let cooking = #"(?:any |added |cooking |olive |salad |no )*(?:oil(?: (?:and|or) butter)?|butter(?: (?:and|or) oil)?|dressing)"#
+        let milk = #"(?:oat|whole|almond|soy|skim) milk"#
+        let coffee = #"(?:black coffee|(?:my |our )?coffee (?:black|with (?:a splash of )?"# + milk + ")|" + milk + " (?:in my|for) coffee)"
+        let modifier = #"(?: (?:at home|at all|now|again|from now on|when i cook))?$"#
+        let reset = #"^(?:forget|clear|reset) (?:my |the )?(?:no )?(?:oil|butter|dressing) (?:rule|preference|default)$"#
+        guard s.range(of: subject + action + "(?:" + cooking + "|" + coffee + ")" + modifier,
+                      options: .regularExpression) != nil || s.range(of: reset, options: .regularExpression) != nil else { return nil }
+        let rules = signals(for: s).filter(\.recurring)
         return rules.isEmpty ? nil : rules
     }
 

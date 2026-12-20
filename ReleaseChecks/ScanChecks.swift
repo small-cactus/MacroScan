@@ -367,6 +367,58 @@ final class ScanChecks: XCTestCase {
     XCTAssertEqual(oil.grams,0.9)
   }
 
+  func testCookingHabitsStayWithTheSpeakerAndSpecificMeal() throws {
+    let instructions: [(String, [CookingHabit])] = [
+      ("I never cook with oil or butter", [.noOil, .noButter]),
+      ("I don't use butter or oil", [.noOil, .noButter]),
+      ("Please remember that I never use cooking oil", [.noOil]),
+      ("We cook without any oil", [.noOil]),
+      ("I stopped cooking with oil", [.noOil]),
+      ("I eat my salad without dressing", [.noDressing]),
+      ("I only drink black coffee", [.blackCoffee]),
+      ("I take my morning coffee black", [.blackCoffee]),
+      ("I usually take my coffee with a splash of almond milk", [.almondMilk]),
+      ("I've switched to oat milk in my coffee", [.oatMilk]),
+      ("I use soy milk in my coffee", [.soyMilk])
+    ]
+    for (text, habits) in instructions {
+      let rules = try XCTUnwrap(CookingHabit.standalone(text), text)
+      XCTAssertEqual(Set(rules.map(\.habit)), Set(habits), text)
+      XCTAssertTrue(rules.allSatisfy { $0.recurring && !$0.revoked }, text)
+    }
+    for text in ["I never take my coffee black", "I don't drink black coffee", "I can't have black coffee",
+                 "I no longer drink my coffee black", "It wasn't a black coffee", "Coffee and cereal with whole milk",
+                 "I never use oat milk in my coffee", "I take coffee with oat milk or soy milk",
+                 "My wife's black coffee", "Her usual latte with soy milk", "We ordered a latte with oat milk",
+                 "I didn't say no butter", "I don't cook without oil", "I always use oil in salads",
+                 "I never use oil when I cook eggs", "We never use oil for pancakes", "I never use olive oil"] {
+      XCTAssertTrue(CookingHabit.signals(in: text).isEmpty, text)
+      XCTAssertNil(CookingHabit.standalone(text), text)
+    }
+
+    let singleMeal = CookingHabit.signals(in: "I had black coffee and oatmeal made with oat milk")
+    XCTAssertEqual(singleMeal.map(\.habit), [.blackCoffee])
+    XCTAssertFalse(try XCTUnwrap(singleMeal.first).recurring)
+    XCTAssertNil(CookingHabit.standalone("I never use oil, had eggs and toast"))
+    XCTAssertEqual(CookingHabit.signals(in: "I never use oil, had eggs and toast").first?.habit, .noOil)
+  }
+
+  func testCookingInstructionsPreserveUnrelatedPreferencesAndDoNotLogFood() async throws {
+    let (journal, plan, _) = try setupJournal()
+    journal.enqueueMeal(ScanInput(description: "I don't cook with oil or butter"), subscription: plan)
+    XCTAssertEqual(journal.homeDefaults, ["noButter", "noOil"])
+    journal.enqueueMeal(ScanInput(description: "I take my coffee with oat milk"), subscription: plan)
+    XCTAssertEqual(journal.homeDefaults, ["noButter", "noOil", "oatMilk"])
+    journal.enqueueMeal(ScanInput(description: "Forget my no butter rule"), subscription: plan)
+    XCTAssertEqual(journal.homeDefaults, ["noOil", "oatMilk"])
+    journal.enqueueMeal(ScanInput(description: "I always drink black coffee"), subscription: plan)
+    XCTAssertEqual(journal.homeDefaults, ["blackCoffee", "noOil"])
+    XCTAssertTrue(journal.jobs.isEmpty && journal.entries.isEmpty)
+    XCTAssertNil(journal.usage)
+    journal.clearJournal()
+    XCTAssertTrue(journal.homeDefaults.isEmpty)
+  }
+
   func testRememberCookingOnlyFromRepeatedOrExplicitStatements() async throws {
     let (journal, plan, _) = try setupJournal()
     for text in ["I never cook with oil", "I don't use oil", "I cook without oil", "I never add oil at home"] {
