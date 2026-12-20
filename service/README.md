@@ -14,6 +14,10 @@ Signed App Store downloads get a stable guest identity. Sessions from earlier ve
 
 Free accounts get three Fast scans per UTC day starting immediately. Typed meals (including local staple matches) and photos use the same allowance. Accurate and Ultra Accurate require Plus or Unlimited. A locked mode returns HTTP 402 before reserving a scan or calling the estimator. Legacy Plus keeps 20 per UTC day. Verified Unlimited subscriptions and their active StoreKit trials have no daily cap. Circle to Scan requires Plus or Unlimited. Old introductory counters with activity today are retained until midnight UTC. They contain a single total, so they can include scans from the prior date until that first reset. Provider throttles still apply.
 
+### Internal TestFlight access
+
+The internal-only 1.0 (25) archive defines `MACROSCAN_BETA_ACCESS` and uses the Xcode export option `testFlightInternalTestingOnly = true`. Never set this flag on standard release archives. The Profile → Settings switch starts off. When enabled in a verified sandbox installation, the client supplies the signed app transaction as `testFlightAppTransaction` with each authenticated scan. The Worker independently verifies the Apple signature, bundle, sandbox, signed build number, age and sunset in access.mjs. This proof is stripped before analysis. Beta scans remain throttled and leave the ordinary scan allowance and subscription state unchanged. Invalid proof fails closed. For later internal builds, explicitly allow the new signed build with its own expiry. No tester identity, access secret or fake product is embedded in the app.
+
 usage-report.sql is an on-demand snapshot from existing D1 quota state. It requires no analytics upload, background polling, or additional writes. Intro bucket totals span the full intro period and are excluded from calendar-day totals. This query cannot measure onboarding abandonment. The source does not establish consent for usage uploads.
 
 ## Optional usage counts

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { downloadIdentity, dayMs, reserve, accessFor, bundleID } from "../access.mjs";
+import { isInternalDownload, downloadIdentity, dayMs, reserve, accessFor, bundleID } from "../access.mjs";
 
 const now = Date.UTC(2026, 11, 16, 18);
 const guest = {id: "test", created: now - dayMs};
@@ -73,4 +73,21 @@ test("midnight resets the quota even within the first 24 hours, but the download
   assert.ok(await use(midnight + 1));
   assert.ok(await use(midnight + 2));
   assert.equal(await use(now + dayMs), null);
+});
+
+test("only recent sandbox downloads for the exact internal build qualify", () => {
+  const proof = {applicationVersion:"25", receiptType:"Sandbox", bundleId:"com.macroscan.app", receiptCreationDate:now};
+  assert.equal(isInternalDownload(proof, now), true);
+  assert.equal(isInternalDownload({...proof, appAppleId:6848914305}, now), true);
+  assert.equal(isInternalDownload(null, now), false);
+  assert.equal(isInternalDownload(proof, now + 91 * dayMs), false);
+  const expiry = Date.UTC(2027,2,21);
+  assert.equal(isInternalDownload({...proof,receiptCreationDate:expiry}, expiry), false);
+  for (const change of [
+    {applicationVersion:"1.0"}, {applicationVersion:"24"}, {applicationVersion:"26"},
+    {applicationVersion:undefined}, {appAppleId:6496864219}, {bundleId:bundleID},
+    {receiptType:"Production"}, {environment:"Production"}, {receiptType:"Xcode"},
+    {receiptCreationDate:undefined}, {receiptCreationDate:now+300001},
+    {transactionId:"1"}, {productId:"macroscan_plus"}
+  ]) assert.equal(isInternalDownload({...proof,...change}, now),false);
 });

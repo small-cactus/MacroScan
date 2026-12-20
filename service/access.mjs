@@ -18,6 +18,21 @@ export function downloadIdentity(payload, now) {
   return ["download", environment, id].join(":");
 }
 
+// Only accept the decoded result of applePayload, never the request body.
+// These builds must be exported with testFlightInternalTestingOnly. Remove
+// expired entries rather than widening the match to a marketing version.
+const internalBuilds = new Map([["25", Date.UTC(2027, 2, 21)]]);
+
+export function isInternalDownload(proof, now) {
+  const end = internalBuilds.get(proof?.applicationVersion);
+  return !!end && now < end && proof.bundleId === "com.macroscan.app" &&
+    proof.receiptType === "Sandbox" && (!proof.environment || proof.environment === "Sandbox") &&
+    (proof.appAppleId == null || proof.appAppleId === appIdentities[proof.bundleId]) &&
+    Number.isSafeInteger(proof.receiptCreationDate) &&
+    proof.receiptCreationDate > now - 90 * dayMs && proof.receiptCreationDate <= now + 300000 &&
+    !proof.productId && !proof.transactionId;
+}
+
 export function accessFor(now, product) {
   const plus = product === "macroscan_plus";
   const unlimited = !!product && !plus;

@@ -156,6 +156,26 @@ test("Worker, full food index and HTTP contract", async (t) => {
     await Promise.all(tasks);
     return { status: res.status, events, last: events.at(-1) };
   }
+  await t.test("internal testing needs an Apple signature and preserves free usage", async () => {
+    const proof = {bundleId:"com.macroscan.app", receiptType:"Sandbox", applicationVersion:"25", receiptCreationDate:Date.UTC(2026,11,21)};
+    const description = "100g raw banana";
+    for (const token of [true, null, proof, JSON.stringify(proof), "invalid.jws.proof"]) {
+      const denied = await submit("accurate",true,{description,testFlightAppTransaction:token});
+      assert.equal(denied.status,403);
+      assert.equal(denied.last.error,"testflight_unavailable");
+    }
+    assert.equal((await submit("accurate",true,{description,verifiedDownload:proof,unlimited:true})).status,402);
+    assert.equal(requests,0);
+    // Exercise the post-verification path without creating an Apple signature.
+    for (const mode of ["fast","fast","fast","accurate","search"]) {
+      const r = await runScan(new Request("https://example.invalid/scan"),env,{}, {id:"guest"},
+        proof.receiptCreationDate,null,{mode,description},proof);
+      assert.equal(r.status,200);
+      assert.equal((await r.json()).food.calories.amount,89);
+    }
+    assert.equal(db.prepare("SELECT scans FROM accounts").get().scans,0);
+    requests = 0; // Subsequent tests count their own mock model requests.
+  });
   await t.test("Quota and refunds across JSON, partial streams, no food, and retries", async () => {
     assert.equal((await submit("fast", false, "apple", "bad")).status, 401);
     assert.equal((await submit("wrong")).status, 400);

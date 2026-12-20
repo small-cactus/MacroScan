@@ -5,7 +5,7 @@ import { Buffer } from "node:buffer";
 import { activeProfile } from "./profile.mjs";
 import { analyze, validate } from "./analysis.mjs";
 import { page } from "./pages.mjs";
-import { reserve, dayMs, downloadIdentity, appIdentities } from "./access.mjs";
+import { reserve, dayMs, downloadIdentity, isInternalDownload, appIdentities } from "./access.mjs";
 import { validEditSummary, editSuggestions } from "./edit-suggestions.mjs";
 import { validPreview, previewEdit } from "./edit-preview.mjs";
 import { streamScan } from "./progress.mjs";
@@ -193,16 +193,25 @@ async function handler(request, env, ctx) {
     await statement("DELETE FROM accounts WHERE id=?", account.id).run();
     return json({ deleted: true });
   }
-  if (!validate(data)) return fail("invalid_input", 400);
+  // Never forward receipt data to a model or accept a client access flag.
+  const {testFlightAppTransaction, transaction, ...input} = data;
+  if (!validate(input)) return fail("invalid_input", 400);
   if (!env.OPENAI_API_KEY) return fail("unavailable", 503);
   if (!(await throttle("scans", 60, 6e4))) return fail("busy", 429);
-  const product = await entitlement(data.transaction, now);
-  return runScan(request, env, ctx, account, now, product, data);
+  if (testFlightAppTransaction !== undefined) {
+    const proof = await applePayload(testFlightAppTransaction, now);
+    if (!isInternalDownload(proof, now)) return fail("testflight_unavailable", 403);
+    return runScan(request, env, ctx, account, now, null, input, proof);
+  }
+  const product = await entitlement(transaction, now);
+  return runScan(request, env, ctx, account, now, product, input);
 }
 
 // Only the authenticated request handler resolves the StoreKit product.
-export async function runScan(request, env, ctx, account, now, product, data) {
-  const refund = await reserve(env.DB, account, now, product, data.mode, data.selection);
+export async function runScan(request, env, ctx, account, now, product, data, verifiedDownload = null) {
+  // A beta scan never touches the tester's real free counter or a subscription.
+  const refund = isInternalDownload(verifiedDownload, now) ? async () => {} :
+    await reserve(env.DB, account, now, product, data.mode, data.selection);
   if (!refund) return fail("upgrade", 402);
   const run = (progress, signal) =>
     analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(account.profile), env.IMAGES, progress, signal);
