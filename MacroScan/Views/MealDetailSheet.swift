@@ -849,13 +849,15 @@ private struct CorrectionPresenter: ViewModifier {
                                 replacesId: request.previewID == nil ? request.meal.scanId : nil,
                                 correctingPreviewID: request.previewID)
         }) { request in
-            CorrectionEditor(request: request) { hint, _ in
-                let input = request.meal.fullServing.correctionInput(hint: hint, mode: request.mode, preview: request.previewID != nil)
+            CorrectionEditor(request: request) { hint, _, measurement in
+                var input = request.meal.fullServing.correctionInput(hint: hint, mode: request.mode, preview: request.previewID != nil)
+                input.editMeasurement = measurement
                 let id = UUID().uuidString
                 journal.enqueueMeal(input, subscription: subscription,
                                     replacesId: request.previewID == nil ? request.meal.scanId : nil,
                                     correctingPreviewID: request.previewID, inlineEditID: id)
                 guard journal.jobs.contains(where: { $0.id == id }) else {
+                    LocalMetrics.record(.editBlocked)
                     blocked = (request, input)
                     target = nil
                     return nil
@@ -869,7 +871,9 @@ private struct CorrectionPresenter: ViewModifier {
 struct CorrectionEditor: View {
     let request: MealCorrection
     var practicePortion: Double? = nil
-    let submit: (String, Double) -> String?
+    let submit: (String, Double, EditMeasurement?) -> String?
+    @State private var opened = false
+    @State private var seen: Set<Int> = []
     @State private var updating: String?
     @State private var editError: String?
     @State private var selectedChanges: Set<String> = []
@@ -939,12 +943,20 @@ struct CorrectionEditor: View {
                 guard canSubmit, updating == nil else { return }
                 editing = false
                 Haptics.play(.unfold)
-                if practicePortion == nil, changes.isEmpty {
-                    journal.changePortion(of: request.meal, previewID: request.previewID,
-                                          scale: scale, label: choice?.label ?? "")
+                let measurement = practicePortion == nil ? EditMeasurement(
+                    questions: questions, selected: selectedChanges, note: note,
+                    adjustedPortion: scale != (request.meal.portion?.scale ?? 1)
+                ) : nil
+                if let measurement, changes.isEmpty {
+                    LocalMetrics.edit(measurement, applied: false)
+                    if journal.changePortion(of: request.meal, previewID: request.previewID,
+                                             scale: scale, label: choice?.label ?? "") {
+                        LocalMetrics.edit(measurement, applied: true)
+                        LocalMetrics.portion(scale: scale, countBased: choice?.isCount == true)
+                    }
                     dismiss()
                 } else {
-                    updating = submit(hint, scale)
+                    updating = submit(hint, scale, measurement)
                 }
             } label: {
                 HStack(spacing: 8) {
@@ -991,8 +1003,18 @@ struct CorrectionEditor: View {
             selectedChanges.removeAll()
             questions = []
             guard practicePortion == nil, journal.analysisEnabled else { return }
+            if !opened {
+                opened = true
+                LocalMetrics.record(.editorOpened)
+                LocalMetrics.record(request.previewID == nil ? .editorSaved : .editorPreview)
+            }
+            let start = ContinuousClock.now
             let suggestions = await journal.questions(for: meal)
             guard !Task.isCancelled, journal.analysisEnabled else { return }
+            let delay = start.duration(to: .now)
+            if suggestions.isEmpty { LocalMetrics.record(.editorEmpty) }
+            else { LocalMetrics.record(delay < .milliseconds(100) ? .suggestionsReady :
+                                        delay < .seconds(1) ? .suggestionsWait : .suggestionsSlow) }
             questions = suggestions
         }
         .task {
@@ -1117,10 +1139,11 @@ struct CorrectionEditor: View {
 
     private var followUps: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(questions, id: \.self) { change in
+            ForEach(Array(questions.enumerated()), id: \.offset) { index, change in
                 let selected = selectedChanges.contains(change)
                 Button {
                     Haptics.selection()
+                    LocalMetrics.suggestion(selected ? .removed : .selected, rank: index + 1, intent: .classify(change))
                     if selected { selectedChanges.remove(change) }
                     else { selectedChanges.insert(change) }
                 } label: {
@@ -1139,6 +1162,11 @@ struct CorrectionEditor: View {
                 }
                 .buttonStyle(ResponsivePress())
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                .onAppear {
+                    if seen.insert(index).inserted {
+                        LocalMetrics.suggestion(.shown, rank: index + 1, intent: .classify(change))
+                    }
+                }
             }
         }
     }

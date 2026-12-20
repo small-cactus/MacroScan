@@ -183,6 +183,7 @@ final class SubscriptionManager: ObservableObject {
     }
 
     func dismissPaywall(didPurchase: Bool = false) {
+        if paywallPresented && !didPurchase { LocalMetrics.offer(.closed, placement: paywallPlacement) }
         paywallPresented = false
         offerImage = nil
         hasPendingMeal = false
@@ -281,6 +282,8 @@ final class SubscriptionManager: ObservableObject {
 
     func purchase(_ option: PlanOption, remindBeforeTrial: Bool = false) async {
         guard !isPurchasing, !isRestoring, !isUnlimited else { return }
+        let placement = paywallPlacement
+        LocalMetrics.offer(.started, placement: placement, yearly: option.isYearly)
         LocalMetrics.record(.purchaseStarted)
         isPurchasing = true
         TrialReminder.setIntent(remindBeforeTrial && option.freePeriod != nil ? option.id : nil)
@@ -299,22 +302,27 @@ final class SubscriptionManager: ObservableObject {
                     apply(tx, proof: verification.jwsRepresentation)
                     await tx.finish()
                     Haptics.success()
+                    LocalMetrics.offer(.verified, placement: placement, yearly: option.isYearly)
                     LocalMetrics.record(.purchased)
                     dismissPaywall(didPurchase: true)
                 } else {
+                    LocalMetrics.offer(.failed, placement: placement, yearly: option.isYearly)
                     LocalMetrics.record(.purchaseFailed)
                     alertMessage = String(localized: "Could not verify this App Store purchase.")
                 }
             case .pending:
                 pending = true
+                LocalMetrics.offer(.pending, placement: placement, yearly: option.isYearly)
                 LocalMetrics.record(.purchasePending)
                 alertMessage = String(localized: "Purchase is pending approval.")
             case .userCancelled:
+                LocalMetrics.offer(.cancelled, placement: placement, yearly: option.isYearly)
                 LocalMetrics.record(.purchaseCancelled)
             @unknown default:
                 break
             }
         } catch {
+            LocalMetrics.offer(.failed, placement: placement, yearly: option.isYearly)
             LocalMetrics.record(.purchaseFailed)
             alertMessage = String(localized: "Purchase could not be completed. Please try again.")
         }

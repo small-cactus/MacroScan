@@ -1,15 +1,116 @@
 import Foundation
 import UserNotifications
 
-// Only fixed event names and bounded counts. No event stream, identifiers, payloads or upload.
+// The classifier returns a closed category, never the note, a substring or a hash.
+// A note may concern several things. Count its most specific recognizable intent once.
+enum EditIntent: String, CaseIterable {
+    case portion, count, brand, swap, prep, sauce, oil, sweetener, milk, crust, side, add, remove, other
+
+    private static let patterns: [(EditIntent, NSRegularExpression)] = [
+        (.crust, #"\b(crusts?|pizza edge|borde|bordes|croute|pizzarand|cornicione|crosta)\b|ピザの耳|饼边|餅邊|크러스트"#),
+        (.sauce, #"\b(sauces?|dressing|dip|ranch|mayo(nnaise)?|ketchup|vinaigrette|salsa|aderezo|molho|sosse|soße|sos)\b|ソース|ドレッシング|酱|醬|소스|صلصة"#),
+        (.oil, #"\b(oils?|butter|ghee|cooking spray|aceite|mantequilla|azeite|manteiga|huile|beurre|ol|olio|burro|масло)\b|油|バター|버터|기름|زيت|तेल"#),
+        (.milk, #"\b(milk|latte|cream|creamer|dairy|leche|lait|milch|leite|melk|молоко)\b|ミルク|牛乳|牛奶|豆乳|우유|حليب|दूध"#),
+        (.sweetener, #"\b(sugar|syrup|sweetened|unsweetened|diet|sweetener|honey|azucar|sirop|sucre|zucker|acucar|zucchero|сахар)\b|糖|시럽|설탕|سكر|चीनी"#),
+        (.brand, #"\b(brand|restaurant|marca|marque|marke|marchio|бренд)\b|ブランド|牌子|品牌|브랜드"#),
+        (.prep, #"\b(baked|grilled|fried|air ?fried|roasted|boiled|steamed|cooked|raw|bake|frito|asado|crudo|cocido|horno|grille|cuit|gebraten|gekocht|assado|fritto)\b|焼|揚げ|蒸|煎|炸|구운|튀긴|مشوي"#),
+        (.swap, #"\b(instead|swap(ped)?|substitute[ds]?|replaced|rather than|en vez|en lugar|au lieu|statt|em vez|al posto|вместо)\b|代わり|替换|換成|대신|بدل"#),
+        (.portion, #"\b(half|quarter|third|portion|serving|smaller|bigger|larger|less|more|size|mitad|cuarto|demi|moitie|halfte|meia|metade|meta|половина)\b|[¼½¾%]|半|份|절반|نصف|आधा|\d\s*(g|kg|oz|lb|ml|grams?)\b"#),
+        (.count, #"\b(one|two|three|four|double|single|twice|dos|tres|deux|zwei|duas|два)\b|\d"#),
+        (.remove, #"\b(no|without|didn.t|left|skipped|removed?|omit(ted)?|sin|quite|sans|ohne|sem|senza|без)\b|抜き|抜いた|なし|没吃|不要|빼|بدون|बिना"#),
+        (.add, #"\b(add(ed)?|extra|included|missing|forgot|plus|also|agregue|anadi|ajoute|acrescentei|aggiunto|добавил)\b|追加|加了|추가|اضفت"#),
+        (.side, #"\b(side|shared|split|fries|chips|garniture|guarnicion|beilage)\b|付け合わせ|配菜|사이드"#)
+    ].map { ($0, try! NSRegularExpression(pattern: $1)) }
+
+    static func classify(_ text: String) -> Self {
+        let s = String(text.prefix(400)).folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive],
+                                                locale: Locale(identifier: "en_US_POSIX"))
+        let range = NSRange(s.startIndex..., in: s)
+        return patterns.first { $0.1.firstMatch(in: s, range: range) != nil }?.0 ?? .other
+    }
+}
+
+struct EditMeasurement {
+    let suggestions: [(rank: Int, intent: EditIntent)]
+    let typed: EditIntent?
+    let adjustedPortion: Bool
+
+    init(questions: [String], selected: Set<String>, note: String, adjustedPortion: Bool) {
+        suggestions = questions.prefix(2).enumerated().compactMap { index, text in
+            selected.contains(text) ? (index + 1, .classify(text)) : nil
+        }
+        typed = note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : .classify(note)
+        self.adjustedPortion = adjustedPortion
+    }
+}
+
+enum ScanSource: String { case camera, gallery, barcode, circle, typed, edit, photo }
+
+// Only fixed names and bounded counts.
 @MainActor
 enum LocalMetrics {
     enum Event: String {
+        case editorOpened, editorPreview, editorSaved, editorEmpty, editBlocked, editCancelled, editFailed
+        case suggestionsReady, suggestionsWait, suggestionsSlow, galleryDecodeFailed
         case launch, onboardingComplete, camera, gallery, typed, circle, barcode
         case scanStarted, scanFailed, scanSucceeded, previewDiscarded, mealSaved, corrected, deleted
         case weightSaved, history, paywall, purchaseStarted, purchased, purchaseCancelled, purchasePending
         case purchaseFailed, restoreStarted, restored, restoreEmpty, restoreFailed, reviewRequested
         case remindersScheduled, reminderError
+    }
+
+    enum SuggestionStage: String { case shown, selected, removed, submitted, applied }
+    enum OfferStage: String { case shown, closed, started, verified, cancelled, failed, pending }
+    enum ScanStage: String { case started, succeeded, failed, cancelled, blocked }
+
+    static func suggestion(_ stage: SuggestionStage, rank: Int, intent: EditIntent) {
+        guard (1...2).contains(rank) else { return }
+        count("suggestion.\(stage.rawValue).\(rank).\(intent.rawValue)")
+    }
+
+    static func edit(_ measurement: EditMeasurement, applied: Bool) {
+        let stage = applied ? "applied" : "submitted"
+        let flags = [!measurement.suggestions.isEmpty, measurement.typed != nil, measurement.adjustedPortion]
+        let method = flags.filter { $0 }.count > 1 ? "combined" : flags[0] ? "suggestion" : flags[1] ? "typed" : "portion"
+        count("edit.\(stage).\(method)")
+        for choice in measurement.suggestions {
+            suggestion(applied ? .applied : .submitted, rank: choice.rank, intent: choice.intent)
+        }
+        if let intent = measurement.typed {
+            count("note.\(stage).\(intent.rawValue)")
+            if applied {
+                count("note.\(measurement.suggestions.isEmpty ? "alone" : "alongside").\(intent.rawValue)")
+            }
+        }
+    }
+
+    static func offer(_ stage: OfferStage, placement: String, yearly: Bool? = nil) {
+        guard placement != "testflight" else { return }
+        let surface: String
+        switch placement {
+        case "feature-showcase", "mode-limit": surface = "feature"
+        case "first-meal": surface = "firstMeal"
+        case "last-scan", "no-scans-fortune": surface = "scanLimit"
+        case "onboarding": surface = "onboarding"
+        default: surface = "other"
+        }
+        let plan = yearly.map { $0 ? ".annual" : ".monthly" } ?? ""
+        count("offer.\(surface).\(stage.rawValue)" + plan)
+    }
+
+    static func scan(_ stage: ScanStage, source: ScanSource, mode: ScanMode, elapsed: TimeInterval? = nil) {
+        count("scan.\(source.rawValue).\(mode.rawValue).\(stage.rawValue)")
+        if let elapsed, stage == .succeeded {
+            let bucket = elapsed < 3 ? "under3" : elapsed < 6 ? "under6" : elapsed < 10 ? "under10" :
+                elapsed < 20 ? "under20" : "longer"
+            count("speed.\(mode.rawValue).\(bucket)")
+        }
+    }
+
+    static func portion(scale: Double, countBased: Bool) {
+        let bucket = scale == 1 ? "reset" : countBased ? "pieces" : scale == 0.25 ? "quarter" :
+            scale == 0.5 ? "half" : "threeQuarters"
+        count("portion." + bucket)
     }
 
     private static let key = "ms_local_counts"

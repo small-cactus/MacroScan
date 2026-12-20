@@ -434,6 +434,17 @@ struct ScanInput {
     var mode: ScanMode = .fast
     var preview: Bool = true
     var measurement: CameraSample?
+    var fromGallery = false
+    var editMeasurement: EditMeasurement?
+
+    var source: ScanSource {
+        if hint != nil { return .edit }
+        if barcode != nil { return .barcode }
+        if selection != "all" { return .circle }
+        if fromGallery { return .gallery }
+        if image != nil || base64JPEG != nil { return .camera }
+        return .typed
+    }
 }
 
 enum ScanStage: String, Equatable, Sendable {
@@ -487,6 +498,7 @@ struct ScanJob: Identifiable, Equatable {
     var originalImageBase64: String?
     var correctingPreviewID: String?
     var inlineEdit = false
+    var source: ScanSource = .photo
 
     private(set) var provisionalTitle: String?
     private(set) var trail: [ScanStage] = []

@@ -814,12 +814,14 @@ struct RootTabContainer: View {
                         ScanInput(
                             image: image,
                             mode: journal.scanMode,
-                            preview: journal.previewBeforeLogging
+                            preview: journal.previewBeforeLogging,
+                            fromGallery: true
                         ),
                         subscription: subscription
                     )
                 }
             } else {
+                LocalMetrics.record(.galleryDecodeFailed)
                 photoLoadFailed = true
             }
         }

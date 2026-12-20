@@ -421,6 +421,9 @@ final class JournalStore: ObservableObject {
         )
         job.correctingPreviewID = correctingPreviewID
         job.inlineEdit = inlineEditID != nil
+        job.source = input.source
+        LocalMetrics.scan(.started, source: input.source, mode: input.mode)
+        if let edit = input.editMeasurement { LocalMetrics.edit(edit, applied: false) }
         job.record(thumb == nil ? .text : .photo)
         if input.barcode != nil { LocalMetrics.record(.barcode) }
         if input.selection != "all" { LocalMetrics.record(.circle) }
@@ -433,18 +436,20 @@ final class JournalStore: ObservableObject {
         activeTasks[jobId] = task
     }
 
-    func changePortion(of original: MealEntry, previewID: String?, scale: Double, label: String) {
-        guard scale > 0, scale <= 1 else { return }
+    @discardableResult
+    func changePortion(of original: MealEntry, previewID: String?, scale: Double, label: String) -> Bool {
+        guard scale > 0, scale <= 1 else { return false }
         let meal = original.portioned(scale: scale, label: label)
         if let previewID {
             guard let index = jobs.firstIndex(where: { $0.id == previewID }),
                   case let .preview(current) = jobs[index].status, current == original,
-                  !jobs.contains(where: { $0.correctingPreviewID == previewID }) else { return }
+                  !jobs.contains(where: { $0.correctingPreviewID == previewID }) else { return false }
             jobs[index].status = .preview(meal)
         } else {
-            guard entries.contains(original), !jobs.contains(where: { $0.replacesId == original.scanId }) else { return }
+            guard entries.contains(original), !jobs.contains(where: { $0.replacesId == original.scanId }) else { return false }
             commitEntry(meal, replacesId: original.scanId)
         }
+        return true
     }
 
     func finishInlineEdit(_ id: String) async -> String? {
@@ -621,6 +626,8 @@ final class JournalStore: ObservableObject {
             hasEverScanned = true
             defaults.set(true, forKey: "ms_has_ever_scanned")
             LocalMetrics.record(.scanSucceeded)
+            LocalMetrics.scan(.succeeded, source: input.source, mode: input.mode, elapsed: Date().timeIntervalSince(start))
+            if let edit = input.editMeasurement { LocalMetrics.edit(edit, applied: true) }
             completedScan(input.mode, unlimited: subscription.isUnlimited, plus: subscription.isPlus)
 
             let shouldPreview = editing != nil || (input.preview && previewBeforeLogging && replacesId == nil && !looksEaten)
@@ -645,6 +652,7 @@ final class JournalStore: ObservableObject {
                 }
                 guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
                 if !subscription.isUnlimited {
+                    LocalMetrics.scan(.blocked, source: input.source, mode: input.mode)
                     jobs.removeAll { $0.id == jobId }
                     if exhausted(isUnlimited: false, isPlus: subscription.isPlus) {
                         exhaustedDay = AppDateKey.utcDayString()
@@ -694,6 +702,10 @@ final class JournalStore: ObservableObject {
 
     func cancelJob(id: String) {
         let canceled = [id] + jobs.filter { $0.correctingPreviewID == id }.map(\.id)
+        for job in pendingJobs where canceled.contains(job.id) {
+            LocalMetrics.scan(.cancelled, source: job.source, mode: job.mode)
+            if job.inlineEdit { LocalMetrics.record(.editCancelled) }
+        }
         for key in canceled {
             forgetQuestions(key)
             thumbnails.removeObject(forKey: key as NSString)
@@ -865,7 +877,11 @@ final class JournalStore: ObservableObject {
     private func updateJob(_ id: String, status: ScanJobStatus, label: String? = nil, imageBase64: String? = nil) {
         guard let idx = jobs.firstIndex(where: { $0.id == id }) else { return }
         var job = jobs[idx]
-        if case .failed = status { LocalMetrics.record(.scanFailed) }
+        if case .failed = status {
+            LocalMetrics.record(.scanFailed)
+            LocalMetrics.scan(.failed, source: job.source, mode: job.mode)
+            if job.inlineEdit { LocalMetrics.record(.editFailed) }
+        }
         job.status = status
         if let label { job.label = label }
         if let imageBase64 { job.originalImageBase64 = imageBase64 }

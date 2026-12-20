@@ -1713,7 +1713,7 @@ private struct PracticeScan: View {
                 .presentationCornerRadius(32)
         }
         .sheet(isPresented: $editing) {
-            CorrectionEditor(request: MealCorrection(meal: Self.makeMeal(), mode: .fast), practicePortion: portion) { _, scale in
+            CorrectionEditor(request: MealCorrection(meal: Self.makeMeal(), mode: .fast), practicePortion: portion) { _, scale, _ in
                 portion = scale
                 sample = Self.makeMeal(scale: scale)
                 editing = false

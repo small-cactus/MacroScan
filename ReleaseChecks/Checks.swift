@@ -536,6 +536,55 @@ final class Checks: XCTestCase {
     }
   }
 
+  func testEditCategoriesNeverKeepInputOrDraftText() {
+    let cases: [(String, EditIntent)] = [
+      ("I didn't eat the crust", .crust), ("Le puse salsa", .sauce), ("I used half the ranch", .sauce),
+      ("I fried it in butter", .oil), ("I used oat milk", .milk), ("砂糖なし", .sweetener),
+      ("I had two pieces", .count), ("Half", .portion), ("Das war gegrillt statt gebacken", .swap),
+      ("Tofu instead of chicken", .swap), ("I skipped it", .remove), ("Meat was raw", .prep),
+      ("I added avocado", .add), ("Restaurant brand", .brand), ("Shared chips", .side),
+      ("private detail", .other)
+    ]
+    for (text, intent) in cases { XCTAssertEqual(EditIntent.classify(text), intent, text) }
+
+    LocalMetrics.reset()
+    defer { LocalMetrics.reset() }
+    let note = "I added avocado. private detail"
+    let measure = EditMeasurement(questions: ["I left the crust", "My drink was diet"],
+                                  selected: ["My drink was diet"], note: note, adjustedPortion: true)
+    LocalMetrics.suggestion(.shown, rank: 2, intent: .sweetener)
+    LocalMetrics.suggestion(.selected, rank: 2, intent: .sweetener)
+    LocalMetrics.edit(measure, applied: false)
+    var values = UserDefaults.standard.dictionary(forKey: "ms_local_counts") as? [String: Int]
+    XCTAssertNil(values?["note.applied.add"])
+    XCTAssertNil(values?["suggestion.applied.2.sweetener"])
+    LocalMetrics.edit(measure, applied: true)
+    LocalMetrics.suggestion(.shown, rank: 5, intent: .crust)
+    LocalMetrics.offer(.verified, placement: note, yearly: true)
+    values = UserDefaults.standard.dictionary(forKey: "ms_local_counts") as? [String: Int]
+    XCTAssertEqual(values, ["suggestion.shown.2.sweetener": 1, "suggestion.selected.2.sweetener": 1,
+                            "suggestion.submitted.2.sweetener": 1, "suggestion.applied.2.sweetener": 1,
+                            "edit.submitted.combined": 1, "edit.applied.combined": 1, "note.submitted.add": 1,
+                            "note.applied.add": 1, "note.alongside.add": 1, "offer.other.verified.annual": 1])
+  }
+
+  func testScanAndPurchaseDimensions() {
+    LocalMetrics.reset()
+    defer { LocalMetrics.reset() }
+    XCTAssertEqual(ScanInput(description: "example").source, .typed)
+    XCTAssertEqual(ScanInput(hint: "changed").source, .edit)
+    XCTAssertEqual(ScanInput(barcode: "example").source, .barcode)
+    XCTAssertEqual(ScanInput(selection: "include").source, .circle)
+    XCTAssertEqual(ScanInput(fromGallery: true).source, .gallery)
+    LocalMetrics.offer(.started, placement: "first-meal", yearly: false)
+    LocalMetrics.offer(.shown, placement: "testflight")
+    LocalMetrics.scan(.succeeded, source: .camera, mode: .fast, elapsed: 3)
+    LocalMetrics.scan(.failed, source: .gallery, mode: .accurate, elapsed: 42)
+    XCTAssertEqual(UserDefaults.standard.dictionary(forKey: "ms_local_counts") as? [String: Int],
+       ["offer.firstMeal.started.monthly": 1, "scan.camera.fast.succeeded": 1, "speed.fast.under6": 1,
+        "scan.gallery.accurate.failed": 1])
+  }
+
   func testCounters() {
     LocalMetrics.reset()
     LocalMetrics.reach(.age)

@@ -203,6 +203,7 @@ struct PaywallView: View {
         .interactiveDismissDisabled(busy)
         .task {
             guard !entered else { return }
+            LocalMetrics.offer(.shown, placement: subscription.paywallPlacement)
             mealPhoto = subscription.offerImage
             pendingMeal = subscription.hasPendingMeal
             Haptics.prepare()
