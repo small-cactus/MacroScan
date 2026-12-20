@@ -235,7 +235,7 @@ test("Worker, full food index and HTTP contract", async (t) => {
       assert.equal((await ask({ ...summary, ...bad })).status, 400);
     }
     assert.equal(requests, calls);
-    const questions = ["¿Y si estaba frito?", "¿Y si le puse miel?"];
+    const questions = ["Lo comí frito", "Le puse miel"];
     let sent, redirect;
     globalThis.fetch = async (url, options) => {
       redirect = options.redirect;
@@ -257,16 +257,17 @@ test("Worker, full food index and HTTP contract", async (t) => {
     await ask({ ...summary, assumption: "Assumed plain banana.", editClues });
     assert.deepEqual(JSON.parse(sent.input).editClues, editClues);
     assert.match(sent.instructions, /Prioritize editClues/);
+    assert.match(sent.instructions, /first-person STATEMENTS/);
     assert.equal(JSON.parse(sent.input).assumption, "Assumed plain banana.");
     assert.match(sent.instructions, /consequential uncertain assumption/);
-    questions[0] = "¿Y si eran 160 g?";
+    questions[0] = "Eran 160 g";
     assert.deepEqual((await (await ask(summary)).json()).questions, [questions[1]]);
     assert.deepEqual(JSON.parse(sent.input), { name: "Banana", serving: "100 g", ingredients: ["Banana"] });
-    questions.splice(0, 2, "Did you add syrup?", "What if I added honey?");
+    questions.splice(0, 2, "Did you add syrup?", "I added honey");
     assert.deepEqual((await (await ask({ ...summary, language: "en" })).json()).questions, [questions[1]]);
     const bowl = { name: "Chipotle bowl", serving: "1 bowl", ingredients: ["Rice", "Chicken"], language: "en" };
-    for (const extra of ["What if the avocado was whole?", "What if I had less rice?", "What if I had two Chipotle bowls?", "What if I had a second bowl?", "What if I ate double the portion?"]) {
-      questions.splice(0, 2, extra, "What if I ate half the rice?");
+    for (const extra of ["My avocado was whole", "I had less rice", "I had two Chipotle bowls", "I had a second bowl", "I ate double the portion", "What if I had the dressing?"]) {
+      questions.splice(0, 2, extra, "I ate half the rice");
       assert.deepEqual((await (await ask(bowl)).json()).questions, [questions[1]]);
     }
     globalThis.fetch = async () => { throw Error("offline"); };
