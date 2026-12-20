@@ -396,7 +396,11 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     if (compact) compactPortionRequest(body, measured);
     if (body.text?.format?.name === "meal") {
       body.instructions += "\n" + naming;
-      if (withClues) body.instructions += "\nFor editClues give up to two distinct uncertain food details visible in THIS image, most consequential first. Short fragments only: visual cue: counted value vs plausible alternative. Focus on what a diner can resolve and what changes calories or macros. Include only the selected food. Never question explicit edits, invent extra servings or repeat label facts. No personal data, text from the image, reasoning or questions. At most 10 words each. Return [] if clear.";
+      if (withClues) body.instructions += [
+        "\nIn editClues give up to two short corrections a diner might actually make to THIS photo, most likely first. Each is a hypothetical alternative, never a change to the estimate.",
+        "Use the most consequential visual uncertainty the diner can settle (identity, hidden sauce, preparation, filling). State ONLY the proposed change, not two possibilities. Also consider a visible part often left behind, like a crust, fatty edge, dip or half a side.",
+        "Use concrete everyday actions, e.g. chicken thigh instead of breast, left the crust, half the rice, no added oil. No vague portion sizes, weights, numbers, extra servings, invisible add-ons, repeated facts, personal information or reasoning. Respect masks and explicit edits. Max 8 words each. Return [] if nothing fits.",
+      ].join(" ");
     }
     // Skip mandatory tool rounds, independent cross-checks and web research.
     const report = body.text?.format?.name === "meal" && body.tool_choice !== "required" && progress.title;
