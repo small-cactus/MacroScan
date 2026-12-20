@@ -208,7 +208,7 @@ export const displaySchema = {
 // US packaging guide for breaded nuggets, not grilled tubs or strips.
 // https://sites.google.com/view/chick-fil-a-houma-fsr/training/training-boh/secondary
 export const packagePrompt =
-  "Inventory every distinct package separately before adding. Compare outer panel color, carton dimensions, printing, fill, layers and size codes. Same logo or food does NOT imply same size. For full cartons the top layer undercounts hidden pieces, so prefer a verified size mapping over a rough visual count. Trust stated portions, printed counts and clearly countable contents over packaging. Do not infer a count from color alone. For stacked intact portions allow for hidden pieces. Count loose pieces from a box only once. Put each size and the sum in the serving or ingredient description, even when combining rows. Do not assume identical boxes, sauce use or leftovers.";
+  "Compare cartons separately by outer panel, markings, dimensions and fill. Count hidden layers. Prefer printed counts. No size from color alone. Show sizes and sum. Never assume opaque cup contents.";
 
 // Preverified lookup also available to single-pass Fast, without another request.
 const nuggetFacts = catalog.filter((r) => r.brand === "Chick-fil-A" && /^\d+ ct Nuggets$/.test(r.name));
@@ -220,7 +220,7 @@ export const usPackageGuide =
   ".";
 
 export const menuPrompt =
-  "For an identified order start the meal name with the restaurant brand. For order screenshots read purchased lines, quantities, chosen sizes, substitutions and modifiers. Exclude upsells, prices, tax, delivery fees, order status and personal information. Do not assume already eaten. Prefer the restaurant's official nutrition for the exact size to delivery listings. singleStandard=true ONLY for exactly one unmodified standard item at its default size, no combo, sides, substitutions, shared portions or extras. Use canonical public restaurant and menu item names only, no addresses or private text. For display return null for normal photos, ambiguity, multiple items, text-only receipts without a clear restaurant or any mismatch. Only for a screenshot or very poor image with an unmistakable exact menu item, give its restaurant, precise item and identity confidence 0-100. For an order with a clear thumbnail of just that dish, give its tight percent bounds from the top left of the full photo, excluding all text and icons. Otherwise thumbnail=null.";
+  "Order screenshots: purchased lines, quantities, sizes and modifiers only. Omit upsells and private details. Prefer exact official facts. display=null unless screenshot or poor photo with one unmistakable menu item. Public restaurant and item only. singleStandard only for one unmodified default without sides. For a sole dish thumbnail return tight percent bounds from top left excluding UI, else null.";
 export function resolveMenu(match) {
   if (!match || !Number.isInteger(match.confidence) || match.confidence < 92 || match.confidence > 100) return;
   const restaurant = chains.find((c) => key(c) === key(match.restaurant));

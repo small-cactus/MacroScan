@@ -155,7 +155,7 @@
     }
   },
   "prompts": {
-    "evidence": "Estimate the full edible amount shown. Count all visible foods, sides, dips and drinks once. Never infer what was eaten or subtract leftovers. Only user-specified quantities, masks and corrections change the scope.",
+    "evidence": "Count the intended meal with its sides and drinks once. Ignore incidental food and other place settings. Include a whole pan or spread when it is the subject. Never infer what was eaten or subtract leftovers. Only user-specified quantities, masks and corrections change the scope.",
     "photo": "Identify foods from shape, cut surfaces, layers, texture, color and context. Check what lies under toppings. Distinguish bread, meat and vegetables by their edges and interiors. When multiple dishes fit, use a descriptive name supported by the image and flag the uncertain component. Estimate quantities from count, thickness and relative scale. Avoid exact weights from perspective alone. Count components once, including sauces and plausible cooking fats. Do not add oil or toppings already included in a prepared-food record.",
     "text": "Use the stated quantity, brand and preparation. Parse fractions, counts, units and shared portions. A stated total weight is for the entire specified portion unless marked per item. Distinguish dry and cooked weights. Do not invent accompaniments.",
     "label": "Use the printed nutrition as a rate. Distinguish per serving, per container and per 100 g. For a pictured whole package use the entire edible contents when known, including all servings. For a label alone without a known total use one labeled serving and say so. Scale once. Keep kcal distinct from kJ and sodium mg distinct from salt g. Ignore percent daily values.",

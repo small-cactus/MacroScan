@@ -51,9 +51,14 @@ export function mealLanguage(code) {
 
 // Only the primary meal estimator receives the region preference.
 // A regional preference never counts as evidence of where food was bought.
-export function namingInstructions(input) {
+export function namingInstructions(input, plainPhoto = false) {
   const lang = mealLanguage(input.language);
   const region = typeof input.region === "string" && /^[A-Z]{2}$/.test(input.region) ? input.region : null;
+  if (plainPhoto) return [
+    "Short sentence-case menu name (≤24 chars, 12 CJK), no quantities. Lead with exact printed brand on product or restaurant with two matching clues from this order, then distinctive item. Check wrappers and logos. Background marks alone are insufficient. A lone drink, region, or food resemblance is insufficient.",
+    lang && "All display text in " + lang + ". Preserve brand spelling.",
+    region && "Region preference " + region + " for variants only.",
+  ].filter(Boolean).join("\n");
   return [
     lang &&
       "Use " +

@@ -339,7 +339,7 @@ test("Never attach a whole-plate estimate to a masked photo, text, correction or
   ]) {
     await scan({ mode: "fast", image, portionGrams: 120, ...override }, (body) => {
       assert.doesNotMatch(JSON.stringify(body), /cameraGrams|approximateEdibleGrams/);
-      assert.ok(body.text.format.schema.properties.ingredients.items.required.includes("id"));
+      assert.equal(body.text.format.schema.properties.ingredients.items.required.includes("id"), !("portionGrams" in override));
       return result({ basis: "mixed" });
     });
   }
@@ -708,7 +708,7 @@ test("Accurate batches the first crop, depth, USDA and independent macros in one
           body.tools.map((t) => t.name),
           ["investigate"],
         );
-        assert.equal(body.reasoning.effort, "low");
+        assert.equal(body.reasoning.effort, profile.routes.fastText.effort);
         assert.ok(body.tools[0].parameters.properties.measure);
         return complete({
           type: "function_call",
@@ -752,22 +752,31 @@ test("Accurate survives missing or impossible parallel evidence without inventin
   }
 });
 
-test("All photo routes estimate the full pictured meal and cannot flag it as eaten", async () => {
+test("Every photo stage selects the intended meal before searching or weighing and cannot auto-log", async () => {
   for (const mode of ["fast", "accurate", "search"]) {
     for (const portionGrams of [undefined, 240]) {
       const requests = [];
       const reply = await scan({ image, mode, portionGrams }, body => {
         if (body.tools?.[0]?.type === "web_search") return web();
-        if (body.text?.format?.name !== "meal") return complete();
         requests.push(body);
-        if (body.tool_choice === "required") return investigate(["raw banana"]);
+        if (body.tool_choice === "required") {
+          assert.equal(body.text, undefined);
+          assert.equal(body.model, profile.routes.fastText.model);
+          return investigate(["raw banana"]);
+        }
+        if (body.text?.format?.name !== "meal") return complete();
+        assert.equal(body.model, profile.routes[mode].model);
         return result({ looksEaten: true });
       });
       assert.equal(reply.looksEaten, false);
       assert.equal(reply.food.looksEaten, false);
-      if (mode === "fast") assert.equal(requests.length, 1);
+      assert.equal(requests.length, mode === "fast" ? 1 : 3);
       for (const body of requests) {
-        assert.match(body.instructions, /ALL edible food and drinks shown/);
+        assert.match(body.instructions, /Exclude other diners/);
+        assert.match(body.instructions, /background food on a stove or baking sheet/);
+        assert.match(body.instructions, /Include its own sides, dips and drinks/);
+        assert.match(body.instructions, /spread itself is the subject, include the whole group/);
+        assert.doesNotMatch(body.instructions, /ALL edible food and drinks shown|Include every visible dish/);
         assert.match(body.instructions, /Honor explicit user amounts, edits and masks first/);
         assert.doesNotMatch(body.instructions, /estimate the eaten difference|starting portion minus|reconstruct only|consumed fraction/);
       }
@@ -783,6 +792,7 @@ test("Photo clues travel with the result, without a separate vision call or a sc
       const res = await analyze({ mode, image, portionGrams, includeEditClues: true }, "", async (_, options) => {
         const body = JSON.parse(options.body);
         if (body.tools?.[0]?.type === "web_search") return web();
+        if (body.tool_choice === "required") return investigate(["raw banana"]);
         if (body.text?.format?.name !== "meal") return complete();
         calls++;
         assert.match(body.instructions, /Never change the estimate or guess what they ate/);
@@ -790,7 +800,6 @@ test("Photo clues travel with the result, without a separate vision call or a sc
         assert.match(body.instructions, /separate bundled side/);
         assert.ok(body.text.format.schema.required.includes("editClues"));
         assert.equal(body.text.format.schema.properties.editClues.maxItems, 2);
-        if (body.tool_choice === "required") return investigate(["raw banana"]);
         return result({ batch:"5|1 plate|2 plates|3 plates", editClues: [null, "https://example.org", clues[0], clues[0], clues[1], "third"] });
       });
       if (mode === "fast") assert.equal(calls, 1);
@@ -868,6 +877,8 @@ test("Camera mass is a bounded second estimate, with consistent serving, ingredi
     const fixed={...dish,...override};
     assert.equal(reconcileMass(fixed,250),fixed);
   }
+  const competing = { ...dish, basis: "group" };
+  assert.equal(reconcileMass(competing, 250), competing);
   for (const bad of [undefined,90.1,50,660,-1,Infinity,NaN]) assert.equal(reconcileMass(dish,bad),dish);
   const answer=await scan({image,mode:"fast",portionGrams:250},()=>result(dish));
   assert.equal(answer.food.calories,414);
@@ -967,7 +978,7 @@ test("Portrait depth is only an ordering cue across all three photo modes", asyn
     let primary = 0;
     await scan(input, (body) => {
       assert.doesNotMatch(JSON.stringify(body), /fixture-serial-123|measure_region|zMM/);
-      if (body.text?.format.name !== "meal") {
+      if (body.tool_choice !== "required" && body.text?.format.name !== "meal") {
         assert.doesNotMatch(JSON.stringify(body), /relativeDepthRows|NMMF/);
         return body.tools ? web() : result({ scene: "unclear", uncertain: "identity" });
       }
@@ -984,4 +995,51 @@ test("Portrait depth is only an ordering cue across all three photo modes", asyn
   }
   assert.equal(captureEvidence({ mode: "fast", image, cameraEvidence, portionGrams: 120 }), undefined);
   assert.equal(captureEvidence({ mode: "accurate", image, cameraEvidence: { ...calibration, layers } }).info.relativeDepthRows, undefined);
+});
+
+test("Ultra starts the independent depth check before the lookup plan finishes", async () => {
+  let started = false;
+  let finish;
+  const gate = new Promise(resolve => { finish = resolve; });
+  const calls = [];
+  const routed = { ...profile, routes: { ...profile.routes, fastText: { ...route, model: "planner", effort: "none" } } };
+  const answer = await estimate({ mode: "search", image, portionGrams: 120 }, "fixture", async (_, options) => {
+    const body = JSON.parse(options.body);
+    calls.push(body.model);
+    if (body.text?.format.name === "portion_check") {
+      started = true;
+      await gate;
+      return result({ scene: "unclear" });
+    }
+    if (body.tool_choice === "required") {
+      assert.ok(started);
+      assert.equal(body.reasoning.effort, "none");
+      assert.equal(body.text, undefined);
+      assert.match(body.instructions, /before naming or counting/);
+      finish();
+      return investigate(["raw banana"], "one", "local usda only");
+    }
+    assert.equal(body.text.format.name, "meal");
+    assert.equal(body.input[0].content[1].image_url, "data:image/jpeg;base64," + image);
+    return result({ basis: "mixed" });
+  }, routed, deps);
+  assert.deepEqual(calls, ["fixture", "planner", "fixture"]);
+  assert.equal(answer.food.name, "Banana");
+});
+
+test("Fast ignores whole-frame depth for competing dishes and keeps the logged subject intact", async () => {
+  for (const portionGrams of [undefined, 450]) {
+    const response = await scan({ mode: "fast", image, portionGrams }, body => {
+      const fields = body.text.format.schema.properties;
+      assert.ok(fields.basis.enum.includes("group"));
+      assert.equal(fields.looksEaten, undefined);
+      assert.equal(fields.references, undefined);
+      assert.equal(fields.ingredients.items.properties.id, undefined);
+      assert.equal(body.tools, undefined);
+      return result({ basis: "group", serving: "1 banana (125 g)", ingredients: [fruit] });
+    });
+    assert.equal(response.food.serving, "1 banana (125 g)");
+    assert.equal(response.food.calories, 119);
+    assert.equal(response.looksEaten, false);
+  }
 });

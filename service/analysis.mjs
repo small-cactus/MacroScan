@@ -5,7 +5,7 @@ import { defaultProfile } from "./profile.mjs";
 import { portionTool, scalePortions } from "./portions.mjs";
 const metrics = ["calories", "proteins", "carbohydrates", "fats", "fiber", "sodium"];
 const directions = {
-  all: "Analyze all food in the meal.",
+  all: "Estimate the intended meal once.",
   include: "Only analyze food still visible. Ignore flat charcoal masked areas. Do not infer anything behind the mask.",
   exclude:
     "Omit items covered by flat charcoal masks. Count only remaining visible foods. Do not reconstruct anything hidden.",

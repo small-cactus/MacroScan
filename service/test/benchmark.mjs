@@ -39,6 +39,7 @@ test("Portion trial passes only one predicted scalar and retains the original co
   assert.deepEqual(expandTrialResult({ ingredients: [{ name: "peach" }] }), {
     ingredients: [{ name: "peach", id: null }],
     references: [],
+    looksEaten: false,
   });
   const control = fastTrial(photo, "gpt-6.2-sol");
   assert.deepEqual(control.input, photo.input);

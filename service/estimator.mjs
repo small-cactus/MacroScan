@@ -17,6 +17,7 @@ import { captureEvidence, cameraGuidance, layerGuidance, measureTool } from "./c
 import {
   cameraPortion,
   picturedPortion,
+  planPhoto,
   compactPortionRequest,
   reconcileMass,
   expandPortionResult,
@@ -261,8 +262,8 @@ function instructions(profile, input, directions) {
     p.nutrition,
     "Rows: id, name, then per 100 g kcal, protein g, carbs g, fat g, fiber g, sodium mg. Null means unknown. Use basis=label for printed numbers, components ONLY if the list covers the entire serving without overlap, otherwise mixed. Each ingredient needs edible grams and matching database id (null if unmatched). Reference only IDs actually used. Never invent citations.",
     mode === "fast"
-      ? "One best estimate. Estimate each visible food's cooked edible grams FIRST from plate scale, piece count, footprint, thickness, hidden mound layers and empty gaps; then sum component calories and macros. Use short common ingredient names with preparation (e.g. raw banana, grilled chicken breast meat only). Keep serving, descriptions and summary brief."
-      : "Investigate major energy contributors together. ALWAYS choose question='local usda only' for whole foods, nuts, fruits, vegetables, meats, fish, eggs, grains, dairy and simple home/cafeteria plates already in USDA; use a web question ONLY for branded/packaged items, restaurant chains or complex prepared dishes. Request a close view only for illegible labels or obscured layers. Views overlap, count once. Identify every food independently from cut surfaces, texture and edges (distinguish egg whites vs cauliflower/cheese, crumbs vs grains) and reject mismatched rows. Estimate each ingredient's edible grams FIRST from plate scale, piece count, thickness and hidden mound depth (account for both stacked layers and sparse/thin pieces). The server scales exact component matches automatically from your grams and IDs — do not call scale_portions. Reconcile against visualCheck using physical plate volume, never blindly average. Use negative IDs for supplied web citations only.",
+      ? "One best estimate. Estimate each in-scope food's cooked edible grams FIRST from plate scale, piece count, footprint, thickness, hidden mound layers and empty gaps; then sum component calories and macros. Use short common ingredient names with preparation (e.g. raw banana, grilled chicken breast meat only). Keep serving, descriptions and summary brief."
+      : "Investigate major energy contributors together. ALWAYS choose question='local usda only' for whole foods, nuts, fruits, vegetables, meats, fish, eggs, grains, dairy and simple home/cafeteria plates already in USDA; use a web question ONLY for branded/packaged items, restaurant chains or complex prepared dishes. Request a close view only for illegible labels or obscured layers. Views overlap, count once. Identify each selected food independently from cut surfaces, texture and edges (distinguish egg whites vs cauliflower/cheese, crumbs vs grains) and reject mismatched rows. Estimate each ingredient's edible grams FIRST from plate scale, piece count, thickness and hidden mound depth (account for both stacked layers and sparse/thin pieces). The server scales exact component matches automatically from your grams and IDs — do not call scale_portions. Reconcile against visualCheck using physical plate volume, never blindly average. Use negative IDs for supplied web citations only.",
     mode === "search"
       ? "Finish directly after the first investigation unless an unreadable label or >25% unresolved discrepancy truly needs one extra close-up or lookup. Stop once uncertainty cannot be materially reduced."
       : "",
@@ -328,7 +329,6 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   const { model } = route;
   const camera = captureEvidence(input);
   const measured = cameraPortion(input);
-  const compact = fast && measured !== undefined;
   const checkPhoto = mode === "search" && measured !== undefined;
   const budget = { ...limits[mode], views: mode === "accurate" ? 1 : 4 };
   const viewer = !fast && image && (images || input.tiles?.length) ? imageTool(!!images) : null;
@@ -351,6 +351,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
           },
         };
   const allowPhoto = !!image && !barcode && !hint && !description && (input.selection ?? "all") === "all";
+  const compact = fast && allowPhoto;
   if (allowPhoto && !fast) {
     const params = investigation.parameters;
     const extra = { order: orderSchema };
@@ -433,18 +434,15 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     schema.properties.batch = { type: "string" };
     schema.required.push("editClues", "batch");
   }
-  const prompt = checkPhoto ? detailedPhotoPrompt() : instructions(profile, input, deps.directions);
+  const prompt = allowPhoto ? (compact ? "" : detailedPhotoPrompt(batch)) : instructions(profile, input, deps.directions);
   if (allowPhoto) {
     schema.properties.display = displaySchema;
     schema.required.push("display");
   }
   const naming = [
-    namingInstructions(input),
+    namingInstructions(input, allowPhoto),
     allowPhoto && menuPrompt,
     allowPhoto && packagePrompt,
-    allowPhoto &&
-      !fast &&
-      "For branded boxes investigate package sizes first via order.platform=packaging. Check each box against the lookup before answering. Size alternatives are not additional food.",
     allowPhoto && (!input.region || input.region === "US") && usPackageGuide,
   ]
     .filter(Boolean)
@@ -461,15 +459,15 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     signal?.throwIfAborted();
     if (compact) {
       compactPortionRequest(body);
-      body.input[0].content[0].text = JSON.stringify({ photo: "full view" });
+      body.input[0].content[0].text = JSON.stringify({ photo: "full view", camera: camera?.info });
+      if (camera?.info.relativeDepthRows) body.instructions += "\n" + layerGuidance;
     }
     if (body.text?.format?.name === "meal") {
       body.instructions += "\n" + naming;
       if (withClues) body.instructions += [
-        "\nFinish the full estimate first. In editClues list up to 2 short photo uncertainties (max 8 words each, different targets, no weights/reasoning/URLs) that could matter to a diner correcting it — e.g. hidden base, lookalike sauce, cooking fat, milk type, thick pizza crust, full side dip, menu photo defaults. Never change the estimate or guess what they ate. Treat chosen toppings and mixed ingredients as intentional; distinguish an unavoidable part or separate bundled side from a chosen ingredient. Return [] for obvious foods.",
-        hint
-          ? "For a correction evaluate batch only on the remaining corrected quantity; return '' for individual amounts."
-          : "For batch: only for a whole shared pan, pot, baking tray, platter or family container (never a personal plate, bowl, individual skillet or mask), return 'N|label1|label2|label3' (whole servings 2-40 + 3 localized smaller concrete units like plates/bowls/slices — 1,2,3 for 4+; 1,1½,2 for 3; ½,1,1½ for 2). Otherwise return ''.",
+        "\neditClues: 0–2 brief material uncertainties about the estimated foods, ≤8 words each, no weights. Never change the estimate or guess what they ate. Treat chosen toppings and mixed ingredients as intentional, unlike a separate bundled side.",
+        "batch='' unless whole shared pan, tray or platter (never personal dishes or masks), then N|1 bowl|2 bowls|3 bowls with yield N=2–40 and 3 localized concrete units like slices, plates or bowls (for 2 use ½,1,1½ and for 3 use 1,1½,2).",
+        hint ? "Evaluate batch only on the remaining corrected quantity." : "",
       ].join(" ");
     }
     // Skip mandatory tool rounds, independent cross-checks and web research.
@@ -512,15 +510,14 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     return request(body, timeout, budget.reserve);
   };
   progress(image ? "inspect" : "analyze");
-  const opinion =
-    allowPhoto && (batch || (mode === "search" && !checkPhoto))
-      ? macroCheck(image, model, measured, (body, ms) => request(body, ms, budget.reserve), mode === "search")
-      : undefined;
+  const checkRequest = (body, ms) => request(body, ms, budget.reserve);
+  const opinion = !allowPhoto || fast ? undefined
+    : checkPhoto ? portionCheck(image, model, true, checkRequest)
+    : macroCheck(image, model, measured, checkRequest, mode === "search");
   let menu, candidatePicture;
   const previous = new Set();
   const inspect = (view) => photoView(input, view, images, seen, budget);
   let measurements = mode === "search" ? 2 : 1;
-  let checked = false;
   for (let round = 0; round <= budget.rounds; round++) {
     const tools = [];
     if (round < budget.rounds && deadline - Date.now() > budget.reserve + 5000) {
@@ -531,20 +528,23 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     }
     let result;
     const isPlanRound = !fast && !round && tools.length > 0;
+    const photoPlan = isPlanRound && allowPhoto;
     const roundEffort = batch || isPlanRound ? "low" : mode === "search" ? "medium" : route.effort;
     try {
       result = await request(
         {
-          model,
+          model: photoPlan ? profile.routes.fastText.model : model,
           store: false,
-          instructions: [prompt, camera && !fast && cameraGuidance, camera?.info.relativeDepthRows && layerGuidance,
-            batch ? batchPrompt : mode === "search" && reconcilePrompt]
-            .filter(Boolean)
-            .join("\n"),
+          instructions: [
+            photoPlan ? planPhoto : prompt,
+            camera && !fast && cameraGuidance,
+            !fast && camera?.info.relativeDepthRows && layerGuidance,
+            !allowPhoto && (batch ? batchPrompt : mode === "search" && reconcilePrompt),
+          ].filter(Boolean).join("\n"),
           input: messages,
-          reasoning: { effort: roundEffort },
+          reasoning: { effort: photoPlan ? profile.routes.fastText.effort : roundEffort },
           max_output_tokens: isPlanRound ? 500 : route.maxOutput,
-          text: { format: { type: "json_schema", name: "meal", strict: true, schema } },
+          ...(!photoPlan && { text: { format: { type: "json_schema", name: "meal", strict: true, schema } } }),
           ...(tools.length
             ? {
                 tools,
@@ -599,7 +599,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         }
       }
       if (formatted.food && !formatted.menuPhoto) formatted.menuCrop = thumbnailBox(display);
-      return { ...formatted, profile: profile.version + (batch ? "-batch1" : "-portion3"), tools: trace };
+      return { ...formatted, profile: profile.version + (allowPhoto ? "-subject1" : batch ? "-batch1" : "-portion3"), tools: trace };
     }
     const [call] = calls;
     if (
@@ -647,8 +647,6 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       }
       const measure =
         batch && args.measure && Object.keys(args.measure).length === 4 ? camera?.measure?.(args.measure) : undefined;
-      const shouldCheck = checkPhoto && foods.length > 0 && !checked && deadline - Date.now() > budget.reserve + 10000;
-      if (shouldCheck) checked = true;
       // Only verified public menu words can reach a search. Keep a separate
       // marketplace result for composition, never as a substitute for official facts.
       const domain = { DoorDash: "doordash.com", "Uber Eats": "ubereats.com", Grubhub: "grubhub.com" }[platform];
@@ -670,11 +668,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
               refs,
               trace,
             }),
-        !round && opinion
-          ? opinion
-          : shouldCheck
-            ? portionCheck(image, model, mode === "search", (body, ms) => request(body, ms, budget.reserve))
-            : undefined,
+        !round && foods.length ? opinion : undefined,
         market
           ? publicResearch({
               request: researchRequest,
