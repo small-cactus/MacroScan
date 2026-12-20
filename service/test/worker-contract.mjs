@@ -235,8 +235,9 @@ test("Worker, full food index and HTTP contract", async (t) => {
     }
     assert.equal(requests, calls);
     const questions = ["¿Y si estaba frito?", "¿Y si le puse miel?"];
-    let sent;
+    let sent, redirect;
     globalThis.fetch = async (url, options) => {
+      redirect = options.redirect;
       sent = JSON.parse(options.body);
       return Response.json({ status: "completed", output: [
         { content: [{ type: "output_text", text: JSON.stringify({ questions }) }] }
@@ -244,6 +245,7 @@ test("Worker, full food index and HTTP contract", async (t) => {
     };
     const response = await ask(summary);
     assert.deepEqual(await response.json(), { questions });
+    assert.equal(redirect, "manual");
     assert.equal(sent.store, false);
     assert.equal(sent.tools, undefined);
     assert.match(sent.instructions, /most likely follow-up prompt/);

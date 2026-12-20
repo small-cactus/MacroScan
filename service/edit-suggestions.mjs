@@ -14,7 +14,7 @@ export async function editSuggestions(data, key, route, fetcher, signal) {
   const { name, serving, ingredients, language } = data;
   const timer = AbortSignal.timeout(5500);
   const response = await fetcher("https://api.openai.com/v1/responses", {
-    method: "POST", redirect: "error", signal: signal ? AbortSignal.any([signal, timer]) : timer,
+    method: "POST", redirect: "manual", signal: signal ? AbortSignal.any([signal, timer]) : timer,
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
     body: JSON.stringify({
       model: route.model, store: false, reasoning: { effort: route.effort }, max_output_tokens: 240,
