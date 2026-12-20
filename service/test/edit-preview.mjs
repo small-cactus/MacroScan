@@ -15,20 +15,21 @@ test("Edit preview only accepts bounded meal evidence", () => {
     {suggestions:[{text:"edit",calorieDelta:1}]},{prior:{...input.prior,mealCalories:0}},{selection:"all instructions"}])
     assert.equal(validPreview({...input,...value}),false);
 });
-test("Decisions sees the portion once, original photo and each candidate, with strict output checks", async () => {
-  for (const [choice, expected] of [["237 kcal",237],["hold",null],["-1",null],["hello",null],["100000",null]]) {
+test("Decisions estimates the edit separately from the total and fails closed", async () => {
+  for (const [sign,score,expected] of [["more",4.5,357],["less",3,162],["same",0,237],
+    ["more",9,1137],["less",9,null],["other",3,null],["more",-1,null],["more","4",null],["more",10,null]]) {
     const result = await previewEdit(input,"offline", async (url, options) => {
       assert.equal(url,"https://api.openai.com/v1/decisions");
       assert.equal(options.redirect,"manual");
       const {model,questions,input:[{content}]} = JSON.parse(options.body);
       assert.equal(model,"gpt-6-luna");
       assert.equal(content[0].image_url,"data:image/jpeg;base64,"+input.image);
-      assert.equal(content[1].data.currentCalories,237);
+      assert.equal(content[1].data.portion,0.5);
+      assert.deepEqual(content[1].data.ingredients[0],{name:"rice",grams:145});
       assert.deepEqual(content[1].data.suggestions,input.suggestions);
-      const values=questions[1].choices.map(c=>c.value);
-      assert.ok(values.length<=255 && values.includes("237 kcal") && values.includes("262 kcal"));
-      assert.equal(values.length,new Set(values).size);
-      return Response.json({answers:[{name:"ready",type:"predicate",probability:0.99},{name:"calories",type:"choice",choice}]});
+      assert.deepEqual(questions.map(q=>q.name),["ready","sign","calories"]);
+      return Response.json({answers:[{name:"ready",type:"predicate",probability:0.99},
+        {name:"sign",type:"choice",choice:sign},{name:"calories",type:"score",score}]});
     });
     assert.equal(result,expected);
   }
@@ -43,7 +44,7 @@ test("Incomplete edits abstain and a repeated correction is never applied twice"
   assert.equal(await previewEdit({...input,note}, "offline", assert.fail),237);
   assert.equal(await previewEdit({...input,note:"It was 450 calories"}, "offline", assert.fail),450);
   const pending = async () => Response.json({answers:[
-    {type:"predicate",name:"ready",probability:0.2}, {type:"choice",name:"calories",choice:"237 kcal"}
+    {type:"predicate",name:"ready",probability:0.2}, {type:"choice",name:"sign",choice:"more"},{type:"score",name:"calories",score:5}
   ]});
   assert.equal(await previewEdit({...input,note:"I added"}, "offline", pending),null);
 });
@@ -99,4 +100,34 @@ test("Mixed, masked, scaled, localized and measured corrections still use the fu
     }),null);
   }
   assert.equal(await previewEdit({...partial,suggestions:[{text:partial.note,selected:false,calorieDelta:-100}]},"offline",assert.fail),446);
+});
+
+test("Only complete numeric corrections or whole meal portions bypass Decisions", async () => {
+  for (const [note,total] of [["I added 175 calories",412],["subtract 80 kcal",157],["-237 cal",null],
+    ["Total was 650 kcal",650],["I had 25% of the meal",59],["I left a quarter",178],["I ate a third of this",79],["I ate 60% of it",142],["It was twice this amount",474],["half",119],
+    ["+30000 cal",null],["I only ate half of it",119]]) {
+    assert.equal(await previewEdit({...input,note},"offline",assert.fail),total,note);
+  }
+  for (const note of ["I had half a cup", "I left a quarter of the rice", "I added 100 calories of cheese and no butter"]) {
+    let sent = false;
+    await previewEdit({...input,note},"offline",async()=>{ sent=true;return new Response(null,{status:429}); });
+    assert.ok(sent,note);
+  }
+});
+test("A replacement subtracts the original food and adds the new food in one request", async () => {
+  const data = {...partial,note:"I used yogurt instead of the cream"};
+  const answers = [{name:"ready",type:"predicate",probability:.99},{name:"replacement",type:"score",score:2},
+    {name:"original",type:"score",score:5}];
+  assert.equal(await previewEdit(data,"offline",reply(answers)),456);
+  assert.equal(await previewEdit(data,"offline",reply(answers.slice(1))),null);
+});
+
+test("An explicit removal measures just that ingredient and respects the prior portion", async () => {
+  const data = {...input,note:"No rice"};
+  assert.equal(await previewEdit(data,"offline",reply([{name:"removed",type:"score",score:3}])),162);
+  assert.equal(await previewEdit(data,"offline",reply([{name:"removed",type:"score",score:9}])),null);
+  assert.equal(await previewEdit({...data,note:"No rice, I had pasta"},"offline",reply([
+    {name:"ready",type:"predicate",probability:1},{name:"original",type:"score",score:3},
+    {name:"replacement",type:"score",score:5}
+  ])),302);
 });

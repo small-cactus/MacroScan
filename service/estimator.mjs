@@ -368,7 +368,8 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   const withClues = !!image && input.includeEditClues === true;
   if (withClues) {
     schema.properties.editClues = { type: "array", maxItems: 2, items: { type: "string" } };
-    schema.required.push("editClues");
+    schema.properties.batch = { type: "string" };
+    schema.required.push("editClues", "batch");
   }
   const prompt = checkPhoto ? detailedPhotoPrompt() : instructions(profile, input, deps.directions);
   if (allowPhoto) {
@@ -400,6 +401,8 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         "\nFinish the full estimate first. In editClues give up to two short observations about this photo that could matter to a diner correcting it. Never change the estimate or guess what they ate.",
         "What could they know that the camera can't? Flag a consequential uncertainty tied to a visible component: a hidden base, lookalike sauce, cooking method or milk type. Include relevant context in each clue, e.g. 'custom bowl: rice base partly hidden', 'menu photo: default mayo', 'combo: separate dip counted in full', 'pizza: thick outer crust included'.",
         "Treat chosen toppings and mixed ingredients as intentional. Don't suggest leaving them behind. Distinguish an unavoidable part or separate bundled side from a chosen ingredient. A menu photo may show defaults. A receipt or label confirms what was ordered. Don't infer customization from a bowl alone.",
+        "For batch, distinguish a whole pan, baking tray, pot, serving platter or family-size container from one personal serving. Before estimating scale, inspect the entire vessel: a wide rolled metal rim, dark hollow handles, deep walls on a counter, a burner or serving ladle can identify a cooking pot even in a tight crop. Compare food pieces to the vessel. Only use a single diner size for a pan if there is clear evidence of an individual dish. Keep the estimate for ALL visible food. For shared food, estimate the number of ordinary helpings from volume, depth, total edible weight and visible cuts. Use bowls for soup, stew or chili, plates for rice, pasta or stir-fry, slices for a cut bake. Use concrete units a diner would actually serve. Never use pans, grams, generic portions or percentages.",
+        "Return batch as the whole number of helpings followed by three smaller choices separated by |. Use ASCII numbers and localize the nouns to the user's language. For 4+ helpings use 1, 2, 3 (e.g. 5|1 plate|2 plates|3 plates). For 3 use 3|1 bowl|1½ bowls|2 bowls. For 2 use 2|½ bowl|1 bowl|1½ bowls. Otherwise return an empty string, including for a single plated meal, a personal takeout bowl, an individual skillet or a masked selection.",
         "Observations only, never invented leftovers or changes. Respect legible labels, selections and prior edits. No personal data, weights, extra servings or reasoning. Different targets, max 8 words each. Return [] for obvious foods or no useful uncertainty.",
       ].join(" ");
     }
@@ -501,6 +504,10 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const display = allowPhoto && data.found ? data.display : null;
       delete data.display;
       const formatted = finalize(data, { records, refs, trace, deps, input, model });
+      if (withClues && formatted.food?.details && (input.selection ?? "all") === "all") {
+        const batch = sharedServings(data.batch);
+        if (batch) formatted.food.details.batch = batch;
+      }
       if (withClues && formatted.food?.details && Array.isArray(data.editClues)) {
         const clues = data.editClues.filter(x => typeof x === "string" && x.length <= 120 &&
           !/[\u0000-\u001f<>@\u202a-\u202e]|https?:|www\./iu.test(x)).map(x => x.trim()).filter(Boolean);
@@ -655,4 +662,20 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     messages.push(...result.output, { type: "function_call_output", call_id: call.call_id, output });
   }
   throw Error("tool_limit");
+}
+
+// Keep user-facing portions local to the scan. Validate the label against
+// the exact numerator we use so a model typo can never change the math.
+export function sharedServings(value) {
+  if (typeof value !== "string" || value.length > 120) return;
+  const [total, ...labels] = value.split("|").map(s => s.trim());
+  const count = Number(total);
+  if (!Number.isInteger(count) || count < 2 || count > 40 || labels.length !== 3) return;
+  const amounts = count === 2 ? ["½", "1", "1½"] : count === 3 ? ["1", "1½", "2"] : ["1", "2", "3"];
+  if (!labels.every((label,i) => {
+    if (!label.startsWith(amounts[i]) || label.length > 30) return false;
+    const unit = label.slice(amounts[i].length).trim();
+    return /^[\p{L}\p{M} -]+$/u.test(unit) && !/^(?:g|kg|gr(?:am)?s?|ml|oz|pan[s]?|servings?|portions?|k?cal)$/i.test(unit);
+  })) return;
+  return { count, labels };
 }

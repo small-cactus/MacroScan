@@ -782,10 +782,11 @@ test("Photo clues travel with the result, without a separate vision call or a sc
         assert.ok(body.text.format.schema.required.includes("editClues"));
         assert.equal(body.text.format.schema.properties.editClues.maxItems, 2);
         if (body.tool_choice === "required") return investigate(["raw banana"]);
-        return result({ editClues: [null, "https://example.org", clues[0], clues[0], clues[1], "third"] });
+        return result({ batch:"5|1 plate|2 plates|3 plates", editClues: [null, "https://example.org", clues[0], clues[0], clues[1], "third"] });
       });
       if (mode === "fast") assert.equal(calls, 1);
       assert.deepEqual(res.food.details.editClues, clues);
+      assert.deepEqual(res.food.details.batch,{count:5, labels:["1 plate","2 plates","3 plates"]});
     }
   }
   for (const input of [{ image }, { description: "toast", includeEditClues: true }]) {
@@ -809,4 +810,15 @@ test("An explicit repeat entered by hand keeps the prior nutrition reference", a
     return result({ name: "Pizza", serving: "2 slices", calories: 780, basis: "mixed" });
   });
   assert.equal(res.food.calories, 780);
+});
+
+test("Shared cookware yields only safe, increasing, localized amounts smaller than the full batch", async () => {
+  const {sharedServings} = await import("../estimator.mjs");
+  for (const choice of ["2|½杯|1杯|1½杯","3|1 bowl|1½ bowls|2 bowls","7|1 plato|2 platos|3 platos"]) {
+    assert.equal(sharedServings(choice).labels.length,3);
+  }
+  for (const invalid of [null,"","1|1 plate|2 plates|3 plates","2|1 cup|2 cups|3 cups","3|1 plate|1½ plates",
+    "4|1 bowl|1 bowl|3 bowls","4|1 bowl|2 kg|3 bowls","4|1 pan|2 pans|3 pans","6|1 plate|2 plates|3 <plates>"]) {
+    assert.equal(sharedServings(invalid),undefined);
+  }
 });
