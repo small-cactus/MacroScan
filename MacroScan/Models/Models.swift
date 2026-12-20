@@ -121,6 +121,7 @@ struct MealSource: Codable, Equatable, Identifiable {
 struct MealDetails: Codable, Equatable {
     var summary: String?
     var summaryText: String?
+    var editClues: [String]?
     var servingSize: String?
     var prepTime: String?
     var wikipediaLink: String?
@@ -128,7 +129,7 @@ struct MealDetails: Codable, Equatable {
     var isTextDescription: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case summary, summaryText, servingSize, prepTime, wikipediaLink, sources
+        case summary, summaryText, editClues, servingSize, prepTime, wikipediaLink, sources
         case isTextDescription = "_isTextDescription"
     }
 

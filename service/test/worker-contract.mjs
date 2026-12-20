@@ -229,7 +229,8 @@ test("Worker, full food index and HTTP contract", async (t) => {
     const before = db.prepare("SELECT * FROM accounts").get();
     const calls = requests;
     assert.equal((await ask(summary, false)).status, 401);
-    for (const bad of [{ image: "abc" }, { hint: "private" }, { assumption: "x".repeat(201) }, { language: "en prompt" },
+    for (const bad of [{ image: "abc" }, { hint: "private" }, { assumption: "x".repeat(201) }, { editClues: ["a", "b", "c"] },
+                       { editClues: [42] }, { editClues: ["x".repeat(121)] }, { language: "en prompt" },
                        { ingredients: [1] }, { name: "a".repeat(97) }]) {
       assert.equal((await ask({ ...summary, ...bad })).status, 400);
     }
@@ -251,7 +252,11 @@ test("Worker, full food index and HTTP contract", async (t) => {
     assert.match(sent.instructions, /most likely follow-up prompt/);
     assert.match(sent.instructions, /Spanish/);
     assert.match(sent.instructions, /Never ask them to weigh or measure/);
-    await ask({ ...summary, assumption: "Assumed plain banana." });
+    assert.match(sent.instructions, /Never suggest additional servings/);
+    const editClues = ["Yellow fruit: banana vs plantain"];
+    await ask({ ...summary, assumption: "Assumed plain banana.", editClues });
+    assert.deepEqual(JSON.parse(sent.input).editClues, editClues);
+    assert.match(sent.instructions, /Prioritize editClues/);
     assert.equal(JSON.parse(sent.input).assumption, "Assumed plain banana.");
     assert.match(sent.instructions, /most consequential uncertain assumption/);
     questions[0] = "¿Y si eran 160 g?";
@@ -259,6 +264,11 @@ test("Worker, full food index and HTTP contract", async (t) => {
     assert.deepEqual(JSON.parse(sent.input), { name: "Banana", serving: "100 g", ingredients: ["Banana"] });
     questions.splice(0, 2, "Did you add syrup?", "What if I added honey?");
     assert.deepEqual((await (await ask({ ...summary, language: "en" })).json()).questions, [questions[1]]);
+    const bowl = { name: "Chipotle bowl", serving: "1 bowl", ingredients: ["Rice", "Chicken"], language: "en" };
+    for (const extra of ["What if I had two Chipotle bowls?", "What if I had a second bowl?", "What if I ate double the portion?"]) {
+      questions.splice(0, 2, extra, "What if I ate half the rice?");
+      assert.deepEqual((await (await ask(bowl)).json()).questions, [questions[1]]);
+    }
     globalThis.fetch = async () => { throw Error("offline"); };
     assert.deepEqual(await (await ask(summary)).json(), { questions: [] });
     assert.deepEqual(db.prepare("SELECT * FROM accounts").get(), before);

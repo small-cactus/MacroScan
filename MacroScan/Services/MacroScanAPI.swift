@@ -183,7 +183,7 @@ actor MacroScanAPI {
         struct Suggestions: Decodable { let questions: [String] }
         guard !Task.isCancelled, let token = try? await ensureSession(requiresApple: requiresApple),
               !Task.isCancelled else { return [] }
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "language": Bundle.main.preferredLocalizations.first ?? "en",
             "name": String(meal.displayTitle.prefix(80)),
             "assumption": String((meal.nutrients.details?.bestSummary ?? "").prefix(160)),
@@ -191,6 +191,9 @@ actor MacroScanAPI {
             "ingredients": (meal.nutrients.ingredients ?? []).prefix(8)
                 .map { String($0.presentation.name.prefix(72)) }.filter { !$0.isEmpty }
         ]
+        if let clues = meal.nutrients.details?.editClues, !clues.isEmpty {
+            body["editClues"] = Array(clues.prefix(2))
+        }
         let result: Suggestions? = try? await post(path: "/edit-suggestions", body: body, token: token, timeout: 7)
         return Array((result?.questions ?? []).prefix(2))
     }
@@ -221,7 +224,10 @@ actor MacroScanAPI {
         if let region = Locale.current.region?.identifier, region.count == 2 {
             body["region"] = region
         }
-        if let base64Image, !base64Image.isEmpty { body["image"] = base64Image }
+        if let base64Image, !base64Image.isEmpty {
+            body["image"] = base64Image
+            body["includeEditClues"] = true
+        }
         if let tiles, tiles.count == 4 { body["tiles"] = tiles }
         if let portionGrams, base64Image?.isEmpty == false, selection == "all",
            hint == nil, description == nil, barcode == nil,

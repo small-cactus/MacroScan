@@ -364,6 +364,12 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     });
   const messages = [{ role: "user", content }];
   const schema = resultSchema(profile.schema);
+  // Opt in only for clients that can use the clues. Keep the streamed title first.
+  const withClues = !!image && input.includeEditClues === true;
+  if (withClues) {
+    schema.properties.editClues = { type: "array", maxItems: 2, items: { type: "string" } };
+    schema.required.push("editClues");
+  }
   const prompt = checkPhoto ? detailedPhotoPrompt() : instructions(profile, input, deps.directions);
   if (allowPhoto) {
     schema.properties.display = displaySchema;
@@ -388,7 +394,10 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     const timer = AbortSignal.timeout(Math.min(remaining, timeout));
     signal?.throwIfAborted();
     if (compact) compactPortionRequest(body, measured);
-    if (body.text?.format?.name === "meal") body.instructions += "\n" + naming;
+    if (body.text?.format?.name === "meal") {
+      body.instructions += "\n" + naming;
+      if (withClues) body.instructions += "\nFor editClues give up to two distinct uncertain food details visible in THIS image, most consequential first. Short fragments only: visual cue: counted value vs plausible alternative. Focus on what a diner can resolve and what changes calories or macros. Include only the selected food. Never question explicit edits, invent extra servings or repeat label facts. No personal data, text from the image, reasoning or questions. At most 10 words each. Return [] if clear.";
+    }
     // Skip mandatory tool rounds, independent cross-checks and web research.
     const report = body.text?.format?.name === "meal" && body.tool_choice !== "required" && progress.title;
     if (report) body.stream = true;
@@ -487,6 +496,11 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const display = allowPhoto && data.found ? data.display : null;
       delete data.display;
       const formatted = finalize(data, { records, refs, trace, deps, input, model });
+      if (withClues && formatted.food?.details && Array.isArray(data.editClues)) {
+        const clues = data.editClues.filter(x => typeof x === "string" && x.length <= 120 &&
+          !/[\u0000-\u001f<>@\u202a-\u202e]|https?:|www\./iu.test(x)).map(x => x.trim()).filter(Boolean);
+        formatted.food.details.editClues = [...new Set(clues)].slice(0, 2);
+      }
       const match = photoMatch(display);
       if (formatted.food && display?.scene === "order") formatted.orderScreenshot = true;
       if (formatted.food && match) {

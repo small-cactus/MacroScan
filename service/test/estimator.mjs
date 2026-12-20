@@ -765,3 +765,33 @@ test("All photo routes estimate the full pictured meal and cannot flag it as eat
     }
   }
 });
+
+test("Photo clues travel with the result, without a separate vision call or a schema change for older clients", async () => {
+  const clues = ["White topping: sour cream vs yogurt", "Hidden rice: full scoop vs half"];
+  for (const mode of ["fast", "accurate", "search"]) {
+    for (const portionGrams of [undefined, 240]) {
+      let calls = 0;
+      const res = await analyze({ mode, image, portionGrams, includeEditClues: true }, "", async (_, options) => {
+        const body = JSON.parse(options.body);
+        if (body.tools?.[0]?.type === "web_search") return web();
+        if (body.text?.format?.name !== "meal") return complete();
+        calls++;
+        assert.match(body.instructions, /visual cue: counted value vs plausible alternative/);
+        assert.ok(body.text.format.schema.required.includes("editClues"));
+        assert.equal(body.text.format.schema.properties.editClues.maxItems, 2);
+        if (body.tool_choice === "required") return investigate(["raw banana"]);
+        return result({ editClues: [null, "https://example.org", clues[0], clues[0], clues[1], "third"] });
+      });
+      if (mode === "fast") assert.equal(calls, 1);
+      assert.deepEqual(res.food.details.editClues, clues);
+    }
+  }
+  for (const input of [{ image }, { description: "toast", includeEditClues: true }]) {
+    const legacy = await analyze({ mode: "fast", ...input }, "", async (_, options) => {
+      const body = JSON.parse(options.body);
+      assert.equal(body.text.format.schema.properties.editClues, undefined);
+      return result({ editClues: clues });
+    });
+    assert.equal(legacy.food.details.editClues, undefined);
+  }
+});

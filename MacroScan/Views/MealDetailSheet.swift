@@ -763,8 +763,6 @@ struct ServingChoice: Equatable {
     let scale: Double
     var isCount = false
 
-    private static var half: Self { Self(label: String(localized: "Half"), scale: 0.5) }
-
     private static let pieces: Set<String> = [
         "sandwich", "apple", "banana", "taco", "slice", "piece", "nugget", "wing",
         "egg", "cookie", "dumpling", "pancake", "roll", "burger", "wrap", "muffin",
@@ -793,15 +791,25 @@ struct ServingChoice: Equatable {
     static func servingName(for meal: MealEntry) -> String? { portion(for: meal)?.name }
 
     static func suggestions(for meal: MealEntry) -> [Self] {
-        if let (count, singular, _) = portion(for: meal), pieces.contains(singular) {
+        // The full estimate is already selected. Larger servings require a written edit.
+        if let (count, singular, _) = portion(for: meal), pieces.contains(singular), count >= 2 {
             let plural = Self.plural(singular)
-            let amounts = count == 1 ? [2, 3] : count == 2 ? [1, 3, 4] : [count / 2, count - 1, count + 1]
-            return (count == 1 ? [half] : []) + amounts.map { n in
+            // Use half items only when there aren't three smaller whole counts.
+            if count <= 3 {
+                return (count == 2 ? [1, 2, 3] : [2, 3, 4]).map { halves in
+                    let whole = halves / 2
+                    let number = (whole == 0 ? "" : whole.formatted()) + (halves.isMultiple(of: 2) ? "" : "½")
+                    return Self(label: "\(number) \(halves <= 2 ? singular : plural)",
+                                scale: Double(halves) / Double(2 * count), isCount: true)
+                }
+            }
+            return [count / 4, count / 2, count - 1].map { n in
                 Self(label: "\(n.formatted()) \(n == 1 ? singular : plural)", scale: Double(n) / Double(count), isCount: true)
             }
         }
-        return [half, Self(label: String(localized: "Three quarters"), scale: 0.75),
-                Self(label: String(localized: "Double"), scale: 2)]
+        return [Self(label: String(localized: "Quarter"), scale: 0.25),
+                Self(label: String(localized: "Half"), scale: 0.5),
+                Self(label: String(localized: "Three quarters"), scale: 0.75)]
     }
 }
 
@@ -1041,17 +1049,13 @@ struct CorrectionEditor: View {
     }
 
     private func portionIcon(_ amount: Double) -> some View {
-        HStack(spacing: 3) {
-            ForEach(0..<Int(ceil(amount)), id: \.self) { _ in
-                ZStack {
-                    Circle().opacity(0.15)
-                    Circle().trim(from: 0, to: min(amount, 1))
-                        .stroke(lineWidth: 10).padding(5).rotationEffect(.degrees(-90))
-                    Circle().strokeBorder(lineWidth: 1.4)
-                }
-                .frame(width: 20, height: 20)
-            }
+        ZStack {
+            Circle().opacity(0.15)
+            Circle().trim(from: 0, to: amount)
+                .stroke(lineWidth: 10).padding(5).rotationEffect(.degrees(-90))
+            Circle().strokeBorder(lineWidth: 1.4)
         }
+        .frame(width: 20, height: 20)
         .accessibilityHidden(true)
     }
 
