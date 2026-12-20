@@ -113,7 +113,8 @@ async function serve(req, res) {
 
   if (candidate && !candidate.validate(data)) return reply({ error: "invalid_input" }, 400);
   const scenario = data.hint || data.description;
-  if (data.useSavedPortion || data.componentGrams) {
+  if (data.useSavedPortion || data.componentGrams ||
+      scenario === "160 g rice white long grain cooked, 70 g avocado raw all") {
     if (data.useSavedPortion && Object.keys(data).some(k => !["mode","selection","useSavedPortion","transaction"].includes(k)))
       return reply({}, 400);
     if (data.componentGrams === 122 && data.description === "White rice") {

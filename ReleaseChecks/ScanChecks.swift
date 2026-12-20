@@ -211,6 +211,55 @@ final class ScanChecks: XCTestCase {
     XCTAssertNil(MealIntent.resolve("one more serving of rice", entries: [plate], editing: unknown).match)
   }
 
+  func testFirstRepeatCanUseAnExactIngredientWithNoSecondEstimate() async throws {
+    let (journal, plan, _) = try await setupUnlimitedJournal()
+    let description = "160 g rice white long grain cooked, 70 g avocado raw all"
+    journal.enqueueMeal(ScanInput(description: description, preview: false), subscription: plan)
+    try await waitUntil { journal.pendingJobs.isEmpty }
+    let meal = try XCTUnwrap(journal.entries.first)
+    let saved = try JSONDecoder().decode(MealEntry.self, from: JSONEncoder().encode(meal))
+    journal.entries = [saved]
+    let text = "I got one more serving of rice"
+    let extra = try XCTUnwrap(MealIntent.resolve(text, entries: [saved]).match)
+    XCTAssertEqual(extra.grams, 160)
+    XCTAssertEqual(extra.known?.calories?.amount, 208)
+    XCTAssertEqual(extra.known?.ingredients?.count, 1)
+    XCTAssertTrue(extra.matches(saved))
+    let half = try XCTUnwrap(MealIntent.resolve("I shared the rice with my partner",
+                                                entries: [], editing: saved).match)
+    XCTAssertEqual(half.known?.calories?.amount, 104)
+    XCTAssertTrue(half.removing)
+    journal.enqueueMeal(ScanInput(description: text, preview: false), subscription: plan)
+    try await waitUntil { journal.pendingJobs.isEmpty }
+    XCTAssertNil(journal.firstFailedJob)
+    XCTAssertEqual(journal.entries.count, 2)
+    XCTAssertEqual(journal.entries.first?.calories, 208)
+    XCTAssertEqual(journal.entries.last?.calories, meal.calories)
+  }
+
+  func testPartsOfCompoundNamesAreNotIndependentPortions() throws {
+    for (combined, requested) in [
+      ("Whole milk yogurt", "milk"), ("Avocado toast", "avocado"),
+      ("Black bean soup", "black beans"), ("Turkey sandwich", "turkey"),
+      ("Orange juice", "orange"), ("Chicken salad", "chicken"),
+      ("Rice noodles", "rice"), ("Peanut butter", "peanut"),
+      ("Banana bread", "banana"), ("Salmon bowl", "salmon"),
+      ("Chicken fried rice", "chicken"), ("Mango parfait", "mango"),
+      ("Beef lasagna", "beef"), ("Blue cheese dressing", "blue cheese")
+    ] {
+      var entry = bowl(name: combined)
+      entry.nutrients.ingredients = [.init(name: combined, grams: 187), .init(name: "Grapes", grams: 114)]
+      XCTAssertNil(MealIntent.resolve("another serving of " + requested, entries: [entry]).match, combined)
+      XCTAssertNil(MealIntent.resolve("I left out the " + requested, entries: [], editing: entry).match, combined)
+      XCTAssertEqual(MealIntent.resolve("another serving of " + combined, entries: [entry]).match?.known?.calories?.amount, 546, combined)
+    }
+    var meal = bowl(name: "Breakfast")
+    meal.nutrients.ingredients = [.init(name: "Whole milk yogurt", grams: 115),
+                                  .init(name: "Peaches", grams: 48)]
+    XCTAssertEqual(MealIntent.resolve("I got another serving of the yogurt", entries: [meal]).match?.grams, 115)
+    XCTAssertEqual(MealIntent.resolve("one more serving of peach", entries: [meal]).match?.grams, 48)
+  }
+
   func testSingleSideReductionsRequireAnExplicitUnambiguousCorrection() throws {
     let original = bowl()
     for (hint, grams) in [("Half the rice",80), ("I split the rice evenly with a friend",80),

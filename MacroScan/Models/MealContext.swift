@@ -420,6 +420,14 @@ enum MealIntent: Equatable {
             vocabulary[name] = tokens
             return tokens
         }
+        // A word can describe the food rather than name a standalone portion.
+        // "Whole milk yogurt" supplies yogurt. It cannot tell us the amount
+        // of milk. The same rule applies to avocado toast and chicken soup.
+        let dishes: Set<String> = ["juice", "milk", "flour", "sauce", "cake", "butter", "oil", "broth", "syrup",
+                                   "soup", "salad", "bowl", "wrap", "sandwich", "burger", "pizza", "burrito", "taco",
+                                   "toast", "bar", "smoothie", "shake", "noodle", "cookie", "bread", "yogurt", "yoghurt",
+                                   "pudding", "cracker", "spread", "muffin", "pancake", "stew", "pie", "salsa",
+                                   "rice", "pasta", "curry", "dressing", "quesadilla", "casserole", "parfait", "lasagna"]
         func canStandAlone(_ label: Set<String>, name: String) -> Bool {
             guard target.isSubset(of: label) else { return false }
             if label == target { return true }
@@ -428,7 +436,12 @@ enum MealIntent: Equatable {
             if !label.isDisjoint(with: ["and", "with", "plus", "over"]) || name.contains(where: { "&+/".contains($0) }) { return false }
             if target == ["rice"] && !label.isDisjoint(with: ["noodle", "cake", "pudding", "paper", "flour", "cracker", "milk", "cauliflower", "syrup", "vinegar", "cereal", "bowl", "wrap"]) { return false }
             if target == ["chicken"] && !label.isDisjoint(with: ["stock", "broth", "sauce", "seasoning"]) { return false }
-            if target.count == 1, !label.subtracting(target).isDisjoint(with: ["juice", "milk", "flour", "sauce", "cake", "butter", "oil", "broth", "syrup"]) { return false }
+            if !label.subtracting(target).isDisjoint(with: dishes) {
+                // Preserve the head noun even with a named ingredient as a modifier.
+                guard let last = foldedMealText(name).split(separator: " ").last,
+                      let head = words(String(last)).first,
+                      dishes.contains(head), target.contains(head) else { return false }
+            }
             return true
         }
         for meal in candidates {
@@ -515,7 +528,7 @@ enum MealIntent: Equatable {
             let word = String(value)
             if word.hasSuffix("berries") { return String(word.dropLast(3)) + "y" }
             if ["fries", "rice", "hummus", "couscous", "asparagus"].contains(word) { return word }
-            if word == "sandwiches" { return "sandwich" }
+            if word.hasSuffix("ches") || word.hasSuffix("shes") { return String(word.dropLast(2)) }
             return word.count > 3 && word.hasSuffix("s") && !word.hasSuffix("ss") ? String(word.dropLast()) : word
         })
     }

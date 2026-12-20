@@ -380,6 +380,43 @@ function adjustKnownChanges(data, { input, deps, trace, records, refs }) {
   trace.push("scale_portions");
 }
 
+// Preserve a repeatable unit when the portion already has a trustworthy food
+// record. Never distribute the meal total by weight or assign its remainder
+// to an unknown recipe. This metadata never changes the displayed estimate.
+function rememberSides(food, scaled, data, { input, records, deps }) {
+  if (!(input.includeEditClues || input.canClarify) || input.barcode || input.componentGrams ||
+      data.basis === "label" || food.ingredients.length < 2 || food.ingredients.length > 12 ||
+      sharedServings(data.batch) || /^(?:[2-9]|[1-9]\d+) (?:servings|portions|bowls|plates)\b/i.test(data.serving)) return;
+  const resolved = scaled?.length === food.ingredients.length;
+  const keys = ["calories", "proteins", "carbohydrates", "fats", "fiber", "sodium"];
+  for (const [i, item] of food.ingredients.entries()) {
+    const grams = item.grams;
+    if (!Number.isFinite(grams) || grams <= 0 || grams > 3000) continue;
+    let row;
+    if (resolved && scaled[i].grams === grams) {
+      row = records.get(scaled[i].id);
+    } else {
+      // Mirror the standalone repeat path for plain sides only. "Rice"
+      // described as fried, dressed or flavored must not become plain rice.
+      if (item.description || !["en", undefined].includes(input.language)) continue;
+      const match = repeatStaple(item.name);
+      if (!match) continue;
+      row = deps.lookup(match[0]).find(r => r[0] === match[1]);
+    }
+    if (!usablePreparation(row, input.homeDefaults) || row[0] <= 0 || row.slice(2).some(n => !Number.isFinite(n) || n < 0)) continue;
+    const unit = { name: item.name };
+    const valid = keys.every((key, j) => {
+      const amount = +(grams * row[j + 2] / 100).toFixed(4);
+      if (amount > food[key].amount + (key === "calories" || key === "sodium" ? 1 : 0.1)) return false;
+      unit[key] = { amount, marginOfErrorPercent: data.uncertainty };
+      return true;
+    });
+    if (!valid) continue;
+    item.unitGrams = grams;
+    item.unitNutrition = unit;
+  }
+}
+
 function finalize(data, context) {
   const { records, refs, trace, deps, input, model } = context;
   if (input.canClarify && data.found && data.calories === 0 && data.uncertainty >= 70 &&
@@ -401,6 +438,7 @@ function finalize(data, context) {
   // For a complete decomposition use one full-precision sum, never a partial
   // database total. A missing nutrient retains its own independent estimate.
   const canScale = data.basis === "components" && data.ingredients.length > 0 && data.ingredients.length <= 12;
+  let scaled;
   if (canScale) {
     const portions = data.ingredients.map(({ name, id, grams }) => {
       if (id === null && input.mode === "fast" && !input.barcode) {
@@ -420,6 +458,7 @@ function finalize(data, context) {
     if (portions.every((p) => usablePreparation(records.get(p.id), input.homeDefaults) &&
           Number.isFinite(p.grams) && p.grams > 0 && p.grams <= 10000)) {
       const { totals, ids } = deps.scalePortions({ portions }, records);
+      scaled = portions;
       for (const [key, value] of Object.entries(totals)) {
         if (value !== null) {
           const factor = ["calories", "sodium"].includes(key) ? 1 : 10;
@@ -434,6 +473,7 @@ function finalize(data, context) {
   }
   Object.assign(data, journalCopy(data));
   const result = deps.formatResult(data, refs, input.mode, model);
+  rememberSides(result.food, scaled, data, context);
   // Wikipedia search is a reading shortcut, not evidence used in the estimate.
   delete result.food.details?.wikipediaLink;
   for (const item of result.food.ingredients ?? []) delete item.wikipediaLink;

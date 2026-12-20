@@ -283,3 +283,62 @@ test("Halving or removing one named side subtracts its own weight once in both d
     assert.equal(repeatStaple(name),undefined);
   }
 });
+
+test("The saved unit can reuse exactly the USDA nutrition used in a scaled meal", async () => {
+  const input = {mode: "fast", canClarify: true,
+    description: "160 g rice white long grain cooked, 70 g avocado raw all"};
+  const forbidden = () => assert.fail("Known portions must not call a model");
+  const {food} = await analyze(input, "", forbidden);
+  const [rice, avocado] = food.ingredients;
+  assert.equal(rice.unitGrams, 160);
+  assert.equal(avocado.unitGrams, 70);
+  assert.equal(rice.unitNutrition.calories.amount, 208);
+  assert.equal(rice.unitNutrition.name, rice.name);
+  for (const key of ["calories", "proteins", "carbohydrates", "fats", "fiber", "sodium"]) {
+    const sum = rice.unitNutrition[key].amount + avocado.unitNutrition[key].amount;
+    const tolerance = ["calories", "sodium"].includes(key) ? 0.501 : 0.051;
+    assert.ok(Math.abs(sum - food[key].amount) < tolerance, key);
+    assert.equal(rice.unitNutrition[key].marginOfErrorPercent, food[key].marginOfErrorPercent);
+  }
+  assert.equal(rice.unitNutrition.ingredients, undefined);
+  const legacy = (await analyze({...input, canClarify: false}, "", forbidden)).food;
+  for (const item of food.ingredients) {
+    delete item.unitNutrition;
+    delete item.unitGrams;
+  }
+  assert.deepEqual(food, legacy);
+});
+
+test("Precomputing a side cannot distribute a mixed meal total or guess a batch, label or changed preparation", async () => {
+  async function plate(overrides={}, extra={}, description="") {
+    let requests=0;
+    const {food} = await analyze({mode:"fast", canClarify:true, description:"rice and stew", ...extra}, "", async() => {
+      requests++;
+      return completed({found:true, looksEaten:false, name:"Rice and stew", serving:"1 plate", summary:"",
+        ingredients:[{name:"Rice",grams:160,id:null,description},{name:"Stew",grams:210,id:null,description:""}],
+        basis:"mixed", calories:560, proteins:32, carbohydrates:81, fats:15, fiber:9, sodium:900,
+        uncertainty:23, references:[], ...overrides});
+    });
+    assert.equal(requests, 1);
+    assert.equal(food.ingredients[1].unitNutrition, undefined);
+    return food;
+  }
+  const actual=await plate();
+  assert.equal(actual.calories.amount,560);
+  assert.equal(actual.ingredients[0].unitNutrition.calories.amount,208);
+  assert.equal(actual.ingredients[0].unitNutrition.calories.marginOfErrorPercent,23);
+  for (const food of [
+    await plate({basis:"label"}),
+    await plate({serving:"4 bowls"}),
+    await plate({batch:"4|1 bowl|2 bowls|3 bowls"}),
+    await plate({calories:125}),
+    await plate({carbohydrates:19}),
+    await plate({}, {language:"pt"}),
+    await plate({}, {}, "fried with oil"),
+    await plate({ingredients:[{name:"Fried egg",grams:100,id:null,description:""},
+      {name:"Stew",grams:210,id:null,description:""}]}, {homeDefaults:["noOil"]})
+  ]) {
+    assert.equal(food.ingredients[0].unitNutrition,undefined);
+    assert.equal(food.ingredients[0].unitGrams,undefined);
+  }
+});
