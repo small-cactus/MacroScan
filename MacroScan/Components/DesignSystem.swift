@@ -1105,163 +1105,215 @@ struct UnlimitedPillStyle: ViewModifier {
     }
 }
 
-// Lay out the script once with Core Text, keeping ligatures, accents and the
-// visual order of joined scripts intact. Only glyph transforms change per frame.
-private struct InkWord {
-    struct Letter {
-        let shape: Path
-        let center: CGFloat
-        let phase: CGFloat
-    }
-    let letters: [Letter]
-    let lane: Int
-    let start: TimeInterval
-
-    init(_ text: String, lane: Int) {
-        self.lane = lane
-        let font = UIFont(name: PenStrokes.face, size: 22) ?? .systemFont(ofSize: 21, weight: .semibold)
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
-        let length = max(1, CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
-        let factor = min(1, 136 / length)
-        var result: [Letter] = []
-        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
-            let attributes = CTRunGetAttributes(run) as NSDictionary
-            guard let face = attributes[kCTFontAttributeName] as? UIFont else { continue }
-            let count = CTRunGetGlyphCount(run)
-            var glyphs = [CGGlyph](repeating: 0, count: count)
-            var positions = [CGPoint](repeating: .zero, count: count)
-            CTRunGetGlyphs(run, CFRange(), &glyphs)
-            CTRunGetPositions(run, CFRange(), &positions)
-            for (i, glyph) in glyphs.enumerated() {
-                guard let path = CTFontCreatePathForGlyph(face as CTFont, glyph, nil) else { continue }
-                let mid = path.boundingBoxOfPath.midX
-                let center = positions[i].x + mid
-                let transform = CGAffineTransform(a: factor, b: 0, c: 0, d: -factor,
-                    tx: -mid * factor, ty: (6 - positions[i].y) * factor)
-                result.append(Letter(shape: Path(path).applying(transform), center: (center - length/2) * factor,
-                                     phase: max(0, min(1, center / length))))
-            }
-        }
-        letters = result
-        start = CACurrentMediaTime()
-    }
-
-    func paint(in canvas: inout GraphicsContext, now: TimeInterval, rtl: Bool, halo: Color) {
-        let elapsed = CGFloat(now - start)
-        guard elapsed > 0, elapsed < 1.67 else { return }
-        let anchor = CGPoint(x: rtl ? 240 : 28, y: 143)
-        let sign: CGFloat = rtl ? -1 : 1
-        let upper = lane.isMultiple(of: 2)
-        let distance: CGFloat = upper ? 88 : 164
-        let lift: CGFloat = upper ? 87 : 53
-        let tilt: CGFloat = upper ? -0.10 : 0.065
-        for glyph in letters {
-            let phase = rtl ? 1 - glyph.phase : glyph.phase
-            let t = elapsed - 0.16 * phase
-            guard t > 0, t < 1.49 else { continue }
-            // Sample the glyph's trajectory over a short shutter interval. The halo is
-            // drawn only once, so adjacent letters stay distinct while the word settles.
-            func pose(_ t: CGFloat) -> CGAffineTransform {
-                let u = min(1, t / 0.46)
-                let out = 1 - pow(1 - u, 3)
-                let v = max(0, (t - 0.93) / 0.56)
-                let pull = v * v
-                let snap = sin(u * .pi)
-                let bend = sin(pull * .pi)
-                let spread = glyph.center * (1 + 0.28 * snap) * out
-                let x = sign * (distance * out + 18 * bend) + spread
-                let y = -lift * out - snap * 8 + tilt * spread + sin(t * 6 + phase * 3) * 1.6
-                let radius = 1 - pull
-                let spin = sign * 4.6 * pull * pull
-                let curl = spin * 1.6
-                let size = (out + snap * 0.16) * radius
-                return CGAffineTransform(
-                    translationX: anchor.x + radius * radius * x + sign * 17 * bend * sin(curl),
-                    y: anchor.y + radius * y - bend * (25 + 10 * cos(curl)))
-                    .rotated(by: tilt + snap * (phase - 0.5) + spin)
-                    .scaledBy(x: size * (1 + 0.3 * bend), y: size)
-            }
-            let head = pose(t)
-            let opacity = Double(min(1, t * 9, (1.49 - t) * 12))
-            var c = canvas
-            c.concatenate(head)
-            c.opacity = opacity
-            c.stroke(glyph.shape, with: .color(halo), style: StrokeStyle(lineWidth: 3.5, lineJoin: .round))
-
-            let exposure = min(t * 0.75, 0.013)
-            let tail = pose(t - exposure)
-            let travel = hypot(head.tx - tail.tx, head.ty - tail.ty)
-            let blur = min(1, max(0, (travel - 0.7) / 5))
-            if blur > 0 {
-                let samples = min(8, Int(ceil(travel)))
-                let interval = min(exposure, exposure * 9 / travel) / CGFloat(samples)
-                for i in 1...samples {
-                    var trace = canvas
-                    trace.concatenate(pose(t - CGFloat(i) * interval))
-                    trace.opacity = opacity * blur * 0.72 / Double(samples)
-                    trace.fill(glyph.shape, with: .color(.primary))
-                }
-                c.opacity *= 1 - 0.5 * blur
-            }
-            c.fill(glyph.shape, with: .color(.primary))
-        }
-    }
-}
-
-struct ScanInk: View {
+// The renderer owns the clock. An interrupted SwiftUI update cannot skip the
+// launch or restart a word when a new ingredient arrives.
+struct ScanInk: UIViewRepresentable {
     let job: ScanJob
     @Environment(\.scenePhase) private var phase
-    @Environment(\.layoutDirection) private var direction
     @Environment(\.colorScheme) private var scheme
-    @State private var words: [InkWord] = []
-    @State private var available: [String] = []
+    @Environment(\.layoutDirection) private var direction
 
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1/60, paused: phase != .active || words.isEmpty)) { _ in
-            let now = CACurrentMediaTime()
-            let frameWords = words
-            let rtl = direction == .rightToLeft
-            let halo = scheme == .dark ? Color.black.opacity(0.84) : Color.white.opacity(0.93)
-            Canvas(rendersAsynchronously: true) { canvas, _ in
-                for word in frameWords {
-                    word.paint(in: &canvas, now: now, rtl: rtl, halo: halo)
-                }
-            }
-        }
-        .frame(width: 268, height: 200)
-        .offset(y: -112)
-        .onChange(of: job.previewLabels) { available = $0 }
-        .task(id: phase) {
-            words = []
-            guard phase == .active else { return }
-            available = job.previewLabels
-            let topics = [String(localized: "Serving size"), String(localized: "Protein"),
+    func makeUIView(context: Context) -> InkStage { InkStage() }
+
+    func updateUIView(_ stage: InkStage, context: Context) {
+        stage.configure(labels: job.previewLabels, active: phase == .active,
+                        dark: scheme == .dark, rtl: direction == .rightToLeft)
+    }
+
+    static func dismantleUIView(_ stage: InkStage, coordinator: ()) { stage.stop() }
+}
+
+final class InkStage: UIView {
+    private var labels: [String] = []
+    private var active = false
+    private var dark = false
+    private var rtl = false
+    private var sequence: Task<Void, Never>?
+    private let topics = [String(localized: "Serving size"), String(localized: "Protein"),
                           String(localized: "Carbs"), String(localized: "Fat"), String(localized: "Calories")]
-            var index = 0
-            var topic = 0
+
+    func configure(labels: [String], active: Bool, dark: Bool, rtl: Bool) {
+        self.labels = labels
+        if !active || dark != self.dark || rtl != self.rtl { stop() }
+        self.active = active
+        self.dark = dark
+        self.rtl = rtl
+        startIfNeeded()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { stop() } else { startIfNeeded() }
+    }
+
+    func stop() {
+        sequence?.cancel()
+        sequence = nil
+        layer.sublayers?.forEach { $0.removeFromSuperlayer() }
+    }
+
+    private func startIfNeeded() {
+        guard active, window != nil, sequence == nil else { return }
+        isUserInteractionEnabled = false
+        sequence = Task { [weak self] in
             var shown = Set<String>()
+            var index = 0, topic = 0
             do {
-                // Let the tray finish entering before the first ink and haptic.
-                try await Task.sleep(for: .milliseconds(340))
+                try await Task.sleep(for: .milliseconds(260))
                 while !Task.isCancelled {
+                    guard let self else { return }
                     let label: String
-                    if let next = available.first(where: { !shown.contains($0) && $0.count <= 18 }) {
+                    if let next = labels.first(where: { !shown.contains($0) && $0.count <= 18 }) {
                         label = next
                         shown.insert(next)
                     } else {
                         label = topics[topic % topics.count]
                         topic += 1
                     }
-                    let now = CACurrentMediaTime()
-                    words.removeAll { now - $0.start >= 1.67 }
-                    words.append(InkWord(label, lane: index))
+                    launch(label, index: index)
                     if index < 4 { Haptics.play(.inkLaunch) }
-                    try await Task.sleep(for: .milliseconds(540))
-                    if index > 0 && index < 5 { Haptics.play(.inkReturn) }
-                    try await Task.sleep(for: .milliseconds(index < 6 ? 380 : 920))
+                    try await Task.sleep(for: .milliseconds(1410))
+                    if index < 4 { Haptics.play(.inkReturn) }
+                    try await Task.sleep(for: .milliseconds(index < 6 ? 165 : 330))
                     index += 1
                 }
             } catch { return }
+        }
+    }
+
+    // A soft tapered ink stroke stands in for the lettering during fast travel.
+    // Draw the feathered edge once, rather than blurring or sampling every glyph.
+    private static func brush(_ ink: UIColor) -> CGImage? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        return UIGraphicsImageRenderer(size: CGSize(width: 100, height: 28), format: format).image { image in
+            let c = image.cgContext
+            for i in 1...22 {
+                let radius = CGFloat(i) * 0.57
+                let path = CGMutablePath()
+                path.move(to: CGPoint(x: 0, y: 14))
+                path.addCurve(to: CGPoint(x: 99, y: 14),
+                              control1: CGPoint(x: 49, y: 14 - radius * 0.4),
+                              control2: CGPoint(x: 95, y: 14 - radius * 1.6))
+                path.addCurve(to: CGPoint(x: 0, y: 14),
+                              control1: CGPoint(x: 96, y: 14 + radius * 1.6),
+                              control2: CGPoint(x: 43, y: 14 + radius * 0.4))
+                c.setFillColor(ink.withAlphaComponent(0.15 * (1 - CGFloat(i) / 23)).cgColor)
+                c.addPath(path)
+                c.fillPath()
+            }
+        }.cgImage
+    }
+
+    private static let lightStroke = brush(.black)
+    private static let darkStroke = brush(.white)
+
+    private func launch(_ text: String, index: Int) {
+        let font = UIFont(name: PenStrokes.face, size: 24) ?? .systemFont(ofSize: 23, weight: .semibold)
+        let ink: UIColor = dark ? .white : .black
+        let paper: UIColor = dark ? .black : .white
+        let attr: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink]
+        let size = (text as NSString).size(withAttributes: attr)
+        let width = ceil(size.width) + 8
+        let height = ceil(size.height) + 8
+        guard width > 8, width < 1024, height < 128 else { return }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height)).image { _ in
+            var edge = attr
+            edge[.strokeWidth] = 12
+            edge[.strokeColor] = paper.withAlphaComponent(0.92)
+            let origin = CGPoint(x: 4, y: 4)
+            (text as NSString).draw(at: origin, withAttributes: edge)
+            (text as NSString).draw(at: origin, withAttributes: attr)
+        }
+        let scale = min(1, 142 / width)
+        let high = index.isMultiple(of: 2)
+        let sign: CGFloat = rtl ? -1 : 1
+        let x: CGFloat = high ? 104 : 173
+        let lift: CGFloat = high ? 93 : 71
+        let lean: CGFloat = high ? -0.10 : 0.063
+        let duration = 1.55
+        func point(_ dx: CGFloat, _ dy: CGFloat) -> CGPoint {
+            CGPoint(x: rtl ? bounds.width - dx : dx, y: bounds.height - 12 - dy)
+        }
+        func track(_ key: String, _ times: [NSNumber], _ values: [Any]) -> CAKeyframeAnimation {
+            let a = CAKeyframeAnimation(keyPath: key)
+            a.values = values
+            a.keyTimes = times
+            a.duration = duration
+            return a
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let flight = CALayer()
+        flight.frame = bounds
+        // Separate curved strokes on the way out and back. Their heads catch
+        // the baseline in flight, with no glyphs stretched into the thumbnail.
+        for returning in [false, true] {
+            let stroke = CALayer()
+            stroke.bounds = CGRect(x: 0, y: 0, width: 100, height: 28)
+            stroke.contents = dark ? Self.darkStroke : Self.lightStroke
+            stroke.opacity = 0
+            flight.addSublayer(stroke)
+            var centers = [NSValue](), transforms = [NSValue]()
+            let times = (0...32).map { NSNumber(value: Double($0) / 32) }
+            for sample in times {
+                let t = CGFloat(sample.doubleValue)
+                let u = returning ? 1 - t * t : 1 - (1 - t) * (1 - t)
+                let bend: CGFloat = returning ? 12 : -23
+                let dx = 28 + (x - 28) * u + bend * sin(.pi * u)
+                let dy = 2 + (lift - 2) * u + 9 * sin(.pi * u)
+                let vx = sign * (x - 28 + bend * .pi * cos(.pi * u))
+                let vy = 2 - lift - 9 * .pi * cos(.pi * u)
+                let angle = atan2(vy, vx) + (returning ? .pi : 0)
+                let sweep = sin(.pi * u)
+                let length = 0.07 + (high ? 0.56 : 0.76) * sweep
+                let pose = CGAffineTransform(rotationAngle: angle).scaledBy(x: length, y: 0.45 + 0.65 * sweep)
+                centers.append(NSValue(cgPoint: point(dx, dy)))
+                transforms.append(NSValue(caTransform3D: CATransform3DMakeAffineTransform(pose)))
+            }
+            let streak = CAAnimationGroup()
+            streak.duration = 0.31
+            streak.beginTime = returning ? duration - streak.duration : 0
+            let alpha = track("opacity", [0, 0.15, 0.42, 0.75, 1],
+                              returning ? [0, 0.22, 0.92, 1, 0] : [0, 1, 0.94, 0.3, 0])
+            let paths = [track("position", times, centers), track("transform", times, transforms), alpha]
+            for path in paths { path.duration = streak.duration }
+            streak.animations = paths
+            let clock = CAAnimationGroup()
+            clock.animations = [streak]
+            clock.duration = duration
+            stroke.add(clock, forKey: "streak")
+        }
+
+        let word = CALayer()
+        word.bounds = CGRect(x: 0, y: 0, width: width * scale, height: height * scale)
+        word.contents = image.cgImage
+        word.contentsScale = image.scale
+        word.opacity = 0
+        flight.addSublayer(word)
+        // A slight overshoot, a long readable hang, then a small anticipatory lift.
+        let times: [NSNumber] = [0, 0.07, 0.14, 0.24, 0.38, 0.66, 0.76, 0.85, 0.94, 1]
+        let positions = [point(28, 0), point(x - 32, lift - 28), point(x - 9, lift - 3),
+                         point(x, lift + 5), point(x + 2, lift), point(x + 4, lift - 2),
+                         point(x + 7, lift + 4), point(x + 1, lift - 2),
+                         point(x - 26, lift - 29), point(28, 0)]
+        let floats = track("position", times, positions.map { NSValue(cgPoint: $0) })
+        floats.calculationMode = .cubic
+        let angles: [CGFloat] = [-0.22, -0.22, lean - 0.07, lean, lean, lean + 0.025,
+                                 lean + 0.06, lean, 0.18, 0.18]
+        let group = CAAnimationGroup()
+        group.duration = duration
+        group.animations = [
+            floats,
+            track("transform.rotation.z", times, angles.map { $0 * sign }),
+            track("transform.scale", times, [0.86, 0.86, 0.96, 1.035, 1, 1, 1.02, 1, 0.92, 0.92]),
+            track("opacity", times, [0, 0, 0.82, 1, 1, 1, 1, 0.88, 0, 0])
+        ]
+        word.add(group, forKey: "hang")
+        layer.addSublayer(flight)
+        CATransaction.commit()
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.16) { [weak flight] in
+            flight?.removeFromSuperlayer()
         }
     }
 }
