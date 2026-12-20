@@ -218,4 +218,39 @@ test("Worker, full food index and HTTP contract", async (t) => {
     assert.equal((await usage()).scans, 3);
     assert.equal((await submit("fast")).status, 402);
   });
+  await t.test("Editor questions use a small authenticated request without consuming a scan", async () => {
+    const summary = { name: "Banana", serving: "100 g", ingredients: ["Banana"], language: "es" };
+    const ask = (payload, auth = true) => {
+      const body = JSON.stringify(payload);
+      const headers = { "Content-Length": String(Buffer.byteLength(body)) };
+      if (auth) headers.Authorization = "Bearer " + "b".repeat(72);
+      return worker.fetch(new Request("http://localhost/edit-suggestions", { method: "POST", headers, body }), env, {});
+    };
+    const before = db.prepare("SELECT * FROM accounts").get();
+    const calls = requests;
+    assert.equal((await ask(summary, false)).status, 401);
+    for (const bad of [{ image: "abc" }, { hint: "private" }, { language: "en prompt" },
+                       { ingredients: [1] }, { name: "a".repeat(97) }]) {
+      assert.equal((await ask({ ...summary, ...bad })).status, 400);
+    }
+    assert.equal(requests, calls);
+    const questions = ["¿Y si estaba frito?", "¿Y si le puse miel?"];
+    let sent;
+    globalThis.fetch = async (url, options) => {
+      sent = JSON.parse(options.body);
+      return Response.json({ status: "completed", output: [
+        { content: [{ type: "output_text", text: JSON.stringify({ questions }) }] }
+      ] });
+    };
+    const response = await ask(summary);
+    assert.deepEqual(await response.json(), { questions });
+    assert.equal(sent.store, false);
+    assert.equal(sent.tools, undefined);
+    assert.match(sent.instructions, /most likely follow-up prompt/);
+    assert.match(sent.instructions, /Spanish/);
+    assert.deepEqual(JSON.parse(sent.input), { name: "Banana", serving: "100 g", ingredients: ["Banana"] });
+    globalThis.fetch = async () => { throw Error("offline"); };
+    assert.deepEqual(await (await ask(summary)).json(), { questions: [] });
+    assert.deepEqual(db.prepare("SELECT * FROM accounts").get(), before);
+  });
 });

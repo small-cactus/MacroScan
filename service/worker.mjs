@@ -5,6 +5,7 @@ import { activeProfile } from "./profile.mjs";
 import { analyze, validate } from "./analysis.mjs";
 import { page } from "./pages.mjs";
 import { reserve, dayMs, downloadIdentity, appIdentities } from "./access.mjs";
+import { validEditSummary, editSuggestions } from "./edit-suggestions.mjs";
 import { streamScan } from "./progress.mjs";
 const bundles = new Set(Object.keys(appIdentities));
 const keys = createRemoteJWKSet(new URL("https://appleid.apple.com/auth/keys"));
@@ -80,10 +81,10 @@ async function handler(request, env, ctx) {
         .success,
       configured: !!env.OPENAI_API_KEY,
     });
-  if (request.method !== "POST" || !["/session", "/delete", "/usage", "/scan"].includes(path))
+  if (request.method !== "POST" || !["/session", "/delete", "/usage", "/scan", "/edit-suggestions"].includes(path))
     return fail("not_found", 404);
   const length = Number(request.headers.get("content-length"));
-  if (!length || length > (path === "/scan" ? 365e4 : 2e4)) return fail("size", 413);
+  if (!length || length > (path === "/scan" ? 365e4 : path === "/edit-suggestions" ? 4096 : 2e4)) return fail("size", 413);
   let data;
   try {
     data = await request.json();
@@ -148,12 +149,20 @@ async function handler(request, env, ctx) {
   const account = await statement(
     // Snapshot the active schema and routes in the same read as the session.
     "SELECT a.*" +
-      (path === "/scan" ? ",(SELECT profile FROM scan_profiles ORDER BY revision DESC LIMIT 1) AS profile" : "") +
+      (["/scan", "/edit-suggestions"].includes(path) ? ",(SELECT profile FROM scan_profiles ORDER BY revision DESC LIMIT 1) AS profile" : "") +
       " FROM sessions s JOIN accounts a ON a.id=s.owner WHERE token=? AND expires>?",
     await hash(bearer.slice(7)),
     now,
   ).first();
   if (!account) return fail("sign_in", 401);
+  // Optional editor-only assistance never reserves a scan or changes the journal.
+  if (path === "/edit-suggestions") {
+    if (!validEditSummary(data)) return fail("invalid_input", 400);
+    if (!env.OPENAI_API_KEY || !(await throttle("edit-suggestions", 24, 6e4))) return json({ questions: [] });
+    const route = activeProfile(account.profile).routes.fastText;
+    const questions = await editSuggestions(data, env.OPENAI_API_KEY, route, fetch, request.signal).catch(() => []);
+    return json({ questions });
+  }
   // Old introductory buckets have a single aggregate and last scan time.
   // Carry it forward only when used today. Never reset an active counter twice.
   if (account.day === "intro" && account.started >= now - (now % dayMs) && path !== "/delete") {

@@ -742,3 +742,26 @@ test("Accurate survives missing or impossible parallel evidence without inventin
     assert.equal(res.food.sources.length, 0);
   }
 });
+
+test("All photo routes estimate the full pictured meal and cannot flag it as eaten", async () => {
+  for (const mode of ["fast", "accurate", "search"]) {
+    for (const portionGrams of [undefined, 240]) {
+      const requests = [];
+      const reply = await scan({ image, mode, portionGrams }, body => {
+        if (body.tools?.[0]?.type === "web_search") return web();
+        if (body.text?.format?.name !== "meal") return complete();
+        requests.push(body);
+        if (body.tool_choice === "required") return investigate(["raw banana"]);
+        return result({ looksEaten: true });
+      });
+      assert.equal(reply.looksEaten, false);
+      assert.equal(reply.food.looksEaten, false);
+      if (mode === "fast") assert.equal(requests.length, 1);
+      for (const body of requests) {
+        assert.match(body.instructions, /ALL edible food and drinks shown/);
+        assert.match(body.instructions, /Honor explicit user amounts, edits and masks first/);
+        assert.doesNotMatch(body.instructions, /estimate the eaten difference|starting portion minus|reconstruct only|consumed fraction/);
+      }
+    }
+  }
+});

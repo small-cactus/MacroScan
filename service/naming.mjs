@@ -45,11 +45,14 @@ const languages = {
   "zh-Hant": "Traditional Chinese (繁體中文)",
 };
 
-// Only the primary meal estimator receives these allowlisted preferences.
+export function mealLanguage(code) {
+  return typeof code === "string" && Object.hasOwn(languages, code) ? languages[code] : null;
+}
+
+// Only the primary meal estimator receives the region preference.
 // A regional preference never counts as evidence of where food was bought.
 export function namingInstructions(input) {
-  const lang =
-    typeof input.language === "string" && Object.hasOwn(languages, input.language) ? languages[input.language] : null;
+  const lang = mealLanguage(input.language);
   const region = typeof input.region === "string" && /^[A-Z]{2}$/.test(input.region) ? input.region : null;
   return [
     lang &&

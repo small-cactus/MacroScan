@@ -34,6 +34,12 @@ On eligible shots Fast uses a compact single inference. Accurate checks total gr
 
 Before future rollouts test real model tool support, measure per-mode latency and cost with public fixtures, and compare calories and individual macros against weighed meals and printed labels. Do not use mock provider tests as accuracy or speed benchmarks.
 
+## Portions and edit suggestions
+
+Photo estimates cover the food and drinks shown, including visible remainders. Explicit portions, corrections and masks override that default. A photo alone cannot trigger the already-eaten shortcut. The three alternative serving sizes are computed on the device from the estimate.
+
+Opening Fix estimate with analysis enabled can request two optional questions using authenticated `POST /edit-suggestions`. The body includes only the result name, serving, up to eight ingredient names and app language. This uses the active fast text model once, with no image, browsing, scan reservation or extra work in the scan response. The endpoint throttles independently. If it fails, the manual note and serving controls still work. Only submitting a correction requests another scan. Practice runs locally.
+
 ## Optional activity stream
 
 All modes can request `Accept: application/x-ndjson` on the same authenticated POST. After validation and one reservation, the stream emits allowlisted stages before a single result or error. With `X-Scan-Title: 1`, a client can also receive one provisional dish title from the leading structured meal output before the final result. Only the full result can change the journal. It has no progress storage, polling, second scan request or analytics. Fast clients without this header keep ordinary JSON. Older detailed clients keep stage-only events. The iOS client also accepts an ordinary JSON reply from an older service. Never send model reasoning, prompts, tool arguments, or user content as status events.
