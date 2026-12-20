@@ -4,11 +4,27 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-const sql = readFileSync(new URL("metrics-report.sql", import.meta.url), "utf8");
+function query(database, file) {
+  // Wrangler otherwise parses a leading SQL comment as another command option.
+  const sql = readFileSync(new URL(file, import.meta.url), "utf8").replace(/^--.*$/gm, "").trim();
+  return JSON.parse(execFileSync(process.env.WRANGLER || "wrangler", [
+    "d1", "execute", database, "--remote", "--command", sql, "--json",
+  ], {cwd:here,env:{...process.env,WRANGLER_SEND_METRICS:"false"},maxBuffer:16*1024*1024}))[0].results;
+}
 const fixture = process.argv.includes("--fixture");
-const rows = fixture ? JSON.parse(readFileSync(0, "utf8")) : JSON.parse(execFileSync(process.env.WRANGLER || "wrangler", [
-  "d1", "execute", "macroscan-metrics", "--remote", "--command", sql, "--json",
-], {cwd:here,env:{...process.env,WRANGLER_SEND_METRICS:"false"},maxBuffer:16*1024*1024}))[0].results;
+const rows = fixture ? JSON.parse(readFileSync(0, "utf8")) : query("macroscan-metrics", "metrics-report.sql");
+const quota = !fixture && process.argv.includes("--quota") && query("DB", "usage-report.sql")[0];
+const n = v => Number(v).toLocaleString("en-US");
+const snapshot = quota ? `
+<h2>Scans today</h2>
+<p>All builds on the shared service since midnight UTC. Includes trials, paid plans and test activity. These counts come from daily limits and are independent of voluntary reports.</p>
+<section><table><thead><tr><th>Scans</th><th>Fast</th><th>Accurate</th><th>Ultra Accurate</th></tr></thead>
+<tbody><tr><td>${n(quota.scans_today)}</td><td>${n(quota.scans_today-quota.accurate_today-quota.searches_today)}</td><td>${n(quota.accurate_today)}</td><td>${n(quota.searches_today)}</td></tr></tbody></table></section>
+<h2>How many accounts reached each scan?</h2>
+<section><table><thead><tr><th>One or more</th><th>Two or more</th><th>Three or more</th><th>Four or more</th></tr></thead>
+<tbody><tr><td>${n(quota.accounts_with_usage_today)}</td><td>${n(quota.accounts_at_two_today)}</td><td>${n(quota.accounts_at_three_today)}</td><td>${n(quota.accounts_past_three_today)}</td></tr></tbody></table></section>
+<p>${quota.truncated ? "Partial sample of 10,000 accounts. " : ""}Counts include in-flight reservations. Reaching three scans does not establish that someone saw the offer or upgraded.</p>
+<h2>Voluntary reports</h2>` : "";
 
 console.log(`<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -18,7 +34,8 @@ console.log(`<!doctype html><html lang="en"><meta charset="utf-8">
 *{box-sizing:border-box}body{max-width:1080px;margin:auto;font:16px/1.5 system-ui;background:#f7f8fa;color:#171719;padding:4vw}strong,h1,h2{font-family:ui-rounded,system-ui;letter-spacing:-.035em}h1{font-size:clamp(36px,5vw,58px);line-height:1.07;margin:18px 0 10px}h2{font-size:24px;margin:32px 0 6px}p,small{color:#61636b}p{max-width:790px;margin:6px 0 18px}nav{display:flex;gap:12px;flex-wrap:wrap;padding:16px 0}select{font:inherit;color:inherit;background:#fff;border:1px solid #ddd;border-radius:12px;padding:10px}section{overflow:auto;background:white;border-radius:16px}table{font-size:15px;border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;white-space:nowrap;padding:12px 14px;border-bottom:1px solid #f0f1f2}th{font-size:13px;color:#64656b}th:first-child,td:first-child{text-align:left}td:first-child{font-weight:550}#summary{display:flex;flex-wrap:wrap;gap:28px;padding:22px 0}#summary strong{font-size:32px;display:block}footer{padding:36px 0;color:#777}summary{padding:24px 0;cursor:pointer}td[data-value]{background:linear-gradient(to right,#def4e9 var(--n),transparent var(--n))}
 </style>
 <header><strong>macroscan　/　Product usage</strong><h1>What helps people log?</h1>
-<p>Private snapshot · ${new Date().toISOString().slice(0,10)} UTC${fixture?' · <b>Simulated data</b>':''}</p>
+<p>Private snapshot · ${new Date().toISOString().slice(0,16).replace("T"," ")} UTC${fixture?' · <b>Simulated data</b>':''}</p>
+${snapshot}
 <nav><select aria-label="Channel" id="channel"><option value="release">App Store</option><option value="beta">TestFlight</option></select>
 <select aria-label="Build" id="build"><option value="">All builds</option></select>
 <select aria-label="Period" id="days"><option>7 days</option><option selected>30 days</option><option>90 days</option></select></nav></header>

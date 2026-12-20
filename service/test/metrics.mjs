@@ -65,3 +65,19 @@ test("Analytics transactions merge counts without keeping per-batch activity, de
   assert.equal(await send(example()),429);
   assert.equal(read().batches,2000);
 });
+
+test("Quota summary counts active accounts by threshold without mixing days or counting refunds", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(`CREATE TABLE accounts(created INTEGER, day TEXT, scans INTEGER, accurate INTEGER, searches INTEGER);
+      INSERT INTO accounts VALUES (1,date('now'),0,0,0),(2,date('now'),1,0,0),
+        (3,date('now'),3,1,1),(4,date('now'),4,2,0),(5,date('now','-1 day'),6,3,2);`);
+    const sql = readFileSync(new URL("../usage-report.sql", import.meta.url), "utf8");
+    const totals = db.prepare(sql).get();
+    assert.deepEqual({...totals}, {
+      accounts_examined:5,truncated:0,first_day_accounts:0,accounts_with_usage_today:3,
+      accounts_at_two_today:2,accounts_at_three_today:2,accounts_past_three_today:1,
+      scans_today:8,accurate_today:3,searches_today:1
+    });
+  } finally { db.close(); }
+});
