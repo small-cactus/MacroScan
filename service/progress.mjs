@@ -1,8 +1,8 @@
 // One authenticated request, no polling or persistent progress records.
-// Status codes and one opt-in display title only. Never forward raw provider events.
+// Opt-in dish title, serving and short ingredient names. Never forward raw provider events.
 const stages = new Set(["barcode", "inspect", "analyze", "usda", "web", "compare", "portions"]);
 
-export function streamScan(run, refund, ctx, titles = false) {
+export function streamScan(run, refund, ctx, titles = false, labels = false) {
   const encoder = new TextEncoder();
   const cancel = new AbortController();
   const body = new ReadableStream({
@@ -18,6 +18,14 @@ export function streamScan(run, refund, ctx, titles = false) {
         send({stage});
       };
       if (titles) {
+        if (labels) {
+          const seen = new Set();
+          progress.label = label => {
+            if (seen.size >= 6 || seen.has(label)) return;
+            seen.add(label);
+            send({label});
+          };
+        }
         let sent = false;
         progress.title = (title) => {
           if (sent || typeof title !== "string" || !title.trim() || Array.from(title).length > 80) return;

@@ -46,6 +46,7 @@ struct ScanAPIResponse: Decodable {
 
 private struct ScanEvent<Result: Decodable>: Decodable {
     var stage: String?
+    var label: String?
     var title: String?
     var result: Result?
     var error: String?
@@ -54,6 +55,7 @@ private struct ScanEvent<Result: Decodable>: Decodable {
 enum ScanUpdate: Sendable {
     case stage(ScanStage)
     case title(String)
+    case label(String)
 }
 
 typealias ScanProgress = @MainActor @Sendable (ScanUpdate) -> Void
@@ -349,6 +351,7 @@ actor MacroScanAPI {
             if let progress {
                 req.setValue("application/x-ndjson", forHTTPHeaderField: "Accept")
                 req.setValue("1", forHTTPHeaderField: "X-Scan-Title")
+                req.setValue("1", forHTTPHeaderField: "X-Scan-Labels")
                 if body["mode"] as? String != "fast" { await progress(.stage(.analyze)) }
                 let (bytes, headers) = try await session.bytes(for: req)
                 response = headers
@@ -361,6 +364,7 @@ actor MacroScanAPI {
                         if let code = event.error { throw serviceError(code == "busy" ? code : "analysis_failed") }
                         if let result = event.result { return result }
                         if let stage = event.stage.flatMap(ScanStage.init(rawValue:)) { await progress(.stage(stage)) }
+                        if let label = event.label { await progress(.label(label)) }
                         if let title = event.title { await progress(.title(title)) }
                     }
                     throw serviceError("analysis_failed")

@@ -48,3 +48,20 @@ test("A title followed by a disconnect is refunded, never a successful scan", as
   assert.deepEqual(events,[{title:"焼き魚"},{error:"analysis_failed"}]);
   assert.equal(refunds,1);
 });
+
+test("Streaming labels require opt-in and only expose short meal fields in the selected structured output", async () => {
+  const meal = JSON.stringify({found:true,name:"Rice bowl",serving:"1 bowl",summary:'"name":"noise"',
+    unrelated:[{name:"Noise"}],ingredients:[{name:"rice, steamed"},{name:"egg"},{name:"egg"},
+      {name:"https://example.com"},{name:"tomato"},{name:"胡瓜"},{name:"sesame"},{name:"salt"}]});
+  const encoded = Array.from(meal).map(text).join("") + end;
+  for(const labels of [true,false]){
+    const stream = streamScan(async progress => {
+      await readMealStream(new Response(encoded), progress.title, progress.label);
+      return {food:{name:"Rice bowl"}};
+    },assert.fail,{waitUntil(){}},true,labels);
+    const lines=(await stream.text()).trim().split("\n").map(l=>JSON.parse(l));
+    assert.deepEqual(lines.filter(l=>l.label).map(l=>l.label),
+      labels?["1 bowl","Rice, steamed","Egg","Tomato","胡瓜","Sesame"]:[]);
+    assert.equal(lines.at(-1).result.food.name,"Rice bowl");
+  }
+});

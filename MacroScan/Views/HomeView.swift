@@ -890,6 +890,14 @@ struct ScanProgressHeader: View {
         .frame(maxWidth: expanded == true ? nil : 268, minHeight: 62)
         .multilineTextAlignment(.leading)
         .contentShape(Capsule())
+        .overlay(alignment: .topLeading) {
+            if !reduced && expanded != true && job.status == .scanning {
+                ScanInk(job: job)
+                    .id(job.id)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 

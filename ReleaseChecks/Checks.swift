@@ -253,7 +253,14 @@ final class Checks: XCTestCase {
     XCTAssertEqual(first.trail, [.photo, .inspect, .usda, .web, .compare])
     XCTAssertEqual(other.trail, [.text])
     XCTAssertEqual(fast.trail, [.inspect])
+    for label in ["Rice", "Rice", "", String(repeating: "X", count: 27), "鮭"] {
+      first.receive(.label(label))
+    }
+    XCTAssertEqual(first.previewLabels, ["Rice", "鮭"])
+    XCTAssertTrue(other.previewLabels.isEmpty)
     first.status = .failed(message: "canceled", code: nil)
+    first.receive(.label("Late"))
+    XCTAssertEqual(first.previewLabels.count, 2)
     first.record(.portions)
     XCTAssertEqual(first.currentStage, .compare)
     XCTAssertNil(ScanStage(rawValue: "arbitrary text"))

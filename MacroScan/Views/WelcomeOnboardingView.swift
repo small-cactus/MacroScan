@@ -1748,6 +1748,7 @@ private struct PracticeScan: View {
         case .opening:
             try await Task.sleep(for: .milliseconds(480))
             demo.record(.inspect)
+            for ingredient in sample.nutrients.ingredients ?? [] { demo.receive(.label(ingredient.name)) }
             demo.receive(.title(sample.productName))
             step = .inspecting
         case .inspecting:

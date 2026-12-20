@@ -9,10 +9,12 @@ import UIKit
 @MainActor
 enum Haptics {
     enum Cue: Sendable {
-        case unfold, settle, shutter, saved, message, reaction, offer, plan, portion
+        case unfold, settle, shutter, saved, message, reaction, offer, plan, portion, inkLaunch, inkReturn
 
         var beats: [(time: Double, strength: Float, sharpness: Float)] {
             switch self {
+            case .inkLaunch: return [(0, 0.16, 0.29), (0.047, 0.23, 0.62)]
+            case .inkReturn: return [(0, 0.12, 0.76), (0.064, 0.19, 0.54), (0.104, 0.33, 0.18)]
             case .offer: return [(0, 0.22, 0.16), (0.092, 0.34, 0.42)]
             case .plan: return [(0, 0.34, 0.77), (0.039, 0.16, 0.31)]
             case .portion: return [(0, 0.25, 0.22), (0.057, 0.44, 0.72)]
@@ -72,7 +74,7 @@ enum Haptics {
             switch cue {
             case .saved: success()
             case .shutter: impact(.rigid)
-            case .settle, .message, .offer: impact(.soft)
+            case .settle, .message, .offer, .inkLaunch, .inkReturn: impact(.soft)
             case .unfold, .reaction, .plan, .portion: impact(.light)
             }
         }
@@ -1100,5 +1102,141 @@ struct UnlimitedPillStyle: ViewModifier {
                 tint: colorScheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.22),
                 fallbackOpacity: 0.24
             )
+    }
+}
+
+// Lay out the script once with Core Text, keeping ligatures, accents and the
+// visual order of joined scripts intact. Only glyph transforms change per frame.
+private struct InkWord {
+    struct Letter {
+        let shape: Path
+        let center: CGFloat
+        let phase: CGFloat
+    }
+    let letters: [Letter]
+    let lane: Int
+    let start: TimeInterval
+
+    init(_ text: String, lane: Int, start: TimeInterval) {
+        self.lane = lane
+        self.start = start
+        let font = UIFont(name: PenStrokes.face, size: 22) ?? .systemFont(ofSize: 21, weight: .semibold)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        let length = max(1, CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
+        let factor = min(1, 136 / length)
+        var result: [Letter] = []
+        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+            let attributes = CTRunGetAttributes(run) as NSDictionary
+            guard let face = attributes[kCTFontAttributeName] as? UIFont else { continue }
+            let count = CTRunGetGlyphCount(run)
+            var glyphs = [CGGlyph](repeating: 0, count: count)
+            var positions = [CGPoint](repeating: .zero, count: count)
+            CTRunGetGlyphs(run, CFRange(), &glyphs)
+            CTRunGetPositions(run, CFRange(), &positions)
+            for (i, glyph) in glyphs.enumerated() {
+                guard let path = CTFontCreatePathForGlyph(face as CTFont, glyph, nil) else { continue }
+                let mid = path.boundingBoxOfPath.midX
+                let center = positions[i].x + mid
+                let transform = CGAffineTransform(a: factor, b: 0, c: 0, d: -factor,
+                    tx: -mid * factor, ty: (6 - positions[i].y) * factor)
+                result.append(Letter(shape: Path(path).applying(transform), center: (center - length/2) * factor,
+                                     phase: max(0, min(1, center / length))))
+            }
+        }
+        letters = result
+    }
+
+    func paint(in canvas: inout GraphicsContext, now: TimeInterval, rtl: Bool, halo: Color) {
+        let elapsed = CGFloat(now - start)
+        guard elapsed > 0, elapsed < 1.67 else { return }
+        let anchor = CGPoint(x: rtl ? 240 : 28, y: 143)
+        let sign: CGFloat = rtl ? -1 : 1
+        let upper = lane.isMultiple(of: 2)
+        let distance: CGFloat = upper ? 88 : 164
+        let lift: CGFloat = upper ? 87 : 53
+        let tilt: CGFloat = upper ? -0.10 : 0.065
+        for glyph in letters {
+            let phase = rtl ? 1 - glyph.phase : glyph.phase
+            let t = elapsed - 0.16 * phase
+            guard t > 0, t < 1.49 else { continue }
+            let u = min(1, t / 0.46)
+            let out = 1 - pow(1 - u, 3)
+            let v = max(0, (t - 0.93) / 0.56)
+            let pull = v * v
+            let snap = sin(u * .pi)
+            let bend = sin(pull * .pi)
+            let twist = pull * 4.6
+            let spread = glyph.center * (1 + 0.28 * snap) * out
+            let x = sign * (distance * out + 18 * bend) + spread
+            let y = -lift * out - snap * 8 + tilt * spread + sin(t * 6 + phase * 3) * 1.6
+            let radius = 1 - pull
+            let spin = sign * twist * pull
+            var c = canvas
+            // Curl in above the status line, reaching the thumbnail before dropping into it.
+            let curl = spin * 1.6
+            c.translateBy(x: anchor.x + radius * radius * x + sign * 17 * bend * sin(curl),
+                          y: anchor.y + radius * y - bend * (25 + 10 * cos(curl)))
+            c.rotate(by: .radians(tilt + snap * (phase - 0.5) + spin))
+            let size = (out + snap * 0.16) * (1 - v * v)
+            c.scaleBy(x: size * (1 + 0.3 * bend), y: size)
+            c.opacity = Double(min(1, t * 9, radius * 4))
+            c.stroke(glyph.shape, with: .color(halo), style: StrokeStyle(lineWidth: 3.5, lineJoin: .round))
+            c.fill(glyph.shape, with: .color(.primary))
+        }
+    }
+}
+
+struct ScanInk: View {
+    let job: ScanJob
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.colorScheme) private var scheme
+    @State private var words: [InkWord] = []
+    @State private var available: [String] = []
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1/60, paused: phase != .active || words.isEmpty)) { _ in
+            Canvas { canvas, _ in
+                let now = CACurrentMediaTime()
+                for word in words {
+                    word.paint(in: &canvas, now: now, rtl: direction == .rightToLeft,
+                               halo: scheme == .dark ? .black.opacity(0.84) : .white.opacity(0.93))
+                }
+            }
+        }
+        .frame(width: 268, height: 200)
+        .offset(y: -112)
+        .onChange(of: job.previewLabels) { available = $0 }
+        .task(id: phase) {
+            words = []
+            guard phase == .active else { return }
+            available = job.previewLabels
+            let topics = [String(localized: "Serving size"), String(localized: "Protein"),
+                          String(localized: "Carbs"), String(localized: "Fat"), String(localized: "Calories")]
+            var index = 0
+            var topic = 0
+            var shown = Set<String>()
+            do {
+                try await Task.sleep(for: .milliseconds(140))
+                while !Task.isCancelled {
+                    let label: String
+                    if let next = available.first(where: { !shown.contains($0) && $0.count <= 18 }) {
+                        label = next
+                        shown.insert(next)
+                    } else {
+                        label = topics[topic % topics.count]
+                        topic += 1
+                    }
+                    let now = CACurrentMediaTime()
+                    words.removeAll { now - $0.start >= 1.67 }
+                    words.append(InkWord(label, lane: index, start: now))
+                    if index < 4 { Haptics.play(.inkLaunch) }
+                    try await Task.sleep(for: .milliseconds(540))
+                    if index > 0 && index < 5 { Haptics.play(.inkReturn) }
+                    try await Task.sleep(for: .milliseconds(index < 6 ? 380 : 920))
+                    index += 1
+                }
+            } catch { return }
+        }
     }
 }

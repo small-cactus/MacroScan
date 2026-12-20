@@ -415,7 +415,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     });
     if (!response.ok) throw Error("provider_" + response.status);
     const value = report && response.headers.get("content-type")?.includes("text/event-stream")
-      ? await readMealStream(response, report)
+      ? await readMealStream(response, report, progress.label)
       : await response.json();
     if (value.status !== "completed" || !Array.isArray(value.output)) throw Error("incomplete");
     return value;

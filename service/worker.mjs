@@ -208,7 +208,7 @@ export async function runScan(request, env, ctx, account, now, product, data) {
     analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(account.profile), env.IMAGES, progress, signal);
   const titles = request.headers.get("X-Scan-Title") === "1";
   if ((titles || data.mode !== "fast") && request.headers.get("Accept") === "application/x-ndjson")
-    return streamScan(run, refund, ctx, titles);
+    return streamScan(run, refund, ctx, titles, request.headers.get("X-Scan-Labels") === "1");
   let ok = false;
   try {
     const result = await run();

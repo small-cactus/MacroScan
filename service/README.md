@@ -58,7 +58,7 @@ Authenticated `POST /edit-preview` returns only a provisional calorie count or n
 
 ## Optional activity stream
 
-All modes can request `Accept: application/x-ndjson` on the same authenticated POST. After validation and one reservation, the stream emits allowlisted stages before a single result or error. With `X-Scan-Title: 1`, a client can also receive one provisional dish title from the leading structured meal output before the final result. Only the full result can change the journal. It has no progress storage, polling, second scan request or analytics. Fast clients without this header keep ordinary JSON. Older detailed clients keep stage-only events. The iOS client also accepts an ordinary JSON reply from an older service. Never send model reasoning, prompts, tool arguments, or user content as status events.
+All modes can request `Accept: application/x-ndjson` on the same authenticated POST. After validation and one reservation, the stream emits allowlisted stages before a single result or error. With `X-Scan-Title: 1`, a client can also receive one provisional dish title from the leading structured meal output before the final result. With both the title header and `X-Scan-Labels: 1`, up to six brief serving or ingredient labels from that structured answer can animate while the meal is pending. Only the full result can change the journal. It has no progress storage, polling, second scan request or analytics. Fast clients without this header keep ordinary JSON. Older detailed clients keep stage-only events. The iOS client also accepts an ordinary JSON reply from an older service. Never send model reasoning, prompts, tool arguments, or user content as status events.
 
 ## Photo inspection
 
