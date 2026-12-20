@@ -266,7 +266,7 @@ test("Worker, full food index and HTTP contract", async (t) => {
     questions.splice(0, 2, "Did you add syrup?", "I added honey");
     assert.deepEqual((await (await ask({ ...summary, language: "en" })).json()).questions, [questions[1]]);
     const bowl = { name: "Chipotle bowl", serving: "1 bowl", ingredients: ["Rice", "Chicken"], language: "en" };
-    for (const extra of ["My avocado was whole", "I had less rice", "I had two Chipotle bowls", "I had a second bowl", "I ate double the portion", "What if I had the dressing?"]) {
+    for (const extra of ["My avocado was whole", "I had less rice", "I had two Chipotle bowls", "I had a second bowl", "I ate twice as much", "I had another burrito", "I ate six ounces of steak", "I ate double the portion", "What if I had the dressing?"]) {
       questions.splice(0, 2, extra, "I ate half the rice");
       assert.deepEqual((await (await ask(bowl)).json()).questions, [questions[1]]);
     }

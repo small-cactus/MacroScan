@@ -399,7 +399,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       if (withClues) body.instructions += [
         "\nIn editClues give up to two short corrections a diner might actually make to THIS photo, most likely first. Each is a hypothetical alternative, never a change to the estimate.",
         "Prefer a distinctive part a diner might leave behind (crust, fat edge, dip, half a side) and a consequential visual ambiguity (identity, hidden dressing, filling). State ONLY the proposed change. Prefer visible evidence to guesses about oil or cuts of meat. For a partial amount use left half of the topping, never an ambiguous size. Avoid trivial swaps between similar ingredients.",
-        "Use concrete everyday actions, e.g. chicken thigh instead of breast, left the crust, half the rice, no added oil. No vague portion sizes, weights, numbers, extra servings, invisible add-ons, repeated facts, personal information or reasoning. Respect masks and explicit edits. Max 8 words each. Return [] if nothing fits.",
+        "Use concrete everyday actions. For a mixed plate, think about which side was shared, which topping was skipped, or which visible sauce was only partly used. Avoid guessing a different meat cut unless the image supports it. No vague portion sizes, weights, numbers, extra servings, invisible add-ons, repeated facts, personal information or reasoning. Respect masks and explicit edits. Max 8 words each. Return [] if nothing fits.",
       ].join(" ");
     }
     // Skip mandatory tool rounds, independent cross-checks and web research.
