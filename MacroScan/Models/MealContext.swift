@@ -486,22 +486,18 @@ enum MealIntent: Equatable {
             vocabulary[name] = tokens
             return tokens
         }
-        // A word can describe the food rather than name a standalone portion.
-        // "Whole milk yogurt" supplies yogurt. It cannot tell us the amount
-        // of milk. The same rule applies to avocado toast and chicken soup.
-        let dishes: Set<String> = ["juice", "milk", "flour", "sauce", "cake", "butter", "oil", "broth", "syrup",
-                                   "soup", "salad", "bowl", "wrap", "sandwich", "burger", "pizza", "burrito", "taco",
-                                   "toast", "bar", "smoothie", "shake", "noodle", "cookie", "bread", "yogurt", "yoghurt",
-                                   "pudding", "cracker", "spread", "muffin", "pancake", "stew", "pie", "salsa",
-                                   "rice", "pasta", "curry", "dressing", "quesadilla", "casserole", "parfait", "lasagna"]
         func canStandAlone(_ label: Set<String>, name: String) -> Bool {
             guard target.isSubset(of: label) else { return false }
             if label == target { return true }
             // An unsplit "rice & beans" or "salmon with potatoes" row
             // provides no reliable weight for just one of its ingredients.
-            if !label.isDisjoint(with: ["and", "with", "plus", "over"]) || name.contains(where: { "&+/".contains($0) }) { return false }
-            if target == ["rice"] && !label.isDisjoint(with: ["noodle", "cake", "pudding", "paper", "flour", "cracker", "milk", "cauliflower", "syrup", "vinegar", "cereal", "bowl", "wrap"]) { return false }
-            if target == ["chicken"] && !label.isDisjoint(with: ["stock", "broth", "sauce", "seasoning"]) { return false }
+            if !label.isDisjoint(with: ["and", "with", "plus", "over", "in", "on", "alongside"]) ||
+                name.contains(where: { "&+/".contains($0) }) { return false }
+            // “No butter” must never subtract a serving of peanut butter.
+            // Accept ordinary preparations of dairy butter. Other varieties
+            // remain available by their full names.
+            if target == ["butter"] { return label.isSubset(of: dairyButterWords) }
+            if target == ["rice"] && !label.isDisjoint(with: ["paper", "cauliflower"]) { return false }
             if !label.subtracting(target).isDisjoint(with: dishes) {
                 // Preserve the head noun even with a named ingredient as a modifier.
                 guard let last = foldedMealText(name).split(separator: " ").last,
@@ -588,10 +584,37 @@ enum MealIntent: Equatable {
         return [MealReference.whole(meal, units: units)].compactMap { $0 } + items
     }
 
+    // A dish name may include an ingredient whose individual weight is
+    // unknown. "Whole milk yogurt" can supply yogurt but not a glass of milk.
+    private static let dishes: Set<String> = [
+        "juice", "milk", "flour", "sauce", "cake", "butter", "oil", "broth", "syrup",
+        "soup", "salad", "bowl", "wrap", "sandwich", "burger", "pizza", "burrito", "taco",
+        "toast", "bar", "smoothie", "shake", "noodle", "cookie", "bread", "yogurt", "yoghurt",
+        "pudding", "cracker", "spread", "muffin", "pancake", "stew", "pie", "salsa",
+        "rice", "pasta", "curry", "dressing", "quesadilla", "casserole", "parfait", "lasagna",
+        "stock", "seasoning", "starch", "powder", "vinegar", "extract", "zest", "salt", "paste",
+        "cereal", "granola", "chip", "crisp", "fries", "roll", "sub", "sushi", "ring", "dip",
+        "mustard", "marmalade", "jam", "soda", "ketchup", "chocolate", "cream", "cheese", "lettuce"
+    ]
+
+    private static let dairyButterWords: Set<String> = [
+        "butter", "dairy", "regular", "salted", "unsalted", "lightly", "sweet", "cream", "whipped",
+        "soft", "softened", "melted", "cold", "clarified", "brown", "browned", "garlic", "herb",
+        "cultured", "grass", "fed", "european", "style", "stick", "pat", "organic"
+    ]
+
     private static func words(_ text: String) -> Set<String> {
         Set(foldedMealText(text).split(separator: " ").map { value in
             let word = String(value)
-            if word.hasSuffix("berries") { return String(word.dropLast(3)) + "y" }
+            if word.hasSuffix("berries") || word.hasSuffix("cherries") || word == "patties" {
+                return String(word.dropLast(3)) + "y"
+            }
+            switch word {
+            case "tomatoes", "potatoes", "mangoes", "avocadoes": return String(word.dropLast(2))
+            case "leaves": return "leaf"
+            case "loaves": return "loaf"
+            default: break
+            }
             if ["fries", "rice", "hummus", "couscous", "asparagus"].contains(word) { return word }
             if word.hasSuffix("ches") || word.hasSuffix("shes") { return String(word.dropLast(2)) }
             return word.count > 3 && word.hasSuffix("s") && !word.hasSuffix("ss") ? String(word.dropLast()) : word

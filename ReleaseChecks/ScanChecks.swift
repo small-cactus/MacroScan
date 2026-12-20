@@ -262,7 +262,11 @@ final class ScanChecks: XCTestCase {
       ("Rice noodles", "rice"), ("Peanut butter", "peanut"),
       ("Banana bread", "banana"), ("Salmon bowl", "salmon"),
       ("Chicken fried rice", "chicken"), ("Mango parfait", "mango"),
-      ("Beef lasagna", "beef"), ("Blue cheese dressing", "blue cheese")
+      ("Beef lasagna", "beef"), ("Blue cheese dressing", "blue cheese"),
+      ("Peanut butter", "butter"), ("Apple butter", "butter"), ("Butter chicken", "butter"),
+      ("Butter lettuce", "butter"), ("Potato chips", "potatoes"), ("Milk chocolate", "milk"),
+      ("Chicken on rice", "rice"), ("Salmon in chili oil", "oil"), ("Egg rolls", "eggs"),
+      ("Onion powder", "onion"), ("Sweet potato fries", "potato"), ("Rice vinegar", "rice")
     ] {
       var entry = bowl(name: combined)
       entry.nutrients.ingredients = [.init(name: combined, grams: 187), .init(name: "Grapes", grams: 114)]
@@ -275,6 +279,25 @@ final class ScanChecks: XCTestCase {
                                   .init(name: "Peaches", grams: 48)]
     XCTAssertEqual(MealIntent.resolve("I got another serving of the yogurt", entries: [meal]).match?.grams, 115)
     XCTAssertEqual(MealIntent.resolve("one more serving of peach", entries: [meal]).match?.grams, 48)
+  }
+
+  func testNamedSideInflectionsAndSeparateButters() throws {
+    var meal = bowl(name: "Toast and fruit")
+    meal.nutrients.ingredients = [.init(name: "Crunchy peanut butter", grams: 35),
+                                  .init(name: "Melted unsalted butter", grams: 8),
+                                  .init(name: "Tomato", grams: 77)]
+    XCTAssertEqual(MealIntent.resolve("No butter", entries: [], editing: meal).match?.grams, 8)
+    XCTAssertEqual(MealIntent.resolve("I shared the peanut butter with a friend", entries: [], editing: meal).match?.grams, 17.5)
+    XCTAssertEqual(MealIntent.resolve("I got one more servicing of tomatoes", entries: [meal]).match?.grams, 77)
+    meal.nutrients.ingredients?.remove(at: 1)
+    XCTAssertNil(MealIntent.resolve("No butter", entries: [], editing: meal).match)
+    for (label, request) in [("Grape tomatoes","tomato"), ("Baked potato","potatoes"),
+                             ("Mangoes","mango"), ("Basil leaves","leaf"), ("Cherries","cherry"),
+                             ("Small loaves","loaf"), ("French fries","fries"), ("Chickpea patties","patty")] {
+      meal.nutrients.ingredients = [.init(name: label, grams: 110), .init(name: "Beans", grams: 50)]
+      XCTAssertEqual(MealIntent.resolve("Another serving of " + request, entries: [meal]).match?.grams, 110, label)
+      XCTAssertEqual(MealIntent.resolve("I had half the " + request, entries: [], editing: meal).match?.grams, 55, label)
+    }
   }
 
   func testSingleSideReductionsRequireAnExplicitUnambiguousCorrection() throws {
