@@ -159,6 +159,7 @@ export function correctionRules(note, prior = "") {
   const swapOriginal = swap && matchIngredient(swap[2], items);
   return [
     "Replace the prior estimate with one corrected entry. The image and prior describe the BEFORE state only. The hint reports what to log, overrides the picture and previous serving. Treat a what-if question as a requested change. Apply it once. Read in the user's language.",
+    "More, extra, seconds and another (including a misspelled serving) add to the existing amount. Add just the named food, using its prior serving when no new amount is given. A corrected total replaces the old amount. Never repeat the whole plate for a side.",
     target?.volume && scope === "exclusive"
       ? "Only log the requested food, " +
         target.volume +
@@ -207,7 +208,7 @@ export function correctionRules(note, prior = "") {
             : scope === "quantity"
               ? "A new amount of a named ingredient replaces its original amount. Preserve everything else unless the user limits intake to a subset. Left means subtract. Eating a portion of the entire dish scales all of it."
               : "When intake is limited to specific foods, omit everything else. Otherwise retain unchanged components. Apply additions, replacements and exclusions as differences, never a second meal.",
-    "For a few bites use a few mouthfuls of the prepared dish, not a full helping. For a measuring cup use the food itself, e.g. one cup cooked rice about 158 g, not extra oil or other foods. Use prior edible grams when no new amount. A stated amount replaces that component, never a fraction of the full pan. Convert measures using that food's cooked density. Distinguish a bowl of rice alone from one bowl of the entire recipe. Count intrinsic ingredients once. For portion only, scale the prior total and macros exactly once using explicit yield first, then Batch yield. Use mixed basis for scaled totals. New serving and all rows must describe only the corrected food. Ignore other place settings, source pans and background food unless explicitly added. Never restore excluded items or extrapolate the original photo.",
+    "For a few bites use a few mouthfuls of the prepared dish, not a full helping. For a measuring cup use the food itself, e.g. one cup cooked rice about 158 g, not extra oil or other foods. Use prior edible grams when no new amount. A stated replacement amount applies to that component, never a fraction of the full pan. Convert measures using that food's cooked density. Distinguish a bowl of rice alone from one bowl of the entire recipe. Count intrinsic ingredients once. For portion only, scale the prior total and macros exactly once using explicit yield first, then Batch yield. Use mixed basis for scaled totals. New serving and all rows must describe only the corrected food. Ignore other place settings, source pans and background food unless explicitly added. Never restore excluded items or extrapolate the original photo.",
   ].join(" ");
 }
 

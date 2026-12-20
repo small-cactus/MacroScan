@@ -221,7 +221,7 @@ export async function runScan(request, env, ctx, account, now, product, data, ve
   let ok = false;
   try {
     const result = await run();
-    ok = !!result.food;
+    ok = !!result.food || result.reused === true;
     return json(result);
   } catch (error) {
     return String(error.message).startsWith("provider_429") ? fail("busy", 429) : fail("analysis_failed", 502);

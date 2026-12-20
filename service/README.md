@@ -48,6 +48,14 @@ For all plain photos Fast uses a compact single inference. It keeps ordering-onl
 
 Before future rollouts test real model tool support, measure per-mode latency and cost with public fixtures, and compare calories and individual macros against weighed meals and printed labels. Do not use mock provider tests as accuracy or speed benchmarks.
 
+## Meal context and follow-ups
+
+For short typed entries Fast uses only exact local food matches as anchors. It estimates normal missing amounts when the food is clear. An opt-in client can set `canClarify` to receive a short localized `question` with a null food when the meal or correction cannot be identified. The question uses the original response. No additional model call is required. Empty results release the reservation, including when streamed.
+
+The phone resolves references against its local journal. A typed repeat with known nutrition sends `useSavedPortion: true` and no food data. The Worker checks the same entitlement and daily allowance and acknowledges a successful reservation with `reused: true`. Only the phone can apply the saved amounts. For a side without independent nutrition, send only its name as `description` plus `componentGrams`. The Worker returns just the increment, using a matching prepared staple or estimating nutrition per 100 g and applying the weight once. The preview endpoint accepts the same single component as `component` with `name` and `grams`. The phone adds an edit to the existing portion, or uses the increment alone for a new entry.
+
+Optional `homeDefaults` are allowlisted food preparation choices. Current evidence, restaurant orders and packaged products take precedence. Only applicable food analysis, preview and suggestion prompts can use them. Never include this context in web research, analytics or retained server records. The app keeps previous entries, portion matching and preference evidence local.
+
 ## Portions and edit suggestions
 
 Before counting, searching or checking portions, each photo route selects the intended meal by framing, focus and place setting. Include its sides, drinks and visible remainders. Exclude other diners and background food, including extra portions in source pans. A pan, tray or shared spread that is itself the subject counts in full. Explicit portions, corrections and masks override that default. A photo alone cannot trigger the already-eaten shortcut. The app defaults to the full estimate and suggests three smaller portions. Only an explicit written correction should increase the serving count.

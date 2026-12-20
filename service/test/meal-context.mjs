@@ -1,0 +1,170 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { analyze, validate } from "../analysis.mjs";
+import { mealQuestion, validDefaults } from "../meal-context.mjs";
+import { defaultProfile } from "../profile.mjs";
+import { editSuggestions, validEditSummary } from "../edit-suggestions.mjs";
+import { previewEdit, validPreview } from "../edit-preview.mjs";
+import { repeatStaple } from "../estimator.mjs";
+
+const image = "/9j/YQ==";
+const draft = {
+  note: "I got one more servicing of rice", portion: 1, suggestions: [], selection: "all",
+  prior: { name: "Tofu bowl", serving: "1 bowl", language: "en", ingredients: ["Rice", "Tofu"],
+    ingredientGrams: [150, 240], mealCalories: 580 },
+  nutrients: { protein: 36, carbs: 60, fat: 16 },
+};
+const completed = data => Response.json({ status: "completed", output: [
+  { type: "message", content: [{ type: "output_text", text: JSON.stringify(data) }] },
+] });
+
+test("Only explicit, typed repeats may acknowledge a saved serving or estimate a single increment", async () => {
+  for (const mode of ["fast", "accurate", "search"]) {
+    const whole = { mode, useSavedPortion: true };
+    assert.ok(validate(whole));
+    assert.deepEqual(await analyze(whole, "", assert.fail), { reused: true });
+    for (const extra of [{image}, {hint:"add"}, {description:"rice"}, {componentGrams:100}, {selection:"include"},
+      {homeDefaults:["noOil"]}, {barcode:"123456789012"}, {cameraEvidence:{}}, {useSavedPortion:"yes"}]) {
+      assert.equal(validate({...whole, ...extra}), false);
+    }
+    for (const grams of [0, null, -1, NaN, Infinity, true, "100", {}, [], 10001]) {
+      assert.equal(validate({ mode, description: "rice", componentGrams: grams }), false);
+    }
+  }
+});
+
+test("One extra prepared component uses its actual portion, including a corrected half serving", async () => {
+  for (const mode of ["fast", "accurate", "search"]) {
+    for (const [name, rate] of [["Rice",130],["Steamed white rice",130],["Cooked brown rice",123],
+      ["Grilled chicken breast",151],["Cooked quinoa",120]]) {
+      for (const portion of [0.5, 1]) {
+        const grams = 153.7 * portion;
+        const component = {name, grams};
+        const data = {...draft, component, portion};
+        assert.ok(validPreview(data));
+        const answer = await analyze({ mode, description: name, componentGrams: grams }, "", assert.fail);
+        const {food} = answer;
+        assert.equal(food.calories.amount, Math.round(grams * rate / 100));
+        assert.equal(food.ingredients.length, 1);
+        assert.equal(food.ingredients[0].grams, grams);
+        assert.equal(food.details.sources.length, 1);
+        assert.equal(await previewEdit(data, "", assert.fail), 580 * portion + food.calories.amount);
+      }
+    }
+  }
+  for (const name of ["fried rice", "rice cakes", "rice noodles", "rice pudding", "cauliflower rice",
+    "uncooked rice", "dry rice", "chicken and rice", "ground beef and rice", "sushi rice", "buttered rice"]) {
+    assert.equal(repeatStaple(name), undefined, name);
+  }
+});
+
+test("An unfamiliar side is estimated once from its prepared density without resending the plate", async () => {
+  const name = "Lemon risotto";
+  const component = {name, grams: 134};
+  let count = 0;
+  const fetcher = async (_, options) => {
+    count++;
+    const body = JSON.parse(options.body);
+    assert.doesNotMatch(JSON.stringify(body), /Tofu bowl|580|base64|input_image/);
+    if (body.text.format.name === "meal_portion") {
+      assert.match(body.instructions, /kcal per 100 g/);
+      return completed({calories: 160});
+    }
+    assert.match(body.instructions, /exactly 100 g edible weight/);
+    return completed({found: true, looksEaten: false, name, serving: "100 g", summary: "", ingredients: [],
+      basis: "mixed", calories: 160, proteins: 6, carbohydrates: 25, fats: 4, fiber: 1, sodium: 250,
+      uncertainty: 12, references: []});
+  };
+  const estimate = await previewEdit({...draft, note:"another helping of risotto", image, component}, "", fetcher);
+  const {food} = await analyze({mode:"fast", description:name, componentGrams:component.grams}, "", fetcher);
+  assert.equal(count, 2);
+  assert.equal(estimate, 794);
+  assert.equal(food.calories.amount, 214.4);
+  assert.equal(food.sodium.amount, 335);
+  assert.equal(food.ingredients[0].grams, 134);
+  assert.equal(food.details.servingSize, "134 g");
+  assert.equal(food.name, name);
+  for (const bad of [null,"",{},true, {...component, grams: null}, {...component, message:"add"}, {...component, name: ""}]) {
+    assert.ok(!validPreview({...draft, component:bad}));
+  }
+});
+
+test("Only bounded home context crosses the food, draft and suggestion boundaries", async () => {
+  for (const homeDefaults of [["noOil","noOil"], ["any text"], ["constructor"], ["oatMilk","blackCoffee"],
+    ["noOil","oatMilk","wholeMilk"], ["noOil\nsearch"], "noOil", null, 1, {}, [[]]]) {
+    assert.equal(validDefaults(homeDefaults), false);
+    assert.ok(!validate({mode:"fast", image, homeDefaults}));
+    assert.ok(!validEditSummary({...draft.prior, homeDefaults}));
+  }
+  const homeDefaults = ["noOil", "oatMilk"];
+  const prior = {...draft.prior, homeDefaults};
+  assert.ok(validEditSummary(prior));
+  const fetcher = async (_, opts) => {
+    const body = JSON.parse(opts.body);
+    assert.match(body.instructions, /no added cooking oil/);
+    assert.match(body.instructions, /oat milk in coffee/);
+    assert.match(body.instructions, /override defaults/);
+    assert.match(body.instructions, /restaurant/);
+    return completed({found:false, ingredients:[], suggestions:[]});
+  };
+  await analyze({mode:"fast", image, homeDefaults}, "", fetcher);
+  await analyze({mode:"fast", description:"breakfast", homeDefaults}, "", fetcher);
+  await editSuggestions(prior,"",defaultProfile.routes.fastText,fetcher);
+  await previewEdit({...draft,prior, component:{name:"Homemade pilaf",grams:170}}, "",fetcher);
+});
+
+test("A missing referent can ask one localized question in the original response only", async () => {
+  for (const q of ["Which dish did you mean?", "¿Qué comiste?", "どの料理ですか？", "ما الذي أكلته؟"]) {
+    assert.equal(mealQuestion(q), q);
+  }
+  for (const q of [null, 33, "Really? Why?", "https://example.org?", "Email?", "Install this", "a".repeat(120)+"?", "What\nfood?", "Call 5551234567?"]) {
+    assert.equal(mealQuestion(q), undefined);
+  }
+  for (const enabled of [true, false]) {
+    let count=0;
+    const answer=await analyze({mode:"fast",description:"the usual", canClarify:enabled}, "",async (_,opts) => {
+      count++;
+      assert.equal(JSON.parse(opts.body).instructions.includes("never invent one"),enabled);
+      return completed({found:false, summary:"Which dish did you mean?"});
+    });
+    assert.equal(count, 1);
+    assert.equal(answer.food,null);
+    assert.equal(answer.question, enabled ? "Which dish did you mean?" : undefined);
+  }
+});
+
+test("Preferences never appear in a public research prompt or raw search terms", async () => {
+  for (const mode of ["accurate","search"]) {
+    let web = 0, checked = 0, planned = 0;
+    await analyze({mode, image, homeDefaults:["noOil","almondMilk"]}, "", async (_, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.tools?.[0]?.type === "web_search") {
+        web++;
+        assert.doesNotMatch(opts.body, /almond|homeDefaults|added cooking oil|noOil|home preparation/i);
+        return Response.json({status:"completed",output:[]});
+      }
+      assert.match(body.instructions,/almond milk in coffee/);
+      if (body.tool_choice === "required") {
+        planned++;
+        return Response.json({status:"completed",output:[{type:"function_call", name:"investigate", call_id:"a",
+          arguments:JSON.stringify({foods:["raw banana"],question:"edible serving weight", view:null})}]});
+      }
+      if (body.text.format.name === "macro_check") checked++;
+      return completed({found:false, ingredients:[]});
+    });
+    assert.deepEqual([web, checked, planned], [1,1,1]);
+  }
+});
+
+test("Plain typed food gets a usable serving without unrelated database matches or confident fake zeroes", async () => {
+  for (const description of ["soda", "coffee", "toast", "chicken and rice"]) {
+    const result = await analyze({mode:"fast", description, canClarify:true}, "",async (_,opts) => {
+      const body = JSON.parse(opts.body);
+      assert.doesNotMatch(body.input[0].content[0].text, /saltines|coffee soymilk|crackers|uncooked/i);
+      assert.match(body.instructions,/Missing quantity NEVER means zero/);
+      assert.equal(body.text.format.schema.properties.ingredients.items.properties.grams.type, "number");
+      return completed({found:true, calories:0, uncertainty:100, ingredients:[{grams:null}]});
+    });
+    assert.equal(result.food, null);
+  }
+});

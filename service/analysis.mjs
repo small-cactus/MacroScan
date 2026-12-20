@@ -1,5 +1,6 @@
 import foods from "./sr.json" with { type: "json" };
 import index from "./terms.json" with { type: "json" };
+import { validContext } from "./meal-context.mjs";
 import { estimate } from "./estimator.mjs";
 import { defaultProfile } from "./profile.mjs";
 import { portionTool, scalePortions } from "./portions.mjs";
@@ -96,7 +97,7 @@ function validate(input) {
     ["fast", "accurate", "search"].includes(mode) &&
     Object.hasOwn(directions, selection) &&
     [image, description, barcode, hint, selection].every((s) => typeof s === "string") &&
-    (image.length > 0 || description.trim().length > 0) &&
+    validContext(input) && (input.useSavedPortion || image.length > 0 || description.trim().length > 0) &&
     (!image || (image.length <= 36e5 && /^\/9j\/[A-Za-z0-9+/]+=*$/.test(image))) &&
     validTiles(input.tiles, image, mode) &&
     (selection === "all" || !!image) &&

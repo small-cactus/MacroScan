@@ -38,7 +38,7 @@ export function streamScan(run, refund, ctx, titles = false, labels = false) {
         try {
           const result = await run(progress, cancel.signal);
           send({result});
-          delivered = !!result.food && !cancel.signal.aborted;
+          delivered = (!!result.food || result.reused === true) && !cancel.signal.aborted;
         } catch (error) {
           send({error:String(error.message).startsWith("provider_429") ? "busy" : "analysis_failed"});
         } finally {

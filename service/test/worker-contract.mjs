@@ -108,6 +108,7 @@ test("Worker, full food index and HTTP contract", async (t) => {
     const food = {
       found: behavior !== "none",
       name: "Banana",
+      summary: behavior === "none" ? "Which dish did you mean?" : "",
       serving: "100 g",
       basis: "mixed",
       looksEaten: false,
@@ -232,6 +233,29 @@ test("Worker, full food index and HTTP contract", async (t) => {
       }
       assert.equal(requests, before);
       assert.equal(db.prepare("SELECT scans FROM accounts").get().scans, 3);
+    }
+  });
+  await t.test("Clarifications are refunded. Typed repeats still reserve one scan and respect the paywall", async () => {
+    for (const stream of [false, true]) {
+      db.exec("UPDATE accounts SET scans=0,accurate=0,searches=0");
+      behavior = "none";
+      const {last} = await submit("fast", stream, {description:"my usual", canClarify:true}, undefined, true);
+      assert.equal((last.result ?? last).question,"Which dish did you mean?");
+      assert.equal(db.prepare("SELECT scans FROM accounts").get().scans, 0);
+      behavior = "ok";
+      const before = requests;
+      const saved = {useSavedPortion:true};
+      assert.equal((await submit("accurate",stream,saved,undefined,true)).status,402);
+      assert.equal((await submit("search",stream,saved,undefined,true)).status,402);
+      const repeat = await submit("fast",stream,saved,undefined,true);
+      assert.deepEqual(repeat.last.result ?? repeat.last, {reused:true});
+      for (let n = 1; n <= 2; n++) {
+        const entry = await submit("fast",stream,{description:"Cooked rice",componentGrams:150},undefined,true);
+        assert.equal((entry.last.result ?? entry.last).food.calories.amount,195);
+      }
+      assert.equal((await submit("fast",stream,saved,undefined,true)).status,402);
+      assert.equal(db.prepare("SELECT scans FROM accounts").get().scans,3);
+      assert.equal(requests, before);
     }
   });
   await t.test("Opt-in title across all modes uses one reservation and no extra inference", async () => {
