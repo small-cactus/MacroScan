@@ -54,6 +54,7 @@ final class Journeys: XCTestCase {
       let route = placement == "onboarding" ? "blueprint" : placement == "feature-showcase" ? "settings" : "home"
       app.launchArguments = ["--route", route, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
       app.launchEnvironment["CHECK_GOALS"] = "yes"
+      if placement == "last-scan" { app.launchEnvironment["CHECK_CAMERA"] = "frame" }
       app.launchEnvironment["CHECK_OFFER"] = placement
       app.launch()
       if placement == "feature-showcase" {
@@ -62,6 +63,11 @@ final class Journeys: XCTestCase {
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
       } else if placement == "onboarding" {
         tap(app.buttons["Continue"])
+      } else if placement == "last-scan" {
+        tap(app.buttons["Add meal"])
+        tap(app.buttons["Take Photo"])
+        XCTAssertFalse(app.buttons["offer.purchase"].exists)
+        tap(app.buttons["Take Photo"])
       }
       let buy = app.buttons["offer.purchase"]
       XCTAssertTrue(buy.waitForExistence(timeout: 10))

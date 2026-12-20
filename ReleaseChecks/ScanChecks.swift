@@ -492,25 +492,69 @@ final class ScanChecks: XCTestCase {
     journal.cancelAllJobs()
   }
 
+  func testFourthScanRetainsPhotoForVerifiedUpgradeOnly() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    try await waitUntil { plan.initialStoreCheckComplete }
+    for action in ["close", "buy"] {
+      journal.enqueueMeal(ScanInput(image: photo, description: "locked-photo-" + action), subscription: plan)
+      XCTAssertFalse(plan.paywallPresented)
+      XCTAssertEqual(journal.pendingJobs.count, 1)
+      try await waitUntil { plan.paywallPresented }
+      XCTAssertEqual(plan.paywallPlacement, "no-scans-fortune")
+      XCTAssertEqual(journal.usage?.scans, 3)
+      XCTAssertTrue(plan.hasPendingMeal)
+      XCTAssertTrue(plan.offerImage === photo)
+      XCTAssertTrue(journal.jobs.isEmpty)
+      XCTAssertTrue(journal.entries.isEmpty)
+      if action == "close" {
+        plan.dismissPaywall()
+        XCTAssertNil(plan.offerImage)
+        XCTAssertTrue(journal.jobs.isEmpty)
+      } else {
+        plan.activeProductID = SubscriptionManager.yearlyID
+        plan.dismissPaywall(didPurchase: true)
+        plan.dismissPaywall(didPurchase: true)
+        XCTAssertEqual(journal.pendingJobs.count, 1)
+        let meal = try await preview(journal)
+        XCTAssertEqual(meal.productName, "Salmon bowl")
+        XCTAssertNotNil(meal.decodedImage())
+        XCTAssertTrue(journal.entries.isEmpty)
+      }
+    }
+  }
+
+  func testStaleLimitAndCanceledLimitCheck() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.usage = UsageCounts(day: AppDateKey.utcDayString(), scans: 3)
+    journal.enqueueMeal(ScanInput(image: photo), subscription: plan)
+    journal.cancelAllJobs()
+    XCTAssertTrue(journal.jobs.isEmpty)
+    journal.enqueueMeal(ScanInput(image: photo, fromGallery: true), subscription: plan)
+    let meal = try await preview(journal)
+    XCTAssertEqual(meal.productName, "Salmon bowl")
+    XCTAssertEqual(journal.usage?.scans, 1)
+    XCTAssertFalse(plan.paywallPresented)
+  }
+
   func testThreeScanConcurrencyAndBlockedEdit() async throws {
     let (journal, plan, photo) = try setupJournal()
     journal.enqueueMeal(ScanInput(image: photo), subscription: plan)
     let first = try await preview(journal)
     XCTAssertEqual(journal.usage?.scans, 1)
-    XCTAssertNil(journal.exhaustedDay)
+    XCTAssertFalse(plan.paywallPresented)
     journal.discardPreview(jobId: first.scanId)
     XCTAssertEqual(JournalStore().usage?.scans, 1)
     journal.enqueueMeal(ScanInput(image: photo), subscription: plan)
     let second = try await preview(journal)
     journal.discardPreview(jobId: second.scanId)
-    XCTAssertNil(journal.exhaustedDay)
+    XCTAssertFalse(plan.paywallPresented)
     XCTAssertEqual(JournalStore().usage?.scans, 2)
     for _ in 0..<5 { journal.enqueueMeal(ScanInput(image: photo), subscription: plan) }
     XCTAssertEqual(journal.pendingJobs.count, 1)
     let meal = try await preview(journal)
     XCTAssertEqual(journal.usage?.scans, 3)
     XCTAssertEqual(JournalStore().usage?.scans, 3)
-    XCTAssertEqual(journal.exhaustedDay, AppDateKey.utcDayString())
+    XCTAssertFalse(plan.paywallPresented)
     journal.enqueueMeal(
       meal.correctionInput(hint: "half portion", mode: .fast, preview: true),
       subscription: plan, correctingPreviewID: meal.scanId)

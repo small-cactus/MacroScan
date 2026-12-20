@@ -1,3 +1,4 @@
+const denials = new Set(), resumed = new Set();
 // Own the server and test subprocess together. The host exists only in a disposable copy.
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, realpathSync } from "node:fs";
@@ -74,7 +75,7 @@ async function serve(req, res) {
   const data = JSON.parse(Buffer.concat(chunks));
   if (req.url === "/session") return reply({ token: "local-" + crypto.randomUUID() });
   if (!req.headers.authorization?.startsWith("Bearer local-")) return reply({ error: "sign_in" }, 401);
-  if (req.url === "/usage") return reply({ scans: 0, day: new Date().toISOString().slice(0, 10) });
+  if (req.url === "/usage") return reply({ scans: denials.delete(req.headers.authorization) ? 3 : 0, day: new Date().toISOString().slice(0, 10) });
   if (req.url === "/delete") return reply({ deleted: true });
   if (req.url === "/edit-suggestions") {
     if (data.name === "Salmon bowl" && data.editClues?.[0] !== "Rice under salmon: full cup vs half") return reply({}, 400);
@@ -125,6 +126,11 @@ async function serve(req, res) {
     return reply({ error: "sign_in" }, 401);
   }
   if (expired.has(req.headers.authorization)) return reply({ error: "sign_in" }, 401);
+  if (scenario?.startsWith("locked-photo") && !resumed.has(scenario)) {
+    denials.add(req.headers.authorization);
+    resumed.add(scenario);
+    return reply({error:"upgrade"},402);
+  }
   if (scenario === "reject") return reply({ error: "busy" }, 429);
   if (scenario === "nofood") return reply({ food: null });
   if (scenario === "slow" || scenario === "wait for edit") await sleep(data.hint === "wait for edit" ? 6500 : 750);

@@ -58,6 +58,16 @@ inject(source, 'let requestedFlash = flashSetting.avFlashMode', <<~'SWIFT')
 SWIFT
 File.write(camera, source)
 
+api='MacroScan/Services/MacroScanAPI.swift'
+source=File.read(api)
+inject(source, 'func readUsage(requiresApple: Bool) async -> UsageCounts? {', <<~'SWIFT')
+    func readUsage(requiresApple: Bool) async -> UsageCounts? {
+        if ProcessInfo.processInfo.environment["CHECK_OFFER"] == "last-scan" {
+            return UsageCounts(day: AppDateKey.utcDayString(), scans: 3)
+        }
+SWIFT
+File.write(api, source)
+
 journal='MacroScan/Services/JournalStore.swift'
 source=File.read(journal)
 inject(source, '        loadState()', <<~'SWIFT')
@@ -84,7 +94,6 @@ inject(source, '        loadState()', <<~'SWIFT')
             if offer == "last-scan" {
                 let day = AppDateKey.utcDayString()
                 usage = UsageCounts(day: day, scans: Self.dailyScanLimit(isPlus: false))
-                exhaustedDay = day
             }
         }
         if ProcessInfo.processInfo.environment["CHECK_GOALS"] == "yes" {

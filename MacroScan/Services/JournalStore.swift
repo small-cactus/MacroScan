@@ -22,7 +22,6 @@ final class JournalStore: ObservableObject {
     private let reminders = MealReminders()
     private let diskQueue = DispatchQueue(label: "journal.persistence", qos: .utility)
     @Published var firstMealOfferID: String?
-    @Published var exhaustedDay: String?
     private var usageRevision = 0
 
     @Published var jobs: [ScanJob] = []
@@ -317,7 +316,7 @@ final class JournalStore: ObservableObject {
         defaults.set(try? JSONEncoder().encode(value), forKey: "ms_quota")
     }
 
-    private func completedScan(_ mode: ScanMode, unlimited: Bool, plus: Bool) {
+    private func completedScan(_ mode: ScanMode, unlimited: Bool) {
         usageRevision += 1
         guard !unlimited else { return }
         let day = AppDateKey.utcDayString()
@@ -326,7 +325,6 @@ final class JournalStore: ObservableObject {
         if mode == .accurate { value.accurate = (value.accurate ?? 0) + 1 }
         if mode == .ultraAccurate { value.search = (value.search ?? 0) + 1 }
         storeUsage(value)
-        if (value.scans ?? 0) >= Self.dailyScanLimit(isPlus: plus) { exhaustedDay = day }
     }
 
     func canCircle(_ subscription: SubscriptionManager) -> Bool {
@@ -364,15 +362,10 @@ final class JournalStore: ObservableObject {
             // Blocked edits retry the gate after dismissing the editor, so the
             // system can present the subscription sheet without racing it.
             guard inlineEditID == nil else { return }
-            let generation = resetGeneration
-            subscription.presentPaywall(placement: placement, image: input.image, hasPendingMeal: true) {
-                [weak self, weak subscription] purchased in
-                guard purchased, let self, let subscription, subscription.isUnlimited,
-                      self.resetGeneration == generation, self.analysisEnabled else { return }
-                self.enqueueMeal(input, subscription: subscription, replacesId: replacesId, correctingPreviewID: correctingPreviewID)
-            }
+            offerScan(placement, input: input, subscription: subscription, replacesId: replacesId, correctingPreviewID: correctingPreviewID)
         }
-        if exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) {
+        let atLimit = exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus)
+        if atLimit && (input.selection != "all" || replacesId != nil || correctingPreviewID != nil) {
             unlock("no-scans-fortune")
             return
         }
@@ -383,12 +376,12 @@ final class JournalStore: ObservableObject {
         if !subscription.isUnlimited {
             let counts = usage?.day == AppDateKey.utcDayString() ? usage : nil
             let used = counts?.scans ?? 0
-            if used + pendingJobs.count >= Self.dailyScanLimit(isPlus: subscription.isPlus) {
+            if atLimit ? !pendingJobs.isEmpty : used + pendingJobs.count >= Self.dailyScanLimit(isPlus: subscription.isPlus) {
                 guard inlineEditID == nil else { return }
                 subscription.alertMessage = String(localized: "Your remaining scans are in progress.")
                 return
             }
-            if !subscription.isPlus && input.mode != .fast {
+            if !atLimit && !subscription.isPlus && input.mode != .fast {
                 let specialUsed = input.mode == .accurate ? counts?.accurate : counts?.search
                 if (specialUsed ?? 0) > 0 {
                     unlock("mode-limit")
@@ -460,10 +453,44 @@ final class JournalStore: ObservableObject {
         return message
     }
 
+    private func offerScan(_ placement: String, input: ScanInput, subscription: SubscriptionManager,
+                           replacesId: String?, correctingPreviewID: String?) {
+        let generation = resetGeneration
+        let photo = input.image ?? input.base64JPEG.flatMap { Data(base64Encoded: $0).flatMap(UIImage.init(data:)) }
+        subscription.presentPaywall(placement: placement, image: photo, hasPendingMeal: true) {
+            [weak self, weak subscription] purchased in
+            guard purchased, let self, let subscription, subscription.isUnlimited,
+                  self.resetGeneration == generation, self.analysisEnabled else { return }
+            self.enqueueMeal(input, subscription: subscription, replacesId: replacesId, correctingPreviewID: correctingPreviewID)
+        }
+    }
+
+    private func lockResult(_ id: String, input: ScanInput, subscription: SubscriptionManager) {
+        guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        let job = jobs.remove(at: index)
+        LocalMetrics.scan(.blocked, source: input.source, mode: input.mode)
+        let placement = exhausted(isUnlimited: false, isPlus: subscription.isPlus) ? "no-scans-fortune"
+            : input.selection == "all" ? "mode-limit" : "feature-showcase"
+        offerScan(placement, input: input, subscription: subscription, replacesId: job.replacesId,
+                  correctingPreviewID: job.correctingPreviewID)
+    }
+
     private func runScanJob(jobId: String, input: ScanInput, subscription: SubscriptionManager, replacesId: String?) async {
         defer { activeTasks[jobId] = nil }
         let start = Date()
         let detailed = input.mode != .fast
+
+        // Check the result before uploading a photo when the cached allowance is spent.
+        // A day rollover or a stale count can still allow this exact request through.
+        if exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) {
+            let latest = await MacroScanAPI.shared.readUsage(requiresApple: profile?.appleLinked == true)
+            guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
+            if let latest, latest.day == AppDateKey.utcDayString() { storeUsage(latest) }
+            if exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) {
+                lockResult(jobId, input: input, subscription: subscription)
+                return
+            }
+        }
 
         // Prepare JPEG off the main actor
         let preparedBase64: String? = await Task.detached(priority: .userInitiated) {
@@ -628,7 +655,7 @@ final class JournalStore: ObservableObject {
             LocalMetrics.record(.scanSucceeded)
             LocalMetrics.scan(.succeeded, source: input.source, mode: input.mode, elapsed: Date().timeIntervalSince(start))
             if let edit = input.editMeasurement { LocalMetrics.edit(edit, applied: true) }
-            completedScan(input.mode, unlimited: subscription.isUnlimited, plus: subscription.isPlus)
+            completedScan(input.mode, unlimited: subscription.isUnlimited)
 
             let shouldPreview = editing != nil || (input.preview && previewBeforeLogging && replacesId == nil && !looksEaten)
             if shouldPreview {
@@ -652,13 +679,7 @@ final class JournalStore: ObservableObject {
                 }
                 guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
                 if !subscription.isUnlimited {
-                    LocalMetrics.scan(.blocked, source: input.source, mode: input.mode)
-                    jobs.removeAll { $0.id == jobId }
-                    if exhausted(isUnlimited: false, isPlus: subscription.isPlus) {
-                        exhaustedDay = AppDateKey.utcDayString()
-                    } else {
-                        subscription.presentPaywall(placement: input.selection == "all" ? "mode-limit" : "feature-showcase")
-                    }
+                    lockResult(jobId, input: input, subscription: subscription)
                     return
                 }
             }
@@ -847,7 +868,6 @@ final class JournalStore: ObservableObject {
         previewBeforeLogging = true
         circleToScanEnabled = false
         hasEverScanned = false
-        exhaustedDay = nil
         recentAutoLoggedId = nil
         for key in ["ms_weight_unit", "ms_weight_kg", "ms_avatar", "ms_profile", "ms_goals",
                     "ms_scan_mode", "ms_paid_scan_mode", "ms_preview_before_logging", "ms_circle_to_scan",
