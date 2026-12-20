@@ -108839,270 +108839,270 @@
         }
       }
     },
-    "Shoot from a 45° angle in bright light so portion depth and ingredients stay clear.": {
+    "In good light, take a photo of the whole dish from directly above.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "صوّر بزاوية ٤٥° في إضاءة ساطعة لتظهر سماكة الحصة ومكوّناتها بوضوح."
+            "value": "صوّر الطبق كاملًا من الأعلى مباشرةً في إضاءة جيدة."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "খাবারের পুরুত্ব আর উপকরণ যাতে স্পষ্ট দেখা যায়, সে জন্য উজ্জ্বল আলোয় ৪৫° কোণ থেকে ছবি তুলুন।"
+            "value": "ভালো আলোতে ঠিক ওপর থেকে পুরো খাবারের ছবি তুলুন।"
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fes la foto a 45° amb bona llum perquè s’apreciïn el gruix de les racions i els ingredients."
+            "value": "Amb bona llum, fotografia tot el plat des de dalt, en vertical."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Foť za dobrého světla pod úhlem 45°, aby byla vidět výška porce i jednotlivé přísady."
+            "value": "Za dobrého světla vyfoť celé jídlo přímo shora."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tag billedet i en vinkel på 45° i godt lys, så portionens højde og ingredienserne ses tydeligt."
+            "value": "Tag et billede af hele retten lige oppefra i godt lys."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fotografiere bei gutem Licht im 45°-Winkel, damit die Höhe der Portion und die Zutaten gut zu erkennen sind."
+            "value": "Fotografiere das ganze Gericht bei gutem Licht senkrecht von oben."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Φωτογράφισε το πιάτο υπό γωνία 45° με καλό φωτισμό, ώστε να φαίνονται καθαρά το ύψος της μερίδας και τα συστατικά."
+            "value": "Φωτογράφισε όλο το πιάτο από ακριβώς πάνω, με καλό φωτισμό."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shoot from a 45° angle in bright light so portion depth and ingredients stay clear."
+            "value": "In good light, take a photo of the whole dish from directly above."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Haz la foto a 45° con buena luz para que se aprecien el grosor de las porciones y los ingredientes."
+            "value": "Con buena luz, fotografía el plato entero desde arriba, en vertical."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kuvaa hyvässä valossa 45 asteen kulmasta, jotta annoksen korkeus ja ainesosat näkyvät selvästi."
+            "value": "Kuvaa koko annos suoraan ylhäältä hyvässä valossa."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prends la photo à 45° avec un bon éclairage pour bien distinguer l’épaisseur des portions et les ingrédients."
+            "value": "Avec un bon éclairage, photographie le plat en entier, bien à la verticale."
           }
         },
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "ખોરાકની ઊંચાઈ અને ઘટકો સ્પષ્ટ દેખાય તે માટે પૂરતા પ્રકાશમાં ૪૫°ના ખૂણેથી ફોટો લો."
+            "value": "સારા પ્રકાશમાં બરાબર ઉપરથી આખી વાનગીનો ફોટો લો."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "כדאי לצלם בזווית של 45° באור בהיר כדי שעומק המנה והרכיבים ייראו בבירור."
+            "value": "בתאורה טובה, כדאי לצלם את כל המנה מלמעלה, כשהמצלמה פונה ישר למטה."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "तेज़ रोशनी में 45° के कोण से फ़ोटो लें, ताकि खाने की ऊँचाई और सामग्री साफ़ दिखें।"
+            "value": "अच्छी रोशनी में ठीक ऊपर से पूरे खाने की फ़ोटो लें।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fotografiraj pod kutom od 45° pri jakom svjetlu kako bi se jasno vidjele visina porcije i namirnice."
+            "value": "Pri dobrom svjetlu fotografiraj cijelo jelo ravno odozgo."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fotózz erős fényben, 45°-os szögből, hogy az adag magassága és az összetevők is jól látszódjanak."
+            "value": "Jó fényben, közvetlenül felülről fotózd le az egész ételt."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ambil foto dari sudut 45° di tempat terang agar ketebalan makanan dan bahan-bahannya terlihat jelas."
+            "value": "Foto seluruh hidangan tepat dari atas dengan pencahayaan yang baik."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scatta a 45° con una buona luce per mostrare lo spessore delle porzioni e gli ingredienti."
+            "value": "Con una buona luce, fotografa tutto il piatto dall’alto, in verticale."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "明るい場所で斜め45°から撮ると、料理の厚みや食材がはっきり写ります。"
+            "value": "明るい場所で、料理全体が入るように真上から撮影してください。"
           }
         },
         "kn": {
           "stringUnit": {
             "state": "translated",
-            "value": "ಆಹಾರದ ಎತ್ತರ ಮತ್ತು ಪದಾರ್ಥಗಳು ಸ್ಪಷ್ಟವಾಗಿ ಕಾಣುವಂತೆ ಉತ್ತಮ ಬೆಳಕಿನಲ್ಲಿ 45° ಕೋನದಿಂದ ಫೋಟೋ ತೆಗೆಯಿರಿ."
+            "value": "ಉತ್ತಮ ಬೆಳಕಿನಲ್ಲಿ ನೇರವಾಗಿ ಮೇಲಿನಿಂದ ಇಡೀ ಊಟದ ಫೋಟೋ ತೆಗೆಯಿರಿ."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "밝은 곳에서 45° 각도로 찍으면 음식의 두께와 재료가 잘 보여요."
+            "value": "밝은 곳에서 음식 전체가 나오도록 바로 위에서 찍어 주세요."
           }
         },
         "ml": {
           "stringUnit": {
             "state": "translated",
-            "value": "ഭക്ഷണത്തിന്റെ കനവും ചേരുവകളും വ്യക്തമായി കാണാൻ നല്ല വെളിച്ചത്തിൽ 45° കോണിൽ ഫോട്ടോ എടുക്കുക."
+            "value": "നല്ല വെളിച്ചത്തിൽ ഭക്ഷണം മുഴുവൻ കാണുന്ന വിധം നേരെ മുകളിൽ നിന്ന് ഫോട്ടോ എടുക്കുക."
           }
         },
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "पदार्थांची उंची आणि घटक स्पष्ट दिसावेत म्हणून भरपूर प्रकाशात ४५° कोनातून फोटो काढा."
+            "value": "चांगल्या प्रकाशात अगदी वरून संपूर्ण पदार्थाचा फोटो घ्या."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ambil foto dari sudut 45° di tempat yang terang supaya ketebalan hidangan dan ramuannya jelas kelihatan."
+            "value": "Ambil gambar seluruh hidangan tepat dari atas dalam pencahayaan yang baik."
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ta bildet i 45° vinkel i godt lys slik at porsjonens høyde og ingrediensene synes tydelig."
+            "value": "Ta bilde av hele retten rett ovenfra i godt lys."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fotografeer bij helder licht onder een hoek van 45° zodat de hoogte van de portie en de ingrediënten goed te zien zijn."
+            "value": "Fotografeer het hele gerecht bij goed licht recht van boven."
           }
         },
         "or": {
           "stringUnit": {
             "state": "translated",
-            "value": "ଖାଦ୍ୟ କେତେ ମୋଟା ଓ ଏଥିରେ କ’ଣ ଅଛି ସ୍ପଷ୍ଟ ଦେଖିବା ପାଇଁ ଉଜ୍ଜ୍ୱଳ ଆଲୋକରେ ୪୫° କୋଣରୁ ଫଟୋ ଉଠାନ୍ତୁ।"
+            "value": "ଭଲ ଆଲୋକରେ ଠିକ୍ ଉପରୁ ସମ୍ପୂର୍ଣ୍ଣ ଖାଦ୍ୟର ଫଟୋ ଉଠାନ୍ତୁ।"
           }
         },
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਚੰਗੀ ਰੌਸ਼ਨੀ ਵਿੱਚ 45° ਦੇ ਕੋਣ ਤੋਂ ਫ਼ੋਟੋ ਲਓ ਤਾਂ ਜੋ ਖਾਣੇ ਦੀ ਉਚਾਈ ਤੇ ਸਮੱਗਰੀ ਸਾਫ਼ ਦਿਸਣ।"
+            "value": "ਚੰਗੀ ਰੌਸ਼ਨੀ ਵਿੱਚ ਐਨ ਉੱਪਰੋਂ ਪੂਰੇ ਖਾਣੇ ਦੀ ਫ਼ੋਟੋ ਖਿੱਚੋ।"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rób zdjęcia pod kątem 45° w jasnym świetle, aby dobrze było widać wielkość porcji i składniki."
+            "value": "Przy dobrym oświetleniu zrób zdjęcie całego dania prosto z góry."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fotografe a 45° com boa iluminação para mostrar a espessura das porções e os ingredientes."
+            "value": "Com boa iluminação, fotografe o prato inteiro de cima, com a câmera na vertical."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fotografiază la un unghi de 45°, în lumină puternică, pentru a se vedea clar înălțimea porției și ingredientele."
+            "value": "Fotografiază toată porția direct de sus, în lumină bună."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Снимайте под углом 45° при ярком освещении, чтобы были хорошо видны объём порции и ингредиенты."
+            "value": "При хорошем освещении сфотографируйте всё блюдо строго сверху."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Foť pri dobrom svetle pod uhlom 45°, aby bolo vidieť výšku porcie aj jednotlivé prísady."
+            "value": "Pri dobrom svetle odfoť celé jedlo priamo zhora."
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fotografiraj pod kotom 45° pri močni svetlobi, da bodo višina porcije in sestavine dobro vidne."
+            "value": "Pri dobri svetlobi fotografiraj celotno jed naravnost od zgoraj."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fota i 45° vinkel i bra ljus så att portionens höjd och ingredienserna syns tydligt."
+            "value": "Fotografera hela rätten rakt uppifrån i bra ljus."
           }
         },
         "ta": {
           "stringUnit": {
             "state": "translated",
-            "value": "உணவின் தடிமனும் பொருட்களும் தெளிவாகத் தெரிய நல்ல வெளிச்சத்தில் 45° கோணத்தில் படம் எடுக்கவும்."
+            "value": "நல்ல வெளிச்சத்தில் உணவு முழுவதும் தெரியும்படி நேராக மேலிருந்து படம் எடுக்கவும்."
           }
         },
         "te": {
           "stringUnit": {
             "state": "translated",
-            "value": "ఆహారం ఎత్తు, పదార్థాలు స్పష్టంగా కనిపించేలా మంచి వెలుతురులో 45° కోణంలో ఫోటో తీయండి."
+            "value": "మంచి వెలుతురులో ఆహారం అంతా కనిపించేలా నేరుగా పై నుంచి ఫోటో తీయండి."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ถ่ายจากมุม 45° ในที่สว่างเพื่อให้เห็นความหนาของอาหารและส่วนผสมชัดเจน"
+            "value": "ถ่ายจากด้านบนตรง ๆ ในที่แสงเพียงพอ ให้เห็นอาหารครบทั้งจาน"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Porsiyonun kalınlığı ve malzemeler net görünsün diye fotoğrafı bol ışıkta 45° açıyla çek."
+            "value": "İyi ışıkta yemeğin tamamını tam tepeden fotoğrafla."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Знімайте під кутом 45° за яскравого освітлення, щоб було добре видно об’єм порції та інгредієнти."
+            "value": "За гарного освітлення сфотографуйте всю страву прямо зверху."
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "تیز روشنی میں ۴۵° کے زاویے سے تصویر لیں تاکہ کھانے کی گہرائی اور اجزا صاف دکھائی دیں۔"
+            "value": "اچھی روشنی میں عین اوپر سے پورے کھانے کی تصویر لیں۔"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chụp ở góc 45° tại nơi đủ sáng để thấy rõ độ dày của phần ăn và các nguyên liệu."
+            "value": "Chụp toàn bộ món ăn từ thẳng phía trên ở nơi đủ sáng."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在光线充足的地方，以 45° 角拍摄，让食物的厚度和食材都清晰可见。"
+            "value": "在光线充足的地方，从正上方拍下整道菜。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在光線充足的地方，以 45° 角拍攝，讓食物的厚度與食材都清晰可見。"
+            "value": "在光線充足的地方，從正上方拍下整道菜。"
           }
         }
       }

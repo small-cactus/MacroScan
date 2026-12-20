@@ -821,7 +821,7 @@ struct CameraView: View {
     private var tipMessage: String {
         switch captureStyle {
         case .food:
-            return String(localized: "Shoot from a 45° angle in bright light so portion depth and ingredients stay clear.")
+            return String(localized: "In good light, take a photo of the whole dish from directly above.")
         case .barcode:
             return String(localized: "Hold the package barcode steady in the frame, then tap shutter to attach the label.")
         case .circle:

@@ -142,6 +142,30 @@ final class ScanChecks: XCTestCase {
     }
   }
 
+  func testBundledCameraCalibrationAndFallbacks() throws {
+    let data = try XCTUnwrap(NSDataAsset(name: "CameraMass")?.data)
+    let model = try XCTUnwrap(CameraMassKernel.bundled)
+    XCTAssertNil(CameraMassKernel(data: Data()))
+    XCTAssertNil(CameraMassKernel(data: data.dropLast()))
+    XCTAssertNil(CameraMassKernel(data: Data(repeating: 0, count: data.count)))
+    // At the training mean every normalized channel is zero. The rounded
+    // reference prediction comes from the independent Python fit.
+    let mean = data.withUnsafeBytes { raw in
+      (0..<820).map { raw.loadUnaligned(fromByteOffset: 12 + 4 * $0, as: Float.self) }
+    }
+    XCTAssertEqual(model.refine(features: mean, baseline: 200), 230)
+    XCTAssertEqual(model.refine(features: mean, baseline: 60), 60)
+    XCTAssertEqual(model.refine(features: [], baseline: 200), 200)
+    for bad in [Float.nan, .infinity, 1e6] {
+      var features = mean
+      for i in 0..<52 { features[i] = bad }
+      XCTAssertEqual(model.refine(features: features, baseline: 200), 200)
+      features = mean
+      for i in 52..<820 { features[i] = bad }
+      XCTAssertEqual(model.refine(features: features, baseline: 200), 200)
+    }
+  }
+
   func testDepthGateAndCalibration() throws {
     let flat = [Float](repeating: 360, count: 80 * 60)
     func meter(_ z: [Float], span: Float = 1.35) -> PortionMeter {

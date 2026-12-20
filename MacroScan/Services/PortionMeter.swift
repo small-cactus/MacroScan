@@ -1,4 +1,75 @@
+import Accelerate
 import Foundation
+#if os(iOS)
+  import UIKit
+#endif
+
+// Calibrated on public Nutrition5k plates. Both the signed byte centers and
+// the query stay on device. See service/benchmark/fit_camera.py.
+struct CameraMassKernel: Sendable {
+  static let bundled: CameraMassKernel? = {
+    #if os(iOS)
+      guard let asset = NSDataAsset(name: "CameraMass") else { return nil }
+      return CameraMassKernel(data: asset.data)
+    #else
+      return nil
+    #endif
+  }()
+
+  private static let depthCount = 52, visionCount = 768
+  private static let width = depthCount + visionCount
+  private let bias: Float
+  private let mean, scale, weights, centers: [Float]
+
+  init?(data: Data) {
+    guard data.count >= 12, data.prefix(4) == Data("MSK1".utf8) else { return nil }
+    let count = Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self) })
+    let header = 12 + (2 * Self.width + count) * 4
+    guard (1...4096).contains(count), data.count == header + count * Self.width else { return nil }
+    let values = data.withUnsafeBytes { raw in
+      stride(from: 8, to: header, by: 4).map { raw.loadUnaligned(fromByteOffset: $0, as: Float.self) }
+    }
+    guard values.allSatisfy(\.isFinite) else { return nil }
+    bias = values[0]
+    mean = Array(values[1...Self.width])
+    scale = Array(values[(1 + Self.width)...(2 * Self.width)])
+    weights = Array(values.suffix(count))
+    centers = data.dropFirst(header).map { Float(Int8(bitPattern: $0)) }
+  }
+
+  func refine(features: [Float], baseline: Int) -> Int {
+    guard features.count == Self.width, features.allSatisfy(\.isFinite) else { return baseline }
+    let query = features.indices.map { i -> Float in
+      min(124, max(-124, ((features[i] - mean[i]) * scale[i]).rounded(.toNearestOrEven)))
+    }
+    // Give geometry and appearance separate bandwidths. A good visual match
+    // alone says little about portion size, and vice versa.
+    var root = Double(bias)
+    var depthMatch: Float = 0, visionMatch: Float = 0
+    centers.withUnsafeBufferPointer { centers in
+      query.withUnsafeBufferPointer { query in
+        for i in weights.indices {
+          let row = centers.baseAddress! + i * Self.width
+          func similarity(_ offset: Int, _ count: Int) -> Float {
+            var squared: Float = 0
+            vDSP_distancesq(row + offset, 1, query.baseAddress! + offset, 1, &squared, vDSP_Length(count))
+            return expf(-squared / Float(2 * 31 * 31 * count))
+          }
+          let depth = similarity(0, Self.depthCount)
+          let vision = similarity(Self.depthCount, Self.visionCount)
+          depthMatch = max(depthMatch, depth)
+          visionMatch = max(visionMatch, vision)
+          root += Double(weights[i]) * Double(depth + vision + depth * vision)
+        }
+      }
+    }
+    let grams = root * root
+    guard depthMatch >= 0.70, visionMatch >= 0.50, root > 0, (60...650).contains(grams),
+      abs(grams - Double(baseline)) <= max(60, Double(baseline) * 0.5)
+    else { return baseline }
+    return Int((grams / 10).rounded()) * 10
+  }
+}
 
 // Millimetres on the camera Z axis. A short-lived 80 x 60 sample is enough
 // for the surface profile. Never persist or transmit the raw depth image.
@@ -72,7 +143,8 @@ struct PortionMeter: Sendable {
 extension PortionMeter {
   // Linear estimate of sqrt(grams) fitted on the public benchmark training split.
   // The model and the normalization are folded together, including the intercept.
-  static func predict(geometry: [Float], appearance: [Float]) -> Int? {
+  static func predict(geometry: [Float], appearance: [Float],
+                      kernel: @autoclosure () -> CameraMassKernel? = .bundled) -> Int? {
     guard geometry.count == 52, appearance.count == 768,
       (0.98...1.02).contains(appearance.reduce(Float(0)) { $0 + $1 * $1 })
     else { return nil }
@@ -83,11 +155,13 @@ extension PortionMeter {
     guard similarity >= 0.55 else { return nil }
     let weights = MealMass.coefficients
     guard weights.count == 821 else { return nil }
-    let value = zip(weights.dropFirst(), geometry + appearance).reduce(weights[0]) {
+    let features = geometry + appearance
+    let value = zip(weights.dropFirst(), features).reduce(weights[0]) {
       $0 + $1.0 * $1.1
     }
     guard value.isFinite, value > 0, (60...650).contains(value * value) else { return nil }
-    return Int((value * value / 10).rounded()) * 10
+    let baseline = Int((value * value / 10).rounded()) * 10
+    return kernel()?.refine(features: features, baseline: baseline) ?? baseline
   }
 }
 

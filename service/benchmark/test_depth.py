@@ -8,9 +8,22 @@ from unittest.mock import patch
 import numpy as np
 
 import evaluate as ev
+import fit_camera
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_camera_calibration(self):
+        train = fit_camera.calibration()
+        self.assertEqual(len(train), 1366)
+        self.assertEqual(len(set(train)), len(train))
+        asset = (Path(__file__).resolve().parents[2] / "MacroScan" / "Images.xcassets"
+                 / "CameraMass.dataset" / "CameraMass.bin").read_bytes()
+        self.assertEqual(asset[:4], b"MSK1")
+        self.assertEqual(int.from_bytes(asset[4:8], "little"), len(train))
+        self.assertEqual(len(asset), 12 + 820 * 8 + 824 * len(train))
+        with self.assertRaises(ValueError):
+            fit_camera.encode([[0] * 819], [100])
+
     def test_independent_dishes(self):
         split = json.loads(Path(__file__).with_name("split.json").read_text())
         self.assertEqual(

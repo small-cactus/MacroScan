@@ -66,3 +66,46 @@ cmp MealMass.swift "$BENCH/../../MacroScan/Services/MealMass.swift"
 The fitting script checks the training IDs against the fixed split. It runs the app's Swift geometry code on sampled RealSense frames, approximating a 465 px focal length for the 640 px rig. It selects ridge regularization and relative feature weighting with five folds on the training set, regresses square root of mass, then folds normalization into the coefficients. The reference vector is a unit training centroid. It rejects incompatible feature prints, including nearly constant outputs observed in the simulator. Compare numeric tolerances if switching toolchains.
 
 Check actual iPhone focal length, alignment, coverage, capture latency and weighed portions before rollout. Rig results do not validate transfer to handheld LiDAR. Include tilted plates, nonstandard containers, cutlery, leftovers, glare and poorly lit meals. Check that flash, lens switching, interrupted shots, masks and barcode scans retain their ordinary behavior. Keep the data credit in the application bundle.
+
+## Reproduce the camera refinement
+
+Use a fresh working directory and the Python environment above. Only the
+optional fetch step uses the network. No provider, image-generation model,
+monocular model or key is needed. The input is the public Nutrition5k data
+credited above. Run the first line from the repository root.
+
+```sh
+ROOT="$PWD"
+BENCH="$ROOT/service/benchmark"
+WORK=$(mktemp -d)
+cd "$WORK"
+swiftc -O "$BENCH/CameraStudy.swift" "$ROOT/MacroScan/Services/PortionMeter.swift" \
+  "$ROOT/MacroScan/Services/MealMass.swift" -o camera-study
+python3 "$BENCH/fit_camera.py" --fetch > ids.txt
+./camera-study --features < ids.txt
+VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python3 "$BENCH/fit_camera.py"
+cmp CameraMass.bin "$ROOT/MacroScan/Images.xcassets/CameraMass.dataset/CameraMass.bin"
+python3 "$BENCH/fit_camera.py" --samples | ./camera-study > comparison.csv
+```
+
+Training uses 1,366 eligible dishes in the official RGB training partition.
+The fixed confirmation group contains 246 different plates. Their capture
+times are separated from training by at least two minutes. Neither the
+original development nor test plates are training inputs. Vision revision 2
+and the 52 Swift depth features are standardized with training statistics,
+clipped at four standard deviations and quantized to signed bytes. Kernel
+ridge regression estimates the square root of grams. Two Gaussian kernels
+and their product allow the depth profile to mean different things for
+different foods. The binary contains the normalization, coefficients and
+quantized centers. The app keeps its original estimate for weak matches,
+large disagreements or a missing model. It never promotes a rejected depth
+capture to a measured portion.
+
+Each output row has dish ID, original estimate and revised estimate in grams.
+Empty estimates mean the physical or appearance gate rejected the sample.
+Join the third field of the public metadata CSVs by dish ID **after**
+prediction for reference mass. On the reference Mac, 194 of 246 qualified,
+with mean absolute error of 39.01 g before and 34.59 g after. Toolchains,
+JPEG codecs and Vision backends can change the output. Calorie error depends
+on the separate food estimate and the Worker's reconciliation rules.
+Matched cafeteria captures cannot establish the same accuracy on a real phone.
