@@ -468,7 +468,8 @@ final class JournalStore: ObservableObject {
             }
         }
         if let reference = input.reference {
-            guard let source = original ?? entries.first(where: { $0.scanId == reference.sourceID }),
+            guard (!reference.removing || original != nil),
+                  let source = original ?? entries.first(where: { $0.scanId == reference.sourceID }),
                   source.scanId == reference.sourceID else { return }
             let current = original == nil ? source : source.portioned(scale: input.editScale, label: "")
             guard reference.matches(current) else { return }
@@ -808,7 +809,7 @@ final class JournalStore: ObservableObject {
             )
 
             if let reference = input.reference, let original {
-                meal.productName = original.productName
+                meal.productName = reference.removing ? food.name ?? original.productName : original.productName
                 meal.hadBarcode = original.hadBarcode
                 meal.hasDrawing = original.hasDrawing
                 meal.scanMetadata?.selection = original.scanMetadata?.selection ?? "all"
@@ -823,7 +824,7 @@ final class JournalStore: ObservableObject {
                 meal.repeatUnit = food.multiplied(by: 1 / ref.units)
             }
             meal.preparation = currentPreparation
-            if !repeating, let authored = input.hint ?? (input.source == .typed && original == nil ? input.description : nil) {
+            if !repeating || input.reference?.removing == true, let authored = input.hint ?? (input.source == .typed && original == nil ? input.description : nil) {
                 for var signal in CookingHabit.signals(in: authored) {
                     signal.recorded = Date()
                     var evidence = meal.preparation ?? []

@@ -211,6 +211,96 @@ final class ScanChecks: XCTestCase {
     XCTAssertNil(MealIntent.resolve("one more serving of rice", entries: [plate], editing: unknown).match)
   }
 
+  func testSingleSideReductionsRequireAnExplicitUnambiguousCorrection() throws {
+    let original = bowl()
+    for (hint, grams) in [("Half the rice",80), ("I split the rice evenly with a friend",80),
+                          ("I shared my white rice with my sister",80),("I ate a quarter of the rice",120),
+                          ("I left a quarter of my rice behind",40),("I had 75% of the rice",40),
+                          ("I skipped the rice",160),("Everything except the rice",160),("No rice",160)] {
+      let ref = try XCTUnwrap(MealIntent.resolve(hint, entries: [], editing: original).match, hint)
+      XCTAssertTrue(ref.removing)
+      XCTAssertTrue(ref.matches(original))
+      XCTAssertEqual(ref.grams, Double(grams))
+      XCTAssertFalse(ref.matches(original.portioned(scale: 0.5, label: "Half")))
+      XCTAssertNil(MealIntent.resolve(hint, entries: [original]).match)
+    }
+    for hint in ["I only ate the rice","I only ate half the rice","No rice, add avocado",
+                 "I left half the rice and some salmon", "I had 25 rice", "I shared my dinner with a friend",
+                 "Half the bowl", "Half the rice with soy sauce", "No salt", "No dressing", "Everything but the rice and avocado"] {
+      XCTAssertNil(MealIntent.resolve(hint, entries: [], editing: original).match, hint)
+    }
+    var ambiguous = original
+    ambiguous.nutrients.ingredients?.append(.init(name: "Brown rice", grams: 70))
+    XCTAssertTrue(MealIntent.resolve("No rice", entries: [], editing: ambiguous).needsAnswer)
+    ambiguous.nutrients.ingredients = [.init(name: "White rice", grams: 70)]
+    XCTAssertNil(MealIntent.resolve("No rice", entries: [], editing: ambiguous).match)
+    for hint in ["Another whole serving of the rice, keep everything else the same",
+                 "Please add another portion of rice, same size"] {
+      let ref = try XCTUnwrap(MealIntent.resolve(hint, entries: [], editing: original).match, hint)
+      XCTAssertFalse(ref.removing)
+      XCTAssertEqual(ref.grams, 160)
+    }
+  }
+
+  func testSplitSideCannotIntroduceOtherFoodsOrModifyThePhoto() async throws {
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
+    var fruit = bowl("fruit",name:"Apple & grapes",days:-1)
+    fruit.imageUri = photo.jpegData(compressionQuality: 0.5)?.base64EncodedString()
+    fruit.nutrients = FoodNutrients(name:"Apple & grapes",calories:.init(amount:152),
+      proteins:.init(amount:2),carbohydrates:.init(amount:40),fats:.init(amount:1),
+      ingredients:[.init(name:"Apple",grams:142),.init(name:"Grapes",grams:96),
+                   .init(name:"Cherry tomatoes",grams:56),.init(name:"Spinach",grams:8)])
+    journal.entries = [fruit]
+    let message = "I split the grapes evenly with a friend"
+    let match = try XCTUnwrap(MealIntent.resolve(message, entries: [], editing: fruit).match)
+    let draft = CalorieDraft(note: message,scale: 1,selected: [],suggestions: [],component:.init(match))
+    let prediction = await MacroScanAPI.shared.editPreview(meal: fruit, draft: draft,
+      image: fruit.imageUri, requiresApple: false)
+    XCTAssertEqual(prediction,119)
+    journal.enqueueMeal(fruit.correctionInput(hint: message,preview: false),subscription:plan,replacesId:fruit.scanId)
+    try await waitUntil { journal.pendingJobs.isEmpty }
+    XCTAssertNil(journal.firstFailedJob?.message)
+    let updated = try XCTUnwrap(journal.entries.first)
+    XCTAssertEqual(journal.entries.count,1)
+    XCTAssertEqual(updated.date,fruit.date)
+    XCTAssertEqual(updated.imageUri,fruit.imageUri)
+    XCTAssertEqual(updated.calories,119)
+    XCTAssertEqual(updated.nutrients.ingredients?.map(\.name), fruit.nutrients.ingredients?.map(\.name))
+    XCTAssertEqual(updated.nutrients.ingredients?.map(\.grams),[142,48,56,8])
+    let next = try XCTUnwrap(MealIntent.resolve("Another serving of grapes", entries: [], editing: updated).match)
+    XCTAssertEqual(next.grams,48)
+    XCTAssertEqual(next.known?.calories?.amount,33)
+    let restored = try XCTUnwrap(updated.nutrients.adding(try XCTUnwrap(next.known),reference: next))
+    XCTAssertEqual(restored.ingredients?.map(\.grams),[142,96,56,8])
+    XCTAssertEqual(restored.calories?.amount,152)
+  }
+
+  func testRemoveAnIngredientLeavesOtherAmountsAndDailyTotalIntact() async throws {
+    let (journal, plan, _) = try await setupUnlimitedJournal()
+    var plate = bowl("eggs",name:"Scrambled eggs & Brussels sprouts")
+    plate.nutrients.name = plate.productName
+    plate.nutrients.calories?.amount = 604
+    plate.nutrients.ingredients = [.init(name:"Scrambled eggs",grams:134),
+      .init(name:"Brussels sprouts",grams:93.5), .init(name:"Hash browns",grams:73),
+      .init(name:"Bacon",grams:22), .init(name:"Olive oil",grams:0.9)]
+    let earlier = bowl("earlier",days:-1)
+    journal.entries = [plate,earlier]
+    journal.enqueueMeal(plate.correctionInput(hint:"Everything but the scrambled eggs",preview:false),
+                        subscription:plan,replacesId:plate.scanId)
+    try await waitUntil { journal.pendingJobs.isEmpty }
+    XCTAssertNil(journal.firstFailedJob?.message)
+    let updated = try XCTUnwrap(journal.entries.first)
+    XCTAssertEqual(journal.entries.count,2)
+    XCTAssertEqual(journal.entries.last, earlier)
+    XCTAssertEqual(updated.date,plate.date)
+    XCTAssertFalse(updated.productName.localizedCaseInsensitiveContains("egg"))
+    XCTAssertEqual(updated.calories,404)
+    XCTAssertEqual(updated.nutrients.ingredients?.map(\.grams), [93.5,73,22,0.9])
+    let oil = try XCTUnwrap(MealIntent.resolve("no oil",entries:[],editing:updated).match)
+    XCTAssertTrue(oil.removing)
+    XCTAssertEqual(oil.grams,0.9)
+  }
+
   func testRememberCookingOnlyFromRepeatedOrExplicitStatements() async throws {
     let (journal, plan, _) = try setupJournal()
     for text in ["I never cook with oil", "I don't use oil", "I cook without oil", "I never add oil at home"] {
@@ -452,14 +542,34 @@ final class ScanChecks: XCTestCase {
   }
 
   func testMultilingualServingAndPreferencePatterns() throws {
-    for (phrase,food) in [("otra porción de arroz","Arroz"), ("une autre portion de riz","Riz"),
-                          ("noch eine Portion Reis","Reis"), ("mais uma porção de arroz","Arroz"),
-                          ("un’altra porzione di riso","Riso"), ("再来一份米饭","米饭"),
-                          ("再來一碗白飯","白飯"), ("ご飯をもう一杯","ご飯"), ("밥 한 그릇 더","밥")] {
+    // Exercise one serving phrase per supported language. Names must still
+    // match a real ingredient, even if the action precedes or follows it.
+    let requests = [
+      ("another serving of rice", "rice"), ("حصة أخرى من الأرز", "الأرز"), ("আরেক বাটি ভাত", "ভাত"),
+      ("una altra ració de pasta", "pasta"), ("ještě jednu porci rýže", "rýže"),
+      ("en portion ris mere", "ris"), ("noch eine Portion Reis", "Reis"), ("άλλη μια μερίδα ρύζι", "ρύζι"),
+      ("otra porción de arroz", "arroz"), ("vielä yksi annos sushia", "sushia"),
+      ("une autre portion de riz", "riz"), ("વધુ એક વાટકી દાળ", "દાળ"), ("עוד מנה של אורז", "אורז"),
+      ("एक और कटोरी दाल", "दाल"), ("još jedna porcija brokule", "brokule"), ("még egy adag rizs", "rizs"),
+      ("satu porsi nasi lagi", "nasi"), ("un’altra porzione di riso", "riso"), ("ご飯をもう一杯", "ご飯"),
+      ("ಇನ್ನೊಂದು ಬಟ್ಟಲು ಅನ್ನ", "ಅನ್ನ"), ("밥 한 그릇 더", "밥"), ("ഒരു പാത്രം ചോറ് കൂടി", "ചോറ്"),
+      ("आणखी एक वाटी भात", "भात"), ("satu lagi hidangan nasi", "nasi"), ("en porsjon ris til", "ris"),
+      ("nog een portie rijst", "rijst"), ("ଆଉ ଗୋଟେ ଗିନା ଭାତ", "ଭାତ"), ("ਇੱਕ ਹੋਰ ਕੌਲੀ ਦਾਲ", "ਦਾਲ"),
+      ("jeszcze jedna porcja tofu", "tofu"), ("mais uma porção de arroz", "arroz"),
+      ("încă o porție de orez", "orez"), ("ещё одну порцию пюре", "пюре"),
+      ("ešte jednu porciu tofu", "tofu"), ("še ena porcija tofuja", "tofuja"),
+      ("en portion ris till", "ris"), ("இன்னொரு கிண்ணம் சாதம்", "சாதம்"), ("ఇంకో గిన్నె అన్నం", "అన్నం"),
+      ("ขอข้าวอีกจาน", "ข้าว"), ("bir porsiyon daha pilav", "pilav"), ("ще одну порцію пюре", "пюре"),
+      ("ایک اور پیالی چاول", "چاول"), ("thêm một bát cơm", "cơm"), ("再来一份米饭", "米饭"), ("再來一碗白飯", "白飯"),
+    ]
+    XCTAssertEqual(requests.count, 44)
+    for (phrase, food) in requests {
       var a = bowl()
       a.nutrients.ingredients?[1].name = food
       let resolved = MealIntent.resolve(phrase, entries: [a])
       XCTAssertEqual(resolved.match?.grams, 160, phrase)
+      XCTAssertEqual(MealIntent.resolve(phrase, entries: [], editing: a).match?.grams, 160, phrase)
+      XCTAssertNil(MealIntent.resolve(phrase, entries: []).match, phrase)
     }
     for phrase in ["Nunca cocino con aceite", "Ich koche immer ohne Öl", "Je cuisine toujours sans huile",
                    "我做饭从不放油", "料理に油は使いません", "Siempre cocino sin aceite",

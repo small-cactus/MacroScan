@@ -275,14 +275,16 @@ actor MacroScanAPI {
             }
         ]
         if let component = draft.component {
-            body["component"] = ["name": component.name, "grams": component.grams]
+            var request: [String: Any] = ["name": component.name, "grams": component.grams]
+            if component.removing { request["remove"] = true }
+            body["component"] = request
             // The density lookup doesn't need the original dish, photo or draft.
             var prior: [String: Any] = ["name": String(component.name.prefix(44)), "serving": "",
                 "mealCalories": meal.calories, "ingredients": [String](),
                 "language": Bundle.main.preferredLocalizations.first ?? "en"]
             if !homeDefaults.isEmpty { prior["homeDefaults"] = homeDefaults }
             body["prior"] = prior
-            body["note"] = "add"
+            body["note"] = component.removing ? "remove" : "add"
             body["nutrients"] = [String: Int]()
             body["suggestions"] = [String]()
             body["selection"] = "all"
@@ -292,6 +294,9 @@ actor MacroScanAPI {
         }
         let response: Preview? = try? await post(path: "/edit-preview", body: body, token: token, timeout: 3)
         guard let calories = response?.calories, (1...30000).contains(calories) else { return nil }
+        if draft.component?.removing == true && calories > Int((Double(meal.calories) * draft.scale).rounded()) {
+            return nil
+        }
         return calories
     }
 

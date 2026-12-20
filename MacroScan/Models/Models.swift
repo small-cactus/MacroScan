@@ -71,16 +71,18 @@ struct CalorieDraft: Equatable, Sendable {
     let scale: Double
     let selected: Set<String>
     let suggestions: [MealEditSuggestion]
-    // Only these two fields belong to a density lookup. The saved entry,
+    // Only the component and direction belong to a lookup. The saved entry,
     // its local ID and all other ingredients stay out of the preview key.
     struct Component: Equatable, Sendable {
         let name: String
         let grams: Double
+        let removing: Bool
 
         init?(_ match: MealReference?) {
             guard let match, match.known == nil, let grams = match.grams else { return nil }
             name = match.name
             self.grams = grams
+            removing = match.removing
         }
     }
     var component: Component?

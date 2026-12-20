@@ -365,6 +365,23 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Not now"])
   }
 
+  func testEditUsesSplitComponentWithoutChangingTheRest() {
+    let app = captureMeal()
+    tap(app.buttons["Fix estimate"])
+    let note = app.textFields["correction.note"]
+    tap(note)
+    note.typeText("I split the rice with a friend")
+    let matched = app.buttons["context.match"]
+    XCTAssertTrue(matched.waitForExistence(timeout: 4))
+    XCTAssertTrue(matched.label.contains("80"))
+    XCTAssertTrue(app.staticTexts["correction.calories"].wait(for: \.label, toEqual: "442 calories", timeout: 4))
+    XCTAssertTrue(note.isHittable && app.buttons["Apply"].isHittable)
+    capture("Split a side in the editor")
+    tap(app.buttons["Apply"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 442").waitForExistence(timeout: 7))
+    tap(app.buttons["Not now"])
+  }
+
   func testRemovePreparationPreferenceFromSettings() {
     let app = launch("settings", history: true)
     let privacy = button(app, containing: "Privacy & Data")

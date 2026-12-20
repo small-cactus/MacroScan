@@ -87,7 +87,7 @@ async function serve(req, res) {
   if (req.url === "/delete") return reply({ deleted: true });
   if (req.url === "/edit-preview") {
     if (data.component) {
-      if (!validPreview(data) || data.image || data.note !== "add" || data.prior.ingredients.length ||
+      if (!validPreview(data) || data.image || data.note !== (data.component.remove ? "remove" : "add") || data.prior.ingredients.length ||
           data.suggestions.length || Object.keys(data.nutrients).length) return reply({}, 400);
       const calories = await previewEdit(data, "offline", () => { throw Error("Expected food table"); });
       return reply({calories});
@@ -120,7 +120,7 @@ async function serve(req, res) {
       // An older endpoint ignores the component request and sends a full dish.
       return reply(estimate(data, "legacy"));
     }
-    if (data.componentGrams && (data.image || data.hint || data.description !== "White rice"))
+    if (data.componentGrams && (data.image || data.hint || !["White rice","Grapes","Scrambled eggs","Avocado","Olive oil"].includes(data.description)))
       return reply({}, 400);
     const result = await candidate.analyze(data, "offline", () => { throw Error("Unexpected model call"); });
     res.writeHead(200, { "Content-Type": "application/x-ndjson" });

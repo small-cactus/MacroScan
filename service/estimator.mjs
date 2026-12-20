@@ -145,7 +145,7 @@ export function editStaple(name) {
 
 // A zero-call estimate is safe only when every amount and preparation matches.
 // Do not silently ignore an unweighed addition or apply this shortcut to edits.
-function weighed(input, deps, refs, records) {
+function weighed(input, deps, refs, records, matchedSide) {
   if (input.image || input.hint || input.barcode || input.mode === "search") return;
   const parts = input.description.trim().split(/\s*(?:[+;\n]|,\s*(?=\d)|\band\b)\s*/i);
   if (parts.length > 6) return;
@@ -153,12 +153,12 @@ function weighed(input, deps, refs, records) {
   for (const part of parts) {
     const match = part.match(/^(\d{1,4}(?:\.\d{1,2})?)\s*(?:g|grams?)\s+([a-z ,\-]+)$/i);
     if (!match || +match[1] <= 0 || +match[1] > 3000) return;
-    const pair = staple(match[2]);
+    const pair = matchedSide ?? staple(match[2]);
     if (!pair) return;
     const [term, id] = pair;
     const row = deps.lookup(term).find((row) => row[0] === id);
     if (!usablePreparation(row, input.homeDefaults) || row.slice(2).some((n) => n == null)) return;
-    ingredients.push({ name: friendlyNames.get(id), description: "", grams: +match[1], id, row });
+    ingredients.push({ name: friendlyNames.get(id) ?? match[2], description: "", grams: +match[1], id, row });
   }
   // Only expose validated records. A partial match must not seed an unrelated correction.
   for (const item of ingredients) findFoods([item.name], () => [item.row], records, refs);
@@ -250,12 +250,28 @@ function resultSchema(schema) {
 
 // Bare "rice" in a previously prepared serving is cooked. This shortcut is
 // intentionally unavailable for a new ambiguous weight or a composite dish.
+const savedNames = new Map([...staples].map(([term, id]) => [friendlyNames.get(id).toLowerCase(), [term, id]]));
+// Common fresh sides in a saved meal. Preparation words (dried, juice,
+// syrup, etc.) deliberately prevent a raw-fruit match. No fuzzy first hit.
+const freshSides = new Map([
+  ["grapes", ["grapes red green raw", 174683]],
+  ["raspberries", ["raspberries raw", 167755]],
+  ["blackberries", ["blackberries raw", 173946]],
+  ["pineapple", ["pineapple raw all", 169124]],
+  ["cantaloupe", ["melon cantaloupe raw", 169092]],
+  ["watermelon", ["watermelon raw", 167765]],
+  ["pear", ["pears raw", 169118]],
+  ["orange", ["oranges raw all", 169097]],
+  ["kiwi", ["kiwifruit green raw", 168153]],
+  ["peach", ["peaches yellow raw", 169928]],
+]);
 export function repeatStaple(name) {
   const key = name.trim().toLowerCase();
   const rice = /^(?:(?:plain|steamed|cooked|boiled) )?(?:(?:white|long[- ]grain white) )?rice$/.test(key)
     ? "cooked white rice" : /^(?:(?:plain|steamed|cooked|boiled) )?(?:long[- ]grain )?brown rice$/.test(key)
     ? "cooked brown rice" : key;
-  return editStaple(rice);
+  const fruit = key.replace(/^fresh /, "").replace(/^(pear|orange|kiwi)s$/, "$1").replace(/^peaches$/, "peach");
+  return savedNames.get(key) ?? freshSides.get(fruit) ?? editStaple(rice);
 }
 
 function repeatedComponent(input, deps, refs, records) {
@@ -263,7 +279,7 @@ function repeatedComponent(input, deps, refs, records) {
   const match = repeatStaple(input.description);
   if (!match) return;
   const grams = +input.componentGrams.toFixed(2);
-  const result = weighed({ homeDefaults: input.homeDefaults, description: grams + " g " + match[0] }, deps, refs, records);
+  const result = weighed({ homeDefaults: input.homeDefaults, description: grams + " g " + match[0] }, deps, refs, records, match);
   if (!result) return;
   result.name = result.ingredients[0].name = input.description;
   result.summary = "";
@@ -307,6 +323,61 @@ function instructions(profile, input, directions) {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+// A meal can include an unknown entrée and a precisely known change. Keep
+// the prior macros for unchanged foods, even when that entrée has no match.
+// Only a complete, unambiguous list of changed weights may use this path.
+function adjustKnownChanges(data, { input, deps, trace, records, refs }) {
+  const prior = input.description;
+  if (input.mode !== "fast" || !input.hint || input.barcode || input.componentGrams ||
+      (input.selection ?? "all") !== "all" || data.basis !== "components" ||
+      !prior?.startsWith("Prior estimate for this same meal: ") || prior.length >= 798) return;
+  const facts = / · Prior total (\d+) kcal · Protein (\d+) g, carbs (\d+) g, fat (\d+) g · ([^·]+)/.exec(prior);
+  if (!facts) return;
+  const totals = facts.slice(1, 5).map(Number);
+  const energy = 4 * (totals[1] + totals[2]) + 9 * totals[3];
+  if (totals[0] <= 0 || Math.abs(energy - totals[0]) > Math.max(30, totals[0] * 0.2)) return;
+  // A comma in a note, an unknown weight or a truncated list is ambiguous.
+  const original = facts[5].trim().split(", ").map(item => {
+    const part = /^([^,]+) (\d+(?:\.\d+)?) g$/.exec(item);
+    return part && { name: part[1], grams: Number(part[2]) };
+  });
+  if (original.length < 2 || original.length > 12) return;
+  const changes = new Map();
+  for (const [sign, items] of [[-1, original], [1, data.ingredients]]) {
+    const seen = new Set();
+    for (const item of items) {
+      if (typeof item?.name !== "string" || !Number.isFinite(item.grams) || item.grams <= 0 || item.grams > 10000) return;
+      const name = item.name.trim().toLowerCase();
+      if (!name || seen.has(name)) return;
+      seen.add(name);
+      changes.set(name, (changes.get(name) ?? 0) + sign * item.grams);
+    }
+  }
+  const active = [...changes].filter(([, n]) => n !== 0);
+  if (!active.length || active.length === changes.size) return;
+  // Never turn a partial rewrite into confident arithmetic. A new label,
+  // preparation change or explicit total needs the estimator's actual answer.
+  if (/\b(?:label|kcal|calories?|macros?|cooked|fried|sauteed|roasted|raw|grilled|baked)\b/i.test(input.hint)) return;
+  if (/\b(?:another|more|extra|double|twice|second)\b/i.test(input.hint) && !active.some(([, n]) => n > 0)) return;
+  const used = [];
+  for (const [name, change] of active) {
+    const match = repeatStaple(name);
+    if (!match) return;
+    const row = deps.lookup(match[0]).find(r => r[0] === match[1]);
+    if (!usablePreparation(row, input.homeDefaults) || !row.slice(2, 6).every(Number.isFinite)) return;
+    for (let i = 0; i < 4; i++) totals[i] += change * row[2 + i] / 100;
+    used.push(row);
+  }
+  if (totals[0] <= 0 || totals.some(x => x < -0.5 || x > 30000)) return;
+  if (!trace.includes("lookup_foods")) trace.push("lookup_foods");
+  for (const row of used) findFoods([row[1]], () => [row], records, refs);
+  data.references = [...new Set([...data.references, ...used.map(row => row[0])])];
+  // The prior carries no fiber or sodium totals. Retain their independent estimates.
+  [data.calories, data.proteins, data.carbohydrates, data.fats] =
+    totals.map((n, idx) => idx ? Math.max(0, Math.round(n * 10) / 10) : Math.round(n));
+  trace.push("scale_portions");
 }
 
 function finalize(data, context) {
@@ -357,6 +428,8 @@ function finalize(data, context) {
       }
       data.references = [...new Set([...ids, ...data.references.filter((id) => id < 0)])];
       trace.push("scale_portions");
+    } else {
+      adjustKnownChanges(data, context);
     }
   }
   Object.assign(data, journalCopy(data));

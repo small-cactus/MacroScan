@@ -984,7 +984,8 @@ struct CorrectionEditor: View {
     private var calories: Int {
         if let liveEstimate, liveEstimate.draft == draft { return liveEstimate.calories }
         guard let previewBase else { return originalCalories }
-        return Int((previewBase * scale + (intent.match?.known?.calories?.amount ?? 0)).rounded())
+        let amount = intent.match?.known?.calories?.amount ?? 0
+        return Int((previewBase * scale + (intent.match?.removing == true ? -amount : amount)).rounded())
     }
     private var panelHeight: CGFloat {
         if practicePortion != nil { return 322 }

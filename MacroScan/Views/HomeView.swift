@@ -1260,7 +1260,7 @@ struct ServingMatchRow: View {
                         select(selected == nil ? item : nil)
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: selected == nil ? "clock.arrow.circlepath" : "plus")
+                            Image(systemName: selected == nil ? "clock.arrow.circlepath" : (item.removing ? "minus" : "plus"))
                                 .font(.subheadline.weight(.medium))
                             Text(verbatim: item.label).font(.subheadline.weight(.medium))
                             if selected != nil {
@@ -1274,7 +1274,7 @@ struct ServingMatchRow: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .accessibilityLabel(Text(verbatim: item.label))
+                    .accessibilityLabel(Text(verbatim: (item.removing ? "− " : "") + item.label))
                     .accessibilityHint(selected == nil ? Text("Log again") : Text("Ignore this match"))
                     .accessibilityIdentifier(selected == nil ? "context.choice" : "context.match")
                     .buttonStyle(ResponsivePress())

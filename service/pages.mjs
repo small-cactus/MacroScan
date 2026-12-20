@@ -3,7 +3,7 @@ const support = `
 <h2>How do I log a meal?</h2>
 <p>On Home, tap + to take a picture, pick a photo or describe a meal. Review the estimate before adding it. Use Profile settings to manage meal analysis.</p>
 <h2>How do I add another serving?</h2>
-<p>In Fix estimate, write “one more serving of rice” to add to the current dish. To log the rice by itself, describe the same thing as a new meal. Check the matched serving before continuing. Tap the × on the match for a fresh estimate. If the app asks a question, answering helps identify the food. A question alone does not use a scan.</p>
+<p>In Fix estimate, write “one more serving of rice” to add to the current dish. To log the rice by itself, describe the same thing as a new meal. If you shared a side, try “I split the rice with a friend” to keep half the rice and leave everything else alone. Check the matched serving before continuing. Tap the × on the match for a fresh estimate. If the app asks a question, answering helps identify the food. A question alone does not use a scan.</p>
 <h2>How do I track a goal?</h2>
 <p>Open Insights to set your goals. Your totals reflect meals saved on this device. You can remove individual entries in History. Estimates can be inaccurate. Verify portions and nutrition labels before relying on them.</p>
 <h2>How do I restore a purchase?</h2>

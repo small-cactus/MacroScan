@@ -6,7 +6,7 @@ private func foldedMealText(_ value: String) -> String {
     value.folding(options: [.diacriticInsensitive, .widthInsensitive, .caseInsensitive],
                   locale: Locale(identifier: "en_US_POSIX"))
         .replacingOccurrences(of: "’", with: "'")
-        .replacingOccurrences(of: #"[^\p{L}\p{M}\p{N}./']+"#, with: " ", options: .regularExpression)
+        .replacingOccurrences(of: #"[^\p{L}\p{M}\p{N}./%']+"#, with: " ", options: .regularExpression)
         .trimmingCharacters(in: CharacterSet(charactersIn: " ."))
 }
 
@@ -164,6 +164,7 @@ struct MealReference: Equatable, Identifiable {
     var household: String?
     var pieces: Int?              // reliable count for the original side
     var byPiece = false
+    var removing = false          // only in edits of this ingredient on this meal
 
     var servingFraction: Double {
         units / Double(byPiece ? pieces ?? 1 : 1)
@@ -180,6 +181,7 @@ struct MealReference: Equatable, Identifiable {
 
     func matches(_ meal: MealEntry) -> Bool {
         guard meal.scanId == sourceID else { return false }
+        if removing, let index { return self == Self.reduction(meal, index: index, fraction: units) }
         if let index { return self == Self.side(meal, index: index, units: units, byPiece: byPiece) }
         return self == Self.whole(meal, units: units, byServing: byServing)
     }
@@ -202,6 +204,25 @@ struct MealReference: Equatable, Identifiable {
         return MealReference(sourceID: meal.scanId, index: nil, name: meal.displayTitle,
                              grams: food.edibleWeight, known: food, units: units, byServing: byServing,
                              household: units == 1 ? amount(food.details?.servingSize) : nil)
+    }
+
+    // A split refers to the quantity currently shown, including seconds.
+    // Never remove the only row or use an earlier unit as a cumulative weight.
+    static func reduction(_ meal: MealEntry, index: Int, fraction: Double) -> MealReference? {
+        guard let rows = meal.nutrients.ingredients, rows.count > 1, rows.indices.contains(index),
+              fraction > 0, fraction <= 1 else { return nil }
+        let row = rows[index], item = row.presentation
+        guard let mass = item.grams, mass * fraction >= 0.01,
+              !item.name.isEmpty, item.name.utf16.count <= 160 else { return nil }
+        let grams = mass * fraction
+        var known: FoodNutrients?
+        if let unit = row.unitNutrition, let weight = row.unitGrams, weight > 0 {
+            known = unit.multiplied(by: grams / weight)
+            guard known?.isUsableEstimate == true else { return nil }
+        }
+        return MealReference(sourceID: meal.scanId, index: index, name: item.name, grams: grams,
+                             known: known, units: fraction,
+                             household: fraction == 1 ? amount(item.note) : nil, removing: true)
     }
 
     static func side(_ meal: MealEntry, index: Int, units: Double = 1, byPiece: Bool = false) -> MealReference? {
@@ -247,6 +268,65 @@ enum MealIntent: Equatable {
     var match: MealReference? { if case .reuse(let item) = self { item } else { nil } }
     var needsAnswer: Bool { if case .clarify = self { true } else { false } }
 
+    // Normalize the request around the food, never the journal entry itself.
+    // Both prefix and suffix have to match. A missing, inflected or unrelated
+    // food still needs the ordinary matching/estimation path.
+    private static let repeatPatterns: [(prefix: String, suffix: String)] = [
+        "حصة أخرى من food", "আরেক বাটি food", "una altra ració de food", "ještě jednu porci food",
+        "en portion food mere", "noch eine Portion food", "άλλη μια μερίδα food", "otra porción de food",
+        "vielä yksi annos food", "une autre portion de food", "વધુ એક વાટકી food", "עוד מנה של food",
+        "एक और कटोरी food", "još jedna porcija food", "még egy adag food", "satu porsi food lagi",
+        "un’altra porzione di food", "foodをもう一杯", "ಇನ್ನೊಂದು ಬಟ್ಟಲು food", "food 한 그릇 더",
+        "ഒരു പാത്രം food കൂടി", "आणखी एक वाटी food", "satu lagi hidangan food", "en porsjon food til",
+        "nog een portie food", "ଆଉ ଗୋଟେ ଗିନା food", "ਇੱਕ ਹੋਰ ਕੌਲੀ food", "jeszcze jedna porcja food",
+        "mais uma porção de food", "încă o porție de food", "ещё одну порцию food", "ešte jednu porciu food",
+        "še ena porcija food", "en portion food till", "இன்னொரு கிண்ணம் food", "ఇంకో గిన్నె food",
+        "ขอfoodอีกจาน", "bir porsiyon daha food", "ще одну порцію food", "ایک اور پیالی food",
+        "thêm một bát food", "再来一份food", "再來一碗food", "حصة ثانية من food", "আরও এক বাটি food",
+        "encore une portion de food", "une autre portion d’food", "une autre portion du food",
+        "una porción más de food", "otra ración de food", "ještě jedna porce food",
+        "ho preso un’altra porzione di food", "foodをもう一皿", "foodをもう一つ", "foodもう一杯", "foodもう一皿", "food 한 개 더",
+        "ще одна порція food", "ещё одна порция food", "ขอfoodอีกถ้วย", "food bir porsiyon daha",
+        "thêm một chén food", "再来一碗food", "再來一份food", "en extra portion food", "een extra portie food",
+        "jeszcze jedną porcję food", "ещё порцию food", "me sirve otra porción de food",
+        "eine weitere Portion food",
+    ].map { pattern in
+        let parts = foldedMealText(pattern).components(separatedBy: "food")
+        return (parts[0], parts[1])
+    }
+
+    private static func normalizedRepeat(_ s: String) -> String {
+        for (prefix, suffix) in repeatPatterns where s.hasPrefix(prefix) && s.hasSuffix(suffix) {
+            let name = s.dropFirst(prefix.count).dropLast(suffix.count).trimmingCharacters(in: .whitespaces)
+            if !name.isEmpty { return "another serving of " + name }
+        }
+        return s
+    }
+
+    // Only match an explicit change to one named side. "I only ate the
+    // rice" is a different request, as is an instruction with a second clause.
+    private static func reduction(_ text: String) -> (name: String, fraction: Double)? {
+        if let m = text.wholeMatch(of: #/(?:(?:i )?(?:split|shared) (?:the |my )?(.+?) (?:evenly |equally )?with (?:a |one |my )?(?:friend|partner|spouse|husband|wife|sister|brother|one other person|someone else)(?: equally| evenly)?)/#) {
+            return (String(m.1), 0.5)
+        }
+        if let m = text.wholeMatch(of: #/(?:(?:i )?(?:ate|had|used|left|skipped|didn'?t eat) )?(half|a quarter|one quarter|three quarters|a third|one third|two thirds|1\/2|1\/4|3\/4|1\/3|2\/3|25%|50%|75%)(?: of)? (?:the |my )?(.+?)(?: behind)?/#) {
+            let amount: Double
+            switch m.1 {
+            case "one quarter", "a quarter", "25%", "1/4": amount = 0.25
+            case "three quarters", "75%", "3/4": amount = 0.75
+            case "one third", "a third", "1/3": amount = 1.0 / 3
+            case "two thirds", "2/3": amount = 2.0 / 3
+            default: amount = 0.5
+            }
+            let left = text.range(of: #"^(?:i )?(?:left|skipped|didn'?t eat) "#, options: .regularExpression) != nil
+            return (String(m.2), left ? amount : 1 - amount)
+        }
+        if let m = text.wholeMatch(of: #/(?:everything (?:but|except)|remove|without|skip|exclude|no|there was no|(?:i )?(?:skipped|left out|didn'?t eat|did not eat|didn'?t have|did not have|didn'?t use|did not use|had no)) (?:the |any |my )?(.+)/#) {
+            return (String(m.1), 1)
+        }
+        return nil
+    }
+
     // Only complete follow-ups qualify. New measures, exclusions, swaps and
     // multiple clauses belong to the estimator, not a partial history match.
     static func resolve(_ text: String, entries: [MealEntry], editing: MealEntry? = nil,
@@ -262,6 +342,15 @@ enum MealIntent: Equatable {
                                || !s.contains(where: { $0.isLetter || $0.isEmojiFood })) {
             return .clarify(recent(entries))
         }
+        let reduction = editing == nil ? nil : Self.reduction(s)
+        if let reduction {
+            s = "another serving of " + reduction.name
+        } else {
+            s = s.replacingOccurrences(of: #" (?:keep (?:the rest|everything else) the same|same (?:amount|size)|nothing else changed|leave the rest alone)$"#,
+                                       with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"^please "#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\bwhole (serving|portion|helping)\b"#, with: "$1", options: .regularExpression)
+        }
         s = s.replacingOccurrences(of: #"^(?:(?:i |we )?(?:just |also |then )?(?:got|had|ate|drank|took|finished|want|ordered|made|have|added|add|log|give me) |(?:i'd like|can i get|can you add) )"#,
                                    with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: #"(?: to (?:my |this |the )?(?:dish|meal|bowl|plate)| please)$"#,
@@ -273,11 +362,8 @@ enum MealIntent: Equatable {
         let namedPast = priorDay || s.hasSuffix(" as last time") || s.hasSuffix(" as before") || s.hasSuffix(" again") || s.hasSuffix(" as usual")
         let vague = ["it", "this", "that", "those", "one of those", "the other one", "the same", "same", "that stuff", "same thing"]
         let isVague = vague.contains(s)
-        let start = #"^(?:(?:one|1|two|2|three|3|half|a|an) (?:more|extra|additional|second)|another half|another|an? second|refill|seconds|second helping|(?:some )?more(?: of)?|same amount|the same amount|same|the same|repeat|my usual|the usual|usual|extra serving|one additional|plus another|una porcion mas|otra porcion|otra racion|otro|otra|une autre portion|encore une portion|noch eine portion|mais uma porcao|un'altra porzione|еще одна порция|еще одну порцию|een extra portie|再来一份|再来一碗|再來一份|もう一杯|もう一皿|한 그릇 더)(?: |$)"#
-        s = s.replacingOccurrences(of: #"^(再来一份|再來一份|再来一碗|再來一碗)\s*"#, with: "another ", options: .regularExpression)
-            .replacingOccurrences(of: #"^(.+?)(?:を)?もう一(?:杯|皿|つ)$"#, with: "another $1", options: .regularExpression)
-            .replacingOccurrences(of: #"^(.+?) 한 (?:그릇|개) 더$"#, with: "another $1", options: .regularExpression)
-            .trimmingCharacters(in: .whitespaces)
+        let start = #"^(?:(?:one|1|two|2|three|3|half|a|an) (?:more|extra|additional|second)|another half|another|an? second|refill|seconds|second helping|(?:some )?more(?: of)?|same amount|the same amount|same|the same|repeat|my usual|the usual|usual|extra serving|one additional|plus another|otro|otra|もう一杯|もう一皿|한 그릇 더)(?: |$)"#
+        s = normalizedRepeat(s)
         let prefix = s.range(of: start, options: .regularExpression)
         guard prefix != nil || namedPast || isVague else { return .estimate }
         var units = s.hasPrefix("two ") || s.hasPrefix("2 ") ? 2.0 : s.hasPrefix("three ") || s.hasPrefix("3 ") ? 3.0 : 1.0
@@ -289,6 +375,9 @@ enum MealIntent: Equatable {
         let pieceUnit = s.range(of: #"^(?:slices?|pieces?|scoops?)\b"#, options: .regularExpression) != nil
         let explicitUnit = s.range(of: #"^(?:half (?:a )?)?(?:helpings?|portions?|servings?|bowls?|plates?|slices?|scoops?|pieces?)\b"#, options: .regularExpression) != nil
         s = s.replacingOccurrences(of: #"^(?:half (?:a )?)?(?:(?:helpings?|portions?|servings?|bowls?|plates?|slices?|scoops?|pieces?|side(?= of)) )?(?:(?:of|from|de|du|des|di|von) )?(?:(?:my|this|those|that|the|some|la|el|le) )?"#, with: "", options: .regularExpression)
+        if reduction != nil && ["one", "all", "dish", "meal", "it", "this", "that", "plate", "bowl", "serving", "everything"].contains(s) {
+            return .estimate
+        }
         if ["serving", "portion", "helping", "bowl", "plate", "dish", "one", "meal", "thing", "seconds"].contains(s) || vague.contains(s) { s = "" }
         guard s.range(of: #"\d|\b(?:with|and|but|plus|without|no|instead|minus|except|less|only|not|cup|cups|grams|ounces|oz|tbsp|tsp)\b"#, options: .regularExpression) == nil else { return .estimate }
 
@@ -302,6 +391,7 @@ enum MealIntent: Equatable {
             s = ""
         }
         if s.isEmpty {
+            guard reduction == nil else { return .estimate }
             guard let first = candidates.first else { return .clarify([]) }
             let recentMeal = (0.0...21600.0).contains(now.timeIntervalSince(first.parsedDate))
             if editing == nil {
@@ -360,7 +450,7 @@ enum MealIntent: Equatable {
                 (usual || namedPast || count > 1 || meal.repeatUnit != nil || (meal.nutrients.ingredients ?? []).count <= 1))
             let age = now.timeIntervalSince(meal.parsedDate)
             let askFirst = editing == nil && !usual && !namedPast && !(0.0...21600.0).contains(age)
-            if isWhole {
+            if reduction == nil && isWhole {
                 // An unspecified whole pizza is never evidence for one slice.
                 if pieceUnit, meal.repeatUnit == nil, itemCount(meal.nutrients.details?.servingSize ?? "") == nil {
                     return .estimate
@@ -376,6 +466,7 @@ enum MealIntent: Equatable {
             guard !matches.isEmpty else { continue }
             let individual = pieceUnit || (!explicitUnit && !definite && !namedPast)
             let options = matches.compactMap { pair -> MealReference? in
+                if let reduction { return MealReference.reduction(meal, index: pair.offset, fraction: reduction.fraction) }
                 if pieceUnit && pair.element.unitPieces == nil && itemCount(pair.element.presentation.note) == nil { return nil }
                 return MealReference.side(meal, index: pair.offset, units: units, byPiece: individual)
             }
@@ -386,6 +477,7 @@ enum MealIntent: Equatable {
             if options.isEmpty && !definite { return .estimate }
             return .clarify(options)
         }
+        if reduction != nil { return .estimate }
         if !customaryOptions.isEmpty { return customary(customaryOptions) }
         return definite ? .clarify(recent(candidates)) : .estimate
     }
@@ -501,11 +593,39 @@ extension FoodNutrients {
                 total[keyPath: path] = nil
                 continue
             }
-            base.amount += addition.amount
+            if reference.removing {
+                // Independent estimates and rounded labels can differ slightly.
+                // Never consume the rest of the meal or produce a negative value.
+                if path == \.calories && addition.amount >= base.amount { return nil }
+                base.amount = max(0, base.amount - addition.amount)
+            } else {
+                base.amount += addition.amount
+            }
             base.marginOfErrorPercent = max(base.marginOfErrorPercent ?? 0, addition.marginOfErrorPercent ?? 0)
             total[keyPath: path] = base
         }
-        if var rows = ingredients {
+        if reference.removing {
+            guard var rows = ingredients, let index = reference.index, rows.indices.contains(index),
+                  rows.count > 1, rows[index].presentation.name == reference.name,
+                  let mass = rows[index].presentation.grams, let removed = reference.grams,
+                  removed > 0, removed <= mass else { return nil }
+            if removed == mass {
+                rows.remove(at: index)
+                if foldedMealText(name ?? "").contains(foldedMealText(reference.name)) {
+                    total.name = rows.prefix(2).map { $0.presentation.name }.joined(separator: " & ")
+                }
+            } else {
+                var remainder = increment.multiplied(by: (mass - removed) / removed)
+                remainder.ingredients = nil
+                remainder.details = nil
+                rows[index].grams = mass - removed
+                rows[index].description = nil
+                rows[index].unitPieces = nil
+                rows[index].unitGrams = mass - removed
+                rows[index].unitNutrition = remainder
+            }
+            total.ingredients = rows
+        } else if var rows = ingredients {
             if let index = reference.index, !rows.indices.contains(index) { return nil }
             for i in rows.indices where reference.index == nil || i == reference.index {
                 let item = rows[i].presentation

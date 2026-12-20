@@ -222,3 +222,64 @@ test("Home preparation affects the draft calorie change but cannot change whethe
   });
   assert.equal(result,720);
 });
+
+test("A known change keeps the prior nutrition of an unchanged dish with an unknown recipe", async () => {
+  const header = "Prior estimate for this same meal: Stew and sides · 1 bowl · " +
+    "Prior total 520 kcal · Protein 33 g, carbs 68 g, fat 13 g · ";
+  const rows = [["Vegetable stew",190], ["White rice",160], ["Olive oil",5]];
+  const text = list => header + list.map(([name,grams]) => name + " " + grams + " g").join(", ");
+  const after = [["Vegetable stew",190], ["White rice",240]];
+  async function edit({hint="I had more rice and no oil", before=rows, list=after, basis="components", extra={}} = {}) {
+    let count = 0;
+    const result = await analyze({mode:"fast", description:text(before), hint, ...extra}, "", async () => {
+      count++;
+      return completed({found:true, looksEaten:false, name:"Stew with rice", serving:"1 bowl", summary:"",
+        ingredients:list.map(([name,grams]) => ({name,description:"",grams,id:null})), basis,
+        calories:730, proteins:55, carbohydrates:71, fats:25, fiber:6, sodium:535, uncertainty:22, references:[]});
+    });
+    assert.equal(count,1);
+    return result;
+  }
+  const {food,tools} = await edit();
+  assert.equal(food.calories.amount,580); // +80 g cooked white rice, -5 g oil
+  assert.equal(food.proteins.amount,35.2);
+  assert.equal(food.carbohydrates.amount,90.5);
+  assert.equal(food.fats.amount,8.2);
+  assert.equal(food.fiber.amount,6);
+  assert.equal(food.sodium.amount,535);
+  assert.equal(food.details.sources.length,2);
+  assert.ok(tools.includes("scale_portions"));
+  for (const options of [
+    { basis:"mixed" }, {basis:"label"}, {hint:"The label says 730 kcal"},
+    { hint:"Actually it was fried" }, {list:rows.slice(0,2)},
+    {list:after.concat([["Unknown topping", 50]])}, {list:[after[0],["White rice",null]]},
+    {list:[...after,after[0]]}, {before:rows.concat([["Unknown",null]])},
+    {list:[["Stew",190],after[1]]}, {before:rows.slice(0,2), list:[["Vegetable stew",190], ["Fried egg",55]],
+      extra:{homeDefaults:["noOil"]}},
+    {extra:{description:header + "Vegetable stew 190 g, White rice 160 g, possibly more"}},
+    {extra:{description:header.replace("520 kcal","110 kcal") + "Vegetable stew 190 g, White rice 160 g"}},
+  ]) {
+    assert.equal((await edit(options)).food.calories.amount,730,JSON.stringify(options));
+  }
+});
+
+test("Halving or removing one named side subtracts its own weight once in both draft paths", async () => {
+  for (const [name,grams,dose] of [["Grapes",48,33],["Fresh raspberries",100,52],["White rice",80,104],
+    ["Scrambled eggs",134,200],["Avocado",45,72],["Pear",100,57],["Olive oil",4,35]]) {
+    const component = {name,grams,remove:true};
+    const data = {...draft,component,portion:0.5,note:"remove"};
+    assert.ok(validPreview(data));
+    const food = (await analyze({mode:"fast",description:name,componentGrams:grams},"",assert.fail)).food;
+    assert.equal(food.calories.amount,dose);
+    assert.equal(await previewEdit(data,"",assert.fail),290-dose);
+  }
+  const data = {...draft,component:{name:"Fruit compote",grams:80,remove:true},note:"remove",image};
+  assert.equal(await previewEdit(data,"",async (_,options) => {
+    assert.doesNotMatch(options.body,/Tofu bowl|580|base64|input_image/);
+    return completed({calories:150});
+  }),460);
+  for (const remove of ["yes",1,null,{}]) assert.ok(!validPreview({...data,component:{...data.component, remove}}));
+  for (const name of ["Dried grapes","Orange juice","Grape jam","Pineapple in syrup","Kiwi smoothie","Candied pears"]) {
+    assert.equal(repeatStaple(name),undefined);
+  }
+});

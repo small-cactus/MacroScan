@@ -11,7 +11,8 @@ export function validPreview(data) {
   return Object.keys(data).every(k => ["component","prior","note","image","portion","suggestions","nutrients","selection","servings"].includes(k)) &&
     (data.servings === undefined || (Number.isInteger(data.servings) && data.servings >= 2 && data.servings <= 40)) &&
     (data.component === undefined || (data.component && !Array.isArray(data.component) &&
-      Object.keys(data.component).every(k => k === "name" || k === "grams") &&
+      Object.keys(data.component).every(k => k === "name" || k === "grams" || k === "remove") &&
+      (data.component.remove === undefined || typeof data.component.remove === "boolean") &&
       typeof data.component.name === "string" && data.component.name.trim() && data.component.name.length <= 160 &&
       Number.isFinite(data.component.grams) && data.component.grams > 0 && data.component.grams <= 10000)) &&
     prior && typeof prior === "object" && validEditSummary(prior) && !!prior.mealCalories &&
@@ -128,8 +129,17 @@ async function previewServing(data, base, scope, key, fetcher, signal) {
   const volume = exclusive && target?.volume;
   const density = target?.after && (exclusive || target.after !== target.before);
   const lookup = density && kcalPer100g(target.name, prior.homeDefaults, !!data.component);
+  function changeByWeight(rate) {
+    if (data.component) {
+      // Round the individual change exactly as for a repeated staple, then
+      // apply it once. The current meal's portion was applied to base already.
+      const increment = Math.round(data.component.grams * rate / 100);
+      return base + (data.component.remove ? -increment : increment);
+    }
+    return Math.round(exclusive ? target.after*rate/100 : base+(target.after-target.before)*rate/100);
+  }
   if (lookup) {
-    const kcal = Math.round(exclusive ? target.after*lookup/100 : base+(target.after-target.before)*lookup/100);
+    const kcal = changeByWeight(lookup);
     return kcal > 0 && kcal <= 30000 ? kcal : null;
   }
   const inferred = target?.ingredient;
@@ -184,8 +194,7 @@ async function previewServing(data, base, scope, key, fetcher, signal) {
   if (!text) return null;
   const total = JSON.parse(text)?.calories;
   if (!Number.isInteger(total) || total < 1 || total > (density ? 910 : 30000)) return null;
-  const kcal = inferred ? Math.round(total*target.fraction) : !density ? total : exclusive ? Math.round(target.after*total/100) :
-    Math.round(base+(target.after-target.before)*total/100);
+  const kcal = inferred ? Math.round(total*target.fraction) : !density ? total : changeByWeight(total);
   return kcal > 0 && kcal <= 30000 ? kcal : null;
 }
 
@@ -196,7 +205,7 @@ export async function previewEdit(data, key, fetcher, signal) {
   if (base < 1 || base > 30000) return null;
   if (data.component) {
     // Use just the named food's energy density. The original image, other foods
-    // and prior calories cannot anchor this second serving.
+    // and prior calories cannot anchor the ingredient's nutrition.
     return previewServing({ ...data, image: undefined }, base, "context", key, fetcher, signal);
   }
   // Don't make the model rediscover unambiguous arithmetic. Only match
