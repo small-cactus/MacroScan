@@ -220,6 +220,10 @@ final class Checks: XCTestCase {
     meal.nutrients.details?.sources = [MealSource(url: "https://fdc.nal.usda.gov/food-details/168878/nutrients")]
     XCTAssertTrue(meal.usedUSDA)
     XCTAssertTrue(meal.correctionContext.contains("225 g"))
+    XCTAssertFalse(meal.correctionContext.contains("Prior total"))
+    meal.nutrients.calories = NutrientAmount(amount: 390)
+    XCTAssertTrue(meal.correctionContext.contains("Prior total 390 kcal"))
+    XCTAssertFalse(meal.correctionContext.contains("Protein 0 g"))
     meal.productName = String(repeating: "🍙", count: 900)
     XCTAssertLessThanOrEqual(meal.correctionContext.utf16.count, 800)
     for (json, eaten) in [

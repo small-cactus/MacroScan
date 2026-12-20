@@ -795,3 +795,16 @@ test("Photo clues travel with the result, without a separate vision call or a sc
     assert.equal(legacy.food.details.editClues, undefined);
   }
 });
+
+test("An explicit repeat entered by hand keeps the prior nutrition reference", async () => {
+  const description = "Prior estimate for this same meal: Pizza · 1 slice · Prior total 390 kcal";
+  const hint = "I had two slices just like this one.";
+  const res = await scan({ mode: "fast", image, description, hint, includeEditClues: true }, body => {
+    const context = JSON.parse(body.input[0].content[0].text);
+    assert.equal(context.description, description);
+    assert.equal(context.hint, hint);
+    assert.match(body.instructions, /scale the prior total and macros exactly once/);
+    return result({ name: "Pizza", serving: "2 slices", calories: 780, basis: "mixed" });
+  });
+  assert.equal(res.food.calories, 780);
+});

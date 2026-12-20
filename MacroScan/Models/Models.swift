@@ -249,7 +249,13 @@ struct MealEntry: Codable, Identifiable, Equatable {
             let amount = item.grams.map { String($0) + " g" }
             return [item.name, amount, item.note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
         }
-        let parts: [String?] = [productName, nutrients.details?.servingSize, components.joined(separator: ", ")]
+        // A typed portion edit must scale the same estimate, including cooking
+        // assumptions not captured by the ingredient names alone.
+        let totals = nutrients.calories == nil ? nil : "Prior total \(calories) kcal"
+        let macros = nutrients.isUsableEstimate
+            ? "Protein \(protein) g, carbs \(carbs) g, fat \(fat) g" : nil
+        let parts: [String?] = [productName, nutrients.details?.servingSize, totals, macros,
+                                components.joined(separator: ", "), nutrients.details?.bestSummary]
         let previous = parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return String(decoding: ("Prior estimate for this same meal: " + previous).utf16.prefix(798), as: UTF16.self)
     }
