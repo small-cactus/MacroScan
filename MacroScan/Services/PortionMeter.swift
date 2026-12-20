@@ -80,6 +80,35 @@ struct PortionMeter: Sendable {
   let horizontalSpan: Float
   var verticalSpan: Float? = nil
 
+  // JPEG depth compression can spread an invalid pixel into neighbouring
+  // readings. Suppress isolated spikes before computing the mass features.
+  // Never fill a missing sample or expand coverage.
+  func denoised() -> Self {
+    let w = Self.width, h = Self.height
+    guard distances.count == w * h else { return self }
+    var filtered = distances
+    var window = [Float]()
+    window.reserveCapacity(9)
+    for y in 0..<h {
+      for x in 0..<w {
+        let i = y * w + x
+        guard (150...1200).contains(distances[i]) else { continue }
+        window.removeAll(keepingCapacity: true)
+        for v in max(0, y - 1)...min(h - 1, y + 1) {
+          for u in max(0, x - 1)...min(w - 1, x + 1) {
+            let sample = distances[v * w + u]
+            if (150...1200).contains(sample) { window.append(sample) }
+          }
+        }
+        if window.count >= 5 {
+          window.sort()
+          filtered[i] = window[window.count / 2]
+        }
+      }
+    }
+    return Self(distances: filtered, horizontalSpan: horizontalSpan, verticalSpan: verticalSpan)
+  }
+
   func features() -> [Float]? {
     let w = Self.width
     let h = Self.height
@@ -269,9 +298,11 @@ struct CameraSample: Sendable {
   struct Evidence: Encodable, Sendable {
     let optics: Optics
     let depth: Grid?
+    let layers: [String]?
   }
 
   let depth: PortionMeter?
+  private var layers: [String]?
   private let orientation: Int?
   private let optics: Optics
 
@@ -286,19 +317,32 @@ struct CameraSample: Sendable {
       return (value * 10).rounded() / 10
     }
     let iso = (exif[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber])?.first
-    let flash = exif[kCGImagePropertyExifFlash as String] as? NSNumber
+    let flash = (exif[kCGImagePropertyExifFlash as String] as? NSNumber)?.intValue
+    // Some cameras store APEX values instead of FNumber and ExposureTime.
+    func apex(_ key: CFString, scale: Double) -> NSNumber? {
+      guard let v = exif[key as String] as? NSNumber, (-32...32).contains(v.doubleValue) else { return nil }
+      return NSNumber(value: exp2(v.doubleValue * scale))
+    }
     optics = Optics(
       focalMM: rounded(exif[kCGImagePropertyExifFocalLength as String], 0.5...100),
       equivalent35MM: rounded(exif[kCGImagePropertyExifFocalLenIn35mmFilm as String], 8...600).map { Int($0.rounded()) },
-      aperture: rounded(exif[kCGImagePropertyExifFNumber as String], 0.5...32),
-      exposureMS: rounded(exif[kCGImagePropertyExifExposureTime as String], 0.1...2000, multiplier: 1000),
-      iso: rounded(iso, 10...51200).map { Int($0.rounded()) },
-      flash: flash.map { $0.intValue & 1 != 0 }
+      aperture: rounded(exif[kCGImagePropertyExifFNumber as String], 0.5...32)
+        ?? rounded(apex(kCGImagePropertyExifApertureValue, scale: 0.5), 0.5...32),
+      exposureMS: rounded(exif[kCGImagePropertyExifExposureTime as String], 0.1...2000, multiplier: 1000)
+        ?? rounded(apex(kCGImagePropertyExifShutterSpeedValue, scale: -1), 0.1...2000, multiplier: 1000),
+      iso: rounded(iso ?? exif[kCGImagePropertyExifISOSpeed as String], 10...51200).map { Int($0.rounded()) },
+      flash: flash.flatMap { (0...127).contains($0) ? ($0 & 1 != 0) : nil }
     )
   }
 
+  func scanEvidence(aspect: Double, detailed: Bool) -> Evidence? {
+    if detailed { return evidence(aspect: aspect) }
+    guard let layers else { return nil }
+    return Evidence(optics: Optics(), depth: nil, layers: layers)
+  }
+
   func evidence(aspect: Double) -> Evidence {
-    Evidence(optics: optics, depth: alignedGrid(aspect: aspect))
+    return Evidence(optics: optics, depth: alignedGrid(aspect: aspect), layers: layers)
   }
 
   private func alignedGrid(aspect: Double) -> Grid? {
@@ -346,3 +390,106 @@ struct CameraSample: Sendable {
     return Grid(columns: w, rows: h, fx: fx, fy: fy, zMM: values)
   }
 }
+
+#if os(iOS)
+extension CameraSample {
+  // Always inspect the exact representation Photos supplied. Fetching an older
+  // original separately can pair an edited crop with a different depth map.
+  static func imported(source: CGImageSource, index: Int, aspect: Double) -> CameraSample? {
+    guard let tags = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [String: Any] else { return nil }
+    let opticsOnly = CameraSample(metadata: tags, depth: nil)
+    guard let orientation = opticsOnly.orientation, (1...8).contains(orientation),
+          let width = tags[kCGImagePropertyPixelWidth as String] as? Int,
+          let height = tags[kCGImagePropertyPixelHeight as String] as? Int,
+          width > 0, height > 0 else { return opticsOnly }
+    let rawAspect = Double(width) / Double(height)
+    guard abs(aspect - (orientation >= 5 ? 1 / rawAspect : rawAspect)) < 0.01 else { return opticsOnly }
+
+    var fallback = opticsOnly
+    for type in [kCGImageAuxiliaryDataTypeDepth, kCGImageAuxiliaryDataTypeDisparity] {
+      guard let aux = CGImageSourceCopyAuxiliaryDataInfoAtIndex(source, index, type) as? [AnyHashable: Any],
+            let layout = aux[kCGImageAuxiliaryDataInfoDataDescription] as? [String: Any],
+            let w = layout["Width"] as? Int, let h = layout["Height"] as? Int,
+            (64...8192).contains(w), (64...8192).contains(h), w * h <= 16_777_216,
+            abs(Double(w) / Double(h) - rawAspect) < 0.01,
+            let format = layout["PixelFormat"] as? UInt32,
+            let sampleSize = bytesPerSample(format),
+            let stride = layout["BytesPerRow"] as? Int, (w * sampleSize...65536).contains(stride),
+            let bytes = aux[kCGImageAuxiliaryDataInfoData] as? Data, bytes.count == stride * h,
+            (layout["Orientation"] as? Int ?? orientation) == orientation,
+            let map = try? AVDepthData(fromDictionaryRepresentation: aux),
+            map.depthDataQuality == .high else { continue }
+      if map.depthDataAccuracy == .absolute {
+        guard let calibration = map.cameraCalibrationData else { continue }
+        let reference = calibration.intrinsicMatrixReferenceDimensions
+        let principal = calibration.intrinsicMatrix.columns.2
+        guard abs(reference.width / reference.height - rawAspect) < 0.01,
+              abs(Double(principal.x) / reference.width - 0.5) <= 0.05,
+              abs(Double(principal.y) / reference.height - 0.5) <= 0.05 else { continue }
+        // Some editors bake a portrait rotation into both sets of pixels.
+        // Transpose into the meter's landscape sensor coordinates. Composing
+        // the inverse transpose with EXIF swaps 1…4 with 5…8 respectively.
+        var aligned = tags
+        let portrait = h > w
+        if portrait {
+          aligned[kCGImagePropertyOrientation as String] = orientation > 4 ? orientation - 4 : orientation + 4
+        }
+        guard let meter = PortionMeter.from(portrait ? map.applyingExifOrientation(.leftMirrored) : map)
+        else { continue }
+        // JPEG depth has stronger compression artefacts than HEIC. On the
+        // paired benchmark smoothing HEIC made no consistent improvement.
+        let jpeg = CGImageSourceGetType(source) as String? == "public.jpeg"
+        let sample = CameraSample(metadata: aligned, depth: jpeg ? meter.denoised() : meter)
+        // Require alignment and sufficient valid cells even for Fast, where
+        // only the local mass estimate is used.
+        if sample.alignedGrid(aspect: aspect) != nil { return sample }
+      } else if map.depthDataAccuracy == .relative,
+                let exif = CGImagePropertyOrientation(rawValue: UInt32(orientation)) {
+        fallback.layers = relativeLayers(map.applyingExifOrientation(exif))
+      }
+    }
+    return fallback
+  }
+
+  private static func bytesPerSample(_ format: UInt32) -> Int? {
+    switch format {
+    case kCVPixelFormatType_DepthFloat16, kCVPixelFormatType_DisparityFloat16: return 2
+    case kCVPixelFormatType_DepthFloat32, kCVPixelFormatType_DisparityFloat32: return 4
+    default: return nil
+    }
+  }
+
+  // Relative disparity has no physical scale. Keep only robust near/middle/far
+  // ordering in 16 upright regions. It never enters PortionMeter or measure_region.
+  private static func relativeLayers(_ map: AVDepthData) -> [String]? {
+    let format = kCVPixelFormatType_DisparityFloat32
+    guard map.depthDataType == format || map.availableDepthDataTypes.contains(format) else { return nil }
+    let buffer = map.converting(toDepthDataType: format).depthDataMap
+    let w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer)
+    guard CVPixelBufferGetPixelFormatType(buffer) == format,
+          CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+    let stride = CVPixelBufferGetBytesPerRow(buffer)
+    var cells = [[Float]](repeating: [], count: 16)
+    for y in 0..<64 {
+      let row = base.advanced(by: ((2 * y + 1) * h / 128) * stride).assumingMemoryBound(to: Float.self)
+      for x in 0..<64 {
+        let z = row[(2 * x + 1) * w / 128]
+        if z.isFinite && z > 0 { cells[y / 16 * 4 + x / 16].append(z) }
+      }
+    }
+    let medians: [Float?] = cells.map { $0.count >= 180 ? $0.sorted()[$0.count / 2] : nil }
+    let valid = medians.compactMap { $0 }.sorted()
+    guard valid.count >= 12 else { return nil }
+    let low = valid[1], high = valid[valid.count - 2]
+    guard high > low * 1.12 else { return nil }
+    let symbols = medians.map { value -> String in
+      guard let value else { return "?" }
+      let position = (value - low) / (high - low)
+      return position < 0.33 ? "F" : position > 0.67 ? "N" : "M"
+    }
+    return (0..<4).map { symbols[($0 * 4)..<($0 * 4 + 4)].joined() }
+  }
+}
+#endif

@@ -34,7 +34,7 @@ if [[ "$photos" == 1 ]]; then
     xcrun simctl bootstatus "$sim"
     xcrun simctl addmedia "$sim" ../MacroScan/Images.xcassets/WelcomeBowl.imageset/WelcomeBowl.png
 fi
-cp -R ../MacroScan ../MacroScan.xcodeproj Checks.swift ScanChecks.swift Journeys.swift add-test-target.rb "$TEST_WORKSPACE/"
+cp -R ../MacroScan ../MacroScan.xcodeproj Checks.swift ScanChecks.swift DepthFixture.swift Journeys.swift add-test-target.rb "$TEST_WORKSPACE/"
 cd "$TEST_WORKSPACE"
 # Keep fixture data and StoreKit configuration out of the shipping app.
 sed -i '' 's/objectVersion = 77;/objectVersion = 56;/' MacroScan.xcodeproj/project.pbxproj
@@ -42,6 +42,8 @@ sed -i '' -E 's|https://[^"]+\.workers\.dev|http://127.0.0.1:1|g' MacroScan/Serv
 grep -q 'http://127.0.0.1:1' MacroScan/Services/MacroScanAPI.swift
 sed -i '' "s/com.smallcactus.MacroScan/$TEST_APP_ID/g" MacroScan/Services/MacroScanAPI.swift
 plutil -replace get-task-allow -bool YES MacroScan/MacroScan.entitlements
+xcrun --sdk macosx swiftc -parse-as-library DepthFixture.swift -o write-depth-fixtures
+./write-depth-fixtures
 ruby add-test-target.rb
 case "${2:---all}" in
     --all) cases=(-only-testing:Checks -only-testing:Journeys) ;;

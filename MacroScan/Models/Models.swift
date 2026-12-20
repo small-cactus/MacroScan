@@ -474,6 +474,21 @@ struct UsageCounts: Codable, Equatable {
     var search: Int?
 }
 
+// Keep the measurement attached to its own pixels during picker and sheet handoffs.
+struct MealPhoto: Sendable {
+    let image: UIImage
+    var measurement: CameraSample?
+    var fromGallery = false
+
+    func input(mode: ScanMode, preview: Bool, barcode: String? = nil,
+               selection: String = "all", flattened: String? = nil) -> ScanInput {
+        let whole = selection == "all"
+        return ScanInput(image: image, base64JPEG: whole ? nil : flattened, barcode: barcode,
+                         selection: selection, mode: mode, preview: preview,
+                         measurement: whole && barcode == nil ? measurement : nil, fromGallery: fromGallery)
+    }
+}
+
 struct ScanInput {
     var image: UIImage?
     var base64JPEG: String?

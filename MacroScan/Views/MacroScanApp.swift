@@ -33,7 +33,7 @@ enum AppTab: String, Hashable, CaseIterable, Identifiable {
 
 struct CircleImageWrapper: Identifiable {
     let id = UUID()
-    let image: UIImage
+    let photo: MealPhoto
     let barcode: String?
     let mode: ScanMode
 }
@@ -182,6 +182,7 @@ struct RootTabContainer: View {
             isPresented: $showPhotoPicker,
             selection: $selectedPhotoItem,
             matching: .images,
+            preferredItemEncoding: .current,
             photoLibrary: .shared()
         )
         .onChange(of: selectedPhotoItem) { newItem in
@@ -225,15 +226,12 @@ struct RootTabContainer: View {
                     set: { journal.chooseMode($0, subscription: subscription) }
                 ),
                 initialUseCircle: journal.circleToScanEnabled && journal.canCircle(subscription),
-                onCapture: { image, barcode, mode, useCircle, measurement in
+                onCapture: { photo, barcode, mode, useCircle in
                     selectedTab = .home
                     if useCircle {
-                        pendingCircle = CircleImageWrapper(image: image, barcode: barcode, mode: mode)
+                        pendingCircle = CircleImageWrapper(photo: photo, barcode: barcode, mode: mode)
                     } else {
-                        pendingScan = ScanInput(
-                            image: image, barcode: barcode, selection: "all",
-                            mode: mode, preview: journal.previewBeforeLogging, measurement: measurement
-                        )
+                        pendingScan = photo.input(mode: mode, preview: journal.previewBeforeLogging, barcode: barcode)
                     }
                 }
             )
@@ -242,12 +240,11 @@ struct RootTabContainer: View {
         }
         .fullScreenCover(item: $circleImageWrapper, onDismiss: submitPendingScan) { wrapper in
             CircleToScanView(
-                image: wrapper.image,
+                image: wrapper.photo.image,
                 onSubmit: { flattenedBase64, selection in
-                    pendingScan = ScanInput(
-                        image: wrapper.image, base64JPEG: flattenedBase64,
-                        barcode: wrapper.barcode, selection: selection,
-                        mode: wrapper.mode, preview: journal.previewBeforeLogging
+                    pendingScan = wrapper.photo.input(
+                        mode: wrapper.mode, preview: journal.previewBeforeLogging,
+                        barcode: wrapper.barcode, selection: selection, flattened: flattenedBase64
                     )
                     circleImageWrapper = nil
                     selectedTab = .home
@@ -431,7 +428,7 @@ struct RootTabContainer: View {
                         },
                         onOpenCircle: { image in
                             circleImageWrapper = CircleImageWrapper(
-                                image: image,
+                                photo: MealPhoto(image: image),
                                 barcode: nil,
                                 mode: journal.scanMode
                             )
@@ -791,24 +788,19 @@ struct RootTabContainer: View {
         Task {
             defer { loadingPhotos -= 1 }
             let data = try? await item.loadTransferable(type: Data.self)
-            if let data, let image = await MacroScanAPI.decodePhoto(data) {
+            if let data, let photo = await MacroScanAPI.decodeMealPhoto(data) {
                 guard generation == journal.resetGeneration else { return }
                 Haptics.impact(.light)
                 selectedTab = .home
                 if journal.circleToScanEnabled && journal.canCircle(subscription) {
                     circleImageWrapper = CircleImageWrapper(
-                        image: image,
+                        photo: photo,
                         barcode: nil,
                         mode: journal.scanMode
                     )
                 } else {
                     journal.enqueueMeal(
-                        ScanInput(
-                            image: image,
-                            mode: journal.scanMode,
-                            preview: journal.previewBeforeLogging,
-                            fromGallery: true
-                        ),
+                        photo.input(mode: journal.scanMode, preview: journal.previewBeforeLogging),
                         subscription: subscription
                     )
                 }

@@ -482,7 +482,7 @@ private struct CameraPreviewView: UIViewRepresentable {
 struct CameraView: View {
     @EnvironmentObject private var subscription: SubscriptionManager
     let initialUseCircle: Bool
-    let onCapture: (UIImage, String?, ScanMode, Bool, CameraSample?) -> Void
+    let onCapture: (MealPhoto, String?, ScanMode, Bool) -> Void
     var onClose: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
@@ -508,7 +508,7 @@ struct CameraView: View {
     init(
         selectedMode: Binding<ScanMode>,
         initialUseCircle: Bool = false,
-        onCapture: @escaping (UIImage, String?, ScanMode, Bool, CameraSample?) -> Void,
+        onCapture: @escaping (MealPhoto, String?, ScanMode, Bool) -> Void,
         onClose: (() -> Void)? = nil
     ) {
         self.initialUseCircle = initialUseCircle
@@ -674,7 +674,7 @@ struct CameraView: View {
                     }
                     .buttonStyle(ResponsivePress())
 
-                    PhotosPicker(selection: $pickedPhotoItem, matching: .images) {
+                    PhotosPicker(selection: $pickedPhotoItem, matching: .images, preferredItemEncoding: .current) {
                         Label("Choose from Library", systemImage: "photo.on.rectangle")
                             .roundedFont(15, weight: .semibold)
                             .foregroundStyle(.white)
@@ -884,7 +884,7 @@ struct CameraView: View {
                     if controller.authState != .unavailable {
                         Spacer()
 
-                        PhotosPicker(selection: $pickedPhotoItem, matching: .images) {
+                        PhotosPicker(selection: $pickedPhotoItem, matching: .images, preferredItemEncoding: .current) {
                             Image(systemName: "photo.on.rectangle")
                                 .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(.white)
@@ -1024,7 +1024,7 @@ struct CameraView: View {
             guard visible, scenePhase != .background else { return }
             guard let image else { photoFailed = true; return }
             closeView()
-            onCapture(image, capturedBarcode, mode, useCircle, measurement)
+            onCapture(MealPhoto(image: image, measurement: measurement), capturedBarcode, mode, useCircle)
         }
     }
 
@@ -1042,14 +1042,14 @@ struct CameraView: View {
                 }
             }
             if let data = try? await item.loadTransferable(type: Data.self),
-               let uiImage = await MacroScanAPI.decodePhoto(data) {
+               let photo = await MacroScanAPI.decodeMealPhoto(data) {
                 let barcode = needsBarcode ? await PackageBarcode.readPhoto(data) : nil
                 guard visible else { return }
                 if needsBarcode && barcode == nil { unreadableBarcode = true; return }
                 await MainActor.run {
                     Haptics.selection()
                     closeView()
-                    onCapture(uiImage, barcode, mode, useCircle, nil)
+                    onCapture(photo, barcode, mode, useCircle)
                 }
             } else {
                 photoFailed = true

@@ -526,7 +526,7 @@ final class JournalStore: ObservableObject {
            input.hint == nil, input.description == nil, input.barcode == nil {
             let aspect = Double(photo.size.width / max(1, photo.size.height))
             (portionGrams, cameraEvidence) = await Task.detached(priority: .userInitiated) {
-                (measurement.depth?.estimate(jpeg: jpeg), detailed ? measurement.evidence(aspect: aspect) : nil)
+                (measurement.depth?.estimate(jpeg: jpeg), measurement.scanEvidence(aspect: aspect, detailed: detailed))
             }.value
         } else {
             portionGrams = nil

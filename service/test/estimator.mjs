@@ -952,3 +952,36 @@ test("local usda only skips web search when USDA matches exist, and view_image e
   });
   assert.equal(out.food.name, "Banana");
 });
+
+test("Portrait depth is only an ordering cue across all three photo modes", async () => {
+  const layers = ["NMMF", "NNFF", "N?FF", "NMMF"];
+  const cameraEvidence = { layers, optics: { focalMM: 6.9, serial: "fixture-serial-123" } };
+  for (const mode of ["fast", "accurate", "search"]) {
+    const input = { mode, image, cameraEvidence };
+    const camera = captureEvidence(input);
+    assert.equal(camera.measure, undefined);
+    assert.deepEqual(camera.info.relativeDepthRows, layers);
+    assert.equal(camera.info.focalMM, mode === "fast" ? undefined : 6.9);
+    for (const patch of [{ barcode: "123" }, { selection: "include" }, { hint: "half" }, { description: "bowl" }, { image: null }])
+      assert.equal(captureEvidence({ ...input, ...patch }), undefined);
+    let primary = 0;
+    await scan(input, (body) => {
+      assert.doesNotMatch(JSON.stringify(body), /fixture-serial-123|measure_region|zMM/);
+      if (body.text?.format.name !== "meal") {
+        assert.doesNotMatch(JSON.stringify(body), /relativeDepthRows|NMMF/);
+        return body.tools ? web() : result({ scene: "unclear", uncertain: "identity" });
+      }
+      assert.match(body.instructions, /Never infer dimensions/);
+      assert.deepEqual(JSON.parse(body.input[0].content[0].text).camera.relativeDepthRows, layers);
+      if (++primary === 1 && mode !== "fast") return investigate(["banana"]);
+      return result({});
+    });
+    assert.equal(primary, mode === "fast" ? 1 : 2);
+  }
+  for (const layers of [undefined, [], {}, ["text"], Array(4).fill("NNNN"), Array(4).fill("NMFFx"),
+    ["NNFF", "NNFF", "????", "????"], ["NNFF", "NNFF", "NNFF", null]]) {
+    assert.equal(captureEvidence({ mode: "accurate", image, cameraEvidence: { layers } }), undefined);
+  }
+  assert.equal(captureEvidence({ mode: "fast", image, cameraEvidence, portionGrams: 120 }), undefined);
+  assert.equal(captureEvidence({ mode: "accurate", image, cameraEvidence: { ...calibration, layers } }).info.relativeDepthRows, undefined);
+});

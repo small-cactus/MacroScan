@@ -1,3 +1,4 @@
+import AVFoundation
 import ImageIO
 import UIKit
 import XCTest
@@ -80,6 +81,181 @@ final class ScanChecks: XCTestCase {
       XCTAssertNotNil(entries.first?.decodedImage())
       XCTAssertFalse(String(decoding: try JSONEncoder().encode(entries), as: UTF8.self).contains("cutout"))
     }
+  }
+
+  private func galleryFile(absolute: Bool? = nil, orientation: Int = 1, quality: String = "high",
+                           format: String = "public.jpeg", size: CGSize = CGSize(width: 640, height: 480),
+                           flat: Bool = false) throws -> Data {
+    let bytes = NSMutableData()
+    let dest = try XCTUnwrap(CGImageDestinationCreateWithData(bytes, format as CFString, 1, nil))
+    let options = UIGraphicsImageRendererFormat()
+    options.scale = 1
+    options.opaque = true
+    let photo = UIGraphicsImageRenderer(size: size, format: options).image { _ in
+      UIImage(named: "WelcomeBowl")?.draw(in: CGRect(origin: .zero, size: size))
+    }
+    let tags: [CFString: Any] = [
+      kCGImagePropertyOrientation: orientation,
+      kCGImagePropertyExifDictionary: [
+        kCGImagePropertyExifFocalLength: 6.86, kCGImagePropertyExifFNumber: 1.8,
+        kCGImagePropertyExifBodySerialNumber: "FixtureSecret"
+      ] as [CFString: Any],
+      kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 0.0, kCGImagePropertyGPSLatitudeRef: "N"] as [CFString: Any]
+    ]
+    CGImageDestinationAddImage(dest, try XCTUnwrap(photo.cgImage), tags as CFDictionary)
+    if let absolute {
+      var aux = DepthFixture.auxiliary(absolute, orientation: orientation, quality: quality)
+      if flat {
+        aux[kCGImageAuxiliaryDataInfoData] = [Float](repeating: 2.5, count: 160 * 120).withUnsafeBytes { Data($0) }
+      }
+      if size == CGSize(width: 480, height: 640) {
+        let rotated = try AVDepthData(fromDictionaryRepresentation: aux).applyingExifOrientation(.right)
+        aux = try XCTUnwrap(rotated.dictionaryRepresentation(forAuxiliaryDataType: nil))
+        var layout = try XCTUnwrap(aux[kCGImageAuxiliaryDataInfoDataDescription] as? [String: Any])
+        layout["Orientation"] = orientation
+        aux[kCGImageAuxiliaryDataInfoDataDescription] = layout
+      }
+      CGImageDestinationAddAuxiliaryDataInfo(dest,
+        absolute ? kCGImageAuxiliaryDataTypeDepth : kCGImageAuxiliaryDataTypeDisparity, aux as CFDictionary)
+    }
+    XCTAssertTrue(CGImageDestinationFinalize(dest))
+    return bytes as Data
+  }
+
+  func testSavedMetricAndRelativeMapsStayRegistered() async throws {
+    for format in ["public.jpeg", "public.heic"] {
+      for orientation in 1...8 {
+        for absolute in [true, false] {
+          let data = try galleryFile(absolute: absolute, orientation: orientation, format: format)
+          let decoded = await MacroScanAPI.decodeMealPhoto(data)
+          let photo = try XCTUnwrap(decoded)
+          let aspect = photo.image.size.width / photo.image.size.height
+          let sample = try XCTUnwrap(photo.measurement)
+          let packet = sample.evidence(aspect: aspect)
+          let nearFirst = [1, 4, 5, 6].contains(orientation)
+          XCTAssertEqual(packet.optics.focalMM, 6.9)
+          if absolute {
+            let grid = try XCTUnwrap(packet.depth, "\(format) orientation \(orientation)")
+            XCTAssertEqual(grid.columns, orientation >= 5 ? 12 : 16)
+            XCTAssertEqual(grid.zMM.first, nearFirst ? 300 : 450)
+            XCTAssertEqual(grid.zMM.last, nearFirst ? 450 : 300)
+            XCTAssertNil(packet.layers)
+            XCTAssertNil(sample.scanEvidence(aspect: aspect, detailed: false))
+          } else {
+            XCTAssertNil(sample.depth)
+            XCTAssertNil(packet.depth)
+            let rows = try XCTUnwrap(packet.layers, "\(format) orientation \(orientation)")
+            let expected = orientation >= 5 ? ["NNNN", "NNNN", "FFFF", "FFFF"] : Array(repeating: "NNFF", count: 4)
+            XCTAssertEqual(rows, nearFirst ? expected : expected.reversed().map { String($0.reversed()) })
+          }
+        }
+      }
+    }
+  }
+
+  func testSavedJPEGSpikeSuppressionPreservesHolesAndEdges() {
+    var z = (0..<4800).map { Float($0 % 80 < 40 ? 300 : 450) }
+    z[100] = 710
+    z[1200] = .nan
+    z[1300] = 0
+    for i in 2010...2014 { z[i] = 0 }
+    for i in 2090...2094 { z[i] = 0 }
+    z[2092] = 230
+    let result = PortionMeter(distances: z, horizontalSpan: 1.3, verticalSpan: 0.975).denoised()
+    XCTAssertEqual(result.distances[100], 300)
+    XCTAssertEqual(result.distances[839], 300)
+    XCTAssertEqual(result.distances[840], 450)
+    XCTAssertTrue(result.distances[1200].isNaN)
+    XCTAssertEqual(result.distances[1300], 0)
+    XCTAssertEqual(result.distances[2092], 230)
+    XCTAssertEqual(result.verticalSpan, 0.975)
+    XCTAssertTrue(PortionMeter(distances: [], horizontalSpan: 1).denoised().distances.isEmpty)
+  }
+
+  func testPortraitSensorStorage() async throws {
+    for orientation in 1...8 {
+      let data = try galleryFile(absolute: true, orientation: orientation, size: CGSize(width: 480, height: 640))
+      let decoded = await MacroScanAPI.decodeMealPhoto(data)
+      let photo = try XCTUnwrap(decoded)
+      let grid = try XCTUnwrap(photo.measurement?.evidence(aspect: photo.image.size.width / photo.image.size.height).depth)
+      let topFirst = [1, 2, 5, 8].contains(orientation)
+      XCTAssertEqual(grid.columns, orientation >= 5 ? 16 : 12)
+      XCTAssertEqual(grid.zMM.first, topFirst ? 300 : 450)
+      XCTAssertEqual(grid.zMM.last, topFirst ? 450 : 300)
+    }
+  }
+
+  func testImportedMeasurementsAreScopedToTheSameWholePhoto() async throws {
+    let (journal, plan, _) = try await setupUnlimitedJournal()
+    for absolute: Bool? in [true, false, nil] {
+      let data = try galleryFile(absolute: absolute, orientation: 6)
+      let decoded = await MacroScanAPI.decodeMealPhoto(data)
+      let photo = try XCTUnwrap(decoded)
+      for mode in ScanMode.allCases {
+        let input = photo.input(mode: mode, preview: true)
+        XCTAssertEqual(input.source, .gallery)
+        journal.enqueueMeal(input, subscription: plan)
+        let meal = try await preview(journal)
+        let title = absolute == false ? "Layers received" :
+          mode == .fast ? "Salmon bowl" : absolute == true ? "Depth received" : "Optics received"
+        XCTAssertEqual(meal.productName, title)
+        let jpeg = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(meal.imageUri)))
+        let src = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
+        XCTAssertFalse(jpeg.contains(Data("FixtureSecret".utf8)))
+        XCTAssertNil(CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeDepth))
+        XCTAssertNil(CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeDisparity))
+        let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])
+        XCTAssertNil(props[kCGImagePropertyGPSDictionary])
+        XCTAssertNil(meal.correctionInput(hint: "half", preview: true).measurement)
+        journal.discardPreview(jobId: meal.scanId)
+        for selection in ["include", "exclude", "exclude+include"] {
+          let mask = photo.input(mode: mode, preview: true, selection: selection, flattened: "masked")
+          XCTAssertNil(mask.measurement)
+          XCTAssertEqual(mask.base64JPEG, "masked")
+          XCTAssertEqual(mask.source, .circle)
+        }
+        XCTAssertNil(photo.input(mode: mode, preview: true, barcode: "4006381333931").measurement)
+      }
+    }
+  }
+
+  func testMetricDisparityAndRelativeDepthUseAccuracyFlag() async throws {
+    for absolute in [true, false] {
+      let name = absolute ? "metric-disparity" : "relative-disparity"
+      let file = try XCTUnwrap(Bundle(for: ScanChecks.self).url(forResource: name, withExtension: "jpg"))
+      let decoded = await MacroScanAPI.decodeMealPhoto(try Data(contentsOf: file))
+      let packet = try XCTUnwrap(decoded?.measurement?.evidence(aspect: 4.0 / 3.0))
+      XCTAssertEqual(packet.depth != nil, absolute)
+      XCTAssertEqual(packet.layers != nil, !absolute)
+      if absolute {
+        XCTAssertEqual(packet.depth?.zMM.first, 300)
+        XCTAssertEqual(packet.depth?.zMM.last, 450)
+      }
+    }
+  }
+
+  func testGalleryFallbacks() async throws {
+    for data in [try galleryFile(absolute: false, flat: true),
+                 try galleryFile(absolute: true, quality: "low"),
+                 try galleryFile(absolute: false, quality: "low"),
+                 try galleryFile(absolute: true, size: CGSize(width: 480, height: 480)),
+                 try galleryFile(absolute: false, size: CGSize(width: 640, height: 360)),
+                 try galleryFile(), try XCTUnwrap(UIImage(named: "WelcomeBowl")?.pngData())] {
+      let decoded = await MacroScanAPI.decodeMealPhoto(data)
+      let photo = try XCTUnwrap(decoded)
+      XCTAssertNil(photo.measurement?.depth)
+      XCTAssertNil(photo.measurement?.evidence(aspect: 4.0/3.0).layers)
+    }
+    let apex = CameraSample(metadata: [kCGImagePropertyExifDictionary as String: [
+      kCGImagePropertyExifApertureValue as String: 4, kCGImagePropertyExifShutterSpeedValue as String: 7,
+      kCGImagePropertyExifISOSpeed as String: 200, kCGImagePropertyExifFlash as String: -1,
+      kCGImagePropertyExifFocalLength as String: Double.infinity,
+    ] as [String: Any]], depth: nil).evidence(aspect: 1).optics
+    XCTAssertEqual(apex.aperture, 4)
+    XCTAssertEqual(apex.exposureMS, 7.8)
+    XCTAssertEqual(apex.iso, 200)
+    XCTAssertNil(apex.flash)
+    XCTAssertNil(apex.focalMM)
   }
 
   func testOpticsAndUprightGrid() throws {

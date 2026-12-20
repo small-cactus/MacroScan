@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
+import { captureEvidence } from "../service/camera-geometry.mjs";
 import { journalCopy } from "../service/meal-copy.mjs";
 
 if (
@@ -172,9 +173,11 @@ async function serve(req, res) {
     result.orderScreenshot = true;
   }
   if (data.cameraEvidence) {
-    if (data.cameraEvidence.optics?.focalMM !== 6.9 || data.mode === "fast" || data.selection !== "all")
+    const camera = captureEvidence(data);
+    if (!camera || (data.mode !== "fast" && camera.info.focalMM !== 6.9) ||
+        /FixtureSecret|GPS|SerialNumber/.test(JSON.stringify(data.cameraEvidence)))
       return reply({ error: "invalid_input" }, 400);
-    result.food.name = "Optics received";
+    result.food.name = camera.measure ? "Depth received" : camera.info.relativeDepthRows ? "Layers received" : "Optics received";
   }
   if (data.hint === "Change the prior serving (546 kcal). Scale to 0.5x the prior total once, then apply any ingredient changes. I skipped the avocado. Brown rice" &&
       data.description?.includes("Prior total 546 kcal") && data.image) {

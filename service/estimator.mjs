@@ -13,7 +13,7 @@ import {
   fetchPicture,
 } from "./menu.mjs";
 import { namingInstructions } from "./naming.mjs";
-import { captureEvidence, cameraGuidance, measureTool } from "./camera-geometry.mjs";
+import { captureEvidence, cameraGuidance, layerGuidance, measureTool } from "./camera-geometry.mjs";
 import {
   cameraPortion,
   picturedPortion,
@@ -537,7 +537,8 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         {
           model,
           store: false,
-          instructions: [prompt, camera && cameraGuidance, batch ? batchPrompt : mode === "search" && reconcilePrompt]
+          instructions: [prompt, camera && !fast && cameraGuidance, camera?.info.relativeDepthRows && layerGuidance,
+            batch ? batchPrompt : mode === "search" && reconcilePrompt]
             .filter(Boolean)
             .join("\n"),
           input: messages,

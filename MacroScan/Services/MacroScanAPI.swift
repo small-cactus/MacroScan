@@ -316,11 +316,11 @@ actor MacroScanAPI {
            (60...650).contains(portionGrams), portionGrams.isMultiple(of: 10) {
             body["portionGrams"] = portionGrams
         }
-        if let cameraEvidence, mode != .fast, base64Image?.isEmpty == false,
+        if let cameraEvidence, (mode != .fast || cameraEvidence.layers != nil), base64Image?.isEmpty == false,
            selection == "all", hint == nil, description == nil, barcode == nil,
            let data = try? JSONEncoder().encode(cameraEvidence),
            let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           fields["depth"] != nil || (fields["optics"] as? [String: Any])?.isEmpty == false {
+           fields["depth"] != nil || fields["layers"] != nil || (fields["optics"] as? [String: Any])?.isEmpty == false {
             body["cameraEvidence"] = fields
         }
         if let description, !description.isEmpty { body["description"] = description }
@@ -440,6 +440,10 @@ actor MacroScanAPI {
     // Decode camera HEIC/JPEG and library assets off the main thread. Resolve
     // EXIF rotation once, before drawing a selection or exporting quadrants.
     nonisolated static func decodePhoto(_ data: Data) async -> UIImage? {
+        await decodeMealPhoto(data, fromGallery: false)?.image
+    }
+
+    nonisolated static func decodeMealPhoto(_ data: Data, fromGallery: Bool = true) async -> MealPhoto? {
         await Task.detached(priority: .userInitiated) {
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -448,9 +452,14 @@ actor MacroScanAPI {
                 kCGImageSourceShouldCacheImmediately: true
             ]
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let frame = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-                  CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { return nil }
-            return UIImage(cgImage: frame)
+                  CGImageSourceGetCount(source) > 0 else { return nil }
+            let index = CGImageSourceGetPrimaryImageIndex(source)
+            guard let frame = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary),
+                  CGImageSourceGetStatusAtIndex(source, index) == .statusComplete else { return nil }
+            let sample = fromGallery ? CameraSample.imported(
+                source: source, index: index, aspect: Double(frame.width) / Double(frame.height)
+            ) : nil
+            return MealPhoto(image: UIImage(cgImage: frame), measurement: sample, fromGallery: fromGallery)
         }.value
     }
 

@@ -50,9 +50,19 @@ function regionScale(grid, box) {
   };
 }
 
+// A saved portrait may encode ordering only. Never treat ranks as metric
+// samples or provide the measurement tool for this representation.
+function layerRows(rows) {
+  if (!Array.isArray(rows) || rows.length !== 4 ||
+      !rows.every(row => typeof row === "string" && /^[NMF?]{4}$/.test(row))) return;
+  const cells = rows.join("");
+  if (cells.replaceAll("?", "").length >= 12 &&
+      cells.split("N").length >= 3 && cells.split("F").length >= 3) return rows;
+}
+
 export function captureEvidence(input) {
   if (
-    !["accurate", "search"].includes(input.mode) ||
+    !["fast", "accurate", "search"].includes(input.mode) ||
     !input.image ||
     (input.selection ?? "all") !== "all" ||
     input.description ||
@@ -62,7 +72,9 @@ export function captureEvidence(input) {
   )
     return;
   const { optics, depth } = input.cameraEvidence;
-  const info = {};
+  const layers = !depth && input.portionGrams == null && layerRows(input.cameraEvidence.layers);
+  const info = layers ? { relativeDepthRows: layers } : {};
+  if (input.mode === "fast") return layers ? { info } : undefined;
   for (const [key, low, high] of [
     ["focalMM", 0.5, 100],
     ["equivalent35MM", 8, 600],
@@ -79,6 +91,9 @@ export function captureEvidence(input) {
   info.fovDegreesXY = [fieldOfView(w, fx), fieldOfView(h, fy)];
   return { info, measure: (box) => regionScale(depth, box) };
 }
+
+export const layerGuidance =
+  "relativeDepthRows is a coarse 4x4 map from top left, N nearer, M middle, F farther, ? unknown. Use only to distinguish overlapping objects if consistent with the image. Perspective can cause gradients. Never infer dimensions, thickness, weight or which foods to exclude from it. Never mention it.";
 
 export const cameraGuidance =
   "Use camera optics for image quality only. Focal length alone does not give size. Favor visible counts and labels. Never mention camera data.";

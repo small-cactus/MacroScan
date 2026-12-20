@@ -9,9 +9,12 @@ t.add_dependency(app)
 t.build_configurations.each do |c|
  c.build_settings.merge!({'PRODUCT_BUNDLE_IDENTIFIER'=>ENV.fetch('TEST_APP_ID') + '.tests' ,'SWIFT_VERSION'=>'5.0','GENERATE_INFOPLIST_FILE'=>'YES','TEST_HOST'=>'$(BUILT_PRODUCTS_DIR)/MacroScan.app/MacroScan','BUNDLE_LOADER'=>'$(TEST_HOST)','CODE_SIGN_STYLE'=>'Automatic','TARGETED_DEVICE_FAMILY'=>'1','SUPPORTED_PLATFORMS'=>'iphonesimulator','LD_RUNPATH_SEARCH_PATHS'=>'$(inherited) @executable_path/Frameworks @loader_path/Frameworks'})
 end
-t.add_file_references(%w[Checks.swift ScanChecks.swift].map { |name| p.main_group.new_file(name) })
+t.add_file_references(%w[Checks.swift ScanChecks.swift DepthFixture.swift].map { |name| p.main_group.new_file(name) })
 f=p.main_group.new_file("MacroScan/MacroScan.storekit")
 t.resources_build_phase.add_file_reference(f)
+%w[metric-disparity.jpg relative-disparity.jpg].each do |name|
+  t.resources_build_phase.add_file_reference(p.main_group.new_file(name))
+end
 app.resources_build_phase.add_file_reference(f)
 # Only the throwaway host and tests compile the internal-only switch.
 [app, t].each do |target|
