@@ -1117,9 +1117,8 @@ private struct InkWord {
     let lane: Int
     let start: TimeInterval
 
-    init(_ text: String, lane: Int, start: TimeInterval) {
+    init(_ text: String, lane: Int) {
         self.lane = lane
-        self.start = start
         let font = UIFont(name: PenStrokes.face, size: 22) ?? .systemFont(ofSize: 21, weight: .semibold)
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
         let length = max(1, CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)))
@@ -1144,6 +1143,7 @@ private struct InkWord {
             }
         }
         letters = result
+        start = CACurrentMediaTime()
     }
 
     func paint(in canvas: inout GraphicsContext, now: TimeInterval, rtl: Bool, halo: Color) {
@@ -1159,28 +1159,50 @@ private struct InkWord {
             let phase = rtl ? 1 - glyph.phase : glyph.phase
             let t = elapsed - 0.16 * phase
             guard t > 0, t < 1.49 else { continue }
-            let u = min(1, t / 0.46)
-            let out = 1 - pow(1 - u, 3)
-            let v = max(0, (t - 0.93) / 0.56)
-            let pull = v * v
-            let snap = sin(u * .pi)
-            let bend = sin(pull * .pi)
-            let twist = pull * 4.6
-            let spread = glyph.center * (1 + 0.28 * snap) * out
-            let x = sign * (distance * out + 18 * bend) + spread
-            let y = -lift * out - snap * 8 + tilt * spread + sin(t * 6 + phase * 3) * 1.6
-            let radius = 1 - pull
-            let spin = sign * twist * pull
+            // Sample the glyph's trajectory over a short shutter interval. The halo is
+            // drawn only once, so adjacent letters stay distinct while the word settles.
+            func pose(_ t: CGFloat) -> CGAffineTransform {
+                let u = min(1, t / 0.46)
+                let out = 1 - pow(1 - u, 3)
+                let v = max(0, (t - 0.93) / 0.56)
+                let pull = v * v
+                let snap = sin(u * .pi)
+                let bend = sin(pull * .pi)
+                let spread = glyph.center * (1 + 0.28 * snap) * out
+                let x = sign * (distance * out + 18 * bend) + spread
+                let y = -lift * out - snap * 8 + tilt * spread + sin(t * 6 + phase * 3) * 1.6
+                let radius = 1 - pull
+                let spin = sign * 4.6 * pull * pull
+                let curl = spin * 1.6
+                let size = (out + snap * 0.16) * radius
+                return CGAffineTransform(
+                    translationX: anchor.x + radius * radius * x + sign * 17 * bend * sin(curl),
+                    y: anchor.y + radius * y - bend * (25 + 10 * cos(curl)))
+                    .rotated(by: tilt + snap * (phase - 0.5) + spin)
+                    .scaledBy(x: size * (1 + 0.3 * bend), y: size)
+            }
+            let head = pose(t)
+            let opacity = Double(min(1, t * 9, (1.49 - t) * 12))
             var c = canvas
-            // Curl in above the status line, reaching the thumbnail before dropping into it.
-            let curl = spin * 1.6
-            c.translateBy(x: anchor.x + radius * radius * x + sign * 17 * bend * sin(curl),
-                          y: anchor.y + radius * y - bend * (25 + 10 * cos(curl)))
-            c.rotate(by: .radians(tilt + snap * (phase - 0.5) + spin))
-            let size = (out + snap * 0.16) * (1 - v * v)
-            c.scaleBy(x: size * (1 + 0.3 * bend), y: size)
-            c.opacity = Double(min(1, t * 9, radius * 4))
+            c.concatenate(head)
+            c.opacity = opacity
             c.stroke(glyph.shape, with: .color(halo), style: StrokeStyle(lineWidth: 3.5, lineJoin: .round))
+
+            let exposure = min(t * 0.75, 0.013)
+            let tail = pose(t - exposure)
+            let travel = hypot(head.tx - tail.tx, head.ty - tail.ty)
+            let blur = min(1, max(0, (travel - 0.7) / 5))
+            if blur > 0 {
+                let samples = min(8, Int(ceil(travel)))
+                let interval = min(exposure, exposure * 9 / travel) / CGFloat(samples)
+                for i in 1...samples {
+                    var trace = canvas
+                    trace.concatenate(pose(t - CGFloat(i) * interval))
+                    trace.opacity = opacity * blur * 0.72 / Double(samples)
+                    trace.fill(glyph.shape, with: .color(.primary))
+                }
+                c.opacity *= 1 - 0.5 * blur
+            }
             c.fill(glyph.shape, with: .color(.primary))
         }
     }
@@ -1196,11 +1218,13 @@ struct ScanInk: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1/60, paused: phase != .active || words.isEmpty)) { _ in
-            Canvas { canvas, _ in
-                let now = CACurrentMediaTime()
-                for word in words {
-                    word.paint(in: &canvas, now: now, rtl: direction == .rightToLeft,
-                               halo: scheme == .dark ? .black.opacity(0.84) : .white.opacity(0.93))
+            let now = CACurrentMediaTime()
+            let frameWords = words
+            let rtl = direction == .rightToLeft
+            let halo = scheme == .dark ? Color.black.opacity(0.84) : Color.white.opacity(0.93)
+            Canvas(rendersAsynchronously: true) { canvas, _ in
+                for word in frameWords {
+                    word.paint(in: &canvas, now: now, rtl: rtl, halo: halo)
                 }
             }
         }
@@ -1217,7 +1241,8 @@ struct ScanInk: View {
             var topic = 0
             var shown = Set<String>()
             do {
-                try await Task.sleep(for: .milliseconds(140))
+                // Let the tray finish entering before the first ink and haptic.
+                try await Task.sleep(for: .milliseconds(340))
                 while !Task.isCancelled {
                     let label: String
                     if let next = available.first(where: { !shown.contains($0) && $0.count <= 18 }) {
@@ -1229,7 +1254,7 @@ struct ScanInk: View {
                     }
                     let now = CACurrentMediaTime()
                     words.removeAll { now - $0.start >= 1.67 }
-                    words.append(InkWord(label, lane: index, start: now))
+                    words.append(InkWord(label, lane: index))
                     if index < 4 { Haptics.play(.inkLaunch) }
                     try await Task.sleep(for: .milliseconds(540))
                     if index > 0 && index < 5 { Haptics.play(.inkReturn) }
