@@ -1132,6 +1132,35 @@ private struct ProfilePrivacyDetailView: View {
             }
             .listRowBackground(MacroSettingsRowBackground())
 
+            let preferences = journal.homeDefaults.compactMap(CookingHabit.init(rawValue:))
+            if !preferences.isEmpty {
+                Section {
+                    ForEach(preferences, id: \.rawValue) { habit in
+                        Button {
+                            Haptics.selection()
+                            journal.forget(habit)
+                        } label: {
+                            HStack {
+                                Text(verbatim: habit.name).foregroundStyle(.primary)
+                                Spacer()
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Clear")
+                        .accessibilityIdentifier("preferences." + habit.rawValue)
+                    }
+                } header: {
+                    Text("For future meals")
+                } footer: {
+                    Text("These preferences can be sent for meal analysis. Tap one to forget it.")
+                }
+                .listRowBackground(MacroSettingsRowBackground())
+            }
+
             Section {
                 Button {
                     guard reportState == .idle || reportState == .failed else { return }

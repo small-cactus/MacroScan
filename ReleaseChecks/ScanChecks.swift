@@ -42,6 +42,493 @@ final class ScanChecks: XCTestCase {
     return try XCTUnwrap(journal.activePreviewJob?.meal)
   }
 
+
+  private func bowl(_ id: String = "a", name: String = "Salmon bowl", days: Int = 0) -> MealEntry {
+    let date = Calendar.current.date(byAdding: .day, value: days, to: Date()) ?? Date()
+    return MealEntry(scanId: id, date: ISO8601DateFormatter().string(from: date), productName: name,
+      nutrients: FoodNutrients(name: name, calories: .init(amount: 546), proteins: .init(amount: 36),
+        carbohydrates: .init(amount: 59), fats: .init(amount: 19), fiber: .init(amount: 7), sodium: .init(amount: 366),
+        ingredients: [.init(name: "Grilled salmon", grams: 135), .init(name: "White rice", grams: 160),
+                      .init(name: "Avocado", grams: 45)], details: MealDetails(servingSize: "1 bowl (340 g)")))
+  }
+
+  func testRepeatIntentUsesTheNamedSideOrTheWholeDish() throws {
+    let entry = bowl()
+    for (phrase, grams) in [("I got one more servicing of rice",160), ("Another serving of rice",160),
+                             ("I had one more helping of the rice.",160), ("one more rice",160),
+                             ("I got another bowl of rice",160), ("Add another half portion of rice",80),
+                             ("add two more servings of the rice",320), ("extra serving of rice",160),
+                             ("ANOTHER SERVING OF WHITE RICE!",160), ("another serving of rice to my meal",160),
+                             ("I had an extra serving of white rice",160), ("I had a second helping of rice",160),
+                             ("I got some more rice",160), ("another side of rice",160), ("more of the rice",160)] {
+      let match = try XCTUnwrap(MealIntent.resolve(phrase, entries: [entry]).match, phrase)
+      XCTAssertEqual(match.name, "White rice", phrase)
+      XCTAssertEqual(match.grams, Double(grams), phrase)
+      XCTAssertNil(match.known)
+      XCTAssertEqual(MealIntent.resolve(phrase, entries: [], editing: entry).match, match, phrase)
+    }
+    for text in ["Same as last time", "I had seconds", "Another salmon bowl", "Same salmon bowl again"] {
+      let m = try XCTUnwrap(MealIntent.resolve(text, entries: [entry]).match, text)
+      XCTAssertNil(m.index, text)
+      XCTAssertEqual(m.known?.calories?.amount, 546, text)
+    }
+    let old = bowl("old", days: -1)
+    XCTAssertEqual(MealIntent.resolve("same as yesterday", entries: [entry,old]).match?.sourceID, "old")
+    XCTAssertTrue(MealIntent.resolve("another rice", entries: [old]).needsAnswer)
+    XCTAssertEqual(MealIntent.resolve("same rice as yesterday", entries: [entry,old]).match?.sourceID, "old")
+    XCTAssertEqual(MealIntent.resolve("my usual", entries: [entry, bowl("b"), bowl("c")]).match?.sourceID, "a")
+    XCTAssertTrue(MealIntent.resolve("my usual", entries: [entry]).needsAnswer)
+    let scale = entry.portioned(scale: 0.5, label: "Half")
+    XCTAssertEqual(MealIntent.resolve("one more serving of rice", entries: [scale]).match?.grams, 80)
+    var batch = entry
+    batch.nutrients.details?.batch = .init(count: 4, labels: [])
+    XCTAssertEqual(MealIntent.resolve("another serving of rice", entries: [batch]).match?.grams, 40)
+    XCTAssertEqual(MealIntent.resolve("one more serving", entries: [batch]).match?.known?.calories?.amount, 136.5)
+    var tacos = bowl("t", name: "Fish tacos")
+    tacos.nutrients.details?.servingSize = "3 tacos (340 g)"
+    XCTAssertEqual(MealIntent.resolve("another taco", entries: [tacos]).match?.known?.calories?.amount, 182)
+  }
+
+  func testLatestAndUsualUseDifferentEvidence() throws {
+    let a = bowl("recent", name: "Salmon bowl")
+    let b = bowl("usual", name: "Salmon bowl").portioned(scale: 0.5, label: "Half")
+    let c = bowl("third", name: "Salmon bowl").portioned(scale: 0.5, label: "Half")
+    let history = [a, b, c]
+    XCTAssertEqual(MealIntent.resolve("my usual salmon bowl", entries: history).match?.grams, 170)
+    XCTAssertEqual(MealIntent.resolve("my usual rice", entries: history).match?.grams, 80)
+    XCTAssertEqual(MealIntent.resolve("one more serving of rice", entries: history).match?.grams, 160)
+    XCTAssertEqual(MealIntent.resolve("same salmon bowl as last time", entries: history).match?.grams, 340)
+    XCTAssertTrue(MealIntent.resolve("my usual rice", entries: [a]).needsAnswer)
+    let mixed = [a, bowl("other",name: "Lunch tray"), bowl("later",name: "Pasta")]
+    XCTAssertTrue(MealIntent.resolve("my usual", entries: mixed).needsAnswer)
+    XCTAssertTrue(CookingHabit.signals(in: "I never use oil except when I fry eggs").isEmpty)
+    XCTAssertTrue(CookingHabit.signals(in: "I sometimes cook without oil").isEmpty)
+    XCTAssertNil(CookingHabit.standalone("I don't use oil in this curry"))
+    XCTAssertNil(CookingHabit.standalone("I never use olive oil"))
+    XCTAssertTrue(CookingHabit.signals(in: "I never use oil when I make eggs").isEmpty)
+    XCTAssertTrue(CookingHabit.standalone("Forget my no oil rule")?.first?.revoked == true)
+    XCTAssertEqual(CookingHabit.standalone("When I cook I never use oil")?.first?.habit, .noOil)
+  }
+
+  func testLocalMatchesDuringTypingWithLongHistory() {
+    var history = (0..<40).map { index in
+      var entry = bowl(String(index))
+      entry.nutrients.ingredients = (0..<10).map { MealIngredient(name: "Vegetable side "+String($0), grams: 90) }
+      return entry
+    }
+    history[39] = bowl("target")
+    let text = "I got one more servicing of rice"
+    var times: [Double] = []
+    for _ in 1...3 {
+      for n in 1...text.count {
+        let started = CFAbsoluteTimeGetCurrent()
+        let intent = MealIntent.resolve(String(text.prefix(n)), entries: history)
+        times.append((CFAbsoluteTimeGetCurrent() - started) * 1000)
+        if n == text.count { XCTAssertEqual(intent.match?.grams, 160) }
+      }
+    }
+    times.sort()
+    print(String(format: "Local meal intent, 40 entries, 96 keys. Median %.2f ms, p95 %.2f ms",
+                 times[times.count / 2], times[times.count * 95 / 100]))
+  }
+
+  func testUnknownSliceDoesNotRepeatAPizzaAndOneExtraNuggetIsOnePiece() throws {
+    var pizza = bowl("pizza", name: "Pizza")
+    pizza.nutrients.details?.servingSize = "1 pizza (340 g)"
+    XCTAssertNil(MealIntent.resolve("another slice of pizza", entries: [pizza]).match)
+    pizza.nutrients.details?.servingSize = "4 slices (340 g)"
+    XCTAssertEqual(MealIntent.resolve("another slice of pizza", entries: [pizza]).match?.grams, 85)
+    var pack = bowl("pack", name: "Chicken nuggets")
+    pack.nutrients.ingredients = [.init(name: "Chicken nuggets", grams: 108)]
+    pack.nutrients.details?.servingSize = "6 nuggets (108 g)"
+    for (phrase, grams) in [("another serving of chicken nuggets", 108), ("another serving", 108),
+                            ("one more chicken nugget", 18), ("another nugget", 18),
+                            ("another 2 ounces of chicken nuggets", 0), ("same chicken nuggets again", 108)] {
+      XCTAssertEqual(MealIntent.resolve(phrase, entries: [pack]).match?.grams ?? 0, Double(grams), phrase)
+    }
+    var combo = bowl("combo", name: "Lunch combo")
+    combo.nutrients.ingredients?[0] = .init(name: "Chicken nuggets", description: "6 pieces", grams: 108)
+    let part = try XCTUnwrap(MealIntent.resolve("two more nuggets", entries: [combo]).match)
+    XCTAssertEqual(part.grams, 36)
+    XCTAssertEqual(MealIntent.resolve("another serving of nuggets", entries: [combo]).match?.grams, 108)
+    let extra = FoodNutrients(name: "Chicken nuggets", calories: .init(amount: 92),
+                             proteins: .init(amount: 6), carbohydrates: .init(amount: 4), fats: .init(amount: 6),
+                             ingredients: [.init(name: "Chicken nuggets", grams: 36)])
+    combo.nutrients = try XCTUnwrap(combo.nutrients.adding(extra, reference: part))
+    XCTAssertEqual(combo.nutrients.ingredients?.first?.grams, 144)
+    let next = try XCTUnwrap(MealIntent.resolve("another nugget", entries: [combo]).match)
+    XCTAssertEqual(next.grams, 18)
+    XCTAssertEqual(next.known?.calories?.amount, 46)
+    XCTAssertEqual(MealIntent.resolve("another serving of nuggets", entries: [combo]).match?.grams, 108)
+  }
+
+  func testUnexpectedWholeMealNeverPassesForAnExtraServing() async throws {
+    let (journal, plan, _) = try setupJournal()
+    var plate = bowl()
+    plate.nutrients.ingredients?[1].grams = 122
+    journal.entries = [plate]
+    journal.enqueueMeal(ScanInput(hint: "another serving of rice"), subscription: plan, replacesId: plate.scanId)
+    try await waitUntil { journal.pendingJobs.isEmpty }
+    XCTAssertEqual(journal.firstFailedJob?.code, "analysis_failed")
+    XCTAssertEqual(journal.entries, [plate])
+    XCTAssertNil(journal.activePreviewJob)
+    journal.cancelAllJobs()
+  }
+
+  func testUnderspecifiedFoodAndCorrectionsStayUncommitted() {
+    var plate = bowl()
+    plate.nutrients.ingredients?.append(MealIngredient(name: "Brown rice", grams: 75))
+    guard case let .clarify(items) = MealIntent.resolve("one more serving of rice", entries: [plate]) else {
+      return XCTFail("Conflicting sides must ask")
+    }
+    XCTAssertEqual(items.map(\.grams), [160,75])
+    for text in ["one more", "it", "that", "my usual", "same as last time", "food", "i ate", "42"] {
+      XCTAssertTrue(MealIntent.resolve(text, entries: []).needsAnswer, text)
+    }
+    XCTAssertTrue(MealIntent.resolve("one more", entries: [plate]).needsAnswer)
+    XCTAssertTrue(MealIntent.resolve("fix it", entries: [], editing: plate).needsAnswer)
+    XCTAssertEqual(MealIntent.resolve("one more serving of rice", entries: []), .estimate)
+    for input in ["rice", "I only ate the rice","add 120g rice","one more cup of rice",
+                  "another rice and avocado","another bowl with no rice","no oil today",
+                  "I had two eggs", "another taco without sauce", "another 200 g of salmon"] {
+      XCTAssertEqual(MealIntent.resolve(input, entries: [plate]), .estimate, input)
+    }
+    for label in ["Rice noodles","Rice cakes","Rice milk","Cauliflower rice","Rice pudding","Rice flour",
+                  "Rice and beans","Chicken over rice","Rice & chicken","Rice with curry", "Rice bowl"] {
+      plate.nutrients.ingredients = [.init(name: label, grams: 150)]
+      plate.productName = label
+      XCTAssertNil(MealIntent.resolve("one more serving of rice", entries: [plate]).match, label)
+    }
+    for (label, phrase) in [("Orange juice", "another orange"), ("Coffee cake", "more coffee"),
+                            ("Peanut butter", "another peanut"), ("Salmon with potato", "more salmon")] {
+      plate.nutrients.ingredients = [.init(name: label, grams: 150)]
+      plate.productName = label
+      XCTAssertNil(MealIntent.resolve(phrase, entries: [plate]).match, label)
+    }
+    var unknown = bowl()
+    unknown.nutrients.ingredients?[1].grams = nil
+    XCTAssertNil(MealIntent.resolve("one more serving of rice", entries: [unknown]).match)
+    XCTAssertNil(MealIntent.resolve("one more serving of rice", entries: [plate], editing: unknown).match)
+  }
+
+  func testRememberCookingOnlyFromRepeatedOrExplicitStatements() async throws {
+    let (journal, plan, _) = try setupJournal()
+    for text in ["I never cook with oil", "I don't use oil", "I cook without oil", "I never add oil at home"] {
+      XCTAssertEqual(CookingHabit.standalone(text)?.first?.habit, .noOil, text)
+    }
+    for text in ["Eggs with no oil", "No oil today", "I ordered fries without oil", "No oil on the rice this time",
+                 "I usually eat breakfast", "I had coffee today", "No oil, two eggs and toast"] {
+      XCTAssertNil(CookingHabit.standalone(text), text)
+    }
+    let neg = CookingHabit.signals(in: "Homemade egg fried rice, no oil")
+    XCTAssertEqual(neg.first?.recurring, false)
+    var a = bowl()
+    a.preparation = neg
+    journal.entries = [a, bowl("b"), bowl("c")]
+    XCTAssertTrue(journal.homeDefaults.isEmpty)
+    journal.repeatMeal(a)
+    XCTAssertNil(journal.entries.first(where: { !["a","b","c"].contains($0.scanId) })?.preparation)
+    XCTAssertTrue(journal.homeDefaults.isEmpty)
+    journal.entries = (0..<3).map { i in var x = bowl(String(i)); x.preparation = neg; return x }
+    XCTAssertEqual(journal.homeDefaults, ["noOil"])
+    journal.removeMeal(journal.entries[1])
+    XCTAssertTrue(journal.homeDefaults.isEmpty)
+    journal.clearJournal()
+    journal.enqueueMeal(ScanInput(description: "I never cook with oil"), subscription: plan)
+    XCTAssertEqual(journal.homeDefaults, ["noOil"])
+    XCTAssertTrue(journal.jobs.isEmpty)
+    XCTAssertNil(journal.usage)
+    journal.enqueueMeal(ScanInput(description: "check home defaults"), subscription: plan)
+    let meal = try await preview(journal)
+    journal.discardPreview(jobId: meal.scanId)
+    XCTAssertTrue(journal.entries.isEmpty)
+    XCTAssertEqual(journal.homeDefaults, ["noOil"])
+    journal.enqueueMeal(ScanInput(description: "I use oil now"), subscription: plan)
+    XCTAssertTrue(journal.homeDefaults.isEmpty)
+    XCTAssertTrue(journal.jobs.isEmpty)
+    journal.remember(CookingHabit.signals(in: "I always drink my coffee black"))
+    XCTAssertEqual(journal.homeDefaults, ["blackCoffee"])
+    journal.remember(CookingHabit.signals(in: "I always use oat milk in my coffee"))
+    XCTAssertEqual(journal.homeDefaults, ["oatMilk"])
+    journal.clearJournal()
+    XCTAssertTrue(journal.homeDefaults.isEmpty)
+  }
+
+  func testEditThenRepeatAComponentKeepsItsUnitAcrossPersistence() async throws {
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
+    journal.enqueueMeal(ScanInput(image: photo), subscription: plan)
+    let first = try await preview(journal)
+    journal.commitPreview(jobId: first.scanId)
+    let loggedDate = try XCTUnwrap(journal.entries.first?.date)
+    let text = "I got one more servicing of rice"
+    let rice = try XCTUnwrap(MealIntent.resolve(text, entries: journal.entries).match)
+    let draft = CalorieDraft(note: text, scale: 1, selected: [], suggestions: [], component: CalorieDraft.Component(rice))
+    let prediction = await MacroScanAPI.shared.editPreview(meal: first, draft: draft, image: first.imageUri,
+      requiresApple: false)
+    XCTAssertEqual(prediction, 754)
+    for factor in [1,2] {
+      let old = try XCTUnwrap(journal.entries.first)
+      journal.enqueueMeal(old.correctionInput(hint: text, preview: false), subscription: plan, replacesId: old.scanId)
+      try await waitUntil { journal.pendingJobs.isEmpty }
+      XCTAssertNil(journal.firstFailedJob?.message)
+      let edit = try XCTUnwrap(journal.entries.first)
+      XCTAssertEqual(journal.entries.count, 1)
+      XCTAssertEqual(edit.date, loggedDate)
+      XCTAssertEqual(edit.imageUri, first.imageUri)
+      XCTAssertEqual(edit.calories, 546 + factor * 208)
+      XCTAssertEqual(edit.nutrients.ingredients?.map(\.grams), [135,Double((factor + 1) * 160),45])
+      XCTAssertNil(edit.nutrients.details?.summary)
+      let copy = try JSONDecoder().decode(MealEntry.self, from: JSONEncoder().encode(edit))
+      journal.entries = [copy]
+      let remembered = try XCTUnwrap(MealIntent.resolve(text, entries: [copy]).match)
+      XCTAssertEqual(remembered.grams, 160)
+      XCTAssertEqual(remembered.known?.calories?.amount, 208)
+      XCTAssertEqual(remembered.known?.ingredients?.first?.grams, 160)
+    }
+    journal.enqueueMeal(ScanInput(description: text), subscription: plan)
+    let repeatEntry = try await preview(journal)
+    XCTAssertEqual(journal.entries.first?.calories, 962)
+    XCTAssertEqual(repeatEntry.calories, 208)
+    XCTAssertEqual(repeatEntry.displayTitle, "White rice")
+    XCTAssertNil(repeatEntry.imageUri)
+    XCTAssertEqual(repeatEntry.nutrients.ingredients?.count, 1)
+    journal.commitPreview(jobId: repeatEntry.scanId)
+    XCTAssertEqual(journal.entries.reduce(0) { $0 + $1.calories }, 1170)
+    journal.enqueueMeal(ScanInput(description: text), subscription: plan)
+    let last = try await preview(journal)
+    XCTAssertEqual(last.calories, 208)
+    journal.discardPreview(jobId: last.scanId)
+    XCTAssertEqual(journal.entries.count, 2)
+  }
+
+  func testPreviewCorrectionsRepeatOnlyTheChosenPortionAndCanBeDiscarded() async throws {
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
+    journal.enqueueMeal(ScanInput(image: photo), subscription: plan)
+    let origin = try await preview(journal)
+    let portion = origin.portioned(scale: 0.5,label: "")
+    let text = "another serving of rice"
+    let match = try XCTUnwrap(MealIntent.resolve(text, entries: [], editing: portion).match)
+    journal.enqueueMeal(ScanInput(hint: text, reference: match, editScale: 0.5), subscription: plan,
+                        correctingPreviewID: origin.scanId)
+    let changed = try await preview(journal)
+    XCTAssertEqual(changed.calories, 377)
+    XCTAssertEqual(changed.nutrients.ingredients?.map(\.grams), [67.5,160,22.5])
+    XCTAssertEqual(changed.imageUri, origin.imageUri)
+    XCTAssertNotEqual(changed.scanId, origin.scanId)
+    XCTAssertTrue(journal.entries.isEmpty)
+    journal.discardPreview(jobId: changed.scanId)
+    XCTAssertTrue(journal.entries.isEmpty)
+    journal.entries = [origin]
+    for expected in [1092,1638] {
+      let prior = try XCTUnwrap(journal.entries.first)
+      journal.enqueueMeal(ScanInput(hint: "I had seconds"), subscription: plan, replacesId: prior.scanId)
+      try await waitUntil { journal.pendingJobs.isEmpty }
+      XCTAssertEqual(journal.entries.first?.calories, expected)
+    }
+  }
+
+  func testClarificationRetainsOriginalAndLeavesCounterAlone() async throws {
+    let (journal, plan, _) = try setupJournal()
+    journal.enqueueMeal(ScanInput(description: "unclear"), subscription: plan)
+    try await waitUntil { journal.firstFailedJob != nil }
+    let job = try XCTUnwrap(journal.firstFailedJob)
+    XCTAssertEqual(job.message, "Which dish did you mean?")
+    XCTAssertEqual(job.code, "clarify")
+    XCTAssertNil(journal.usage)
+    XCTAssertTrue(journal.entries.isEmpty)
+    journal.answerQuestion(job.id, answer: "    ", subscription: plan)
+    XCTAssertEqual(journal.firstFailedJob?.id, job.id)
+    journal.answerQuestion(job.id, answer: "salmon", subscription: plan)
+    journal.answerQuestion(job.id, answer: "duplicate", subscription: plan)
+    XCTAssertEqual(journal.jobs.count, 1)
+    XCTAssertEqual(journal.jobs.first?.originalDescription, "unclear — salmon")
+    let confirmed = try await preview(journal)
+    XCTAssertEqual(confirmed.calories, 546)
+    journal.discardPreview(jobId: confirmed.scanId)
+    XCTAssertTrue(journal.jobs.isEmpty)
+    journal.entries = [bowl()]
+    journal.enqueueMeal(ScanInput(description: "Salmon bowl", hint: "unclear"), subscription: plan,
+                        replacesId: "a", inlineEditID: "retry")
+    var question: String?
+    let failure = await journal.finishInlineEdit("retry") { question = $0 }
+    XCTAssertEqual(question, failure)
+    XCTAssertEqual(question, "Which dish did you mean?")
+    XCTAssertEqual(journal.entries.first?.calories, 546)
+    XCTAssertTrue(journal.jobs.isEmpty)
+  }
+
+  func testOutOfOrderQuestionsKeepTheReplyWithThePhotoAndMask() async throws {
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
+    journal.enqueueMeal(ScanInput(image: photo, description: "nofood", selection: "include", fromGallery: true),
+                        subscription: plan)
+    try await waitUntil { journal.firstFailedJob != nil }
+    let first = try XCTUnwrap(journal.firstFailedJob?.id)
+    let retry = try XCTUnwrap(journal.jobs.first?.followUp)
+    XCTAssertNil(retry.image)
+    XCTAssertNotNil(retry.base64JPEG)
+    XCTAssertEqual(retry.selection, "include")
+    journal.enqueueMeal(ScanInput(description: "unclear"), subscription: plan)
+    try await waitUntil { journal.pendingJobs.isEmpty }
+    XCTAssertEqual(journal.firstFailedJob?.id, first)
+    XCTAssertEqual(journal.jobs.count, 2)
+    XCTAssertTrue(journal.entries.isEmpty)
+    journal.answerQuestion(first, answer: "salmon and rice", subscription: plan)
+    let next = try XCTUnwrap(journal.firstFailedJob)
+    XCTAssertNotEqual(next.id, first)
+    XCTAssertEqual(next.message, "Which dish did you mean?")
+    journal.cancelJob(id: next.id)
+    let meal = try await preview(journal)
+    XCTAssertEqual(meal.imageUri, retry.base64JPEG)
+    XCTAssertEqual(meal.scanMetadata?.selection, "include")
+    journal.commitPreview(jobId: meal.scanId)
+    let original = try XCTUnwrap(journal.entries.first)
+    journal.enqueueMeal(ScanInput(hint: "one more serving of rice"), subscription: plan, replacesId: original.scanId)
+    try await waitUntil { journal.pendingJobs.isEmpty }
+    let edited = try XCTUnwrap(journal.entries.first)
+    XCTAssertEqual(edited.calories, 754)
+    XCTAssertEqual(edited.imageUri, original.imageUri)
+    XCTAssertEqual(edited.rescanInput(mode: .accurate, preview: false).selection, "include")
+    XCTAssertEqual(edited.scanMetadata?.usedCircleScan, true)
+    XCTAssertTrue(journal.jobs.isEmpty)
+  }
+
+  func testChangingASourceServingInvalidatesPendingRepeats() async throws {
+    let (journal, plan, _) = try await setupUnlimitedJournal()
+    let source = bowl()
+    journal.entries = [source]
+    journal.enqueueMeal(ScanInput(description: "another salmon bowl"), subscription: plan)
+    let queued = try await preview(journal)
+    XCTAssertTrue(journal.changePortion(of: source, previewID: nil, scale: 0.5, label: "Half"))
+    journal.commitPreview(jobId: queued.scanId)
+    XCTAssertTrue(journal.jobs.isEmpty)
+    XCTAssertEqual(journal.entries.map(\.calories), [273])
+  }
+
+  func testDeletedReferenceOrCanceledRepeatCannotAddOldTotals() async throws {
+    let (journal, plan, _) = try await setupUnlimitedJournal()
+    let meal = bowl()
+    journal.entries = [meal]
+    let text = "another serving of rice"
+    let stale = try XCTUnwrap(MealIntent.resolve(text, entries: [meal]).match)
+    journal.entries = [meal.portioned(scale: 0.5, label: "Half")]
+    journal.enqueueMeal(ScanInput(description: text, reference: stale), subscription: plan)
+    XCTAssertTrue(journal.jobs.isEmpty)
+    journal.entries = [meal]
+    journal.enqueueMeal(ScanInput(description: text), subscription: plan)
+    journal.removeMeal(meal)
+    journal.enqueueMeal(ScanInput(description: text, reference: stale), subscription: plan)
+    try await Task.sleep(for: .milliseconds(200))
+    XCTAssertTrue(journal.jobs.isEmpty)
+    XCTAssertTrue(journal.entries.isEmpty)
+  }
+
+  func testPreparationCanBeForgottenOrRelearnedWithoutRemovingMeals() throws {
+    let (journal, _, _) = try setupJournal()
+    let e = CookingHabit.signals(in: "Scrambled eggs without oil or toast")
+    XCTAssertEqual(e.first?.habit, .noOil)
+    journal.entries = (0..<3).map { i in var m = bowl(String(i)); m.preparation = e; return m }
+    journal.remember(CookingHabit.signals(in: "I take my coffee black"))
+    XCTAssertEqual(journal.homeDefaults, ["blackCoffee", "noOil"])
+    var preview = bowl("awaiting")
+    preview.preparation = CookingHabit.signals(in: "I never cook with oil")
+    journal.jobs = [ScanJob(id: preview.id, label: preview.displayTitle, status: .preview(preview), mode: .fast)]
+    journal.forget(.noOil)
+    XCTAssertNil(journal.activePreviewJob?.meal.preparation)
+    journal.discardPreview(jobId: preview.id)
+    XCTAssertEqual(journal.homeDefaults, ["blackCoffee"])
+    XCTAssertEqual(journal.entries.count, 3)
+    XCTAssertTrue(journal.entries.allSatisfy { $0.preparation == nil })
+    journal.forget(.blackCoffee)
+    XCTAssertTrue(journal.homeDefaults.isEmpty)
+    XCTAssertTrue(CookingHabit.signals(in: "black beans with coffee").isEmpty)
+    XCTAssertTrue(CookingHabit.signals(in: "no oil tonight").isEmpty)
+    XCTAssertTrue(CookingHabit.signals(in: "restaurant salad without dressing").isEmpty)
+    XCTAssertTrue(CookingHabit.signals(in: "coffee without oat milk").isEmpty)
+    journal.remember(CookingHabit.signals(in: "I never cook with oil"))
+    XCTAssertEqual(journal.homeDefaults, ["noOil"])
+    try journal.resetApp()
+    XCTAssertTrue(journal.entries.isEmpty)
+    XCTAssertTrue(journal.homeDefaults.isEmpty)
+  }
+
+  func testMultilingualServingAndPreferencePatterns() throws {
+    for (phrase,food) in [("otra porción de arroz","Arroz"), ("une autre portion de riz","Riz"),
+                          ("noch eine Portion Reis","Reis"), ("mais uma porção de arroz","Arroz"),
+                          ("un’altra porzione di riso","Riso"), ("再来一份米饭","米饭"),
+                          ("再來一碗白飯","白飯"), ("ご飯をもう一杯","ご飯"), ("밥 한 그릇 더","밥")] {
+      var a = bowl()
+      a.nutrients.ingredients?[1].name = food
+      let resolved = MealIntent.resolve(phrase, entries: [a])
+      XCTAssertEqual(resolved.match?.grams, 160, phrase)
+    }
+    for phrase in ["Nunca cocino con aceite", "Ich koche immer ohne Öl", "Je cuisine toujours sans huile",
+                   "我做饭从不放油", "料理に油は使いません", "Siempre cocino sin aceite",
+                   "אני תמיד מבשל בלי שמן", "ฉันทำอาหารโดยไม่ใช้น้ำมันเสมอ", "Jeg laver altid mad uden olie",
+                   "मैं बिना तेल के खाना बनाती हूँ", "ਮੈਂ ਹਮੇਸ਼ਾ ਬਿਨਾਂ ਤੇਲ ਦੇ ਖਾਣਾ ਬਣਾਉਂਦੀ ਹਾਂ"] {
+      XCTAssertEqual(CookingHabit.standalone(phrase)?.first?.habit, .noOil, phrase)
+    }
+  }
+
+  func testQuickQuestionDoesNotConsumeQuotaOrAssumeAnotherPerson() async throws {
+    let (journal, plan, _) = try setupJournal()
+    journal.entries = [bowl()]
+    journal.enqueueMeal(ScanInput(description: "one more"), subscription: plan)
+    let missing = try XCTUnwrap(journal.firstFailedJob)
+    XCTAssertEqual(missing.code, "clarify")
+    XCTAssertTrue(journal.pendingJobs.isEmpty)
+    XCTAssertNil(journal.usage)
+    journal.answerQuestion(missing.id, answer: "rice", subscription: plan)
+    let side = try await preview(journal)
+    XCTAssertEqual(side.calories, 208)
+    XCTAssertEqual(journal.entries.count, 1)
+    XCTAssertEqual(journal.usage?.scans, 1)
+    journal.discardPreview(jobId: side.scanId)
+    journal.enqueueMeal(ScanInput(description: "same"), subscription: plan)
+    journal.cancelAllJobs()
+    XCTAssertEqual(journal.entries.count, 1)
+    XCTAssertEqual(journal.usage?.scans, 1)
+    journal.setAnalysisEnabled(false)
+    journal.enqueueMeal(ScanInput(description: "another bowl of rice"), subscription: plan)
+    XCTAssertTrue(journal.jobs.isEmpty)
+    XCTAssertEqual(journal.usage?.scans, 1)
+    journal.setAnalysisEnabled(true)
+  }
+
+  func testRepeatedBatchAndCountedServingsDoNotGrowWithEveryRequest() async throws {
+    let (journal, plan, _) = try await setupUnlimitedJournal()
+    var a = bowl()
+    a.nutrients.details?.batch = .init(count: 4, labels: ["1 bowl", "2 bowls", "3 bowls"])
+    journal.entries = [a]
+    for expected in [598,650] {
+      let entry = try XCTUnwrap(journal.entries.first)
+      journal.enqueueMeal(ScanInput(hint: "another serving of rice"), subscription: plan, replacesId: entry.scanId)
+      try await waitUntil { journal.pendingJobs.isEmpty }
+      XCTAssertEqual(journal.entries.first?.calories, expected)
+    }
+    journal.entries = [bowl()]
+    journal.enqueueMeal(ScanInput(description: "two more servings of rice"), subscription: plan)
+    let both = try await preview(journal)
+    XCTAssertEqual(both.calories, 416)
+    journal.commitPreview(jobId: both.scanId)
+    let unit = try XCTUnwrap(MealIntent.resolve("one more serving of rice", entries: journal.entries).match)
+    XCTAssertEqual(unit.grams, 160)
+    XCTAssertEqual(unit.known?.edibleWeight, 160)
+    journal.enqueueMeal(ScanInput(description: "one more serving of rice"), subscription: plan)
+    let single = try await preview(journal)
+    XCTAssertEqual(single.calories, 208)
+    journal.discardPreview(jobId: single.scanId)
+    var tacos = bowl("t", name: "Fish tacos")
+    tacos.nutrients.details?.servingSize = "3 tacos (340 g)"
+    journal.entries = [tacos]
+    for n in [4,5] {
+      let old = try XCTUnwrap(journal.entries.first)
+      journal.enqueueMeal(ScanInput(hint: "another taco"), subscription: plan, replacesId: old.scanId)
+      try await waitUntil { journal.pendingJobs.isEmpty }
+      XCTAssertEqual(journal.entries.first?.calories, n * 182)
+      XCTAssertEqual(journal.entries.first?.repeatUnit?.calories?.amount, 182)
+    }
+  }
+
   func testDisplayPhotoChoiceSurvivesLoggingAndNeverReplacesScanInput() async throws {
     let (journal, plan, photo) = try setupJournal()
     journal.enqueueMeal(ScanInput(image: photo, mode: .fast), subscription: plan)

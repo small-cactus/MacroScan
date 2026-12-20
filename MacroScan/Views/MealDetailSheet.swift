@@ -859,9 +859,13 @@ private struct CorrectionPresenter: ViewModifier {
         }) { request in
             CorrectionEditor(request: request, rescan: { mode in
                 start(request.meal.rescanInput(mode: mode, preview: request.previewID != nil), for: request)
-            }) { hint, _, measurement in
-                var input = request.meal.fullServing.correctionInput(hint: hint, preview: request.previewID != nil)
+            }) { hint, scale, measurement, reference in
+                let preview = request.previewID != nil
+                var input = reference == nil ? request.meal.fullServing.correctionInput(hint: hint, preview: preview)
+                    : ScanInput(hint: hint, mode: .fast, preview: preview, reference: reference)
                 input.editMeasurement = measurement
+                input.editScale = scale
+                input.ignoreHistory = true
                 return start(input, for: request)
             }
         }
@@ -887,7 +891,36 @@ struct CorrectionEditor: View {
     var rescan: ((ScanMode) -> String?)? = nil
     @EnvironmentObject private var subscription: SubscriptionManager
     var practicePortion: Double? = nil
-    let submit: (String, Double, EditMeasurement?) -> String?
+    let submit: (String, Double, EditMeasurement?, MealReference?) -> String?
+    @State private var intent: MealIntent = .estimate
+    @State private var clarification: String?
+
+    private func interpret() {
+        clarification = nil
+        guard practicePortion == nil, selectedChanges.isEmpty, !note.isEmpty else {
+            intent = .estimate
+            return
+        }
+        intent = MealIntent.resolve(note, entries: [], editing: meal.portioned(scale: scale, label: ""))
+    }
+
+    @ViewBuilder private var matchedServing: some View {
+        if let item = intent.match {
+            ServingMatchRow(options: [item], selected: item) { _ in
+                intent = .estimate
+                editing = true
+            }
+        } else if case let .clarify(options) = intent, !options.isEmpty {
+            ServingMatchRow(options: options, selected: nil, showQuestion: true) { item in
+                if let item { intent = .reuse(item) }
+            }
+        } else {
+            Text(verbatim: clarification ?? String(localized: "What was different?"))
+                .font(.headline)
+                .foregroundStyle(intent.needsAnswer || clarification != nil ? Color.accentColor : .primary)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
     @State private var opened = false
     @State private var seen: Set<Int> = []
     @State private var updating: String?
@@ -915,7 +948,7 @@ struct CorrectionEditor: View {
     private var canSubmit: Bool {
         if let practicePortion { return scale != practicePortion }
         if changes.isEmpty { return scale != (request.meal.portion?.scale ?? 1) }
-        return hint.utf16.count <= 400
+        return !intent.needsAnswer && clarification == nil && hint.utf16.count <= 400
     }
     private var originalScale: Double { practicePortion ?? request.meal.portion?.scale ?? 1 }
     private var originalCalories: Int {
@@ -931,7 +964,9 @@ struct CorrectionEditor: View {
     private var draft: CalorieDraft? {
         let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard practicePortion == nil, journal.analysisEnabled, canSubmit, text.utf16.count >= 2 else { return nil }
-        return CalorieDraft(note: text, scale: scale, selected: selectedChanges, suggestions: suggestions)
+        guard intent.match?.known == nil else { return nil }
+        return CalorieDraft(note: text, scale: scale, selected: selectedChanges, suggestions: suggestions,
+                            component: CalorieDraft.Component(intent.match))
     }
 
     private var lookup: CalorieDraft? {
@@ -949,7 +984,7 @@ struct CorrectionEditor: View {
     private var calories: Int {
         if let liveEstimate, liveEstimate.draft == draft { return liveEstimate.calories }
         guard let previewBase else { return originalCalories }
-        return Int((previewBase * scale).rounded())
+        return Int((previewBase * scale + (intent.match?.known?.calories?.amount ?? 0)).rounded())
     }
     private var panelHeight: CGFloat {
         if practicePortion != nil { return 322 }
@@ -983,23 +1018,25 @@ struct CorrectionEditor: View {
                     if !editing { serving }
                     if practicePortion == nil {
                         VStack(alignment: .leading, spacing: editing ? 4 : 10) {
-                            if editing {
+                            if editing || intent != .estimate || clarification != nil {
                                 HStack {
-                                    Text("What was different?").font(.headline).accessibilityAddTraits(.isHeader)
-                                    Spacer(minLength: 0)
-                                    Button { editing = false } label: {
-                                        Image(systemName: "keyboard.chevron.compact.down")
-                                            .font(.headline)
-                                            .frame(width: 44, height: 44)
-                                            .contentShape(Rectangle())
+                                    matchedServing
+                                    if editing {
+                                        Spacer(minLength: 0)
+                                        Button { editing = false } label: {
+                                            Image(systemName: "keyboard.chevron.compact.down")
+                                                .font(.headline)
+                                                .frame(width: 44, height: 44)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(ResponsivePress())
+                                        .accessibilityLabel("Back")
+                                        .accessibilityIdentifier("correction.keyboard")
                                     }
-                                    .buttonStyle(ResponsivePress())
-                                    .accessibilityLabel("Back")
-                                    .accessibilityIdentifier("correction.keyboard")
                                 }
                             }
                             noteField
-                            if !editing && !suggestions.isEmpty { followUps }
+                            if !editing && !suggestions.isEmpty && intent == .estimate && clarification == nil { followUps }
                         }
                     }
                 }
@@ -1046,7 +1083,7 @@ struct CorrectionEditor: View {
                         }
                         dismiss()
                     } else {
-                        updating = submit(hint, scale, measurement)
+                        updating = submit(hint, scale, measurement, intent.match)
                     }
                 } label: {
                     HStack(spacing: 8) {
@@ -1073,6 +1110,9 @@ struct CorrectionEditor: View {
         .padding(.bottom, editing ? 8 : 14)
         .macroPanel(typeSize >= .xxLarge ? [.large] : editing ? [.height(284)] : [.height(panelHeight), .large])
         .interactiveDismissDisabled(updating != nil)
+        .onChange(of: note) { _ in interpret() }
+        .onChange(of: scale) { _ in interpret() }
+        .onChange(of: selectedChanges) { _ in interpret() }
         .task(id: lookup) {
             guard let key = lookup, liveEstimate?.draft != key else { return }
             do { try await Task.sleep(for: .milliseconds(275)) } catch { return }
@@ -1080,7 +1120,7 @@ struct CorrectionEditor: View {
             estimating = key
             defer { if estimating == key { estimating = nil } }
             let entry = meal
-            if !preparedImage {
+            if key.component == nil && !preparedImage {
                 let image = await Task.detached(priority: .userInitiated) {
                     entry.decodedImage(original: true).flatMap {
                         MacroScanAPI.prepareJPEG(from: $0, maxSide: 512, maxBase64Bytes: 240_000)
@@ -1091,17 +1131,24 @@ struct CorrectionEditor: View {
                 preparedImage = true
             }
             guard let total = await MacroScanAPI.shared.editPreview(
-                meal: entry, draft: key, image: previewImage, requiresApple: journal.profile?.appleLinked == true
+                meal: entry, draft: key, image: previewImage, requiresApple: journal.profile?.appleLinked == true,
+                homeDefaults: journal.homeDefaults
             ), !Task.isCancelled, key == lookup else { return }
             liveEstimate = (key, total)
         }
         .task(id: updating) {
             guard let id = updating else { return }
-            let error = await journal.finishInlineEdit(id)
+            var question: String?
+            let error = await journal.finishInlineEdit(id) { question = $0 }
             guard !Task.isCancelled, updating == id else { return }
             if let error {
                 updating = nil
-                editError = error
+                if let question {
+                    clarification = question
+                    editing = true
+                } else {
+                    editError = error
+                }
             } else {
                 dismiss()
             }

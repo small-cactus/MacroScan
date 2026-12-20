@@ -35,6 +35,8 @@ struct ScanAPIResponse: Decodable {
     let menuCrop: [Int]?
     let orderScreenshot: Bool?
     let food: FoodNutrients?
+    let reused: Bool?
+    let question: String?
     let model: String?
     let profile: String?
     let tools: [String]?
@@ -211,13 +213,13 @@ actor MacroScanAPI {
     }
 
     // Optional text-only suggestions are independent of scan completion.
-    func editQuestions(for meal: MealEntry, requiresApple: Bool) async -> [MealEditSuggestion]? {
+    func editQuestions(for meal: MealEntry, requiresApple: Bool, homeDefaults: [String] = []) async -> [MealEditSuggestion]? {
         struct Suggestions: Decodable { let suggestions: [MealEditSuggestion]? }
         let meal = meal.fullServing
         guard meal.calories > 0 else { return [] }
         guard !Task.isCancelled, let token = try? await ensureSession(requiresApple: requiresApple),
               !Task.isCancelled else { return [] }
-        let body = editSummary(meal)
+        let body = editSummary(meal, homeDefaults: homeDefaults)
         // nil identifies a transient prefetch failure. An empty response is
         // a legitimate result and must not trigger a second model request.
         let result: Suggestions
@@ -238,7 +240,7 @@ actor MacroScanAPI {
         }
     }
 
-    private func editSummary(_ meal: MealEntry) -> [String: Any] {
+    private func editSummary(_ meal: MealEntry, homeDefaults: [String]) -> [String: Any] {
         let ingredients = (meal.nutrients.ingredients ?? []).prefix(8).map(\.presentation).filter { !$0.name.isEmpty }
         var body: [String: Any] = [
             "language": Bundle.main.preferredLocalizations.first ?? "en",
@@ -249,20 +251,22 @@ actor MacroScanAPI {
             "ingredients": ingredients.map { String($0.name.prefix(72)) },
             "ingredientGrams": ingredients.map { $0.grams as Any }
         ]
+        if !homeDefaults.isEmpty { body["homeDefaults"] = homeDefaults }
         if let clues = meal.nutrients.details?.editClues, !clues.isEmpty {
             body["editClues"] = Array(clues.prefix(2))
         }
         return body
     }
 
-    func editPreview(meal: MealEntry, draft: CalorieDraft, image: String?, requiresApple: Bool) async -> Int? {
+    func editPreview(meal: MealEntry, draft: CalorieDraft, image: String?, requiresApple: Bool,
+                     homeDefaults: [String] = []) async -> Int? {
         struct Preview: Decodable { let calories: Int? }
         guard !Task.isCancelled, let token = try? await ensureSession(requiresApple: requiresApple),
               !Task.isCancelled else { return nil }
         let nutrients = ["protein": meal.protein, "carbs": meal.carbs, "fat": meal.fat,
                          "fiber": meal.fiber, "sodium": meal.sodium, "uncertainty": meal.uncertainty]
         var body: [String: Any] = [
-            "prior": editSummary(meal), "nutrients": nutrients,
+            "prior": editSummary(meal, homeDefaults: homeDefaults), "nutrients": nutrients,
             "portion": draft.scale, "note": draft.note,
             "selection": meal.scanMetadata?.selection ?? "all",
             "suggestions": draft.suggestions.map { suggestion -> [String: Any] in
@@ -270,8 +274,20 @@ actor MacroScanAPI {
                  "selected": draft.selected.contains(suggestion.text)]
             }
         ]
-        if let image { body["image"] = image }
-        if let batch = meal.nutrients.details?.batch, (2...40).contains(batch.count) {
+        if let component = draft.component {
+            body["component"] = ["name": component.name, "grams": component.grams]
+            // The density lookup doesn't need the original dish, photo or draft.
+            var prior: [String: Any] = ["name": String(component.name.prefix(44)), "serving": "",
+                "mealCalories": meal.calories, "ingredients": [String](),
+                "language": Bundle.main.preferredLocalizations.first ?? "en"]
+            if !homeDefaults.isEmpty { prior["homeDefaults"] = homeDefaults }
+            body["prior"] = prior
+            body["note"] = "add"
+            body["nutrients"] = [String: Int]()
+            body["suggestions"] = [String]()
+            body["selection"] = "all"
+        } else if let image { body["image"] = image }
+        if draft.component == nil, let batch = meal.nutrients.details?.batch, (2...40).contains(batch.count) {
             body["servings"] = batch.count
         }
         let response: Preview? = try? await post(path: "/edit-preview", body: body, token: token, timeout: 3)
@@ -286,6 +302,8 @@ actor MacroScanAPI {
         tiles: [String]?,
         portionGrams: Int? = nil,
         cameraEvidence: CameraSample.Evidence? = nil,
+        reference: MealReference? = nil,
+        homeDefaults: [String] = [],
         description: String?,
         hint: String?,
         barcode: String?,
@@ -326,6 +344,19 @@ actor MacroScanAPI {
         if let description, !description.isEmpty { body["description"] = description }
         if let hint, !hint.isEmpty { body["hint"] = hint }
         if let barcode, !barcode.isEmpty { body["barcode"] = barcode }
+        if let reference, reference.known != nil {
+            // Reuse local values. Even on a paid plan the normal entitlement
+            // check applies, without disclosing a previous meal or its weights.
+            body = ["mode": mode.rawValue, "selection": "all", "useSavedPortion": true]
+        } else {
+            if let reference, let grams = reference.grams {
+                body["description"] = reference.name
+                body["componentGrams"] = grams
+            } else if description != nil || hint != nil {
+                body["canClarify"] = true
+            }
+            if !homeDefaults.isEmpty && barcode == nil { body["homeDefaults"] = homeDefaults }
+        }
         if let transactionJWS, !transactionJWS.isEmpty { body["transaction"] = transactionJWS }
 
         #if MACROSCAN_BETA_ACCESS

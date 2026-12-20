@@ -9,6 +9,7 @@ struct HomeView: View {
     let arrivingFromSetup: Bool
     let reviewMeal: MealEntry?
     let reviewPaused: Bool
+    let canPresentScanResponse: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var dimProjection = false
     private var motion: AppMotion { AppMotion(reduceMotion) }
@@ -36,6 +37,7 @@ struct HomeView: View {
         selectedDayKey: Binding<String>,
         reviewMeal: MealEntry?,
         reviewPaused: Bool,
+        canPresentScanResponse: Bool,
         dismissedPreviewJobId: Binding<String?>,
         onOpenCamera: @escaping () -> Void,
         onOpenManual: @escaping () -> Void = {},
@@ -47,6 +49,7 @@ struct HomeView: View {
         self._selectedDayKey = selectedDayKey
         self.reviewMeal = reviewMeal
         self.reviewPaused = reviewPaused
+        self.canPresentScanResponse = canPresentScanResponse
         self._dismissedPreviewJobId = dismissedPreviewJobId
         self.onOpenCamera = onOpenCamera
         self.onOpenManual = onOpenManual
@@ -143,15 +146,21 @@ struct HomeView: View {
         !subscription.isUnlimited
     }
 
+    private var availableForResponse: Bool {
+        canPresentScanResponse && detailPresentation == nil && correction == nil &&
+            pendingFix == nil && !showStreakSheet
+    }
+
     private var failedJobAlertBinding: Binding<Bool> {
-        Binding(
-            get: { journal.firstFailedJob != nil },
-            set: { isPresented in
-                if !isPresented, let failed = journal.firstFailedJob {
-                    journal.cancelJob(id: failed.id)
-                }
-            }
-        )
+        let id = journal.firstFailedJob?.id
+        return Binding(get: { availableForResponse && journal.pendingQuestion == nil && id != nil },
+                       set: { if !$0, let id { journal.cancelJob(id: id) } })
+    }
+
+    private var questionBinding: Binding<Bool> {
+        let id = journal.pendingQuestion?.id
+        return Binding(get: { availableForResponse && id != nil },
+                       set: { if !$0, let id { journal.cancelJob(id: id) } })
     }
 
     private struct WeekDayItem: Identifiable {
@@ -294,16 +303,14 @@ struct HomeView: View {
                 .macroPanel([.height(264), .large])
         }
         .mealCorrectionSheet($correction)
-        .alert("Scan Couldn't Finish", isPresented: failedJobAlertBinding) {
-            if !subscription.isUnlimited, let failed = journal.firstFailedJob,
-               isQuotaError(code: failed.code, message: failed.message) {
-                Button("Upgrade") {
-                    subscription.presentPaywall(placement: "no-scans-fortune")
-                }
+        .sheet(isPresented: questionBinding) { MealQuestionSheet() }
+        .alert("Scan Couldn't Finish", isPresented: failedJobAlertBinding, presenting: journal.firstFailedJob) { failed in
+            if !subscription.isUnlimited, isQuotaError(code: failed.code, message: failed.message) {
+                Button("Upgrade") { subscription.presentPaywall(placement: "no-scans-fortune") }
             }
             Button("OK", role: .cancel) {}
-        } message: {
-            Text(journal.firstFailedJob?.message ?? String(localized: "Please try again."))
+        } message: { failed in
+            Text(verbatim: failed.message)
         }
         .onChange(of: journal.activePreviewJob?.job.id) { id in
             if id != nil { selectedDayKey = journal.todayKey }
@@ -1124,13 +1131,198 @@ struct MealPreviewSheet: View {
     }
 }
 
+// One sheet handles a batch in order. Preserve the original image or phrase
+// so a follow-up can never feel detached from the meal it belongs to.
+private struct MealQuestionSheet: View {
+    @EnvironmentObject private var journal: JournalStore
+    @EnvironmentObject private var subscription: SubscriptionManager
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @FocusState private var focused: Bool
+    @State private var reply = ""
+    @State private var answeringID: String?
+    // Removing a job is synchronous. Keep just the visible content and its
+    // detent until UIKit finishes dismissing the sheet above the keyboard.
+    @State private var displayed: ScanJob?
+
+    private var answer: String { reply.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func finish(_ id: String, cancel: Bool = false) {
+        guard answeringID == id, journal.pendingQuestion?.id == id, cancel || !answer.isEmpty else { return }
+        let submitted = answer
+        answeringID = nil
+        if cancel {
+            journal.cancelJob(id: id)
+        } else {
+            Haptics.tick()
+            journal.answerQuestion(id, answer: submitted, subscription: subscription)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let item = journal.pendingQuestion ?? displayed, case let .failed(message, _) = item.status {
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(alignment: .top, spacing: 12) {
+                            if let image = item.thumbnail ?? journal.thumbnail(for: item.id) {
+                                Image(uiImage: image).resizable().scaledToFill()
+                                    .frame(width: 56, height: 56)
+                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    .accessibilityHidden(true)
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: message)
+                                    .font(.system(.title3, design: .rounded, weight: .bold))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityAddTraits(.isHeader)
+                                if let text = item.originalDescription ?? item.followUp?.description {
+                                    Text(verbatim: text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                            Button { finish(item.id, cancel: true) } label: {
+                                Image(systemName: "xmark").font(.subheadline.bold())
+                                    .frame(width: 34, height: 34)
+                                    .background(.primary.opacity(0.07), in: Circle())
+                                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(ResponsivePress())
+                            .accessibilityLabel("Cancel")
+                            .accessibilityIdentifier("question.cancel")
+                        }
+                        TextField("Add another detail", text: $reply)
+                            .font(.system(.body, design: .rounded))
+                            .focused($focused)
+                            .submitLabel(.go)
+                            .onSubmit { finish(item.id) }
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 52)
+                            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .accessibilityIdentifier("question.reply")
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 24)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .safeAreaInset(edge: .bottom) {
+                    let enabled = answeringID == item.id && !answer.isEmpty
+                    Button { finish(item.id) } label: {
+                        Text("Estimate meal").font(.system(.headline, design: .rounded))
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .foregroundStyle(enabled ? MacroPalette.actionInk : MacroPalette.caption)
+                            .background(enabled ? MacroPalette.actionFill : Color.primary.opacity(0.08), in: Capsule())
+                    }
+                    .buttonStyle(ResponsivePress())
+                    .disabled(!enabled)
+                    .accessibilityIdentifier("question.submit")
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 12)
+                }
+                .task(id: item.id) {
+                    var visible = item
+                    visible.originalDescription = item.originalDescription ?? item.followUp?.description
+                    visible.thumbnail = item.thumbnail ?? journal.thumbnail(for: item.id)
+                    visible.originalImageBase64 = nil
+                    visible.followUp = nil
+                    displayed = visible
+                    reply = ""
+                    answeringID = item.id
+                    focused = true
+                }
+                // A second large detent makes iOS expand even a one-line
+                // question to full screen when the keyboard first appears.
+                .macroPanel(typeSize >= .xxLarge ? [.large] : [.height(message.count > 46 ? 304 : 244)])
+            }
+        }
+    }
+}
+
 // MARK: - Type a Meal Pop-Up Sheet
+
+// Use the existing suggestion row. No second sheet or delay before the
+// user can disambiguate a serving, or opt out of matching this note.
+struct ServingMatchRow: View {
+    let options: [MealReference]
+    let selected: MealReference?
+    var showQuestion = false
+    let select: (MealReference?) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if showQuestion {
+                    Text("Which one?").font(.subheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                }
+                ForEach(options) { item in
+                    Button {
+                        Haptics.tick()
+                        select(selected == nil ? item : nil)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: selected == nil ? "clock.arrow.circlepath" : "plus")
+                                .font(.subheadline.weight(.medium))
+                            Text(verbatim: item.label).font(.subheadline.weight(.medium))
+                            if selected != nil {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            }
+                        }
+                        .lineLimit(1)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.primary.opacity(0.065), in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(Text(verbatim: item.label))
+                    .accessibilityHint(selected == nil ? Text("Log again") : Text("Ignore this match"))
+                    .accessibilityIdentifier(selected == nil ? "context.choice" : "context.match")
+                    .buttonStyle(ResponsivePress())
+                }
+            }
+        }
+        .frame(minHeight: 44)
+    }
+}
 
 struct TypeMealSheet: View {
     @EnvironmentObject private var subscription: SubscriptionManager
     @Binding var text: String
     @Binding var scanMode: ScanMode
-    let onSubmit: (String) -> Void
+    let onSubmit: (String, MealReference?, Bool) -> Void
+    @EnvironmentObject private var journal: JournalStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var result: MealIntent = .estimate
+    @State private var selection: (text: String, item: MealReference?)?
+
+    private var title: LocalizedStringKey {
+        if case let .clarify(options) = result { return options.isEmpty ? "What did you eat?" : "Which one?" }
+        if case .preference = result { return "For future meals" }
+        return "Log a meal"
+    }
+
+    private var actionTitle: LocalizedStringKey {
+        if case let .preference(rules) = result { return rules.allSatisfy(\.revoked) ? "Reset" : "Save preference" }
+        return result.match == nil ? "Estimate meal" : "Log again"
+    }
+
+    private func interpret(entries: [MealEntry]? = nil) {
+        if let selection, text == selection.text {
+            result = selection.item.map(MealIntent.reuse) ?? .estimate
+        } else {
+            selection = nil
+            result = MealIntent.resolve(text, entries: entries ?? journal.entries)
+        }
+    }
+
+    private func select(_ item: MealReference?) {
+        let value = item?.name ?? text
+        selection = (value, item)
+        text = value
+        result = item.map(MealIntent.reuse) ?? .estimate
+        isFocused = true
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isFocused: Bool
 
@@ -1151,7 +1343,7 @@ struct TypeMealSheet: View {
 
     private func appendSuggestion(_ sample: String) {
         let draft = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !draft.isEmpty else { text = sample; return }
+        guard !draft.isEmpty, !result.needsAnswer else { text = sample; return }
         let separator: String
         switch Bundle.main.preferredLocalizations.first {
         case "ja", "zh-Hant": separator = "、"
@@ -1164,14 +1356,14 @@ struct TypeMealSheet: View {
     }
 
     private var canSubmit: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !result.needsAnswer && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("Log a meal")
+                    Text(title)
                         .font(.system(.title2, design: .rounded, weight: .bold))
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
@@ -1184,6 +1376,7 @@ struct TypeMealSheet: View {
                               prompt: Text("What did you eat?").foregroundColor(.secondary), axis: .vertical)
                         .font(.system(.title3, design: .rounded))
                         .lineLimit(3, reservesSpace: true)
+                        .accessibilityIdentifier("typed.note")
                         .focused($isFocused)
                         .tint(.primary)
                     if !text.isEmpty {
@@ -1207,31 +1400,22 @@ struct TypeMealSheet: View {
                 .contentShape(Rectangle())
                 .onTapGesture { isFocused = true }
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(suggestions, id: \.1) { icon, sample in
-                            Button {
-                                Haptics.tick()
-                                appendSuggestion(sample)
-                                isFocused = true
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Text(verbatim: icon).accessibilityHidden(true)
-                                    Text(verbatim: sample).font(.subheadline.weight(.medium))
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(.primary.opacity(0.055), in: Capsule())
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(ResponsivePress())
-                            .accessibilityLabel(Text(verbatim: sample))
-                        }
+                if let item = result.match {
+                    ServingMatchRow(options: [item], selected: item, select: select)
+                } else if case let .clarify(options) = result, !options.isEmpty {
+                    ServingMatchRow(options: options, selected: nil, select: select)
+                } else if case let .preference(rules) = result {
+                    Label {
+                        let values = rules.map { $0.habit.name }.formatted(.list(type: .and))
+                        Text(verbatim: values).lineLimit(2)
+                            .strikethrough(rules.allSatisfy(\.revoked))
+                    } icon: {
+                        Image(systemName: "person.crop.circle.badge.checkmark")
                     }
-                    .padding(.horizontal, 22)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary).frame(minHeight: 44)
+                } else {
+                    examples
                 }
-                .padding(.horizontal, -22)
             }
             .padding(.horizontal, 22)
             .padding(.top, 16)
@@ -1242,24 +1426,75 @@ struct TypeMealSheet: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 12) {
                 Divider()
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 14) {
-                        modeMenu.fixedSize()
-                        estimateButton
-                    }
-                    VStack(spacing: 6) {
-                        modeMenu
-                        estimateButton
+                if case .preference = result {
+                    estimateButton
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 14) {
+                            modeMenu.fixedSize()
+                            estimateButton
+                        }
+                        VStack(spacing: 6) {
+                            modeMenu
+                            estimateButton
+                        }
                     }
                 }
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 14)
         }
-        .animation(AppMotion(reduceMotion).control, value: canSubmit)
         .animation(AppMotion(reduceMotion).control, value: scanMode)
-        .onAppear { isFocused = true }
+        .onAppear { interpret(); isFocused = true }
+        .onChange(of: text) { _ in interpret() }
+        .onReceive(journal.$entries.dropFirst()) { updated in
+            if let item = selection?.item, !updated.contains(where: { item.matches($0) }) {
+                selection = nil
+            }
+            interpret(entries: updated)
+        }
         .macroPanel(typeSize.isAccessibilitySize ? [.large] : [.height(max(276, panelHeight))])
+    }
+
+    private var examples: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if text.isEmpty {
+                    ForEach(MealIntent.recent(journal.entries)) { item in
+                        Button { Haptics.tick(); select(item) } label: {
+                            Label(item.name, systemImage: "clock.arrow.circlepath")
+                                .font(.subheadline.weight(.medium))
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(.primary.opacity(0.055), in: Capsule())
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(ResponsivePress())
+                        .accessibilityIdentifier("context.recent")
+                    }
+                }
+                ForEach(suggestions, id: \.1) { icon, sample in
+                    Button {
+                        Haptics.tick()
+                        appendSuggestion(sample)
+                        isFocused = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(verbatim: icon).accessibilityHidden(true)
+                            Text(verbatim: sample).font(.subheadline.weight(.medium))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.primary.opacity(0.055), in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ResponsivePress())
+                    .accessibilityLabel(Text(verbatim: sample))
+                }
+            }
+            .padding(.horizontal, 22)
+        }
+        .padding(.horizontal, -22)
     }
 
     private var modeMenu: some View {
@@ -1285,15 +1520,23 @@ struct TypeMealSheet: View {
     }
 
     private var estimateButton: some View {
-        Button { onSubmit(text) } label: {
-            Text("Estimate meal")
+        Button {
+            if case let .preference(rules) = result {
+                journal.remember(rules)
+                Haptics.play(.saved)
+                dismiss()
+            } else if canSubmit {
+                onSubmit(text, result.match, selection != nil)
+            }
+        } label: {
+            Text(actionTitle)
                 .font(.system(.headline, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.78)
-                .foregroundStyle(canSubmit ? Color(uiColor: .systemBackground) : .secondary)
+                .foregroundStyle(canSubmit ? MacroPalette.actionInk : MacroPalette.caption)
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: 50)
-                .background(canSubmit ? Color.primary : Color.primary.opacity(0.08), in: Capsule())
+                .background(canSubmit ? MacroPalette.actionFill : Color.primary.opacity(0.08), in: Capsule())
         }
         .buttonStyle(ResponsivePress())
         .disabled(!canSubmit)

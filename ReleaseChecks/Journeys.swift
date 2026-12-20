@@ -4,7 +4,7 @@ import XCTest
 final class Journeys: XCTestCase {
   private func launch(
     _ route: String, dark: Bool = false, large: Bool = false, camera: String? = nil,
-    prior: Bool = false, mode: String = "fast", paidEditor: Bool = false
+    prior: Bool = false, mode: String = "fast", paidEditor: Bool = false, history: Bool = false
   ) -> XCUIApplication {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -23,6 +23,7 @@ final class Journeys: XCTestCase {
       app.launchArguments += ["-ms_paid_scan_mode", mode]
     }
     if prior { app.launchEnvironment["CHECK_PRIOR"] = "yes" }
+    if history { app.launchEnvironment["CHECK_MEAL_HISTORY"] = "yes" }
     app.launchEnvironment["CHECK_CAMERA"] = camera
     app.launch()
     return app
@@ -35,11 +36,19 @@ final class Journeys: XCTestCase {
     app.launchEnvironment["CHECK_INTERNAL_DOWNLOAD"] = "yes"
     app.launch()
     let control = app.switches["testflight.unlimited"].firstMatch
+    func toggle(to expected: String, line: UInt = #line) {
+      XCTAssertTrue(control.isEnabled, line: line)
+      control.tap()
+      // The accessibility value can trail the native switch animation on relaunch.
+      let updated = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "value == %@", expected), object: control)
+      XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 4), .completed, line: line)
+      XCTAssertEqual(control.value as? String, expected, line: line)
+    }
     XCTAssertTrue(control.waitForExistence(timeout: 8))
     XCTAssertEqual(control.value as? String, "0")
     capture("Off")
-    control.tap()
-    XCTAssertEqual(control.value as? String, "1")
+    toggle(to: "1")
     capture("On")
     app.terminate()
     app.launchArguments += ["-ms_appearance", "Dark"]
@@ -47,8 +56,7 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(control.waitForExistence(timeout: 8))
     XCTAssertEqual(control.value as? String, "1")
     capture("Relaunch")
-    control.tap()
-    XCTAssertEqual(control.value as? String, "0")
+    toggle(to: "0")
     app.terminate()
     app.launchEnvironment["CHECK_INTERNAL_DOWNLOAD"] = "no"
     app.launch()
@@ -207,6 +215,170 @@ final class Journeys: XCTestCase {
     tap(app.buttons["納豆ごはん"])
     let draft = app.descendants(matching: .any).matching(NSPredicate(format: "value == %@", "鮭おにぎり1個、納豆ごはん")).firstMatch
     XCTAssertTrue(draft.waitForExistence(timeout: 4))
+  }
+
+  func testTypedClarificationAsksOnceAndResumes() {
+    let app = launch("typemeal")
+    let field = app.textFields["typed.note"]
+    tap(field)
+    field.typeText("one more")
+    XCTAssertFalse(app.buttons["Estimate meal"].isEnabled)
+    capture("Missing reference")
+    tap(app.buttons["Clear description"])
+    field.typeText("Mystery dish")
+    tap(app.buttons["Estimate meal"])
+    XCTAssertTrue(app.staticTexts["Which dish did you mean?"].waitForExistence(timeout: 6))
+    XCTAssertTrue(app.staticTexts["Mystery dish"].exists)
+    XCTAssertFalse(app.buttons["question.submit"].isEnabled)
+    let reply = app.textFields["question.reply"]
+    tap(reply)
+    reply.typeText("salmon")
+    capture("Quick clarification")
+    XCTAssertTrue(app.buttons["question.submit"].isEnabled)
+    tap(app.buttons["question.submit"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 546").waitForExistence(timeout: 7))
+    tap(app.buttons["Not now"])
+  }
+
+  func testTwoQuestionsPreserveTheFirstReplyAndClearTheSecondField() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--route", "home", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launchEnvironment["CHECK_GOALS"] = "yes"
+    app.launchEnvironment["CHECK_QUESTIONS"] = "yes"
+    app.launch()
+    XCTAssertTrue(app.staticTexts["Which dish did you mean?"].waitForExistence(timeout: 6))
+    let reply = app.textFields["question.reply"]
+    tap(reply)
+    reply.typeText("salmon")
+    XCTAssertTrue(app.buttons["question.submit"].isEnabled)
+    tap(app.buttons["question.submit"])
+    XCTAssertTrue(app.staticTexts["What was in your bowl?"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["question.submit"].isEnabled)
+    XCTAssertNotEqual(reply.value as? String, "salmon")
+    capture("Next photo")
+    tap(app.buttons["question.cancel"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 546").waitForExistence(timeout: 8))
+    tap(app.buttons["Not now"])
+    XCTAssertFalse(reply.exists)
+  }
+
+  func testTwoQuestionsSwipeDismissesOnlyTheCurrentOne() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--route", "home", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launchEnvironment["CHECK_GOALS"] = "yes"
+    app.launchEnvironment["CHECK_QUESTIONS"] = "yes"
+    app.launch()
+    let first = app.staticTexts["Which dish did you mean?"]
+    XCTAssertTrue(first.waitForExistence(timeout: 7))
+    let reply = app.textFields["question.reply"]
+    tap(reply)
+    reply.typeText("rice")
+    // Reverse a short pull. Text and a queued second photo must survive.
+    let title = first.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.4))
+    title.press(forDuration: 0.1, thenDragTo: title.withOffset(CGVector(dx: 0, dy: 19)), withVelocity: .slow, thenHoldForDuration: 0.34)
+    XCTAssertTrue(first.exists)
+    XCTAssertEqual(reply.value as? String, "rice")
+    // A committed pull cancels that one question, never the rest of the batch.
+    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.97))
+    title.press(forDuration: 0.1, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+    let next = app.staticTexts["What was in your bowl?"]
+    XCTAssertTrue(next.waitForExistence(timeout: 6))
+    XCTAssertFalse(app.buttons["question.submit"].isEnabled)
+    XCTAssertNotEqual(reply.value as? String, "rice")
+    capture("Photo after canceling typed question")
+    tap(app.buttons["question.cancel"])
+    XCTAssertTrue(next.waitForNonExistence(timeout: 6))
+    XCTAssertFalse(reply.exists)
+    XCTAssertFalse(app.buttons["Add to Today"].exists)
+  }
+
+  func testTypedMatchUsesLatestAmountAndCanBeIgnored() {
+    let app = launch("typemeal", dark: true, history: true)
+    XCTAssertTrue(app.buttons["context.recent"].firstMatch.waitForExistence(timeout: 6))
+    let field = app.textFields["typed.note"]
+    tap(field)
+    field.typeText("I got one more servicing of rice")
+    let selected = app.buttons["context.match"]
+    XCTAssertTrue(selected.waitForExistence(timeout: 4))
+    XCTAssertTrue(selected.label.contains("White rice") && selected.label.contains("160"))
+    XCTAssertTrue(app.buttons["Log again"].isHittable)
+    capture("Typed repeat serving")
+    tap(selected)
+    XCTAssertTrue(app.buttons["Estimate meal"].exists)
+    tap(app.buttons["Clear description"])
+    field.typeText("one more")
+    XCTAssertTrue(app.staticTexts["Which one?"].waitForExistence(timeout: 4))
+    XCTAssertFalse(app.buttons["Estimate meal"].isEnabled)
+    capture("Choose meal or side")
+    let choices = app.buttons.matching(identifier: "context.choice")
+    XCTAssertGreaterThanOrEqual(choices.count, 3)
+    tap(choices.element(boundBy: 2))
+    tap(app.buttons["Log again"])
+    XCTAssertTrue(button(app, containing: "White rice, 208").waitForExistence(timeout: 7))
+    tap(app.buttons["Not now"])
+  }
+
+  func testServingChoicesWithLargerTypeAndKeyboard() {
+    let app = launch("typemeal", dark: true, large: true, history: true)
+    let field = app.textFields["typed.note"]
+    tap(field)
+    field.typeText("one more")
+    let choice = app.buttons["context.choice"].firstMatch
+    XCTAssertTrue(choice.waitForExistence(timeout: 5))
+    if !choice.isHittable { field.swipeUp() }
+    XCTAssertTrue(choice.isHittable)
+    capture("Larger type clarification")
+    tap(choice)
+    let action = app.buttons["Log again"]
+    XCTAssertTrue(action.waitForExistence(timeout: 4))
+    XCTAssertTrue(action.isHittable)
+    XCTAssertTrue(app.buttons["context.match"].label.contains("Salmon bowl"))
+  }
+
+  func testTypedSaveHabitWithoutLoggingFood() {
+    let app = launch("typemeal")
+    let field = app.textFields["typed.note"]
+    tap(field)
+    field.typeText("I never cook with oil")
+    let save = app.buttons["Save preference"]
+    XCTAssertTrue(save.waitForExistence(timeout: 5))
+    capture("Remember home preparation")
+    tap(save)
+    XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Add to Today"].exists)
+  }
+
+  func testEditUsesMatchedComponentWhileTyping() {
+    let app = captureMeal()
+    tap(app.buttons["Fix estimate"])
+    let note = app.textFields["correction.note"]
+    tap(note)
+    note.typeText("one more serving of rice")
+    let matched = app.buttons["context.match"]
+    XCTAssertTrue(matched.waitForExistence(timeout: 4))
+    XCTAssertTrue(matched.label.contains("1 cup") || matched.label.contains("160"))
+    XCTAssertTrue(app.staticTexts["correction.calories"].wait(for: \.label, toEqual: "754 calories", timeout: 4))
+    XCTAssertTrue(note.isHittable && app.buttons["Apply"].isHittable)
+    capture("Extra rice in editor")
+    tap(app.buttons["Apply"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 754").waitForExistence(timeout: 7))
+    tap(app.buttons["Not now"])
+  }
+
+  func testRemovePreparationPreferenceFromSettings() {
+    let app = launch("settings", history: true)
+    let privacy = button(app, containing: "Privacy & Data")
+    XCTAssertTrue(privacy.waitForExistence(timeout: 7))
+    if !privacy.isHittable { app.swipeUp() }
+    tap(privacy)
+    let rule = app.buttons["preferences.noOil"]
+    XCTAssertTrue(rule.waitForExistence(timeout: 5))
+    XCTAssertEqual(rule.label, "No added oil")
+    if !rule.isHittable { app.swipeUp() }
+    capture("Preparation privacy")
+    tap(rule)
+    XCTAssertTrue(rule.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["privacy.usage"].exists)
   }
 
   func testTypedMealClear() {

@@ -71,6 +71,19 @@ struct CalorieDraft: Equatable, Sendable {
     let scale: Double
     let selected: Set<String>
     let suggestions: [MealEditSuggestion]
+    // Only these two fields belong to a density lookup. The saved entry,
+    // its local ID and all other ingredients stay out of the preview key.
+    struct Component: Equatable, Sendable {
+        let name: String
+        let grams: Double
+
+        init?(_ match: MealReference?) {
+            guard let match, match.known == nil, let grams = match.grams else { return nil }
+            name = match.name
+            self.grams = grams
+        }
+    }
+    var component: Component?
 }
 
 struct MealIngredient: Codable, Equatable, Identifiable {
@@ -79,6 +92,11 @@ struct MealIngredient: Codable, Equatable, Identifiable {
     var description: String?
     var wikipediaLink: String?
     var grams: Double?
+    // The unit before seconds were added. These never contain an image or note
+    // from the editor. They stop a second “one more” from doubling the addition.
+    var unitGrams: Double?
+    var unitPieces: Int?
+    var unitNutrition: FoodNutrients?
 
     // Older journals put the amount in free text. Only lift a standalone weight
     // or a comma-delimited one. Never turn "per 100 g" or "2 × 50 g" into a portion.
@@ -234,6 +252,8 @@ struct MealEntry: Codable, Identifiable, Equatable {
         let scale: Double
     }
     var portion: Portion?
+    var repeatUnit: FoodNutrients?
+    var preparation: [CookingHabit.Evidence]?
 
     var fullServing: MealEntry {
         guard let portion else { return self }
@@ -246,6 +266,7 @@ struct MealEntry: Codable, Identifiable, Equatable {
     func portioned(scale: Double, label: String) -> MealEntry {
         var meal = fullServing
         guard scale > 0, scale < 1 else { return meal }
+        meal.repeatUnit = nil
         meal.portion = Portion(original: meal.nutrients, scale: scale)
         for path in [\FoodNutrients.calories, \.proteins, \.carbohydrates, \.fats, \.fiber, \.sodium] {
             meal.nutrients[keyPath: path]?.amount *= scale
@@ -254,6 +275,9 @@ struct MealEntry: Codable, Identifiable, Equatable {
             var scaled = ingredient
             let item = ingredient.presentation
             scaled.grams = item.grams.map { $0 * scale }
+            scaled.unitGrams = nil
+            scaled.unitPieces = nil
+            scaled.unitNutrition = nil
             // Free text can contain obsolete counts, weights or measures.
             scaled.description = item.note.contains(where: { $0.isNumber }) ? nil : item.note
             return scaled
@@ -502,6 +526,10 @@ struct ScanInput {
     var fromGallery = false
     var editMeasurement: EditMeasurement?
     var rescanPortion: (scale: Double, label: String)?
+    var reference: MealReference?
+    var editScale: Double = 1
+    var answeredQuestion = false
+    var ignoreHistory = false
 
     var source: ScanSource {
         if hint != nil { return .edit }
@@ -563,6 +591,8 @@ struct ScanJob: Identifiable, Equatable {
     var originalDescription: String?
     var originalImageBase64: String?
     var correctingPreviewID: String?
+    var followUp: ScanInput?
+    var referenceSource: String?
     var inlineEdit = false
     var source: ScanSource = .photo
 

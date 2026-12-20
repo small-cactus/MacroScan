@@ -23,6 +23,61 @@ final class JournalStore: ObservableObject {
     private let diskQueue = DispatchQueue(label: "journal.persistence", qos: .utility)
     @Published var firstMealOfferID: String?
     private var usageRevision = 0
+    private static let preferenceKey = "ms_home_preparation"
+
+    private var statedPreferences: [CookingHabit.Evidence] {
+        guard let stored = defaults.data(forKey: Self.preferenceKey) else { return [] }
+        return (try? JSONDecoder().decode([CookingHabit.Evidence].self, from: stored)) ?? []
+    }
+
+    var homeDefaults: [String] {
+        CookingHabit.resolve(explicit: statedPreferences, meals: entries)
+    }
+
+    func remember(_ rules: [CookingHabit.Evidence]) {
+        var saved = statedPreferences
+        for var rule in rules where rule.recurring {
+            rule.recorded = Date()
+            saved.removeAll { $0.group == rule.group }
+            saved.append(rule)
+        }
+        storePreferences(saved)
+    }
+
+    func forget(_ habit: CookingHabit) {
+        let remaining = statedPreferences.filter { $0.group != habit.group }
+        var meals = entries
+        var changed = false
+        for index in meals.indices where meals[index].preparation?.contains(where: { $0.group == habit.group }) == true {
+            meals[index].preparation?.removeAll { $0.group == habit.group }
+            if meals[index].preparation?.isEmpty == true { meals[index].preparation = nil }
+            changed = true
+        }
+        if changed {
+            entries = meals
+            saveJournalToDisk()
+        }
+        // Confirming an older preview must not put a forgotten preference back.
+        for index in jobs.indices {
+            guard case var .preview(meal) = jobs[index].status,
+                  meal.preparation?.contains(where: { $0.group == habit.group }) == true else { continue }
+            meal.preparation?.removeAll { $0.group == habit.group }
+            if meal.preparation?.isEmpty == true { meal.preparation = nil }
+            jobs[index].status = .preview(meal)
+        }
+        storePreferences(remaining)
+    }
+
+    private func storePreferences(_ saved: [CookingHabit.Evidence]) {
+        objectWillChange.send()
+        if saved.isEmpty {
+            defaults.removeObject(forKey: Self.preferenceKey)
+        } else {
+            defaults.set(try? JSONEncoder().encode(saved), forKey: Self.preferenceKey)
+        }
+        for question in editQuestions { question.task.cancel() }
+        editQuestions.removeAll()
+    }
 
     @Published var jobs: [ScanJob] = []
     @Published var recentAutoLoggedId: String?
@@ -87,6 +142,11 @@ final class JournalStore: ObservableObject {
             }
         }
         return nil
+    }
+
+    var pendingQuestion: ScanJob? {
+        guard let first = firstFailedJob, first.code == "clarify" else { return nil }
+        return jobs.first { $0.id == first.id && $0.followUp != nil }
     }
 
     var todayKey: String { AppDateKey.key(for: Date()) }
@@ -272,7 +332,7 @@ final class JournalStore: ObservableObject {
 
     // One request per estimate, shared by preview, details and history. A completed Task
     // retains just its result. Bound memory and never add suggestions to the saved journal.
-    private(set) var editQuestions: [(id: String, task: Task<[MealEditSuggestion]?, Never>)] = []
+    private(set) var editQuestions: [(id: String, preferences: [String], task: Task<[MealEditSuggestion]?, Never>)] = []
 
     private func forgetQuestions(_ id: String) {
         guard let index = editQuestions.firstIndex(where: { $0.id == id }) else { return }
@@ -282,11 +342,16 @@ final class JournalStore: ObservableObject {
     @discardableResult
     private func prepareQuestions(for meal: MealEntry) -> Task<[MealEditSuggestion]?, Never>? {
         guard analysisEnabled else { return nil }
-        if let cached = editQuestions.first(where: { $0.id == meal.scanId }) { return cached.task }
+        let preferences = homeDefaults
+        if let cached = editQuestions.first(where: { $0.id == meal.scanId }) {
+            if cached.preferences == preferences { return cached.task }
+            forgetQuestions(meal.scanId)
+        }
         if editQuestions.count >= 12 { editQuestions.removeFirst().task.cancel() }
         let requiresApple = profile?.appleLinked == true
-        let task = Task { await MacroScanAPI.shared.editQuestions(for: meal, requiresApple: requiresApple) }
-        editQuestions.append((meal.scanId, task))
+        let task = Task { await MacroScanAPI.shared.editQuestions(for: meal, requiresApple: requiresApple,
+                                                                  homeDefaults: preferences) }
+        editQuestions.append((meal.scanId, preferences, task))
         return task
     }
 
@@ -296,7 +361,7 @@ final class JournalStore: ObservableObject {
             guard !Task.isCancelled, let task = prepareQuestions(for: meal) else { return [] }
             let result = await task.value
             guard analysisEnabled, !Task.isCancelled,
-                  editQuestions.contains(where: { $0.id == meal.scanId && $0.task == task }) else { return [] }
+                  editQuestions.contains(where: { $0.id == meal.scanId && $0.task == task && $0.preferences == homeDefaults }) else { return [] }
             if let result { return result }
             forgetQuestions(meal.scanId)
         }
@@ -353,13 +418,22 @@ final class JournalStore: ObservableObject {
 
     // MARK: - Scan Queue & Preview-Before-Eat Engine
 
+    private func originalMeal(_ saved: String?, _ preview: String?) -> MealEntry? {
+        if let saved { return entries.first { $0.scanId == saved } }
+        if let preview, let job = jobs.first(where: { $0.id == preview }), case .preview(let meal) = job.status {
+            return meal
+        }
+        return nil
+    }
+
     func enqueueMeal(
-        _ input: ScanInput,
+        _ submitted: ScanInput,
         subscription: SubscriptionManager,
         replacesId: String? = nil,
         correctingPreviewID: String? = nil,
         inlineEditID: String? = nil
     ) {
+        var input = submitted
         if let id = correctingPreviewID {
             guard replacesId == nil, let original = jobs.first(where: { $0.id == id }),
                   case .preview = original.status, !jobs.contains(where: { $0.correctingPreviewID == id }) else { return }
@@ -372,6 +446,32 @@ final class JournalStore: ObservableObject {
             guard inlineEditID == nil else { return }
             subscription.alertMessage = String(localized: "Meal analysis is off in Profile → Settings → Privacy & Data.")
             return
+        }
+        let original = originalMeal(replacesId, correctingPreviewID)
+        if input.reference == nil, !input.ignoreHistory, !input.answeredQuestion {
+            let text = input.hint ?? (original == nil && input.source == .typed ? input.description : nil)
+            if let text {
+                let base = original.map { $0.portioned(scale: input.editScale, label: "") }
+                let intent = MealIntent.resolve(text, entries: entries, editing: base)
+                if case .preference(let rules) = intent, original == nil { remember(rules); return }
+                if intent.needsAnswer {
+                    let question = original == nil ? String(localized: "What did you eat?") : String(localized: "What was different?")
+                    var job = ScanJob(id: inlineEditID ?? UUID().uuidString, label: text,
+                                      status: .failed(message: question, code: "clarify"),
+                                      replacesId: replacesId, mode: input.mode)
+                    job.inlineEdit = inlineEditID != nil
+                    job.followUp = original == nil ? input : nil
+                    jobs.append(job)
+                    return
+                }
+                input.reference = intent.match
+            }
+        }
+        if let reference = input.reference {
+            guard let source = original ?? entries.first(where: { $0.scanId == reference.sourceID }),
+                  source.scanId == reference.sourceID else { return }
+            let current = original == nil ? source : source.portioned(scale: input.editScale, label: "")
+            guard reference.matches(current) else { return }
         }
         func unlock(_ placement: String) {
             // Blocked edits retry the gate after dismissing the editor, so the
@@ -402,7 +502,7 @@ final class JournalStore: ObservableObject {
             }
         }
         let jobId = inlineEditID ?? "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
-        let label = input.description?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        let label = input.reference?.name ?? input.description?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             ?? input.hint?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             ?? String(localized: "Meal photo")
         let thumb: UIImage? = input.image ?? input.base64JPEG.flatMap {
@@ -419,6 +519,7 @@ final class JournalStore: ObservableObject {
             originalDescription: input.description,
             originalImageBase64: input.base64JPEG
         )
+        job.referenceSource = input.reference?.sourceID
         job.correctingPreviewID = correctingPreviewID
         job.inlineEdit = inlineEditID != nil
         job.source = input.source
@@ -452,10 +553,11 @@ final class JournalStore: ObservableObject {
         return true
     }
 
-    func finishInlineEdit(_ id: String) async -> String? {
+    func finishInlineEdit(_ id: String, clarify: ((String) -> Void)? = nil) async -> String? {
         await activeTasks[id]?.value
         guard let job = jobs.first(where: { $0.id == id && $0.inlineEdit }),
-              case let .failed(message, _) = job.status else { return nil }
+              case let .failed(message, code) = job.status else { return nil }
+        if code == "clarify" { clarify?(message) }
         cancelJob(id: id)
         return message
     }
@@ -486,6 +588,9 @@ final class JournalStore: ObservableObject {
         defer { activeTasks[jobId] = nil }
         let start = Date()
         let detailed = input.mode != .fast
+        let editingID = jobs.first(where: { $0.id == jobId })?.correctingPreviewID
+        let original = originalMeal(replacesId, editingID)
+        let repeating = input.reference != nil
 
         // Check the result before uploading a photo when the cached allowance is spent.
         // A day rollover or a stale count can still allow this exact request through.
@@ -501,6 +606,7 @@ final class JournalStore: ObservableObject {
 
         // Prepare JPEG off the main actor
         let preparedBase64: String? = await Task.detached(priority: .userInitiated) {
+            if repeating { return original?.imageUri }
             if let raw = input.base64JPEG, !raw.isEmpty {
                 return raw
             }
@@ -511,7 +617,7 @@ final class JournalStore: ObservableObject {
         }.value
 
         if Task.isCancelled { return }
-        if (input.image != nil || input.base64JPEG != nil) && preparedBase64 == nil {
+        if !repeating && (input.image != nil || input.base64JPEG != nil) && preparedBase64 == nil {
             updateJob(jobId, status: .failed(message: String(localized: "Could not read this photo. Please choose another."), code: nil))
             return
         }
@@ -533,7 +639,7 @@ final class JournalStore: ObservableObject {
             cameraEvidence = nil
         }
         if Task.isCancelled { return }
-        let tiles: [String]? = if let b64 = preparedBase64, detailed {
+        let tiles: [String]? = if let b64 = preparedBase64, detailed, !repeating {
             await Task.detached(priority: .userInitiated) {
                 MacroScanAPI.quadrantTiles(from: b64)
             }.value
@@ -549,15 +655,18 @@ final class JournalStore: ObservableObject {
             let betaProof = subscription.betaScanProof
             let unlimitedAtRequest = subscription.isUnlimited
             let requiresApple = profile?.appleLinked == true
+            let preferences = homeDefaults
             async let response = MacroScanAPI.shared.scanMeal(
-                base64Image: preparedBase64,
+                base64Image: repeating ? nil : preparedBase64,
                 tiles: tiles,
                 portionGrams: portionGrams,
                 cameraEvidence: cameraEvidence,
-                description: input.description,
-                hint: input.hint,
-                barcode: input.barcode,
-                selection: input.selection,
+                reference: input.reference,
+                homeDefaults: preferences,
+                description: repeating ? nil : input.description,
+                hint: repeating ? nil : input.hint,
+                barcode: repeating ? nil : input.barcode,
+                selection: repeating ? "all" : input.selection,
                 mode: input.mode,
                 transactionJWS: transaction,
                 betaProof: betaProof,
@@ -584,9 +693,46 @@ final class JournalStore: ObservableObject {
                 jobs.removeAll { $0.id == jobId }
                 return
             }
-            guard let food = result.food else {
-                updateJob(jobId, status: .failed(message: String(localized: "No food found. Try a clearer photo or description."), code: nil))
+            if let reference = input.reference, original == nil,
+               !entries.contains(where: { reference.matches($0) }) { cancelJob(id: jobId); return }
+            guard var food = result.reused == true ? input.reference?.known : result.food else {
+                guard input.barcode == nil else {
+                    updateJob(jobId, status: .failed(message: String(localized: "No food found. Try a clearer photo or description."), code: nil))
+                    return
+                }
+                let correction = original != nil && input.hint != nil
+                let prompt = result.question ?? (correction ? String(localized: "What was different?") : String(localized: "What did you eat?"))
+                if original == nil, let index = jobs.firstIndex(where: { $0.id == jobId }) {
+                    var followUp = input
+                    // Reuse the exact bytes rather than holding a full decoded
+                    // image per unanswered photo in a batch.
+                    if let preparedBase64, input.measurement == nil {
+                        followUp.image = nil
+                        followUp.base64JPEG = preparedBase64
+                    }
+                    jobs[index].followUp = followUp
+                }
+                updateJob(jobId, status: .failed(message: prompt, code: "clarify"))
                 return
+            }
+            if let reference = input.reference {
+                // Older Workers can interpret a repeated side as a fresh
+                // description. Never accept a new portion of a different size.
+                let acknowledged = result.reused == true && reference.known != nil
+                let measured = reference.known == nil && food.ingredients?.count == 1 &&
+                    reference.grams.map { abs($0 - (food.edibleWeight ?? -1)) <= 0.01 } == true
+                guard acknowledged || measured else {
+                    updateJob(jobId, status: .failed(message: String(localized: "Couldn’t finish this estimate. Try a clearer photo or a food description."), code: "analysis_failed"))
+                    return
+                }
+            }
+            if let reference = input.reference, let original {
+                let current = original.portioned(scale: input.editScale, label: "")
+                guard let combined = current.nutrients.adding(food, reference: reference) else {
+                    updateJob(jobId, status: .failed(message: String(localized: "What was different?"), code: "clarify"))
+                    return
+                }
+                food = combined
             }
 
             guard food.isUsableEstimate else {
@@ -608,6 +754,7 @@ final class JournalStore: ObservableObject {
             // Swap only once we have a valid replacement. A canceled or failed
             // request leaves the original available for another edit.
             let editing = jobs.first(where: { $0.id == jobId })?.correctingPreviewID
+            let currentPreparation = originalMeal(replacesId, editing)?.preparation
             let priorArtwork: MealArtwork? = {
                 if let editing, let original = jobs.first(where: { $0.id == editing }),
                    case .preview(let entry) = original.status { return entry.artwork }
@@ -622,7 +769,7 @@ final class JournalStore: ObservableObject {
             }
             let elapsed = String(format: "%.1f", max(0, Date().timeIntervalSince(start)))
             // Even legacy responses can't infer consumption from a photo or skip its review.
-            let looksEaten = preparedBase64 == nil && input.barcode == nil && result.alreadyEaten
+            let looksEaten = !repeating && preparedBase64 == nil && input.barcode == nil && result.alreadyEaten
             var updatedFood = food
             updatedFood.looksEaten = looksEaten
             if updatedFood.details == nil { updatedFood.details = MealDetails() }
@@ -637,7 +784,7 @@ final class JournalStore: ObservableObject {
             var meal = MealEntry(
                 scanId: jobId,
                 date: originalDate,
-                productName: food.name ?? input.description ?? String(localized: "Meal"),
+                productName: food.name ?? original?.productName ?? input.description ?? String(localized: "Meal"),
                 imageUri: preparedBase64,
                 artwork: artwork ?? priorArtwork,
                 looksEaten: looksEaten,
@@ -660,6 +807,32 @@ final class JournalStore: ObservableObject {
                 )
             )
 
+            if let reference = input.reference, let original {
+                meal.productName = original.productName
+                meal.hadBarcode = original.hadBarcode
+                meal.hasDrawing = original.hasDrawing
+                meal.scanMetadata?.selection = original.scanMetadata?.selection ?? "all"
+                meal.scanMetadata?.usedCircleScan = original.scanMetadata?.usedCircleScan ?? original.hasDrawing
+                meal.scanMetadata?.usedBarcode = original.scanMetadata?.usedBarcode ?? original.hadBarcode
+                meal.nutrients.details?.isTextDescription = original.nutrients.details?.isTextDescription
+                if reference.index == nil {
+                    meal.repeatUnit = reference.known?.multiplied(by: 1 / reference.units)
+                }
+            }
+            if let ref = input.reference, original == nil, ref.units > 1 {
+                meal.repeatUnit = food.multiplied(by: 1 / ref.units)
+            }
+            meal.preparation = currentPreparation
+            if !repeating, let authored = input.hint ?? (input.source == .typed && original == nil ? input.description : nil) {
+                for var signal in CookingHabit.signals(in: authored) {
+                    signal.recorded = Date()
+                    var evidence = meal.preparation ?? []
+                    if !signal.recurring && evidence.contains(where: { $0.group == signal.group && $0.recurring }) { continue }
+                    evidence.removeAll { $0.group == signal.group }
+                    evidence.append(signal)
+                    meal.preparation = evidence
+                }
+            }
             if let portion = input.rescanPortion {
                 meal = meal.portioned(scale: portion.scale, label: portion.label)
             }
@@ -681,7 +854,7 @@ final class JournalStore: ObservableObject {
                 jobs.removeAll { $0.id == jobId }
             }
             // Publish first. Do not await a helper model on the scan or quota path.
-            if food.name?.isEmpty == false { prepareQuestions(for: meal) }
+            if food.name?.isEmpty == false && !repeating { prepareQuestions(for: meal) }
         } catch let err as MacroScanAPIError {
             guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
             if case .canceled = err { return }
@@ -716,6 +889,24 @@ final class JournalStore: ObservableObject {
             saveJournalToDisk()
         } else { return }
         thumbnails.removeObject(forKey: id as NSString)
+    }
+
+    func answerQuestion(_ id: String, answer: String, subscription: SubscriptionManager) {
+        let reply = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !reply.isEmpty, let job = jobs.first(where: { $0.id == id }),
+              case .failed(_, "clarify") = job.status, var input = job.followUp else { return }
+        let question = input.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let combined = question.isEmpty ? reply : question + " — " + reply
+        // Preserve the fresh answer even if the original filled the text field.
+        input.description = combined.utf16.count <= 800 ? combined : String(decoding: reply.utf16.prefix(798), as: UTF16.self)
+        input.answeredQuestion = true
+        input.reference = nil
+        if input.source == .typed {
+            input.reference = MealIntent.resolve(question + " " + reply, entries: entries).match
+                ?? MealIntent.resolve(reply, entries: entries).match
+        }
+        cancelJob(id: id)
+        enqueueMeal(input, subscription: subscription)
     }
 
     func commitPreview(jobId: String) {
@@ -768,7 +959,7 @@ final class JournalStore: ObservableObject {
         entries.removeAll { $0.scanId == meal.scanId }
         refreshMealReminders()
         if recentAutoLoggedId == meal.scanId { recentAutoLoggedId = nil }
-        for job in jobs where job.id == meal.scanId || job.replacesId == meal.scanId {
+        for job in jobs where job.id == meal.scanId || job.replacesId == meal.scanId || job.referenceSource == meal.scanId {
             cancelJob(id: job.id)
         }
         saveJournalToDisk()
@@ -776,11 +967,13 @@ final class JournalStore: ObservableObject {
 
     func repeatMeal(_ meal: MealEntry) {
         var copy = meal
+        copy.preparation = nil
         copy.scanId = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
         commitEntry(copy, replacesId: nil, repeated: true)
     }
 
     func clearJournal() {
+        defaults.removeObject(forKey: Self.preferenceKey)
         cancelAllJobs()
         reminders.update(lastMeal: nil)
         thumbnails.removeAllObjects()
@@ -885,7 +1078,7 @@ final class JournalStore: ObservableObject {
         circleToScanEnabled = false
         hasEverScanned = false
         recentAutoLoggedId = nil
-        for key in ["ms_weight_unit", "ms_weight_kg", "ms_avatar", "ms_profile", "ms_goals",
+        for key in [Self.preferenceKey, "ms_weight_unit", "ms_weight_kg", "ms_avatar", "ms_profile", "ms_goals",
                     "ms_scan_mode", "ms_paid_scan_mode", "ms_preview_before_logging", "ms_circle_to_scan",
                     "ms_has_ever_scanned", "ms_scan_orb_opens", "ms_label_emphasis_seen", "ms_review_date", "ms_review_version",
                     AppAppearance.preferenceKey, "ms_openai_consent", "ms_analysis_enabled"] {
@@ -913,7 +1106,7 @@ final class JournalStore: ObservableObject {
     private func updateJob(_ id: String, status: ScanJobStatus, label: String? = nil, imageBase64: String? = nil) {
         guard let idx = jobs.firstIndex(where: { $0.id == id }) else { return }
         var job = jobs[idx]
-        if case .failed = status {
+        if case .failed(_, let code) = status, code != "clarify" {
             LocalMetrics.record(.scanFailed)
             LocalMetrics.scan(.failed, source: job.source, mode: job.mode)
             if job.inlineEdit { LocalMetrics.record(.editFailed) }
@@ -921,8 +1114,15 @@ final class JournalStore: ObservableObject {
         job.status = status
         if let label { job.label = label }
         if let imageBase64 { job.originalImageBase64 = imageBase64 }
-        // Keep the meal being reviewed stable when other scans finish out of order.
-        if case .preview = status, activePreviewJob != nil {
+        // Never switch a visible question or preview mid-answer when scans
+        // complete out of order. New results wait behind the visible job.
+        let waitForTurn: Bool
+        switch status {
+        case .preview: waitForTurn = activePreviewJob != nil
+        case .failed: waitForTurn = !job.inlineEdit && firstFailedJob != nil
+        default: waitForTurn = false
+        }
+        if waitForTurn {
             var reordered = jobs
             reordered.remove(at: idx)
             reordered.append(job)
@@ -936,6 +1136,9 @@ final class JournalStore: ObservableObject {
         var saved = meal
         if let replacesId {
             guard let index = entries.firstIndex(where: { $0.scanId == replacesId }) else { return }
+            for job in jobs where job.referenceSource == replacesId && job.id != saved.scanId {
+                cancelJob(id: job.id)
+            }
             if saved.scanId != replacesId { forgetQuestions(replacesId) }
             saved.date = entries[index].date
             entries[index] = saved

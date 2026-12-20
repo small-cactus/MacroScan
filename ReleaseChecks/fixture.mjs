@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
+import { validPreview, previewEdit } from "../service/edit-preview.mjs";
 import { captureEvidence } from "../service/camera-geometry.mjs";
 import { journalCopy } from "../service/meal-copy.mjs";
 
@@ -85,6 +86,12 @@ async function serve(req, res) {
   if (req.url === "/usage") return reply({ scans: denials.delete(req.headers.authorization) ? 3 : 0, day: new Date().toISOString().slice(0, 10) });
   if (req.url === "/delete") return reply({ deleted: true });
   if (req.url === "/edit-preview") {
+    if (data.component) {
+      if (!validPreview(data) || data.image || data.note !== "add" || data.prior.ingredients.length ||
+          data.suggestions.length || Object.keys(data.nutrients).length) return reply({}, 400);
+      const calories = await previewEdit(data, "offline", () => { throw Error("Expected food table"); });
+      return reply({calories});
+    }
     if (data.note !== "Brown rice") return reply({calories: null});
     if (!data.image?.startsWith("/9j/") || data.prior?.mealCalories !== 546 || data.nutrients?.protein !== 36 ||
         data.prior.editClues?.length !== 1 || data.portion !== 0.5 || data.suggestions?.length !== 2 ||
@@ -106,6 +113,24 @@ async function serve(req, res) {
 
   if (candidate && !candidate.validate(data)) return reply({ error: "invalid_input" }, 400);
   const scenario = data.hint || data.description;
+  if (data.useSavedPortion || data.componentGrams) {
+    if (data.useSavedPortion && Object.keys(data).some(k => !["mode","selection","useSavedPortion","transaction"].includes(k)))
+      return reply({}, 400);
+    if (data.componentGrams === 122 && data.description === "White rice") {
+      // An older endpoint ignores the component request and sends a full dish.
+      return reply(estimate(data, "legacy"));
+    }
+    if (data.componentGrams && (data.image || data.hint || data.description !== "White rice"))
+      return reply({}, 400);
+    const result = await candidate.analyze(data, "offline", () => { throw Error("Unexpected model call"); });
+    res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+    return res.end(JSON.stringify({result}) + "\n");
+  }
+  if (scenario === "unclear" || scenario === "Mystery dish") {
+    if (!data.canClarify) return reply({}, 400);
+    return reply({food:null, question:"Which dish did you mean?"});
+  }
+  if (scenario === "check home defaults" && data.homeDefaults?.join() !== "noOil") return reply({},400);
   if (scenario === "beta proof") {
     if (data.testFlightAppTransaction !== "fixture-only" || data.transaction !== undefined)
       return reply({ error: "testflight_unavailable" }, 403);

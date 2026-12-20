@@ -189,16 +189,17 @@ struct RootTabContainer: View {
             guard let newItem else { return }
             handlePickedPhoto(newItem)
         }
-        .sheet(isPresented: $showTypeMealSheet, onDismiss: submitPendingScan) {
+        .sheet(isPresented: $showTypeMealSheet, onDismiss: {
+            manualMealText = ""
+            submitPendingScan()
+        }) {
             TypeMealSheet(
                 text: $manualMealText,
                 scanMode: Binding(
                     get: { journal.scanMode },
                     set: { journal.chooseMode($0, subscription: subscription) }
                 ),
-                onSubmit: { submitted in
-                    submitManualMeal(submitted)
-                }
+                onSubmit: submitManualMeal
             )
             .fullScreenCover(isPresented: offerBinding(showTypeMealSheet)) { PaywallView() }
         }
@@ -376,17 +377,24 @@ struct RootTabContainer: View {
     private var motion: AppMotion { AppMotion(reduceMotion) }
 
     private var visibleReview: (job: ScanJob, meal: MealEntry)? {
+        // Do not project a different meal's calories behind a question or
+        // start its countdown while the user is typing about another photo.
         guard selectedTab == .home, !scanMenuExpanded, !showTypeMealSheet, !cameraPresented,
               !showPhotoPicker, circleImageWrapper == nil, !subscription.paywallPresented,
+              journal.pendingQuestion == nil,
               let review = journal.activePreviewJob, dismissedFloatingPreviewJobId != review.job.id else { return nil }
         return review
     }
 
-    private var isIdle: Bool {
-        scenePhase == .active && !shouldShowWelcome && !scanMenuExpanded && !cameraPresented &&
+    private var canPresentScanResponse: Bool {
+        !shouldShowWelcome && !scanMenuExpanded && !cameraPresented &&
         !photoLoadFailed && pendingCircle == nil && pendingScan == nil && !showPhotoPicker && loadingPhotos == 0 && circleImageWrapper == nil && !showTypeMealSheet &&
         !subscription.paywallPresented && subscription.alertMessage == nil && !subscription.isPurchasing &&
-        !subscription.isRestoring && journal.jobs.isEmpty && inspectedPreviewMeal == nil && previewFixTarget == nil && pendingPreviewFix == nil
+        !subscription.isRestoring && inspectedPreviewMeal == nil && previewFixTarget == nil && pendingPreviewFix == nil
+    }
+
+    private var isIdle: Bool {
+        scenePhase == .active && canPresentScanResponse && journal.jobs.isEmpty
     }
 
     private var canOfferAfterSetup: Bool {
@@ -418,6 +426,7 @@ struct RootTabContainer: View {
                         // projection until the replacement or cancellation arrives.
                         reviewMeal: previewFixTarget?.meal ?? review?.meal,
                         reviewPaused: paused,
+                        canPresentScanResponse: canPresentScanResponse,
                         dismissedPreviewJobId: $dismissedFloatingPreviewJobId,
                         onOpenCamera: {
                             cameraPresented = true
@@ -811,15 +820,15 @@ struct RootTabContainer: View {
         }
     }
 
-    private func submitManualMeal(_ raw: String) {
+    private func submitManualMeal(_ raw: String, reference: MealReference?, ignoreHistory: Bool) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         Haptics.play(.settle)
         pendingScan = ScanInput(
-            description: trimmed, mode: journal.scanMode, preview: journal.previewBeforeLogging
+            description: trimmed, mode: journal.scanMode, preview: journal.previewBeforeLogging,
+            reference: reference, ignoreHistory: ignoreHistory
         )
         showTypeMealSheet = false
-        manualMealText = ""
         selectedTab = .home
     }
 

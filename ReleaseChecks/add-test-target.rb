@@ -104,6 +104,23 @@ inject(source, '        loadState()', <<~'SWIFT')
             // otherwise trigger a review or offer over an unrelated detail view.
             entries = []
             defaults.removeObject(forKey: "ms_quota")
+            defaults.removeObject(forKey: "ms_home_preparation")
+            if ProcessInfo.processInfo.environment["CHECK_QUESTIONS"] == "yes" {
+                jobs = ["Which dish did you mean?", "What was in your bowl?"].enumerated().map { i, question in
+                    let photo = i == 1 ? UIImage(named: "WelcomeBowl") : nil
+                    return ScanJob(id: UUID().uuidString, label: "Meal photo", thumbnail: photo,
+                                   status: .failed(message: question, code: "clarify"), mode: .fast,
+                                   followUp: ScanInput(image: photo, description: i == 0 ? "My meal" : nil))
+                }
+            }
+            if ProcessInfo.processInfo.environment["CHECK_MEAL_HISTORY"] == "yes" {
+                remember(CookingHabit.signals(in: "I never cook with oil"))
+                entries = [MealEntry(scanId: "meal", date: MealEntry.isoString(), productName: "Salmon bowl",
+                  nutrients: FoodNutrients(name: "Salmon bowl", calories: .init(amount: 546),
+                    proteins: .init(amount: 36), carbohydrates: .init(amount: 59), fats: .init(amount: 19),
+                    ingredients: [.init(name: "Salmon", grams: 135), .init(name: "White rice", grams: 160),
+                                  .init(name: "Avocado", grams: 45)]))]
+            }
             defaults.set(true, forKey: "ms_first_meal_logged")
         }
         // Seed only account state. The actual settings, onboarding and scan-limit
