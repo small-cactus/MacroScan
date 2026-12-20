@@ -585,6 +585,56 @@ final class Checks: XCTestCase {
         "scan.gallery.accurate.failed": 1])
   }
 
+  func testUsageCountsStayLocalUntilSentOnce() async throws {
+    LocalMetrics.reset()
+    defer { LocalMetrics.reset() }
+    let defaults = UserDefaults.standard
+    let key = "ms_usage_outbox_v1"
+    func saved() throws -> UsageOutbox {
+      try JSONDecoder().decode(UsageOutbox.self, from: XCTUnwrap(defaults.data(forKey: key)))
+    }
+    LocalMetrics.record(.camera)
+    LocalMetrics.record(.gallery)
+    XCTAssertEqual(try saved().pending, ["gallery": 1, "camera": 1])
+    XCTAssertNil(try saved().retry)
+    let sent = await UsageSharing.send()
+    XCTAssertTrue(sent)
+    XCTAssertTrue(try saved().pending.isEmpty)
+    XCTAssertNil(try saved().retry)
+    LocalMetrics.record(.typed)
+    XCTAssertEqual(try saved().pending, ["typed": 1])
+    LocalMetrics.reset()
+    XCTAssertNil(defaults.data(forKey: key))
+  }
+
+  func testUsageRetryNeverRecountsOrMixesBuilds() throws {
+    var queue = UsageOutbox()
+    func add(_ key: String) { queue.add(key, build: 24, channel: "beta", now: 100) }
+    for _ in 0..<300 { add("camera") }
+    let first = try XCTUnwrap(queue.take(at: 100))
+    XCTAssertEqual(first.counts, ["camera":255])
+    add("gallery")
+    queue.finish(first, status: 503, at: 100)
+    XCTAssertEqual(queue.take(at: 120), first)
+    queue = try JSONDecoder().decode(UsageOutbox.self, from: JSONEncoder().encode(queue))
+    XCTAssertEqual(queue.take(at: 180), first)
+    queue.finish(first, status: 204, at: 181)
+    let second = try XCTUnwrap(queue.take(at: 1400))
+    XCTAssertNotEqual(first.batch, second.batch)
+    XCTAssertEqual(second.counts, ["gallery":1])
+    queue.finish(second, status: 429, at: 1401)
+    XCTAssertNil(queue.take(at: 1600))
+    queue.add("camera", build: 25, channel: "release", now: 1600)
+    XCTAssertEqual(queue.take(at: 1600)?.counts, ["camera":1])
+    XCTAssertNil(queue.take(at: 180000))
+  }
+
+  func testUsageTransportIsIsolated() async {
+    let batch = UsageBatch(batch: UUID().uuidString.lowercased(), build: 24, channel: "beta", counts: ["note.applied.swap":1])
+    let response = await MacroScanAPI.shared.submitUsage(batch)
+    XCTAssertEqual(response, 204)
+  }
+
   func testCounters() {
     LocalMetrics.reset()
     LocalMetrics.reach(.age)

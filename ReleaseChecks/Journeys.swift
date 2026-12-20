@@ -47,6 +47,22 @@ final class Journeys: XCTestCase {
     app.buttons.containing(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
   }
 
+  func testOptionalUsageSharing() {
+    let app = launch("settings")
+    let privacy = button(app, containing: "Privacy & Data")
+    XCTAssertTrue(privacy.waitForExistence(timeout: 6))
+    if !privacy.isHittable { app.swipeUp() }
+    tap(privacy)
+    let control = app.buttons["privacy.usage"]
+    XCTAssertTrue(control.waitForExistence(timeout: 6))
+    XCTAssertEqual(control.label, "Send usage report")
+    capture("Usage settings")
+    tap(control)
+    let sent = NSPredicate(format: "label == %@ AND enabled == NO", "Report sent")
+    let complete = XCTNSPredicateExpectation(predicate: sent, object: control)
+    XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 6), .completed)
+  }
+
   func testContextualOffers() {
     continueAfterFailure = false
     for placement in ["feature-showcase", "onboarding", "last-scan", "first-meal"] {

@@ -1089,6 +1089,8 @@ private struct ProfilePrivacyDetailView: View {
     let onRequestDelete: () -> Void
 
     private let privacyPolicyURL = URL(string: "https://macroscan-service.antmannacho.workers.dev/privacy")!
+    private enum ReportState { case idle, sending, sent, failed }
+    @State private var reportState = ReportState.idle
     private let privacyEmailURL = supportEmail(subject: String(localized: "Privacy Inquiry"))
 
     var body: some View {
@@ -1108,6 +1110,27 @@ private struct ProfilePrivacyDetailView: View {
                 .tint(MacroPalette.switchTint)
             } footer: {
                 Text("Meal history, photos and goals stay on this iPhone. MacroScan keeps a service account, session and daily usage counts. Selected photos, text and corrections go through Cloudflare to OpenAI for analysis. Barcodes use Open Food Facts. All modes can use USDA FoodData Central. Accurate and Ultra Accurate can also look up public food names on the web. Turning analysis off cancels pending scans and keeps your journal available.")
+            }
+            .listRowBackground(MacroSettingsRowBackground())
+
+            Section {
+                Button {
+                    guard reportState == .idle || reportState == .failed else { return }
+                    reportState = .sending
+                    Haptics.selection()
+                    Task { reportState = await UsageSharing.send() ? .sent : .failed }
+                } label: {
+                    switch reportState {
+                    case .idle: Text("Send usage report")
+                    case .sending: ProgressView()
+                    case .sent: Label("Report sent", systemImage: "checkmark")
+                    case .failed: Text("Try again")
+                    }
+                }
+                .disabled(reportState == .sending || reportState == .sent)
+                .accessibilityIdentifier("privacy.usage")
+            } footer: {
+                Text("Send feature counts and edit categories once via Cloudflare to improve MacroScan. No photos, meal details, typed text or account ID.")
             }
             .listRowBackground(MacroSettingsRowBackground())
 

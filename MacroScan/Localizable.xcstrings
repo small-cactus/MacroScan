@@ -97315,6 +97315,274 @@
         }
       }
     },
+    "Report sent": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم إرسال التقرير"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "রিপোর্ট পাঠানো হয়েছে"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Informe enviat"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Přehled odeslán"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapport sendt"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bericht gesendet"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η αναφορά στάλθηκε"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report sent"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Informe enviado"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raportti lähetetty"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapport envoyé"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "રિપોર્ટ મોકલ્યો"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הדוח נשלח"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रिपोर्ट भेज दी गई"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izvješće poslano"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jelentés elküldve"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporan terkirim"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resoconto inviato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "送信しました"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ವರದಿ ಕಳುಹಿಸಲಾಗಿದೆ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보고서를 보냈어요"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "റിപ്പോർട്ട് അയച്ചു"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अहवाल पाठवला"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporan dihantar"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapport sendt"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapport verstuurd"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ରିପୋର୍ଟ ପଠାଗଲା"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਰਿਪੋਰਟ ਭੇਜੀ ਗਈ"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raport wysłany"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relatório enviado"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raport trimis"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отчёт отправлен"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prehľad odoslaný"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poročilo poslano"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapport skickad"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "அறிக்கை அனுப்பப்பட்டது"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "నివేదిక పంపబడింది"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ส่งรายงานแล้ว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapor gönderildi"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Звіт надіслано"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "رپورٹ بھیج دی گئی"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã gửi báo cáo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告已发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已傳送報告"
+          }
+        }
+      }
+    },
     "Reset": {
       "localizations": {
         "ar": {
@@ -106155,6 +106423,542 @@
           "stringUnit": {
             "state": "translated",
             "value": "選取範圍"
+          }
+        }
+      }
+    },
+    "Send feature counts and edit categories once via Cloudflare to improve MacroScan. No photos, meal details, typed text or account ID.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ساعدنا في تحسين MacroScan بإرسال عدد مرات استخدام الميزات وفئات التعديلات مرة واحدة عبر Cloudflare. لا نرسل الصور أو تفاصيل الوجبات أو النصوص المكتوبة أو معرّف الحساب."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScan উন্নত করতে Cloudflare-এর মাধ্যমে একবার ফিচার ব্যবহারের সংখ্যা এবং সম্পাদনার ধরন পাঠান। ছবি, খাবারের বিবরণ, আপনার লেখা বা অ্যাকাউন্ট আইডি পাঠানো হয় না।"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envia una sola vegada per Cloudflare el recompte d’ús de les funcions i els tipus de canvis per millorar MacroScan. No s’hi inclouen fotos, detalls dels àpats, text introduït ni l’ID del compte."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomozte vylepšit MacroScan jednorázovým odesláním počtů použití funkcí a typů úprav přes Cloudflare. Bez fotek, údajů o jídle, zadaného textu a ID účtu."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hjælp os med at forbedre MacroScan. Send antal gange funktioner er brugt og typer af rettelser én gang via Cloudflare. Ingen billeder, måltidsoplysninger, indtastet tekst eller konto-id."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hilf uns, MacroScan zu verbessern. Sende einmalig über Cloudflare, wie oft Funktionen genutzt und welche Arten von Änderungen vorgenommen wurden. Ohne Fotos, Mahlzeitendetails, Texteingaben oder Konto-ID."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Για να βελτιωθεί το MacroScan, στείλε μία φορά μέσω Cloudflare τη συχνότητα χρήσης λειτουργιών και τις κατηγορίες αλλαγών. Χωρίς φωτογραφίες, στοιχεία γευμάτων, κείμενα που έγραψες ή αναγνωριστικό λογαριασμού."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send feature counts and edit categories once via Cloudflare to improve MacroScan. No photos, meal details, typed text or account ID."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para mejorar MacroScan, envía una sola vez por Cloudflare el número de usos de cada función y los tipos de cambios. No se incluyen fotos, detalles de las comidas, texto escrito ni el ID de tu cuenta."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auta parantamaan MacroScania lähettämällä toimintojen käyttökerrat ja muutostyypit kerran Cloudflaren kautta. Ei kuvia, ateriatietoja, kirjoittamaasi tekstiä tai tilitunnusta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour améliorer MacroScan, envoyez une seule fois via Cloudflare le nombre d’utilisations des fonctions et les types de modifications. Sans photos, détails des repas, texte saisi ni identifiant de compte."
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScan સુધારવા માટે Cloudflare દ્વારા એક વાર સુવિધાઓના ઉપયોગની સંખ્યા અને ફેરફારોના પ્રકાર મોકલો. ફોટા, ભોજનની વિગતો, લખેલું લખાણ કે ખાતાનું ID મોકલવામાં આવતું નથી."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כדי לשפר את MacroScan, אפשר לשלוח פעם אחת דרך Cloudflare את מספר השימושים בתכונות ואת סוגי העריכות. הדוח לא כולל תמונות, פרטי ארוחות, טקסט שהוקלד או מזהה חשבון."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScan को बेहतर बनाने के लिए Cloudflare से एक बार भेजें कि हर सुविधा कितनी बार इस्तेमाल हुई और किस तरह के बदलाव हुए। फ़ोटो, खाने की जानकारी, आपका लिखा टेक्स्ट या खाता आईडी नहीं भेजी जाती।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomozi poboljšati MacroScan. Jednokratno pošalji broj upotreba značajki i vrste izmjena putem Cloudflarea. Bez fotografija, pojedinosti o obrocima, unesenog teksta i ID-a računa."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segíts a MacroScan fejlesztésében. Küldd el egyszer a Cloudflare-en keresztül a funkciók használatának számát és a módosítások típusait. A jelentésben nincs fotó, étkezési adat, beírt szöveg vagy fiókazonosító."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bantu tingkatkan MacroScan dengan mengirim jumlah penggunaan fitur dan jenis perubahan satu kali melalui Cloudflare. Tanpa foto, detail makanan, teks yang diketik, atau ID akun."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per migliorare MacroScan, invia una sola volta tramite Cloudflare il numero di utilizzi delle funzioni e i tipi di modifiche. Sono esclusi foto, dettagli dei pasti, testo inserito e ID account."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScan の改善のため、機能の利用回数と編集の種類を Cloudflare 経由で今回のみ送信します。写真、食事の詳細、入力した文章、アカウント ID は含まれません。"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScan ಸುಧಾರಿಸಲು Cloudflare ಮೂಲಕ ವೈಶಿಷ್ಟ್ಯಗಳ ಬಳಕೆಯ ಎಣಿಕೆ ಮತ್ತು ತಿದ್ದುಪಡಿಗಳ ವಿಧಗಳನ್ನು ಒಮ್ಮೆ ಕಳುಹಿಸಿ. ಫೋಟೋಗಳು, ಊಟದ ವಿವರಗಳು, ನೀವು ಬರೆದ ಪಠ್ಯ ಅಥವಾ ಖಾತೆ ಐಡಿಯನ್ನು ಕಳುಹಿಸುವುದಿಲ್ಲ."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScan 개선을 위해 기능별 사용 횟수와 수정 유형을 Cloudflare를 통해 한 번만 보냅니다. 사진, 식사 세부 정보, 입력한 글, 계정 ID는 포함되지 않습니다."
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScan മെച്ചപ്പെടുത്താൻ ഓരോ ഫീച്ചറും ഉപയോഗിച്ച തവണയും തിരുത്തലുകളുടെ തരവും Cloudflare വഴി ഒറ്റത്തവണ അയയ്ക്കുക. ഫോട്ടോകൾ, ഭക്ഷണവിവരങ്ങൾ, ടൈപ്പ് ചെയ്ത വാചകം, അക്കൗണ്ട് ഐഡി എന്നിവ അയയ്ക്കില്ല."
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScan सुधारण्यासाठी Cloudflare द्वारे प्रत्येक वैशिष्ट्य किती वेळा वापरले आणि कोणत्या प्रकारचे बदल केले हे एकदाच पाठवा. फोटो, जेवणाचा तपशील, लिहिलेला मजकूर किंवा खाते आयडी पाठवला जात नाही."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bantu tingkatkan MacroScan dengan menghantar bilangan penggunaan ciri dan jenis suntingan sekali sahaja melalui Cloudflare. Tiada foto, butiran makanan, teks yang ditaip atau ID akaun."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bidra til å forbedre MacroScan. Send antall ganger funksjonene er brukt og typer endringer én gang via Cloudflare. Ingen bilder, måltidsdetaljer, innskrevet tekst eller konto-ID."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Help MacroScan te verbeteren. Verstuur eenmalig via Cloudflare hoe vaak functies zijn gebruikt en welke soorten wijzigingen zijn gedaan. Zonder foto’s, maaltijdgegevens, getypte tekst of account-ID."
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScanକୁ ଉନ୍ନତ କରିବା ପାଇଁ କେଉଁ ସୁବିଧା କେତେ ଥର ବ୍ୟବହାର ହୋଇଛି ଓ କି ପ୍ରକାର ସଂଶୋଧନ ହୋଇଛି ତାହା Cloudflare ମାଧ୍ୟମରେ ଥରେ ପଠାନ୍ତୁ। ଫଟୋ, ଖାଦ୍ୟ ବିବରଣୀ, ଲେଖା କିମ୍ବା ଆକାଉଣ୍ଟ ଆଇଡି ପଠାଯାଏ ନାହିଁ।"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScan ਨੂੰ ਬਿਹਤਰ ਬਣਾਉਣ ਲਈ Cloudflare ਰਾਹੀਂ ਇੱਕ ਵਾਰ ਭੇਜੋ ਕਿ ਹਰ ਫੀਚਰ ਕਿੰਨੀ ਵਾਰ ਵਰਤਿਆ ਅਤੇ ਕਿਹੋ ਜਿਹੀਆਂ ਸੋਧਾਂ ਕੀਤੀਆਂ। ਫ਼ੋਟੋਆਂ, ਖਾਣੇ ਦੇ ਵੇਰਵੇ, ਲਿਖਿਆ ਟੈਕਸਟ ਜਾਂ ਖਾਤਾ ਆਈਡੀ ਨਹੀਂ ਭੇਜੇ ਜਾਂਦੇ।"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomóż ulepszyć MacroScan. Wyślij jednorazowo przez Cloudflare liczbę użyć funkcji i rodzaje zmian. Bez zdjęć, szczegółów posiłków, wpisanego tekstu ani identyfikatora konta."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para melhorar o MacroScan, envie uma única vez pela Cloudflare o número de usos das funções e os tipos de edição. Sem fotos, detalhes das refeições, texto digitado ou ID da conta."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajută-ne să îmbunătățim MacroScan. Trimite o singură dată prin Cloudflare numărul de utilizări ale funcțiilor și tipurile de modificări. Fără fotografii, detalii despre mese, text introdus sau ID de cont."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Помогите улучшить MacroScan. Отправьте один раз через Cloudflare количество использований функций и виды правок. Без фото, данных о блюдах, введённого текста и ID аккаунта."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomôžte vylepšiť MacroScan. Odošlite jednorazovo cez Cloudflare počty použití funkcií a typy úprav. Bez fotiek, podrobností o jedle, zadaného textu a ID účtu."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomagaj izboljšati MacroScan. Prek storitve Cloudflare enkrat pošlji število uporab funkcij in vrste popravkov. Brez fotografij, podrobnosti obrokov, vnesenega besedila ali ID-ja računa."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hjälp oss att förbättra MacroScan. Skicka antal gånger funktionerna använts och typer av ändringar en gång via Cloudflare. Inga foton, måltidsuppgifter, inskrivna texter eller konto-id:n."
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScan ஐ மேம்படுத்த, அம்சங்களின் பயன்பாட்டு எண்ணிக்கையையும் திருத்த வகைகளையும் Cloudflare வழியாக ஒருமுறை அனுப்பவும். படங்கள், உணவு விவரங்கள், உள்ளிட்ட உரை அல்லது கணக்கு ஐடி அனுப்பப்படாது."
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScan మెరుగుపరచడానికి ఏ ఫీచర్‌ను ఎన్నిసార్లు వాడారో, ఏ రకమైన మార్పులు చేశారో Cloudflare ద్వారా ఒక్కసారి పంపండి. ఫోటోలు, భోజన వివరాలు, టైప్ చేసిన వచనం లేదా ఖాతా ఐడీ పంపబడవు."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ช่วยปรับปรุง MacroScan โดยส่งจำนวนครั้งที่ใช้แต่ละฟีเจอร์และประเภทการแก้ไขผ่าน Cloudflare เพียงครั้งเดียว ไม่รวมรูปภาพ รายละเอียดมื้ออาหาร ข้อความที่พิมพ์ หรือรหัสบัญชี"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScan’i geliştirmek için özelliklerin kullanım sayılarını ve düzenleme türlerini Cloudflare üzerinden bir kez gönder. Fotoğraflar, öğün ayrıntıları, yazdığın metinler ve hesap kimliğin gönderilmez."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Допоможіть покращити MacroScan. Надішліть один раз через Cloudflare кількість використань функцій і типи змін. Без фото, даних про страви, введеного тексту й ідентифікатора облікового запису."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MacroScan کو بہتر بنانے کے لیے Cloudflare کے ذریعے ایک بار بھیجیں کہ کون سا فیچر کتنی بار استعمال ہوا اور کس قسم کی تبدیلیاں ہوئیں۔ تصاویر، کھانے کی تفصیل، آپ کی لکھی ہوئی عبارت یا اکاؤنٹ آئی ڈی نہیں بھیجی جاتی۔"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Để cải thiện MacroScan, hãy gửi số lần dùng tính năng và các loại chỉnh sửa một lần qua Cloudflare. Không bao gồm ảnh, chi tiết bữa ăn, văn bản đã nhập hay ID tài khoản."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为改进 MacroScan，通过 Cloudflare 仅发送一次功能使用次数和修改类型。不含照片、餐食详情、输入的文字或账户 ID。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "為改善 MacroScan，透過 Cloudflare 單次傳送功能使用次數和編輯類型。不包含照片、餐點詳細資料、輸入的文字或帳號 ID。"
+          }
+        }
+      }
+    },
+    "Send usage report": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إرسال تقرير الاستخدام"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ব্যবহারের রিপোর্ট পাঠান"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envia un informe d’ús"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odeslat přehled používání"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send brugsrapport"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutzungsbericht senden"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αποστολή αναφοράς χρήσης"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send usage report"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar informe de uso"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lähetä käyttöraportti"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer un rapport d’utilisation"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "વપરાશનો રિપોર્ટ મોકલો"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שליחת דוח שימוש"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस्तेमाल की रिपोर्ट भेजें"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pošalji izvješće o upotrebi"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Használati jelentés küldése"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kirim laporan penggunaan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invia resoconto di utilizzo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用状況レポートを送信"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಬಳಕೆಯ ವರದಿ ಕಳುಹಿಸಿ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용 보고서 보내기"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ഉപയോഗ റിപ്പോർട്ട് അയയ്ക്കുക"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "वापराचा अहवाल पाठवा"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hantar laporan penggunaan"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send bruksrapport"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gebruiksrapport versturen"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ବ୍ୟବହାର ରିପୋର୍ଟ ପଠାନ୍ତୁ"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਵਰਤੋਂ ਦੀ ਰਿਪੋਰਟ ਭੇਜੋ"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wyślij raport użycia"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar relatório de uso"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trimite raportul de utilizare"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправить отчёт об использовании"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odoslať prehľad používania"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pošlji poročilo o uporabi"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skicka användningsrapport"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "பயன்பாட்டு அறிக்கையை அனுப்பு"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "వినియోగ నివేదిక పంపండి"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ส่งรายงานการใช้งาน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kullanım raporu gönder"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Надіслати звіт про використання"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استعمال کی رپورٹ بھیجیں"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gửi báo cáo sử dụng"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送使用报告"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傳送使用報告"
           }
         }
       }

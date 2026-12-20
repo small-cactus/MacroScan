@@ -119,7 +119,10 @@ enum LocalMetrics {
     static func reach(_ step: OnboardingStep, paused: Bool = false) {
         count((paused ? "paused." : "reached.") + step.rawValue, once: !paused)
     }
-    static func reset() { UserDefaults.standard.removeObject(forKey: key) }
+    static func reset() {
+        UsageSharing.reset()
+        UserDefaults.standard.removeObject(forKey: key)
+    }
 
     private static func count(_ name: String, once: Bool = false) {
         var values = UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
@@ -127,6 +130,104 @@ enum LocalMetrics {
         guard old < (once ? 1 : 65535) else { return }
         values[name] = old + 1
         UserDefaults.standard.set(values, forKey: key)
+        UsageSharing.record(name)
+    }
+}
+
+/// An upload contains counts for a build, not an event history. A fresh random ID
+/// belongs to exactly one immutable retry batch and is never used for another.
+struct UsageBatch: Codable, Equatable, Sendable {
+    let batch: String
+    let build: Int
+    let channel: String
+    let counts: [String: Int]
+}
+
+struct UsageOutbox: Codable {
+    private(set) var pending: [String: Int] = [:]
+    private(set) var retry: UsageBatch?
+    private var created: TimeInterval = 0
+    private var retrySince: TimeInterval = 0
+    private var nextAttempt: TimeInterval = 0
+    private var build = 0
+    private var channel = ""
+
+    mutating func add(_ key: String, build: Int, channel: String, now: TimeInterval) {
+        if self.build != build || self.channel != channel {
+            self = UsageOutbox()
+            self.build = build
+            self.channel = channel
+        }
+        if pending.isEmpty || now - created >= 172800 || now < created {
+            pending = [:]
+            created = now
+        }
+        pending[key] = min(255, pending[key, default: 0] + 1)
+    }
+
+    mutating func take(at now: TimeInterval) -> UsageBatch? {
+        if now < retrySince || now - retrySince >= 172800 { retry = nil }
+        if now < created || now - created >= 172800 { pending = [:] }
+        guard now >= nextAttempt || nextAttempt - now > 3600 else { return nil }
+        if let retry { return retry }
+        guard !pending.isEmpty else { return nil }
+        var counts: [String: Int] = [:]
+        for key in pending.keys.sorted().prefix(80) { counts[key] = pending.removeValue(forKey: key) }
+        retry = UsageBatch(batch: UUID().uuidString.lowercased(), build: build, channel: channel, counts: counts)
+        retrySince = now
+        return retry
+    }
+
+    mutating func finish(_ batch: UsageBatch, status: Int, at now: TimeInterval) {
+        guard retry == batch else { return }
+        if [204, 400, 413].contains(status) {
+            retry = nil
+        }
+        nextAttempt = status == 429 ? now + 3600 : 0
+    }
+}
+
+// A single tap sends one bounded snapshot. No background sends or standing permission.
+@MainActor
+enum UsageSharing {
+    private static let queueKey = "ms_usage_outbox_v1"
+    private static var outbox: UsageOutbox = {
+        guard let data = UserDefaults.standard.data(forKey: queueKey),
+              let stored = try? JSONDecoder().decode(UsageOutbox.self, from: data) else { return UsageOutbox() }
+        return stored
+    }()
+    private static var upload: Task<Int, Never>?
+    private static let build = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
+    private static let channel = AppReview.isTestFlight ? "beta" : "release"
+    private static var now: TimeInterval { Date().timeIntervalSince1970 }
+    static func reset() {
+        upload?.cancel()
+        upload = nil
+        outbox = UsageOutbox()
+        UserDefaults.standard.removeObject(forKey: queueKey)
+    }
+
+    private static func persist() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(outbox), forKey: queueKey)
+    }
+
+    fileprivate static func record(_ name: String) {
+        guard (1...9999).contains(build) else { return }
+        outbox.add(name, build: build, channel: channel, now: now)
+        persist()
+    }
+
+    static func send() async -> Bool {
+        guard upload == nil, let batch = outbox.take(at: now) else { return false }
+        persist()
+        let task = Task { await MacroScanAPI.shared.submitUsage(batch) }
+        upload = task
+        let status = await task.value
+        guard !task.isCancelled, upload == task else { return false }
+        upload = nil
+        outbox.finish(batch, status: status, at: now)
+        persist()
+        return status == 204
     }
 }
 

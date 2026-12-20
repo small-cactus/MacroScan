@@ -73,6 +73,12 @@ async function serve(req, res) {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const data = JSON.parse(Buffer.concat(chunks));
+  if (req.url === "/metrics") {
+    if (req.headers.authorization || req.headers.cookie || req.headers["user-agent"] !== "UsageCounts/1" ||
+        Object.keys(data).sort().join() !== "batch,build,channel,counts" ||
+        !data.counts || !(data.counts.launch || data.counts.camera || data.counts["note.applied.swap"])) return reply({}, 400);
+    res.writeHead(204); return res.end();
+  }
   if (req.url === "/session") return reply({ token: "local-" + crypto.randomUUID() });
   if (!req.headers.authorization?.startsWith("Bearer local-")) return reply({ error: "sign_in" }, 401);
   if (req.url === "/usage") return reply({ scans: denials.delete(req.headers.authorization) ? 3 : 0, day: new Date().toISOString().slice(0, 10) });

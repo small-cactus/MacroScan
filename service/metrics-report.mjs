@@ -22,7 +22,7 @@ console.log(`<!doctype html><html lang="en"><meta charset="utf-8">
 <nav><select aria-label="Channel" id="channel"><option value="release">App Store</option><option value="beta">TestFlight</option></select>
 <select aria-label="Build" id="build"><option value="">All builds</option></select>
 <select aria-label="Period" id="days"><option>7 days</option><option selected>30 days</option><option>90 days</option></select></nav></header>
-<main></main><footer>Counts cover consenting installations. Repeated actions are counted. Upload date is UTC. Small samples, retries and delayed uploads can distort ratios. Purchase confirmations include trials and do not measure paid renewals.</footer>
+<main></main><footer>Counts come from voluntarily submitted reports. Repeated actions are counted. Upload date is UTC. Small samples, retries and delayed uploads can distort ratios. Purchase confirmations include trials and do not measure paid renewals.</footer>
 <script>
 const rows=${JSON.stringify(rows).replaceAll("<","\\u003c")};
 const el=id=>document.getElementById(id),main=document.querySelector("main");
@@ -61,7 +61,7 @@ function render(){
   table("Scans","Search is Ultra Accurate. Circle and barcode scans are counted separately from regular camera and gallery scans.",["Source and mode","Started","Completed","Failed","Canceled","Blocked","Success"],[...new Set([...counts.keys()].filter(k=>k.startsWith("scan.")).map(k=>k.split(".").slice(1,3).join(".")))].map(k=>{const v=["started","succeeded","failed","cancelled","blocked"].map(s=>get("scan."+k+"."+s));return [label(k),...v,pct(v[1],v[0])]}));
   table("Time to result","Successful scans in seconds, including image preparation.",["Mode","Under 3","3–6","6–10","10–20","20+"],sorted("speed",1).map(m=>[label(m),...["under3","under6","under10","under20","longer"].map(b=>get("speed."+m+"."+b))]));
   table("Offers","Compare offers in context. This is a ratio of actions, not unique customers.",["Placement","Shown","Closed","Monthly starts","Annual starts","Verified","Canceled","Verified / shown"],sorted("offer",1).map(k=>{const base="offer."+k+".",n=s=>get(base+s+".annual")+get(base+s+".monthly"),shown=get(base+"shown");return [label(k),shown,get(base+"closed"),get(base+"started.monthly"),get(base+"started.annual"),n("verified"),n("cancelled"),pct(n("verified"),shown)]}));
-  table("Setup","First reach on an installation and background events. Backgrounding does not establish abandonment. Only activity after opting in can be measured.",["Step","Reached","Paused"],"welcome accuracy labels practice privacy gender age body activity goal pace blueprint loading".split(" ").map(k=>[label(k),get("reached."+k),get("paused."+k)]).filter(r=>r[1]||r[2]));
+  table("Setup","First reach on an installation and background events. Backgrounding does not establish abandonment. People who leave during setup are unlikely to send a report.",["Step","Reached","Paused"],"welcome accuracy labels practice privacy gender age body activity goal pace blueprint loading".split(" ").map(k=>[label(k),get("reached."+k),get("paused."+k)]).filter(r=>r[1]||r[2]));
   table("All counters","",["Action","Count"],[...counts].sort().map(([k,n])=>[label(k),n]));
 }
 document.querySelector("nav").onchange=render;render();

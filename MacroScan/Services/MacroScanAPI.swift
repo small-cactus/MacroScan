@@ -80,6 +80,38 @@ actor MacroScanAPI {
         return URLSession(configuration: cfg)
     }()
 
+    // Do not reuse the authenticated scanner session, accept cookies or follow redirects.
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    func submitUsage(_ batch: UsageBatch) async -> Int {
+        #if DEBUG || targetEnvironment(simulator)
+        guard endpoint.host == "127.0.0.1" else { return 400 }
+        #endif
+        guard !Task.isCancelled, let data = try? JSONEncoder().encode(batch) else { return 0 }
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.httpShouldSetCookies = false
+        let transport = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        defer { transport.invalidateAndCancel() }
+        var request = URLRequest(url: endpoint.appendingPathComponent("metrics"), timeoutInterval: 8)
+        request.httpMethod = "POST"
+        request.setValue("UsageCounts/1", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = data
+        do {
+            let (_, response) = try await transport.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode ?? 0
+        } catch { return 0 }
+    }
+
     // MARK: - Keychain Token
 
     func readToken() -> String? {
