@@ -327,6 +327,13 @@ enum MealIntent: Equatable {
         return nil
     }
 
+    // ISO8601DateFormatter rounds to milliseconds. A just-saved serving
+    // can therefore read a fraction of a millisecond ahead of the caller.
+    private static func isRecent(_ entry: MealEntry, at now: Date) -> Bool {
+        guard let date = MealEntry.parseISO(entry.date) else { return false }
+        return (-0.001...21_600.0).contains(now.timeIntervalSince(date))
+    }
+
     // Only complete follow-ups qualify. New measures, exclusions, swaps and
     // multiple clauses belong to the estimator, not a partial history match.
     static func resolve(_ text: String, entries: [MealEntry], editing: MealEntry? = nil,
@@ -393,7 +400,7 @@ enum MealIntent: Equatable {
         if s.isEmpty {
             guard reduction == nil else { return .estimate }
             guard let first = candidates.first else { return .clarify([]) }
-            let recentMeal = (0.0...21600.0).contains(now.timeIntervalSince(first.parsedDate))
+            let recentMeal = isRecent(first, at: now)
             if editing == nil {
                 if usual {
                     return customary(candidates.prefix(12).compactMap { MealReference.whole($0, units: units) })
@@ -461,8 +468,7 @@ enum MealIntent: Equatable {
                 matches.first.map { terms($0.element.name) == title } == true
             let isWhole = title == target || (namedItem && (matches.isEmpty || onlyRow) &&
                 (usual || namedPast || count > 1 || meal.repeatUnit != nil || (meal.nutrients.ingredients ?? []).count <= 1))
-            let age = now.timeIntervalSince(meal.parsedDate)
-            let askFirst = editing == nil && !usual && !namedPast && !(0.0...21600.0).contains(age)
+            let askFirst = editing == nil && !usual && !namedPast && !isRecent(meal, at: now)
             if reduction == nil && isWhole {
                 // An unspecified whole pizza is never evidence for one slice.
                 if pieceUnit, meal.repeatUnit == nil, itemCount(meal.nutrients.details?.servingSize ?? "") == nil {

@@ -52,6 +52,23 @@ final class ScanChecks: XCTestCase {
                       .init(name: "Avocado", grams: 45)], details: MealDetails(servingSize: "1 bowl (340 g)")))
   }
 
+  func testRecentRepeatSurvivesJournalDateRounding() throws {
+    let now = Date(timeIntervalSince1970: 1_760_083_199.9998)
+    var meal = bowl()
+    meal.nutrients.ingredients?[1].name = "пюре"
+    for date in [ISO8601DateFormatter().string(from: now), MealEntry.isoString(from: now)] {
+      meal.date = date
+      XCTAssertEqual(MealIntent.resolve("ще одну порцію пюре", entries: [meal], now: now).match?.grams, 160)
+      XCTAssertEqual(MealIntent.resolve("I had seconds", entries: [meal], now: now).match?.sourceID, meal.scanId)
+    }
+    for date in ["invalid", MealEntry.isoString(from: now.addingTimeInterval(1)),
+                 MealEntry.isoString(from: now.addingTimeInterval(-21_601))] {
+      meal.date = date
+      XCTAssertTrue(MealIntent.resolve("ще одну порцію пюре", entries: [meal], now: now).needsAnswer)
+      XCTAssertTrue(MealIntent.resolve("I had seconds", entries: [meal], now: now).needsAnswer)
+    }
+  }
+
   func testRepeatIntentUsesTheNamedSideOrTheWholeDish() throws {
     let entry = bowl()
     for (phrase, grams) in [("I got one more servicing of rice",160), ("Another serving of rice",160),
