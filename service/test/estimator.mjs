@@ -767,7 +767,7 @@ test("All photo routes estimate the full pictured meal and cannot flag it as eat
 });
 
 test("Photo clues travel with the result, without a separate vision call or a schema change for older clients", async () => {
-  const clues = ["Yogurt instead of sour cream", "Half the rice"];
+  const clues = ["Custom bowl: white sauce unclear", "Rice base partly hidden"];
   for (const mode of ["fast", "accurate", "search"]) {
     for (const portionGrams of [undefined, 240]) {
       let calls = 0;
@@ -776,7 +776,9 @@ test("Photo clues travel with the result, without a separate vision call or a sc
         if (body.tools?.[0]?.type === "web_search") return web();
         if (body.text?.format?.name !== "meal") return complete();
         calls++;
-        assert.match(body.instructions, /State ONLY the proposed change/);
+        assert.match(body.instructions, /Never change the estimate or guess what they ate/);
+        assert.match(body.instructions, /chosen toppings and mixed ingredients as intentional/);
+        assert.match(body.instructions, /separate bundled side/);
         assert.ok(body.text.format.schema.required.includes("editClues"));
         assert.equal(body.text.format.schema.properties.editClues.maxItems, 2);
         if (body.tool_choice === "required") return investigate(["raw banana"]);

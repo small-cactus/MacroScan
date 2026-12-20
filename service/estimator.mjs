@@ -397,9 +397,10 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     if (body.text?.format?.name === "meal") {
       body.instructions += "\n" + naming;
       if (withClues) body.instructions += [
-        "\nIn editClues give up to two short corrections a diner might actually make to THIS photo, most likely first. Each is a hypothetical alternative, never a change to the estimate.",
-        "Prefer a distinctive part a diner might leave behind (crust, fat edge, dip, half a side) and a consequential visual ambiguity (identity, hidden dressing, filling). State ONLY the proposed change. Prefer visible evidence to guesses about oil or cuts of meat. For a partial amount use left half of the topping, never an ambiguous size. Avoid trivial swaps between similar ingredients. Target different components. For an obvious single fruit or clearly labeled package return []. Never contradict legible packaging.",
-        "Use concrete everyday actions. For a mixed plate, think about which side was shared, which topping was skipped, or which visible sauce was only partly used. Avoid guessing a different meat cut unless the image supports it. No vague portion sizes, weights, numbers, extra servings, invisible add-ons, repeated facts, personal information or reasoning. Respect masks and explicit edits. Max 8 words each. Return [] if nothing fits.",
+        "\nFinish the full estimate first. In editClues give up to two short observations about this photo that could matter to a diner correcting it. Never change the estimate or guess what they ate.",
+        "What could they know that the camera can't? Flag a consequential uncertainty tied to a visible component: a hidden base, lookalike sauce, cooking method or milk type. Include relevant context in each clue, e.g. 'custom bowl: rice base partly hidden', 'menu photo: default mayo', 'combo: separate dip counted in full', 'pizza: thick outer crust included'.",
+        "Treat chosen toppings and mixed ingredients as intentional. Don't suggest leaving them behind. Distinguish an unavoidable part or separate bundled side from a chosen ingredient. A menu photo may show defaults. A receipt or label confirms what was ordered. Don't infer customization from a bowl alone.",
+        "Observations only, never invented leftovers or changes. Respect legible labels, selections and prior edits. No personal data, weights, extra servings or reasoning. Different targets, max 8 words each. Return [] for obvious foods or no useful uncertainty.",
       ].join(" ");
     }
     // Skip mandatory tool rounds, independent cross-checks and web research.
