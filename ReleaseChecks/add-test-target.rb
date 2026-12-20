@@ -13,6 +13,12 @@ t.add_file_references(%w[Checks.swift ScanChecks.swift].map { |name| p.main_grou
 f=p.main_group.new_file("MacroScan/MacroScan.storekit")
 t.resources_build_phase.add_file_reference(f)
 app.resources_build_phase.add_file_reference(f)
+# Only the throwaway host and tests compile the internal-only switch.
+[app, t].each do |target|
+  target.build_configurations.each do |c|
+    c.build_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS']='$(inherited) DEBUG MACROSCAN_BETA_ACCESS'
+  end
+end
 p.save
 s='MacroScan.xcodeproj/xcshareddata/xcschemes/MacroScan.xcscheme'
 File.write(s,File.read(s).sub('<Testables>',%Q{<Testables><TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="#{t.uuid}" BuildableName="Checks.xctest" BlueprintName="Checks" ReferencedContainer="container:MacroScan.xcodeproj"/></TestableReference>}))
@@ -70,7 +76,7 @@ File.write(api, source)
 
 rootView='MacroScan/Views/MacroScanApp.swift'
 source=File.read(rootView)
-inject(source, 'journal.usePaidScanModes(productID != nil)', 'journal.usePaidScanModes(productID != nil || ProcessInfo.processInfo.environment["CHECK_PAID_EDITOR"] == "yes")')
+inject(source, 'journal.usePaidScanModes(productID != nil || subscription.betaScanProof != nil)', 'journal.usePaidScanModes(productID != nil || subscription.betaScanProof != nil || ProcessInfo.processInfo.environment["CHECK_PAID_EDITOR"] == "yes")')
 File.write(rootView,source)
 
 journal='MacroScan/Services/JournalStore.swift'
@@ -120,5 +126,13 @@ source=File.read(plans)
 inject(source, '        guard let id = activeProductID else { return false }', <<~'SWIFT')
         if ProcessInfo.processInfo.environment["CHECK_PAID_EDITOR"] == "yes" { return true }
         guard let id = activeProductID else { return false }
+SWIFT
+inject(source, '        let result = try? await AppTransaction.shared', <<~'SWIFT')
+        if ProcessInfo.processInfo.environment["CHECK_INTERNAL_DOWNLOAD"] == "yes" {
+            testFlightDownload = "fixture-only"
+            testFlightUnlimited = UserDefaults.standard.bool(forKey: Self.betaKey)
+            return
+        }
+        let result = try? await AppTransaction.shared
 SWIFT
 File.write(plans, source)

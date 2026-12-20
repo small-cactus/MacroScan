@@ -28,6 +28,34 @@ final class Journeys: XCTestCase {
     return app
   }
 
+  func testInternalUnlimitedSwitch() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--route", "settings", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launchEnvironment["CHECK_GOALS"] = "yes"
+    app.launchEnvironment["CHECK_INTERNAL_DOWNLOAD"] = "yes"
+    app.launch()
+    let control = app.switches["testflight.unlimited"].firstMatch
+    XCTAssertTrue(control.waitForExistence(timeout: 8))
+    XCTAssertEqual(control.value as? String, "0")
+    capture("Off")
+    control.tap()
+    XCTAssertEqual(control.value as? String, "1")
+    capture("On")
+    app.terminate()
+    app.launchArguments += ["-ms_appearance", "Dark"]
+    app.launch()
+    XCTAssertTrue(control.waitForExistence(timeout: 8))
+    XCTAssertEqual(control.value as? String, "1")
+    capture("Relaunch")
+    control.tap()
+    XCTAssertEqual(control.value as? String, "0")
+    app.terminate()
+    app.launchEnvironment["CHECK_INTERNAL_DOWNLOAD"] = "no"
+    app.launch()
+    XCTAssertTrue(app.staticTexts["Scan mode"].waitForExistence(timeout: 8))
+    XCTAssertFalse(control.exists)
+  }
+
   private func capture(_ name: String) {
     let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
     attachment.name = name

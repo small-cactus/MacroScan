@@ -170,6 +170,58 @@ final class Checks: XCTestCase {
     XCTAssertTrue(edited.hasSuffix("No cheese"))
   }
 
+  func testInternalAccessRequiresDownloadAndPreservesRealPlan() async {
+    let plan = SubscriptionManager()
+    for _ in 0..<160 where !plan.initialStoreCheckComplete {
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    XCTAssertTrue(plan.initialStoreCheckComplete)
+    let saved = UserDefaults.standard.object(forKey: "ms_testflight_unlimited")
+    defer {
+      unsetenv("CHECK_INTERNAL_DOWNLOAD")
+      UserDefaults.standard.set(saved, forKey: "ms_testflight_unlimited")
+    }
+    plan.activeProductID = nil
+    plan.setTestFlightUnlimited(true)
+    XCTAssertNil(plan.betaScanProof)
+    XCTAssertFalse(plan.isUnlimited)
+    setenv("CHECK_INTERNAL_DOWNLOAD", "yes", 1)
+    await plan.refreshEntitlements()
+    XCTAssertNotNil(plan.testFlightDownload)
+    XCTAssertNil(plan.betaScanProof)
+    plan.activeProductID = nil
+    plan.jwsToken = nil
+    plan.setTestFlightUnlimited(true)
+    XCTAssertEqual(plan.betaScanProof, "fixture-only")
+    XCTAssertTrue(plan.isUnlimited)
+    XCTAssertTrue(ScanMode.allCases.allSatisfy { plan.canUse($0) })
+    XCTAssertTrue(JournalStore().canCircle(plan))
+    plan.presentPaywall(placement: "mode-menu")
+    XCTAssertFalse(plan.paywallPresented)
+    XCTAssertNil(plan.activeProductID)
+    XCTAssertNil(plan.jwsToken)
+    await plan.refreshEntitlements()
+    XCTAssertEqual(plan.betaScanProof, "fixture-only")
+    plan.activeProductID = SubscriptionManager.plusID
+    plan.jwsToken = "real-plan"
+    XCTAssertFalse(plan.isPlus)
+    plan.setTestFlightUnlimited(false)
+    XCTAssertTrue(plan.isPlus)
+    XCTAssertFalse(plan.isUnlimited)
+    XCTAssertEqual(plan.jwsToken, "real-plan")
+    plan.activeProductID = SubscriptionManager.yearlyID
+    plan.setTestFlightUnlimited(true)
+    plan.setTestFlightUnlimited(false)
+    XCTAssertTrue(plan.isUnlimited)
+    plan.setTestFlightUnlimited(true)
+    unsetenv("CHECK_INTERNAL_DOWNLOAD")
+    await plan.refreshEntitlements()
+    XCTAssertNil(plan.betaScanProof)
+    XCTAssertNil(plan.testFlightDownload)
+    plan.resetPresentation()
+    XCTAssertFalse(UserDefaults.standard.bool(forKey: "ms_testflight_unlimited"))
+  }
+
   func testQuotas() {
     let today = AppDateKey.utcDayString()
     let defaults = UserDefaults.standard

@@ -217,6 +217,35 @@ final class ScanChecks: XCTestCase {
     XCTAssertTrue(journal.jobs.isEmpty && journal.entries.isEmpty)
   }
 
+  func testInternalDownloadAfterFreeLimit() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    try await waitUntil { plan.initialStoreCheckComplete }
+    plan.activeProductID = nil
+    setenv("CHECK_INTERNAL_DOWNLOAD", "yes", 1)
+    defer {
+      unsetenv("CHECK_INTERNAL_DOWNLOAD")
+      plan.setTestFlightUnlimited(false)
+    }
+    await plan.refreshEntitlements()
+    plan.activeProductID = nil
+    plan.setTestFlightUnlimited(true)
+    journal.usage = UsageCounts(day: AppDateKey.utcDayString(), scans: 3)
+    for mode in ScanMode.allCases {
+      journal.enqueueMeal(ScanInput(image: photo, hint: "beta proof", selection: "include", mode: mode), subscription: plan)
+      let meal = try await preview(journal)
+      XCTAssertEqual(meal.modeEnum, mode)
+      XCTAssertEqual(journal.usage?.scans, 3)
+      XCTAssertFalse(plan.paywallPresented)
+      journal.discardPreview(jobId: meal.scanId)
+    }
+    plan.setTestFlightUnlimited(false)
+    XCTAssertFalse(journal.canCircle(plan))
+    XCTAssertTrue(journal.exhausted(isUnlimited: plan.isUnlimited, isPlus: plan.isPlus))
+    journal.enqueueMeal(ScanInput(image: photo, mode: .accurate), subscription: plan)
+    XCTAssertTrue(plan.paywallPresented)
+    XCTAssertTrue(journal.jobs.isEmpty)
+  }
+
   func testPhotoAllModesMasksAndProgress() async throws {
     let (journal, plan, photo) = try await setupUnlimitedJournal()
     for mode in ScanMode.allCases {

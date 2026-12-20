@@ -542,6 +542,8 @@ final class JournalStore: ObservableObject {
         do {
             // Thumbnail decoding can run while the request is in flight.
             let transaction = subscription.jwsToken
+            let betaProof = subscription.betaScanProof
+            let unlimitedAtRequest = subscription.isUnlimited
             let requiresApple = profile?.appleLinked == true
             async let response = MacroScanAPI.shared.scanMeal(
                 base64Image: preparedBase64,
@@ -554,6 +556,7 @@ final class JournalStore: ObservableObject {
                 selection: input.selection,
                 mode: input.mode,
                 transactionJWS: transaction,
+                betaProof: betaProof,
                 requiresApple: requiresApple
             ) { [weak self] update in
                 guard !Task.isCancelled, let self,
@@ -658,7 +661,7 @@ final class JournalStore: ObservableObject {
             LocalMetrics.record(.scanSucceeded)
             LocalMetrics.scan(.succeeded, source: input.source, mode: input.mode, elapsed: Date().timeIntervalSince(start))
             if let edit = input.editMeasurement { LocalMetrics.edit(edit, applied: true) }
-            completedScan(input.mode, unlimited: subscription.isUnlimited)
+            completedScan(input.mode, unlimited: unlimitedAtRequest)
 
             let shouldPreview = editing != nil || (input.preview && previewBeforeLogging && replacesId == nil && !looksEaten)
             if shouldPreview {
@@ -675,6 +678,9 @@ final class JournalStore: ObservableObject {
         } catch let err as MacroScanAPIError {
             guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
             if case .canceled = err { return }
+            #if MACROSCAN_BETA_ACCESS
+            if err.code == "testflight_unavailable" { subscription.setTestFlightUnlimited(false) }
+            #endif
             if err.code == "upgrade", !subscription.isUnlimited {
                 if let latest = await MacroScanAPI.shared.readUsage(requiresApple: profile?.appleLinked == true) {
                     guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }

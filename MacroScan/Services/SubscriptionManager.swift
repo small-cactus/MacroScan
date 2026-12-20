@@ -97,13 +97,51 @@ final class SubscriptionManager: ObservableObject {
     private var expirationTask: Task<Void, Never>?
     private var updatesTask: Task<Void, Never>?
 
+    #if MACROSCAN_BETA_ACCESS
+    // Only the preference is persisted. Never restore access without the
+    // current installation's verified, Apple-signed sandbox download.
+    private static let betaKey = "ms_testflight_unlimited"
+    @Published private(set) var testFlightDownload: String?
+    @Published private(set) var testFlightUnlimited = false
+
+    func setTestFlightUnlimited(_ enabled: Bool) {
+        testFlightUnlimited = enabled && testFlightDownload != nil
+        UserDefaults.standard.set(testFlightUnlimited, forKey: Self.betaKey)
+    }
+
+    private func refreshTestFlightDownload() async {
+        let result = try? await AppTransaction.shared
+        guard let result, case .verified(let download) = result,
+              download.environment == .sandbox,
+              download.bundleID == "com.macroscan.app",
+              download.bundleID == Bundle.main.bundleIdentifier,
+              download.appVersion == Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        else {
+            testFlightDownload = nil
+            testFlightUnlimited = false
+            return
+        }
+        testFlightDownload = result.jwsRepresentation
+        testFlightUnlimited = UserDefaults.standard.bool(forKey: Self.betaKey)
+    }
+    #endif
+
+    var betaScanProof: String? {
+        #if MACROSCAN_BETA_ACCESS
+        return testFlightUnlimited ? testFlightDownload : nil
+        #else
+        return nil
+        #endif
+    }
+
     var isUnlimited: Bool {
+        if betaScanProof != nil { return true }
         guard let id = activeProductID else { return false }
         return id != Self.plusID
     }
 
     var isPlus: Bool {
-        activeProductID == Self.plusID
+        betaScanProof == nil && activeProductID == Self.plusID
     }
 
     func canUse(_ mode: ScanMode) -> Bool {
@@ -124,7 +162,7 @@ final class SubscriptionManager: ObservableObject {
         updatesTask = Task { [weak self] in
             for await result in Transaction.updates {
                 if case let .verified(tx) = result, Self.allPlanIDs.contains(tx.productID) {
-                    if let self, Self.isActive(tx), tx.productID != Self.plusID || !self.isUnlimited {
+                    if let self, Self.isActive(tx), tx.productID != Self.plusID || self.activeProductID == nil || self.activeProductID == Self.plusID {
                         self.apply(tx, proof: result.jwsRepresentation)
                     } else {
                         await self?.refreshEntitlements()
@@ -181,6 +219,9 @@ final class SubscriptionManager: ObservableObject {
     }
 
     func resetPresentation() {
+        #if MACROSCAN_BETA_ACCESS
+        setTestFlightUnlimited(false)
+        #endif
         onPaywallDismiss = nil
         paywallPresented = false
         offerImage = nil
@@ -286,6 +327,9 @@ final class SubscriptionManager: ObservableObject {
         // A snapshot started before a verified purchase cannot override its delivery.
         guard revision == entitlementRevision else { return }
         apply(best, proof: proof)
+        #if MACROSCAN_BETA_ACCESS
+        await refreshTestFlightDownload()
+        #endif
     }
 
     func purchase(_ option: PlanOption, remindBeforeTrial: Bool = false) async {

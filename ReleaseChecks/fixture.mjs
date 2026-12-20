@@ -105,6 +105,12 @@ async function serve(req, res) {
 
   if (candidate && !candidate.validate(data)) return reply({ error: "invalid_input" }, 400);
   const scenario = data.hint || data.description;
+  if (scenario === "beta proof") {
+    if (data.testFlightAppTransaction !== "fixture-only" || data.transaction !== undefined)
+      return reply({ error: "testflight_unavailable" }, 403);
+  } else if (data.testFlightAppTransaction !== undefined) {
+    return reply({ error: "unexpected_beta_proof" }, 403);
+  }
   if (scenario === "contract" && candidate) {
     const result = await candidate.analyze(data, "offline", async (url, options) => {
       if (url !== "https://api.openai.com/v1/responses") throw Error("Unexpected service");

@@ -450,7 +450,7 @@ struct ProfileView: View {
 
     private var restoreSection: some View {
         VStack(spacing: 0) {
-            if subscription.isUnlimited || subscription.isPlus {
+            if subscription.activeProductID != nil {
                 Button("Manage plan") { subscription.openManageSubscriptions() }
                     .frame(minHeight: 44)
             }
@@ -499,6 +499,21 @@ struct ProfileView: View {
 
     @ViewBuilder
     private var settingsSections: some View {
+        #if MACROSCAN_BETA_ACCESS
+        if subscription.testFlightDownload != nil {
+            settingsGroup("TestFlight") {
+                Toggle(isOn: Binding(
+                    get: { subscription.testFlightUnlimited },
+                    set: { subscription.setTestFlightUnlimited($0) }
+                )) {
+                    Label("MacroScan Unlimited", systemImage: "infinity")
+                }
+                .tint(MacroPalette.switchTint)
+                .accessibilityIdentifier("testflight.unlimited")
+                .disabled(subscription.isPurchasing || subscription.isRestoring)
+            }
+        }
+        #endif
         scannerSection
         dailyGoalsSection
         appAndPrivacySection

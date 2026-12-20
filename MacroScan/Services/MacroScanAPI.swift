@@ -280,6 +280,7 @@ actor MacroScanAPI {
         selection: String,
         mode: ScanMode,
         transactionJWS: String?,
+        betaProof: String? = nil,
         requiresApple: Bool,
         progress: @escaping ScanProgress
     ) async throws -> ScanAPIResponse {
@@ -315,6 +316,12 @@ actor MacroScanAPI {
         if let barcode, !barcode.isEmpty { body["barcode"] = barcode }
         if let transactionJWS, !transactionJWS.isEmpty { body["transaction"] = transactionJWS }
 
+        #if MACROSCAN_BETA_ACCESS
+        if let betaProof {
+            body.removeValue(forKey: "transaction")
+            body["testFlightAppTransaction"] = betaProof
+        }
+        #endif
         let timeout = mode.requestTimeout
         let token = try await ensureSession(requiresApple: requiresApple)
         do {
@@ -404,7 +411,7 @@ actor MacroScanAPI {
 
     private func serviceError(_ errCode: String?) -> MacroScanAPIError {
         let friendly: String = switch errCode {
-        case "app_verification": String(localized: "Could not verify the app download. Check your App Store connection and try again.")
+        case "app_verification", "testflight_unavailable": String(localized: "Could not verify the app download. Check your App Store connection and try again.")
         case "busy": String(localized: "The scan service is busy. Please try again shortly.")
         case "upgrade": String(localized: "You’ve reached your scan limit for today.")
         case "sign_in": String(localized: "Your session expired. Open Profile → Settings → Help & Support for assistance.")

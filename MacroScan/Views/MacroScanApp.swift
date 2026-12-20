@@ -279,8 +279,13 @@ struct RootTabContainer: View {
             journal.refreshUsage()
         }
         .onReceive(subscription.$activeProductID) { productID in
-            journal.usePaidScanModes(productID != nil)
+            journal.usePaidScanModes(productID != nil || subscription.betaScanProof != nil)
         }
+        #if MACROSCAN_BETA_ACCESS
+        .onChange(of: subscription.betaScanProof != nil) { enabled in
+            journal.usePaidScanModes(enabled || subscription.activeProductID != nil)
+        }
+        #endif
         .onChange(of: cameraPresented) { if $0 { LocalMetrics.record(.camera) } }
         .onChange(of: showPhotoPicker) { if $0 { LocalMetrics.record(.gallery) } }
         .onChange(of: showTypeMealSheet) { if $0 { LocalMetrics.record(.typed) } }
