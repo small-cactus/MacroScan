@@ -1035,7 +1035,7 @@ struct CorrectionEditor: View {
         .padding(.horizontal, 20)
         .padding(.top, editing ? 18 : 26)
         .padding(.bottom, editing ? 8 : 14)
-        .macroPanel(typeSize >= .xxLarge ? [.large] : editing ? [.height(306)] : [.height(panelHeight), .large])
+        .macroPanel(typeSize >= .xxLarge ? [.large] : editing ? [.height(284)] : [.height(panelHeight), .large])
         .interactiveDismissDisabled(updating != nil)
         .task(id: lookup) {
             guard let key = lookup, liveEstimate?.draft != key else { return }
@@ -1279,15 +1279,18 @@ struct CorrectionEditor: View {
 
     private var noteField: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            HStack(spacing: 10) {
+            HStack(alignment: editing ? .firstTextBaseline : .center, spacing: 10) {
                 Image(systemName: "square.and.pencil")
                     .frame(width: 22).foregroundStyle(.secondary).accessibilityHidden(true)
                 // SwiftUI's vertical TextField still truncates its native prompt to one line.
-                ZStack(alignment: .leading) {
+                // While focused the field reserves three lines. The example and
+                // insertion point must start together on its first line.
+                ZStack(alignment: editing ? .topLeading : .leading) {
                     Text(notePrompt)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .opacity(note.isEmpty ? 1 : 0)
+                        .transaction { $0.animation = nil }
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     TextField("", text: $note, axis: .vertical)
@@ -1311,7 +1314,7 @@ struct CorrectionEditor: View {
                     .buttonStyle(ResponsivePress())
                     .accessibilityLabel("Clear description")
                     .accessibilityIdentifier("correction.clear")
-                    .padding(.vertical, -7)
+                    .padding(.vertical, editing ? -10 : -7)
                     .padding(.trailing, -8)
                 }
             }
