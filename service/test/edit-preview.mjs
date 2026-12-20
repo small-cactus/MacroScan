@@ -193,3 +193,13 @@ test("Volumes, multiple targets, unlisted foods and compound portions preserve t
   assert.equal(await previewEdit({...pan,portion:.5,note:"I only ate the chicken"},"offline",
     servingReply(157,d=>assert.equal(d.portion,.5))),157);
 });
+
+test("A serving of the named recipe keeps its original yield without absorbing named sides",async()=>{
+  const tray={...pan,prior:{...pan.prior,name:"Baked lasagna",mealCalories:1450}};
+  for (const note of ["I ate two slices of this lasagna","I only ate 2 slices of the baked lasagna"]) {
+    assert.equal(await previewEdit({...tray,note},"offline",assert.fail),725);
+  }
+  for (const note of ["I only ate one bowl of rice","I ate two slices of the lasagna without cheese"]) {
+    assert.equal(await previewEdit({...pan,note},"offline",servingReply(250,d=>assert.equal(d.note,note))),250);
+  }
+});

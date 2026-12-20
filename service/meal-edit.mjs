@@ -59,7 +59,7 @@ function number(s) {
   return pair && Number(pair[2]) ? Number(pair[1]) / Number(pair[2]) : NaN;
 }
 
-export function portionRatio(note, count, serving = "") {
+export function portionRatio(note, count, serving = "", name = "") {
   const s = note
     .trim()
     .toLowerCase()
@@ -96,6 +96,14 @@ export function portionRatio(note, count, serving = "") {
     const grams = Number(mass[1].replace(",", "")) * (mass[2].toLowerCase() === "kg" ? 1000 : 1);
     return (Number(weight[1]) * (weight[2] === "kg" ? 1000 : weight[2].startsWith("o") ? 28.3495 : 1)) / grams;
   }
+  // A named serving of the dish uses the original yield. A serving of an
+  // ingredient ("a bowl of rice" in a curry) needs its own estimate.
+  const named = /^(.{1,23}?) (?:bowls?|plates?|slices?|portions?|servings?) (?:of|from) (?:this |the |my )?([\p{L} -]+)$/u.exec(food);
+  if (count && named) {
+    const title = name.toLowerCase().trim();
+    const dish = title.replace(/^(?:(?:homemade|baked|fresh|creamy|classic|roasted|grilled|spicy|vegetarian) )+/, "");
+    if (named[2] === title || named[2] === dish) return number(named[1]) / count;
+  }
   const helpings =
     /^(.{1,23}?) (bowls?|plates?|slices?|portions?|servings?)(?: (?:of|from) (?:the |this |my )?(?:it|this|meal|dish|pot|batch|pan|tray|platter))?$/.exec(
       food,
@@ -117,7 +125,8 @@ export function priorComponent(note, prior) {
 export function correctionRules(note, prior = "") {
   const scope = editScope(note);
   const count = Number(/ · Batch yield: (\d{1,2}) ·/.exec(prior)?.[1]);
-  const ratio = portionRatio(note, count, prior.split(" · ")[1]);
+  const [title,serving] = prior.split(" · ");
+  const ratio = portionRatio(note, count, serving, title.replace(/^Prior estimate for this same meal: /, ""));
   const target = priorComponent(note, prior);
   const kcal = Number(/ · Prior total (\d{1,5}) kcal/.exec(prior)?.[1]);
   return [

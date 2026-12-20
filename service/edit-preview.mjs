@@ -195,7 +195,7 @@ export async function previewEdit(data, key, fetcher, signal) {
     const adjusted = base + (exact.selected ? 0 : Math.round(portion * exact.calorieDelta));
     return adjusted > 0 && adjusted <= 30000 ? adjusted : null;
   }
-  const ratio = portionRatio(note, data.servings, prior.serving);
+  const ratio = portionRatio(note, data.servings, prior.serving, prior.name);
   if (Number.isFinite(ratio) && ratio > 0 && ratio <= 4 && portion === 1) {
     const total = Math.round(base * ratio);
     return total > 0 && total <= 30000 ? total : null;
