@@ -60,6 +60,17 @@ export const staples = new Map([
   ["rice white long grain cooked", 168878],
   ["rice brown long grain cooked", 169704],
   ["edamame prepared", 168411],
+  ["egg whole cooked scrambled", 172187],
+  ["quinoa cooked", 168917],
+  ["almonds", 170567],
+  ["pasta cooked enriched without salt", 169737],
+  ["peanut butter smooth without salt", 172470],
+  ["walnuts english", 170187],
+  ["yogurt plain whole milk", 171284],
+  ["broccoli cooked boiled drained without salt", 169967],
+  ["carrot cooked boiled drained without salt", 170394],
+  ["chicken thigh meat only roasted", 172388],
+  ["sharp cheddar sliced", 170899],
 ]);
 export function staple(name) {
   const key = name
@@ -70,6 +81,11 @@ export function staple(name) {
   const aliases = {
     "hard boiled egg": "egg whole hard boiled",
     "fried egg": "egg whole fried",
+    "scrambled egg": "egg whole cooked scrambled",
+    "unsalted smooth peanut butter": "peanut butter smooth without salt",
+    "unsalted boiled broccoli": "broccoli cooked boiled drained without salt",
+    "unsalted boiled carrot": "carrot cooked boiled drained without salt",
+    "unsalted cooked enriched pasta": "pasta cooked enriched without salt",
     "raw avocado": "avocado raw all",
     "raw blueberries": "blueberries raw",
     "raw strawberries": "strawberries raw",
@@ -102,6 +118,17 @@ const friendlyNames = new Map([
   [168878, "Cooked long-grain white rice"],
   [169704, "Cooked long-grain brown rice"],
   [168411, "Edamame"],
+  [172187, "Scrambled eggs"],
+  [168917, "Cooked quinoa"],
+  [170567, "Almonds"],
+  [169737, "Unsalted cooked enriched pasta"],
+  [172470, "Unsalted smooth peanut butter"],
+  [170187, "English walnuts"],
+  [171284, "Plain whole milk yogurt"],
+  [169967, "Unsalted boiled broccoli"],
+  [170394, "Unsalted boiled carrots"],
+  [172388, "Roasted chicken thigh meat"],
+  [170899, "Sliced sharp cheddar"],
 ]);
 
 export function editStaple(name) {

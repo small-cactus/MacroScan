@@ -892,8 +892,9 @@ test("Fast, Accurate and Ultra resolve every matched USDA staple to the same amo
   const {lookup} = await import("../analysis.mjs");
   for(const [term,id] of staples) {
     const row=lookup(term).find(x=>x[0]===id);
-    const ingredient=term.replace("butter salted","salted butter");
-    const food=term==="olive oil" ? term : term.split(" ")[0];
+    const ingredient=term.replace("butter salted","salted butter").replace("egg whole cooked scrambled","Scrambled eggs")
+      .replace("yogurt plain whole milk","plain whole milk yogurt").replace("peanut butter smooth without salt","unsalted smooth peanut butter");
+    const food=term==="olive oil" ? term : term.startsWith("peanut butter") ? "peanut butter" : term.startsWith("sharp cheddar") ? "cheddar" : term.split(" ")[0];
     const prior={name:"Meal",serving:"1 pan (1500 g)",language:"en",ingredients:[ingredient,"vegetable mix"],
       ingredientGrams:[240,1260],mealCalories:3000};
     const description="Prior estimate for this same meal: Meal · 1 pan (1500 g) · Batch yield: 6 · Prior total 3000 kcal · Protein 120 g, carbs 375 g, fat 90 g · "+ingredient+" 240 g, vegetable mix 1260 g";
