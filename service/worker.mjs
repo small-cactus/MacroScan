@@ -190,8 +190,12 @@ async function handler(request, env, ctx) {
   if (!env.OPENAI_API_KEY) return fail("unavailable", 503);
   if (!(await throttle("scans", 60, 6e4))) return fail("busy", 429);
   const product = await entitlement(data.transaction, now);
+  return runScan(request, env, ctx, account, now, product, data);
+}
 
-  const refund = await reserve(db, account, now, product, data.mode, data.selection);
+// Only the authenticated request handler resolves the StoreKit product.
+export async function runScan(request, env, ctx, account, now, product, data) {
+  const refund = await reserve(env.DB, account, now, product, data.mode, data.selection);
   if (!refund) return fail("upgrade", 402);
   const run = (progress, signal) =>
     analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(account.profile), env.IMAGES, progress, signal);

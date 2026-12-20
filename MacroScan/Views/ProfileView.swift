@@ -580,12 +580,16 @@ struct ProfileView: View {
                         get: { journal.scanMode },
                         set: { newMode in
                             Haptics.selection()
-                            journal.setScanMode(newMode)
+                            journal.chooseMode(newMode, subscription: subscription)
                         }
                     )
                 ) {
                     ForEach(ScanMode.allCases) { mode in
-                        Text(mode.label).tag(mode)
+                        if subscription.canUse(mode) {
+                            Text(mode.label).tag(mode)
+                        } else {
+                            Label(mode.label, systemImage: "lock.fill").tag(mode)
+                        }
                     }
                 }
                 .labelsHidden()
@@ -1221,7 +1225,7 @@ private struct ProfileSupportDetailView: View {
         ),
         FAQItem(
             question: String(localized: "Is there a daily scan limit?"),
-            answer: String(localized: "The free plan includes three scans a day, with up to one Accurate scan and one Ultra Accurate scan. MacroScan Unlimited removes daily limits.")
+            answer: String(localized: "You get three Fast scans a day for free. Accurate and Ultra Accurate require a subscription.")
         ),
         FAQItem(
             question: String(localized: "Where is my meal history stored?"),

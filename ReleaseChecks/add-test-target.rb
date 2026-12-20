@@ -68,10 +68,16 @@ inject(source, 'func readUsage(requiresApple: Bool) async -> UsageCounts? {', <<
 SWIFT
 File.write(api, source)
 
+rootView='MacroScan/Views/MacroScanApp.swift'
+source=File.read(rootView)
+inject(source, 'journal.usePaidScanModes(productID != nil)', 'journal.usePaidScanModes(productID != nil || ProcessInfo.processInfo.environment["CHECK_PAID_EDITOR"] == "yes")')
+File.write(rootView,source)
+
 journal='MacroScan/Services/JournalStore.swift'
 source=File.read(journal)
 inject(source, '        loadState()', <<~'SWIFT')
         loadState()
+        if ProcessInfo.processInfo.environment["CHECK_PAID_EDITOR"] == "yes" { usePaidScanModes(true) }
         if ProcessInfo.processInfo.environment["CHECK_GOALS"] == "yes" {
             // Each UI journey seeds its own journal. A previous test's meals can
             // otherwise trigger a review or offer over an unrelated detail view.

@@ -22,13 +22,14 @@ export function accessFor(now, product) {
   const plus = product === "macroscan_plus";
   const unlimited = !!product && !plus;
   return {
-    unlimited, circle: unlimited || plus, limit: plus ? 20 : 3, special: plus ? 20 : 1,
+    unlimited, circle: unlimited || plus, limit: plus ? 20 : 3, detailed: unlimited || plus,
     window: new Date(now).toISOString().slice(0, 10)
   };
 }
 
 export async function reserve(db, account, now, product, mode, selection) {
   const rule = accessFor(now, product);
+  if (mode !== "fast" && !rule.detailed) return null;
   if (selection && selection !== "all" && !rule.circle) return null;
   const accurate = Number(mode === "accurate"), search = Number(mode === "search");
   const args = [account.id, rule.window];
@@ -37,8 +38,8 @@ export async function reserve(db, account, now, product, mode, selection) {
     db.prepare("UPDATE accounts SET day=?, scans=0, accurate=0, searches=0 WHERE id=? AND day IS NOT ?")
       .bind(rule.window, ...args),
     db.prepare("UPDATE accounts SET scans=scans+1, accurate=accurate+?, searches=searches+?, started=? " +
-      "WHERE id=? AND day=? AND (?=1 OR (scans<? AND (?=0 OR accurate<?) AND (?=0 OR searches<?)))")
-      .bind(accurate, search, now, ...args, Number(rule.unlimited), rule.limit, accurate, rule.special, search, rule.special)
+      "WHERE id=? AND day=? AND (?=1 OR scans<?)")
+      .bind(accurate, search, now, ...args, Number(rule.unlimited), rule.limit)
   ]);
   if (!result.meta.changes) return null;
   return () => db.prepare("UPDATE accounts SET scans=max(scans-1,0), accurate=max(accurate-?,0), " +

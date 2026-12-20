@@ -368,11 +368,11 @@ struct HomeView: View {
             get: { journal.scanMode },
             set: { newMode in
                 Haptics.selection()
-                journal.setScanMode(newMode)
+                journal.chooseMode(newMode, subscription: subscription)
             }
         )) {
             ForEach(ScanMode.allCases) { mode in
-                Label(mode.label, systemImage: mode.symbolName).tag(mode)
+                Label(mode.label, systemImage: subscription.menuSymbol(for: mode)).tag(mode)
             }
         }
 
@@ -1131,6 +1131,7 @@ struct MealPreviewSheet: View {
 // MARK: - Type a Meal Pop-Up Sheet
 
 struct TypeMealSheet: View {
+    @EnvironmentObject private var subscription: SubscriptionManager
     @Binding var text: String
     @Binding var scanMode: ScanMode
     let onSubmit: (String) -> Void
@@ -1269,7 +1270,7 @@ struct TypeMealSheet: View {
         Menu {
             Picker("Scan mode", selection: $scanMode) {
                 ForEach(ScanMode.allCases) { mode in
-                    Label(mode.label, systemImage: mode.symbolName).tag(mode)
+                    Label(mode.label, systemImage: subscription.menuSymbol(for: mode)).tag(mode)
                 }
             }
         } label: {
@@ -1284,6 +1285,7 @@ struct TypeMealSheet: View {
         }
         .tint(.primary)
         .accessibilityLabel("Scan mode \(scanMode.label)")
+        .accessibilityIdentifier("typed.scanMode")
     }
 
     private var estimateButton: some View {

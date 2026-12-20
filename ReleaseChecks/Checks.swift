@@ -120,12 +120,15 @@ final class Checks: XCTestCase {
     journal.usePaidScanModes(false)
     XCTAssertEqual(journal.scanMode, .fast)
     journal.setScanMode(.accurate)
+    XCTAssertEqual(journal.scanMode, .fast)
+    prefs.set("search", forKey: "ms_scan_mode")
     let restored = JournalStore()
+    XCTAssertEqual(restored.scanMode, .fast)
     restored.usePaidScanModes(true)
     XCTAssertEqual(restored.scanMode, .ultraAccurate)
     restored.setScanMode(.fast)
     restored.usePaidScanModes(false)
-    XCTAssertEqual(restored.scanMode, .accurate)
+    XCTAssertEqual(restored.scanMode, .fast)
     restored.usePaidScanModes(true)
     XCTAssertEqual(restored.scanMode, .fast)
     prefs.set("unknown", forKey: "ms_paid_scan_mode")
@@ -209,7 +212,7 @@ final class Checks: XCTestCase {
     journal.scanMode = .ultraAccurate
     XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 0)
     journal.scanMode = .accurate
-    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 1)
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 0)
 
     let details = MealDetails(summary: "No leftovers eaten", servingSize: "225 g")
     var meal = MealEntry(scanId: "test", date: MealEntry.isoString(), productName: "Rice",
@@ -308,13 +311,11 @@ final class Checks: XCTestCase {
 
   func testContextualPaywalls() {
     XCTAssertEqual(PaywallDesign(placement: "first-meal"), .firstMeal)
-    for placement in ["feature-showcase", "mode-limit"] {
-      XCTAssertEqual(PaywallDesign(placement: placement), .feature)
-    }
+    XCTAssertEqual(PaywallDesign(placement: "feature-showcase"), .feature)
     for placement in ["last-scan", "no-scans-fortune"] {
       XCTAssertEqual(PaywallDesign(placement: placement), .scanLimit)
     }
-    for placement in ["onboarding", "fortune", "testflight", "deeplink"] {
+    for placement in ["onboarding", "fortune", "testflight", "deeplink", "mode-limit", "mode-menu"] {
       XCTAssertEqual(PaywallDesign(placement: placement), .introduction)
     }
   }

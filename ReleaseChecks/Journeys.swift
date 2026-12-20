@@ -18,7 +18,10 @@ final class Journeys: XCTestCase {
       ]
     }
     app.launchEnvironment["CHECK_GOALS"] = "yes"
-    if paidEditor { app.launchEnvironment["CHECK_PAID_EDITOR"] = "yes" }
+    if paidEditor {
+      app.launchEnvironment["CHECK_PAID_EDITOR"] = "yes"
+      app.launchArguments += ["-ms_paid_scan_mode", mode]
+    }
     if prior { app.launchEnvironment["CHECK_PRIOR"] = "yes" }
     app.launchEnvironment["CHECK_CAMERA"] = camera
     app.launch()
@@ -244,6 +247,25 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Close Camera"])
   }
 
+  func testFreeModePickerPreservesScannerAndDraft() {
+    for route in ["camera", "typemeal", "home"] {
+      let app = launch(route, camera: "frame", mode: "search")
+      if route == "typemeal" { tap(app.buttons["Chicken burrito bowl"]) }
+      let picker = route == "typemeal" ? app.buttons["typed.scanMode"].firstMatch :
+        button(app, containing: route == "camera" ? "Scan Mode: Fast" : "Scan mode Fast")
+      tap(picker)
+      tap(app.buttons[route == "camera" ? "Ultra Accurate" : "Accurate"].firstMatch)
+      tap(app.buttons["offer.close"])
+      XCTAssertTrue(picker.waitForExistence(timeout: 6))
+      if route == "typemeal" {
+        XCTAssertTrue(picker.label.contains("Fast"))
+        tap(app.buttons["Estimate meal"])
+        XCTAssertTrue(button(app, containing: "Salmon bowl").waitForExistence(timeout: 8))
+      }
+      XCTAssertFalse(app.buttons["offer.purchase"].exists)
+    }
+  }
+
   func testCameraModesAndFailedCapture() {
     let app = launch("camera", camera: "error")
     tap(app.buttons["Barcode"])
@@ -327,7 +349,7 @@ final class Journeys: XCTestCase {
 
   func testCameraPhotoHasNoArtworkButton() {
     // Only the Fast fixture simulates a menu screenshot.
-    let app = launch("camera", camera: "frame", mode: "accurate")
+    let app = launch("camera", camera: "frame", mode: "accurate", paidEditor: true)
     tap(app.buttons["Take Photo"])
     tap(button(app, containing: "Salmon bowl"))
     XCTAssertTrue(app.buttons["detail.confirm"].waitForExistence(timeout: 5))

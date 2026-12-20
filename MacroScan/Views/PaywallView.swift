@@ -21,7 +21,7 @@ enum PaywallDesign: Equatable {
 
     init(placement: String) {
         switch placement {
-        case "feature-showcase", "mode-limit": self = .feature
+        case "feature-showcase": self = .feature
         case "first-meal": self = .firstMeal
         case "last-scan", "no-scans-fortune": self = .scanLimit
         default: self = .introduction

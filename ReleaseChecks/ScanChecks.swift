@@ -470,6 +470,38 @@ final class ScanChecks: XCTestCase {
     }
   }
 
+  func testDetailedModesRequirePaymentEvenBeforeFirstScan() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    try await waitUntil { plan.initialStoreCheckComplete }
+    for mode in [ScanMode.accurate, .ultraAccurate] {
+      journal.chooseMode(mode, subscription: plan)
+      XCTAssertEqual(journal.scanMode, .fast)
+      XCTAssertTrue(plan.paywallPresented)
+      plan.dismissPaywall()
+      for input in [ScanInput(image: photo, mode: mode), ScanInput(description: "apple", mode: mode),
+                    ScanInput(image: photo, mode: mode, fromGallery: true)] {
+        journal.enqueueMeal(input, subscription: plan)
+        XCTAssertEqual(plan.paywallPlacement, "mode-limit")
+        XCTAssertTrue(plan.hasPendingMeal)
+        XCTAssertTrue(journal.jobs.isEmpty)
+        XCTAssertNil(journal.usage)
+        plan.dismissPaywall()
+      }
+    }
+    journal.chooseMode(.ultraAccurate, subscription: plan)
+    plan.activeProductID = SubscriptionManager.yearlyID
+    plan.dismissPaywall(didPurchase: true)
+    XCTAssertEqual(journal.scanMode, .ultraAccurate)
+    plan.activeProductID = SubscriptionManager.plusID
+    XCTAssertTrue(plan.canUse(.accurate))
+    XCTAssertTrue(plan.canUse(.ultraAccurate))
+    journal.enqueueMeal(ScanInput(image: photo, mode: .accurate), subscription: plan)
+    let result = try await preview(journal)
+    XCTAssertEqual(result.modeEnum, .accurate)
+    journal.usePaidScanModes(false)
+    XCTAssertEqual(journal.scanMode, .fast)
+  }
+
   func testFeatureAndQuotaOffersDoNotStartScans() throws {
     let (journal, plan, photo) = try setupJournal()
     journal.usage = UsageCounts(day: AppDateKey.utcDayString(), scans: 1, accurate: 1)
@@ -479,7 +511,7 @@ final class ScanChecks: XCTestCase {
     plan.dismissPaywall()
     journal.enqueueMeal(ScanInput(image: photo, mode: .accurate), subscription: plan)
     XCTAssertEqual(plan.paywallPlacement, "mode-limit")
-    XCTAssertEqual(PaywallDesign(placement: plan.paywallPlacement), .feature)
+    XCTAssertEqual(PaywallDesign(placement: plan.paywallPlacement), .introduction)
     plan.dismissPaywall()
     journal.usage?.scans = 3
     journal.enqueueMeal(circle, subscription: plan)

@@ -480,6 +480,7 @@ private struct CameraPreviewView: UIViewRepresentable {
 // MARK: - Camera View
 
 struct CameraView: View {
+    @EnvironmentObject private var subscription: SubscriptionManager
     let initialUseCircle: Bool
     let onCapture: (UIImage, String?, ScanMode, Bool, CameraSample?) -> Void
     var onClose: (() -> Void)? = nil
@@ -744,7 +745,7 @@ struct CameraView: View {
                             Haptics.selection()
                             selectedMode = mode
                         } label: {
-                            Label(mode.label, systemImage: mode == selectedMode ? "checkmark" : mode.symbolName)
+                            Label(mode.label, systemImage: mode == selectedMode ? "checkmark" : subscription.menuSymbol(for: mode))
                         }
                     }
                 } label: {

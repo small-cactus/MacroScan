@@ -106,6 +106,14 @@ final class SubscriptionManager: ObservableObject {
         activeProductID == Self.plusID
     }
 
+    func canUse(_ mode: ScanMode) -> Bool {
+        mode == .fast || isUnlimited || isPlus
+    }
+
+    func menuSymbol(for mode: ScanMode) -> String {
+        canUse(mode) ? mode.symbolName : "lock.fill"
+    }
+
     var planLabel: String {
         if isUnlimited { return String(localized: "MacroScan Unlimited") }
         if isPlus { return String(localized: "MacroScan Plus") }

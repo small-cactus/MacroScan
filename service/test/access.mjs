@@ -48,15 +48,15 @@ test("mode reservations, failure rollback, legacy Plus and paid access",async()=
   const db=setup();
   const use=(mode, product=null, mask="all")=>reserve(db,guest,now,product,mode,mask);
   assert.equal(await use("fast",null,"include"),null);
-  const release=await use("search");
-  assert.equal(await use("search"),null);
+  for (const mode of ["accurate", "search"]) {
+    assert.equal(await use(mode),null);
+    assert.equal(await reserve(db,guest,now+dayMs,null,mode,"all"),null);
+  }
+  const release=await use("fast");
   await release();
-  assert.ok(await use("search"));
-  assert.ok(await use("accurate"));
-  assert.equal(await use("accurate"),null);
-  assert.ok(await use("fast"));
+  for(let i=0;i<3;i++) assert.ok(await use("fast"));
   assert.equal(await use("fast"),null);
-  for(let i=3;i<20;i++) assert.ok(await use("accurate","macroscan_plus","include"));
+  for(let i=3;i<20;i++) assert.ok(await use(i%2 ? "accurate" : "search","macroscan_plus","include"));
   assert.equal(await use("fast","macroscan_plus"),null);
   for(const id of ["macroscan_app_monthly","macroscan_app_yearly","unlimited_yearly","macroscan_unlimited","macroscan_plusplus","macroscan_plusplus_yearly"])
     assert.ok(await use("accurate",id,"include"));

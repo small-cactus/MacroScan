@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { analyze, validate } from "../analysis.mjs";
 import { staples } from "../estimator.mjs";
 import foods from "../sr.json" with { type: "json" };
-import worker from "../worker.mjs";
+import worker, { runScan } from "../worker.mjs";
 test("Worker, full food index and HTTP contract", async (t) => {
   const names = ["calories", "proteins", "carbohydrates", "fats", "fiber", "sodium"];
   const rows = new Map(foods.map((r) => [r[0], r]));
@@ -132,8 +132,8 @@ test("Worker, full food index and HTTP contract", async (t) => {
     }
     return complete(answer);
   };
-  async function submit(mode, stream = true, description = "banana", token = "a".repeat(72), titles = false) {
-    const body = JSON.stringify({ mode, description });
+  async function submit(mode, stream = true, description = "banana", token = "a".repeat(72), titles = false, product = null) {
+    const body = JSON.stringify(typeof description === "string" ? { mode, description } : { mode, ...description });
     const r = new Request("http://localhost/scan", {
       method: "POST",
       body,
@@ -145,7 +145,10 @@ test("Worker, full food index and HTTP contract", async (t) => {
       },
     });
     const tasks = [];
-    const res = await worker.fetch(r, env, { waitUntil: (p) => tasks.push(p) });
+    const ctx = {waitUntil: p => tasks.push(p)};
+    const res = product
+      ? await runScan(r, env, ctx, {id: "guest"}, Date.now(), product, JSON.parse(body))
+      : await worker.fetch(r, env, ctx);
     const events = (await res.text())
       .trim()
       .split("\n")
@@ -157,36 +160,65 @@ test("Worker, full food index and HTTP contract", async (t) => {
     assert.equal((await submit("fast", false, "apple", "bad")).status, 401);
     assert.equal((await submit("wrong")).status, 400);
     assert.equal(requests, 0);
+    for (const mode of ["accurate","search"]) {
+      for (const stream of [true,false]) {
+        const denial = await submit(mode, stream, "100g raw banana", undefined, true);
+        assert.equal(denial.status,402);
+        assert.equal(denial.last.error,"upgrade");
+        assert.equal((await submit(mode,stream)).status,402);
+      }
+    }
+    assert.equal(requests,0);
+    assert.equal(db.prepare("SELECT scans FROM accounts").get().scans,0);
+    const paid = "macroscan_app_yearly";
     for (const state of ["none", "busy", "broken"]) {
       behavior = state;
       for (const stream of [false, true]) {
-        const { last } = await submit("accurate", stream);
+        const { last } = await submit("accurate", stream, "banana", undefined, false, paid);
         if (state === "none") assert.equal((last.result ?? last).food, null);
         else assert.equal(last.error, state === "busy" ? "busy" : "analysis_failed");
         assert.equal(db.prepare("SELECT scans FROM accounts").get().scans, 0);
       }
     }
     behavior = "ok";
-    const first = await submit("accurate");
+    const first = await submit("accurate", true, "banana", undefined, false, paid);
     assert.deepEqual(
       first.events.slice(0, -1).map((e) => e.stage),
       ["analyze", "usda", "web", "analyze"],
     );
     assert.equal(first.last.result.food.name, "Banana");
     assert.equal((await submit("accurate")).status, 402);
-    assert.equal((await submit("search", false)).last.food.name, "Banana");
+    assert.equal((await submit("search", false, "banana", undefined, false, paid)).last.food.name, "Banana");
+    db.exec("UPDATE accounts SET scans=0,accurate=0,searches=0");
+    for(let i=0;i<2;i++) assert.equal((await submit("fast",true,"100g raw banana")).status,200);
     assert.equal((await submit("fast", true, "100g raw banana")).last.food.calories.amount, 89);
     const before = requests;
     assert.equal((await submit("fast", true, "100g raw banana")).status, 402);
     assert.equal((await submit("fast")).status, 402);
     assert.equal(requests, before);
-    assert.deepEqual([...Object.values(db.prepare("SELECT scans,accurate,searches FROM accounts").get())], [3, 1, 1]);
+    assert.deepEqual([...Object.values(db.prepare("SELECT scans,accurate,searches FROM accounts").get())], [3, 0, 0]);
+  });
+  await t.test("Typed meals and photos share three daily Fast scans, including local staple matches", async () => {
+    const photo = {image: "/9j/YQ==", selection: "all"};
+    for (const inputs of [["100g raw banana", photo, "banana"], [photo, "banana", photo]]) {
+      db.exec("UPDATE accounts SET scans=0,accurate=0,searches=0");
+      for (const [i, input] of inputs.entries()) {
+        assert.equal((await submit("fast", i !== 0, input)).status, 200);
+        assert.equal(db.prepare("SELECT scans FROM accounts").get().scans, i + 1);
+      }
+      const before = requests;
+      for (const input of [photo, "banana", "100g raw banana"]) {
+        assert.equal((await submit("fast", true, input)).status, 402);
+      }
+      assert.equal(requests, before);
+      assert.equal(db.prepare("SELECT scans FROM accounts").get().scans, 3);
+    }
   });
   await t.test("Opt-in title across all modes uses one reservation and no extra inference", async () => {
     for (const mode of ["fast","accurate","search"]) {
       db.exec("UPDATE accounts SET scans=0,accurate=0,searches=0");
       const before = requests;
-      const {events, last} = await submit(mode, true, "banana", undefined, true);
+      const {events, last} = await submit(mode, true, "banana", undefined, true, mode === "fast" ? null : "macroscan_plus");
       assert.deepEqual(events.slice(0,-1).filter(x => x.title), [{title:"Banana"}]);
       assert.equal(last.result.food.name, "Banana");
       if (mode === "fast") assert.equal(requests - before, 1);

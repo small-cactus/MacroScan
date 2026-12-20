@@ -139,6 +139,11 @@ struct RootTabContainer: View {
         return !journal.isOnboarded
     }
 
+    // Present above the active scanner or draft so dismissing the offer returns in place.
+    private func offerBinding(_ active: Bool) -> Binding<Bool> {
+        Binding(get: { active && offerCoverPresented }, set: { if active { offerCoverPresented = $0 } })
+    }
+
     private var subscriptionAlertBinding: Binding<Bool> {
         Binding(
             get: { subscription.alertMessage != nil && !subscription.paywallPresented && !offerCoverPresented },
@@ -188,12 +193,13 @@ struct RootTabContainer: View {
                 text: $manualMealText,
                 scanMode: Binding(
                     get: { journal.scanMode },
-                    set: { journal.setScanMode($0) }
+                    set: { journal.chooseMode($0, subscription: subscription) }
                 ),
                 onSubmit: { submitted in
                     submitManualMeal(submitted)
                 }
             )
+            .fullScreenCover(isPresented: offerBinding(showTypeMealSheet)) { PaywallView() }
         }
         .task(id: subscription.paywallPresented) {
             // Hold the transparent modal until the card and backdrop have independently
@@ -208,7 +214,7 @@ struct RootTabContainer: View {
             transaction.disablesAnimations = true
             withTransaction(transaction) { offerCoverPresented = presenting }
         }
-        .fullScreenCover(isPresented: $offerCoverPresented) {
+        .fullScreenCover(isPresented: offerBinding(!cameraPresented && !showTypeMealSheet)) {
             PaywallView()
                 .environmentObject(subscription)
         }
@@ -216,7 +222,7 @@ struct RootTabContainer: View {
             CameraView(
                 selectedMode: Binding(
                     get: { journal.scanMode },
-                    set: { journal.setScanMode($0) }
+                    set: { journal.chooseMode($0, subscription: subscription) }
                 ),
                 initialUseCircle: journal.circleToScanEnabled && journal.canCircle(subscription),
                 onCapture: { image, barcode, mode, useCircle, measurement in
@@ -231,6 +237,7 @@ struct RootTabContainer: View {
                     }
                 }
             )
+            .fullScreenCover(isPresented: offerBinding(cameraPresented)) { PaywallView() }
             .zoomFrom("camera", in: presentationNS, reduced: reduceMotion)
         }
         .fullScreenCover(item: $circleImageWrapper, onDismiss: submitPendingScan) { wrapper in

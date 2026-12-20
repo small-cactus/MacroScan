@@ -88,7 +88,7 @@ enum LocalMetrics {
         guard placement != "testflight" else { return }
         let surface: String
         switch placement {
-        case "feature-showcase", "mode-limit": surface = "feature"
+        case "feature-showcase", "mode-limit", "mode-menu": surface = "feature"
         case "first-meal": surface = "firstMeal"
         case "last-scan", "no-scans-fortune": surface = "scanLimit"
         case "onboarding": surface = "onboarding"

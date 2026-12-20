@@ -184,9 +184,7 @@ final class JournalStore: ObservableObject {
         let todayUTC = AppDateKey.utcDayString()
         let counts = usage?.day == todayUTC ? usage : nil
         let general = Self.dailyScanLimit(isPlus: isPlus) - (counts?.scans ?? 0)
-        if scanMode == .fast || isPlus { return max(0, general) }
-        let modeUsed = scanMode == .accurate ? (counts?.accurate ?? 0) : (counts?.search ?? 0)
-        return max(0, min(general, 1 - modeUsed))
+        return scanMode == .fast || isPlus ? max(0, general) : 0
     }
 
     // MARK: - Persistence & Profile Updates
@@ -240,11 +238,24 @@ final class JournalStore: ObservableObject {
     func usePaidScanModes(_ paid: Bool) {
         guard paidScanModes != paid else { return }
         paidScanModes = paid
-        scanMode = defaults.string(forKey: scanModeKey).flatMap(ScanMode.init(rawValue:))
-            ?? (paid ? .accurate : .fast)
+        scanMode = paid ? (defaults.string(forKey: scanModeKey).flatMap(ScanMode.init(rawValue:)) ?? .accurate) : .fast
+    }
+
+    func chooseMode(_ mode: ScanMode, subscription: SubscriptionManager) {
+        guard subscription.canUse(mode) else {
+            subscription.presentPaywall(placement: "mode-menu") { [weak self, weak subscription] purchased in
+                guard purchased, let subscription, subscription.canUse(mode) else { return }
+                self?.usePaidScanModes(true)
+                self?.setScanMode(mode)
+            }
+            return
+        }
+        usePaidScanModes(subscription.isPlus || subscription.isUnlimited)
+        setScanMode(mode)
     }
 
     func setScanMode(_ mode: ScanMode) {
+        guard mode == .fast || paidScanModes else { return }
         scanMode = mode
         defaults.set(mode.rawValue, forKey: scanModeKey)
     }
@@ -364,6 +375,10 @@ final class JournalStore: ObservableObject {
             guard inlineEditID == nil else { return }
             offerScan(placement, input: input, subscription: subscription, replacesId: replacesId, correctingPreviewID: correctingPreviewID)
         }
+        guard subscription.canUse(input.mode) else {
+            unlock("mode-limit")
+            return
+        }
         let atLimit = exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus)
         if atLimit && (input.selection != "all" || replacesId != nil || correctingPreviewID != nil) {
             unlock("no-scans-fortune")
@@ -380,18 +395,6 @@ final class JournalStore: ObservableObject {
                 guard inlineEditID == nil else { return }
                 subscription.alertMessage = String(localized: "Your remaining scans are in progress.")
                 return
-            }
-            if !atLimit && !subscription.isPlus && input.mode != .fast {
-                let specialUsed = input.mode == .accurate ? counts?.accurate : counts?.search
-                if (specialUsed ?? 0) > 0 {
-                    unlock("mode-limit")
-                    return
-                }
-                if pendingJobs.contains(where: { $0.mode == input.mode }) {
-                    guard inlineEditID == nil else { return }
-                    subscription.alertMessage = String(localized: "That scan mode is already in use.")
-                    return
-                }
             }
         }
         let jobId = inlineEditID ?? "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
@@ -966,10 +969,8 @@ final class JournalStore: ObservableObject {
            let decoded = try? JSONDecoder().decode(UserProfile.self, from: data) {
             profile = decoded
         }
-        if let rawMode = defaults.string(forKey: "ms_scan_mode"),
-           let m = ScanMode(rawValue: rawMode) {
-            scanMode = m
-        }
+        // Ignore old free-mode selections until StoreKit restores paid access.
+        scanMode = .fast
         if defaults.object(forKey: "ms_preview_before_logging") != nil {
             previewBeforeLogging = defaults.bool(forKey: "ms_preview_before_logging")
         }
