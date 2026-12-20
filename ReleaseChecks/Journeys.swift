@@ -452,6 +452,29 @@ final class Journeys: XCTestCase {
     tap(app.buttons["detail.discard"])
   }
 
+  func testRescanFromReviewAndLoggedTotals() {
+    let app = launch("camera", camera: "frame", paidEditor: true)
+    tap(app.buttons["Take Photo"])
+    tap(app.buttons["Fix estimate"])
+    XCTAssertTrue(app.buttons["I skipped the avocado"].waitForExistence(timeout: 6))
+    capture("Editor")
+    tap(app.buttons["correction.rescan"])
+    capture("Rescan modes")
+    tap(app.buttons["correction.rescan.accurate"])
+    tap(button(app, containing: "Add to Today"))
+    XCTAssertTrue(button(app, containing: "Salmon bowl, Protein").waitForExistence(timeout: 6))
+    let total = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "546", "calories logged")).firstMatch
+    XCTAssertTrue(total.waitForExistence(timeout: 6))
+    capture("Total logged")
+    tap(button(app, containing: "Salmon bowl, Protein"))
+    tap(app.buttons["Undo log"])
+    XCTAssertTrue(app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "0", "calories logged")).firstMatch.waitForExistence(timeout: 5))
+    XCTAssertFalse(total.exists)
+    capture("Empty total")
+  }
+
   func testCorrectionPortionAndCancel() {
     let app = captureMeal()
     tap(button(app, containing: "Salmon bowl"))

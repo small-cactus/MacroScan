@@ -417,7 +417,9 @@ struct RootTabContainer: View {
                         selectedTab: $selectedTab,
                         arrivingFromSetup: arrivingFromSetup,
                         selectedDayKey: $homeDay,
-                        reviewMeal: review?.meal,
+                        // The queue suspends a preview during an edit. Hold its
+                        // projection until the replacement or cancellation arrives.
+                        reviewMeal: previewFixTarget?.meal ?? review?.meal,
                         reviewPaused: paused,
                         dismissedPreviewJobId: $dismissedFloatingPreviewJobId,
                         onOpenCamera: {
@@ -510,7 +512,7 @@ struct RootTabContainer: View {
                         }
                     },
                     onFix: {
-                        previewFixTarget = MealCorrection(meal: active.meal, mode: active.meal.modeEnum,
+                        previewFixTarget = MealCorrection(meal: active.meal,
                                                           previewID: active.job.id)
                     },
                     onInspectDetails: {
@@ -564,7 +566,7 @@ struct RootTabContainer: View {
                     },
                     onFix: { target in
                         inspectedPreviewMeal = nil
-                        pendingPreviewFix = MealCorrection(meal: target, mode: target.modeEnum, previewID: ctx.jobId)
+                        pendingPreviewFix = MealCorrection(meal: target, previewID: ctx.jobId)
                     }
                 )
                 .presentationDragIndicator(.visible)

@@ -303,7 +303,7 @@ struct InsightsView: View {
             .sheet(item: $selectedMealForDetail, onDismiss: {
                 if let target = pendingFix {
                     pendingFix = nil
-                    correction = MealCorrection(meal: target, mode: target.modeEnum == .fast ? .accurate : target.modeEnum)
+                    correction = MealCorrection(meal: target)
                 }
             }) { meal in
                 MealDetailSheet(
@@ -764,7 +764,7 @@ struct InsightsView: View {
                 Label("Log Again Today", systemImage: "arrow.counterclockwise")
             }
             Button {
-                correction = MealCorrection(meal: meal, mode: meal.modeEnum == .fast ? .accurate : meal.modeEnum)
+                correction = MealCorrection(meal: meal)
             } label: {
                 Label("Fix Estimate", systemImage: "pencil")
             }

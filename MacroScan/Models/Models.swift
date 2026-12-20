@@ -143,6 +143,11 @@ struct MealSource: Codable, Equatable, Identifiable {
 struct MealDetails: Codable, Equatable {
     var summary: String?
     var summaryText: String?
+    struct Batch: Codable, Equatable {
+        let count: Int
+        let labels: [String]
+    }
+    var batch: Batch?
     var editClues: [String]?
     var servingSize: String?
     var prepTime: String?
@@ -151,7 +156,7 @@ struct MealDetails: Codable, Equatable {
     var isTextDescription: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case summary, summaryText, editClues, servingSize, prepTime, wikipediaLink, sources
+        case summary, summaryText, batch, editClues, servingSize, prepTime, wikipediaLink, sources
         case isTextDescription = "_isTextDescription"
     }
 
@@ -321,11 +326,33 @@ struct MealEntry: Codable, Identifiable, Equatable {
         return String(decoding: ("Prior estimate for this same meal: " + previous).utf16.prefix(798), as: UTF16.self)
     }
 
-    func correctionInput(hint: String, mode: ScanMode, preview: Bool) -> ScanInput {
+    func correctionInput(hint: String, preview: Bool) -> ScanInput {
         let image = decodedImage(original: true)
         return ScanInput(image: image, description: correctionContext, hint: hint,
                          selection: image == nil ? "all" : scanMetadata?.selection ?? "all",
-                         mode: mode, preview: preview)
+                         mode: .fast, preview: preview)
+    }
+
+    func rescanInput(mode: ScanMode, preview: Bool) -> ScanInput {
+        // Use the source photo (including any original mask), never display
+        // artwork or the old calorie estimate. Text-only entries retain the
+        // food identity, serving and ingredients available in the journal.
+        let original = fullServing
+        let image = original.decodedImage(original: true)
+        let foods = (original.nutrients.ingredients ?? []).prefix(12).map { ingredient in
+            let item = ingredient.presentation
+            return item.name + (item.grams.map { " \($0) g" } ?? "")
+        }
+        let text = [original.productName, original.nutrients.details?.servingSize ?? "", foods.joined(separator: ", ")]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        var input = ScanInput(image: image,
+                              description: image == nil ? String(decoding: text.utf16.prefix(798), as: UTF16.self) : nil,
+                              selection: image == nil ? "all" : scanMetadata?.selection ?? "all",
+                              mode: mode, preview: preview)
+        if let portion {
+            input.rescanPortion = (portion.scale, nutrients.details?.servingSize ?? "")
+        }
+        return input
     }
 
     func decodedImage(original: Bool = false) -> UIImage? {
@@ -458,6 +485,7 @@ struct ScanInput {
     var measurement: CameraSample?
     var fromGallery = false
     var editMeasurement: EditMeasurement?
+    var rescanPortion: (scale: Double, label: String)?
 
     var source: ScanSource {
         if hint != nil { return .edit }

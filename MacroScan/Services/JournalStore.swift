@@ -630,7 +630,7 @@ final class JournalStore: ObservableObject {
                 MealEntry.isoString()
             }
 
-            let meal = MealEntry(
+            var meal = MealEntry(
                 scanId: jobId,
                 date: originalDate,
                 productName: food.name ?? input.description ?? String(localized: "Meal"),
@@ -656,6 +656,9 @@ final class JournalStore: ObservableObject {
                 )
             )
 
+            if let portion = input.rescanPortion {
+                meal = meal.portioned(scale: portion.scale, label: portion.label)
+            }
             hasEverScanned = true
             defaults.set(true, forKey: "ms_has_ever_scanned")
             LocalMetrics.record(.scanSucceeded)

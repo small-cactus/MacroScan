@@ -143,6 +143,17 @@ final class Checks: XCTestCase {
                            nutrients: FoodNutrients(details: MealDetails(servingSize: serving)))
       return ServingChoice.suggestions(for: meal)
     }
+    XCTAssertEqual(choices("6 plates").map(\.label), ["1 plate", "2 plates", "3 plates"])
+    var tray = MealEntry(scanId: "pan", date: MealEntry.isoString(), productName: "Paella",
+                         nutrients: FoodNutrients(calories: NutrientAmount(amount: 3200)))
+    for (count,labels,expected) in [(8, ["1 plate","2 plates","3 plates"], [400,800,1200]),
+                                     (2, ["½杯","1杯","1½杯"], [800,1600,2400]),
+                                     (3, ["1 bol","1½ bols","2 bols"], [1067,1600,2133])] {
+      tray.nutrients.details = MealDetails(batch: .init(count: count, labels: labels))
+      let options = ServingChoice.suggestions(for: tray)
+      XCTAssertEqual(options.map(\.label), labels)
+      XCTAssertEqual(options.map { tray.portioned(scale: $0.scale, label: $0.label).calories }, expected)
+    }
     let tacos = choices("3 tacos (240 g)")
     XCTAssertEqual(tacos.map(\.label), ["1 taco", "1½ tacos", "2 tacos"])
     XCTAssertEqual(tacos[2].scale, 2.0 / 3, accuracy: 0.0001)
@@ -162,7 +173,7 @@ final class Checks: XCTestCase {
       XCTAssertEqual(options.map(\.scale), [0.25, 0.5, 0.75])
     }
     let request = MealCorrection(meal: MealEntry(scanId: "a", date: MealEntry.isoString(),
-      productName: "Tacos", nutrients: FoodNutrients(calories: NutrientAmount(amount: 600))), mode: .fast)
+      productName: "Tacos", nutrients: FoodNutrients(calories: NutrientAmount(amount: 600))))
     XCTAssertEqual(request.hint(note: " No cheese ", choice: nil), "No cheese")
     XCTAssertEqual(request.hint(note: "I had two bowls", choice: nil), "I had two bowls")
     let edited = request.hint(note: " No cheese ", choice: tacos[2])

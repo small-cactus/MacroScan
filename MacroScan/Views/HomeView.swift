@@ -274,7 +274,7 @@ struct HomeView: View {
                     }
                 } : nil,
                 onFix: { target in
-                    pendingFix = MealCorrection(meal: target, mode: journal.scanMode, previewID: ctx.previewJobId)
+                    pendingFix = MealCorrection(meal: target, previewID: ctx.previewJobId)
                 },
                 onDelete: ctx.isPreview ? nil : { target in
                     journal.removeMeal(target)
@@ -514,15 +514,11 @@ struct HomeView: View {
 
     private var calorieSummary: some View {
         let calories = eatenCalories + (projecting ? previewMeal?.calories ?? 0 : 0)
-        let showRemaining = hasCalorieGoal && (projecting || !activeDayMeals.isEmpty)
-        let primaryNumber = showRemaining ? abs(calorieGoal - calories) : calories
-        let caption = showRemaining
-            ? (calories > calorieGoal ? String(localized: "calories over") : String(localized: "calories left"))
-            : (projecting ? String(localized: "calories") : String(localized: "calories logged"))
+        let caption = projecting ? String(localized: "If added") : String(localized: "calories logged")
 
         return CalorieReadout(
             label: projecting ? String(localized: "This meal") : selectedDayLabel,
-            amount: primaryNumber, goal: calorieGoal, caption: caption,
+            amount: calories, goal: calorieGoal, caption: caption,
             progress: calorieRatio,
             readoutOpacity: readoutOpacity,
             impact: previewMeal.map { MealImpact(goal: calorieGoal, before: eatenCalories, meal: $0.calories, after: 0) }

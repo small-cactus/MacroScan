@@ -791,8 +791,16 @@ struct ServingChoice: Equatable {
     static func servingName(for meal: MealEntry) -> String? { portion(for: meal)?.name }
 
     static func suggestions(for meal: MealEntry) -> [Self] {
+        if let batch = meal.nutrients.details?.batch, (2...40).contains(batch.count),
+           batch.labels.count == 3, Set(batch.labels).count == 3,
+           batch.labels.allSatisfy({ !$0.isEmpty && $0.count <= 30 }) {
+            let sizes: [Double] = batch.count == 2 ? [0.5, 1, 1.5] : batch.count == 3 ? [1, 1.5, 2] : [1, 2, 3]
+            return zip(batch.labels, sizes).map {
+                Self(label: $0, scale: $1 / Double(batch.count), isCount: true)
+            }
+        }
         // The full estimate is already selected. Larger servings require a written edit.
-        if let (count, singular, _) = portion(for: meal), pieces.contains(singular), count >= 2 {
+        if let (count, singular, _) = portion(for: meal), (pieces.contains(singular) || singular == "bowl" || singular == "plate"), count >= 2 {
             let plural = Self.plural(singular)
             // Use half items only when there aren't three smaller whole counts.
             if count <= 3 {
@@ -803,7 +811,8 @@ struct ServingChoice: Equatable {
                                 scale: Double(halves) / Double(2 * count), isCount: true)
                 }
             }
-            return [count / 4, count / 2, count - 1].map { n in
+            let counts = containers.contains(singular) ? [1, 2, 3] : [count / 4, count / 2, count - 1]
+            return counts.map { n in
                 Self(label: "\(n.formatted()) \(n == 1 ? singular : plural)", scale: Double(n) / Double(count), isCount: true)
             }
         }
@@ -815,7 +824,6 @@ struct ServingChoice: Equatable {
 
 struct MealCorrection: Identifiable {
     let meal: MealEntry
-    let mode: ScanMode
     var previewID: String? = nil
     var id: String { previewID ?? meal.scanId }
 
@@ -849,27 +857,35 @@ private struct CorrectionPresenter: ViewModifier {
                                 replacesId: request.previewID == nil ? request.meal.scanId : nil,
                                 correctingPreviewID: request.previewID)
         }) { request in
-            CorrectionEditor(request: request) { hint, _, measurement in
-                var input = request.meal.fullServing.correctionInput(hint: hint, mode: request.mode, preview: request.previewID != nil)
+            CorrectionEditor(request: request, rescan: { mode in
+                start(request.meal.rescanInput(mode: mode, preview: request.previewID != nil), for: request)
+            }) { hint, _, measurement in
+                var input = request.meal.fullServing.correctionInput(hint: hint, preview: request.previewID != nil)
                 input.editMeasurement = measurement
-                let id = UUID().uuidString
-                journal.enqueueMeal(input, subscription: subscription,
-                                    replacesId: request.previewID == nil ? request.meal.scanId : nil,
-                                    correctingPreviewID: request.previewID, inlineEditID: id)
-                guard journal.jobs.contains(where: { $0.id == id }) else {
-                    LocalMetrics.record(.editBlocked)
-                    blocked = (request, input)
-                    target = nil
-                    return nil
-                }
-                return id
+                return start(input, for: request)
             }
         }
+    }
+
+    private func start(_ input: ScanInput, for request: MealCorrection) -> String? {
+        let id = UUID().uuidString
+        journal.enqueueMeal(input, subscription: subscription,
+                            replacesId: request.previewID == nil ? request.meal.scanId : nil,
+                            correctingPreviewID: request.previewID, inlineEditID: id)
+        guard journal.jobs.contains(where: { $0.id == id }) else {
+            LocalMetrics.record(.editBlocked)
+            blocked = (request, input)
+            target = nil
+            return nil
+        }
+        return id
     }
 }
 
 struct CorrectionEditor: View {
     let request: MealCorrection
+    var rescan: ((ScanMode) -> String?)? = nil
+    @EnvironmentObject private var subscription: SubscriptionManager
     var practicePortion: Double? = nil
     let submit: (String, Double, EditMeasurement?) -> String?
     @State private var opened = false
@@ -910,6 +926,8 @@ struct CorrectionEditor: View {
     @State private var preparedImage = false
     @State private var liveEstimate: (draft: CalorieDraft, calories: Int)?
 
+    @State private var estimating: CalorieDraft?
+
     private var draft: CalorieDraft? {
         let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard practicePortion == nil, journal.analysisEnabled, canSubmit, text.utf16.count >= 2 else { return nil }
@@ -917,7 +935,7 @@ struct CorrectionEditor: View {
     }
 
     private var lookup: CalorieDraft? {
-        guard phase == .active, editing, updating == nil else { return nil }
+        guard phase == .active, updating == nil else { return nil }
         return draft
     }
 
@@ -941,12 +959,7 @@ struct CorrectionEditor: View {
     var body: some View {
         VStack(spacing: editing ? 6 : 14) {
             HStack(alignment: .top, spacing: 6) {
-                if editing && typeSize >= .xxLarge {
-                    Text(meal.displayTitle).font(.headline).lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    mealSummary.frame(maxWidth: .infinity, alignment: .leading)
-                }
+                mealSummary.frame(maxWidth: .infinity, alignment: .leading)
                 Button {
                     if let updating, journal.pendingJobs.contains(where: { $0.id == updating }) { journal.cancelJob(id: updating) }
                     dismiss()
@@ -994,42 +1007,65 @@ struct CorrectionEditor: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .disabled(updating != nil)
-            Button {
-                guard canSubmit, updating == nil else { return }
-                editing = false
-                Haptics.play(.unfold)
-                let measurement = practicePortion == nil ? EditMeasurement(
-                    questions: questions, selected: selectedChanges, note: note,
-                    adjustedPortion: scale != (request.meal.portion?.scale ?? 1)
-                ) : nil
-                if let measurement, changes.isEmpty {
-                    LocalMetrics.edit(measurement, applied: false)
-                    if journal.changePortion(of: request.meal, previewID: request.previewID,
-                                             scale: scale, label: choice?.label ?? "") {
-                        LocalMetrics.edit(measurement, applied: true)
-                        LocalMetrics.portion(scale: scale, countBased: choice?.isCount == true)
+            HStack(spacing: 10) {
+                if let rescan, !editing, updating == nil, changes.isEmpty, scale == originalScale, journal.analysisEnabled {
+                    Menu {
+                        ForEach(ScanMode.allCases) { mode in
+                            Button {
+                                guard updating == nil else { return }
+                                Haptics.selection()
+                                updating = rescan(mode)
+                            } label: {
+                                Label(mode.label, systemImage: subscription.menuSymbol(for: mode))
+                            }
+                            .accessibilityIdentifier("correction.rescan." + mode.rawValue)
+                        }
+                    } label: {
+                        Label("Rescan", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                            .frame(maxWidth: .infinity, minHeight: 54)
+                            .foregroundStyle(Color.primary)
+                            .background(.primary.opacity(0.08), in: Capsule())
                     }
-                    dismiss()
-                } else {
-                    updating = submit(hint, scale, measurement)
+                    .accessibilityIdentifier("correction.rescan")
                 }
-            } label: {
-                HStack(spacing: 8) {
-                    if updating != nil {
-                        ProgressView().tint(MacroPalette.actionInk)
-                        Text("Updating…")
+                Button {
+                    guard canSubmit, updating == nil else { return }
+                    editing = false
+                    Haptics.play(.unfold)
+                    let measurement = practicePortion == nil ? EditMeasurement(
+                        questions: questions, selected: selectedChanges, note: note,
+                        adjustedPortion: scale != (request.meal.portion?.scale ?? 1)
+                    ) : nil
+                    if let measurement, changes.isEmpty {
+                        LocalMetrics.edit(measurement, applied: false)
+                        if journal.changePortion(of: request.meal, previewID: request.previewID,
+                                                 scale: scale, label: choice?.label ?? "") {
+                            LocalMetrics.edit(measurement, applied: true)
+                            LocalMetrics.portion(scale: scale, countBased: choice?.isCount == true)
+                        }
+                        dismiss()
                     } else {
-                        Label("Apply", systemImage: "checkmark")
+                        updating = submit(hint, scale, measurement)
                     }
+                } label: {
+                    HStack(spacing: 8) {
+                        if updating != nil {
+                            ProgressView().tint(MacroPalette.actionInk)
+                            Text("Updating…")
+                        } else {
+                            Label("Apply", systemImage: "checkmark")
+                        }
+                    }
+                    .font(.headline.bold())
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .foregroundStyle(canSubmit || updating != nil ? MacroPalette.actionInk : MacroPalette.caption)
+                    .background(canSubmit || updating != nil ? MacroPalette.actionFill : Color.primary.opacity(0.08), in: Capsule())
                 }
-                .font(.headline.bold())
-                .frame(maxWidth: .infinity, minHeight: 54)
-                .foregroundStyle(canSubmit ? MacroPalette.actionInk : MacroPalette.caption)
-                .background(canSubmit ? MacroPalette.actionFill : Color.primary.opacity(0.08), in: Capsule())
+                .buttonStyle(ResponsivePress())
+                .disabled(!canSubmit || updating != nil)
+                .animation(AppMotion(reduceMotion).control, value: canSubmit)
             }
-            .buttonStyle(ResponsivePress())
-            .disabled(!canSubmit || updating != nil)
-            .animation(AppMotion(reduceMotion).control, value: canSubmit)
         }
         .fontDesign(.rounded)
         .padding(.horizontal, 20)
@@ -1039,8 +1075,10 @@ struct CorrectionEditor: View {
         .interactiveDismissDisabled(updating != nil)
         .task(id: lookup) {
             guard let key = lookup, liveEstimate?.draft != key else { return }
-            do { try await Task.sleep(for: .milliseconds(340)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds(275)) } catch { return }
             guard !Task.isCancelled, lookup == key else { return }
+            estimating = key
+            defer { if estimating == key { estimating = nil } }
             let entry = meal
             if !preparedImage {
                 let image = await Task.detached(priority: .userInitiated) {
@@ -1102,6 +1140,7 @@ struct CorrectionEditor: View {
             }
             if let prior = request.meal.portion {
                 choice = ServingChoice.suggestions(for: meal).first { $0.scale == prior.scale }
+                    ?? ServingChoice(label: request.meal.nutrients.details?.servingSize ?? "", scale: prior.scale, isCount: true)
             }
             let entry = meal
             let image = await Task.detached(priority: .userInitiated) {
@@ -1152,7 +1191,7 @@ struct CorrectionEditor: View {
                     Text(verbatim: serving).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
-                    if previewBase != nil && !changes.isEmpty {
+                    if !selectedChanges.isEmpty || (draft != nil && liveEstimate?.draft == draft) {
                         Text(verbatim: "≈").font(.headline).accessibilityHidden(true)
                     }
                     Text("\(calories) calories")
@@ -1162,7 +1201,12 @@ struct CorrectionEditor: View {
                         .accessibilityIdentifier("correction.calories")
                         .contentTransition(reduceMotion ? .opacity : .numericText())
                 }
-                .animation(AppMotion(reduceMotion).control, value: scale)
+                .overlay(alignment: .trailing) {
+                    if estimating != nil && estimating == draft {
+                        ProgressView().controlSize(.mini).offset(x: 20)
+                    }
+                }
+                .animation(AppMotion(reduceMotion).control, value: calories)
             }
         }
     }
@@ -1279,22 +1323,24 @@ struct CorrectionEditor: View {
 
     private var noteField: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            HStack(alignment: editing ? .firstTextBaseline : .center, spacing: 10) {
+            HStack(alignment: editing ? .top : .center, spacing: 10) {
                 Image(systemName: "square.and.pencil")
                     .frame(width: 22).foregroundStyle(.secondary).accessibilityHidden(true)
-                // SwiftUI's vertical TextField still truncates its native prompt to one line.
-                // While focused the field reserves three lines. The example and
-                // insertion point must start together on its first line.
-                ZStack(alignment: editing ? .topLeading : .leading) {
-                    Text(notePrompt)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .opacity(note.isEmpty ? 1 : 0)
-                        .transaction { $0.animation = nil }
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                    TextField("", text: $note, axis: .vertical)
-                        .lineLimit(editing ? 3 : 4, reservesSpace: editing)
+                    .padding(.top, editing ? 2 : 0)
+                // Use the native prompt while typing so it shares the caret baseline.
+                // Reserve space on the container so clearing the field never
+                // recenters the empty prompt between multiple reserved lines.
+                ZStack(alignment: .leading) {
+                    if !editing && note.isEmpty {
+                        Text(notePrompt)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    TextField("", text: $note, prompt: editing ? Text(notePrompt).foregroundColor(.secondary) : nil, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .lineLimit(editing ? 3 : 4)
                         .focused($editing)
                         .accessibilityIdentifier("correction.note")
                         .accessibilityLabel("What was different?")
@@ -1320,7 +1366,7 @@ struct CorrectionEditor: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .frame(minHeight: editing ? 86 : 52)
+            .frame(minHeight: editing ? 86 : 52, alignment: editing ? .top : .center)
             .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 18))
             .overlay {
                 RoundedRectangle(cornerRadius: 18)

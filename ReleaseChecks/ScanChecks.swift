@@ -49,7 +49,7 @@ final class ScanChecks: XCTestCase {
     XCTAssertEqual(entry.artwork?.kind, .menu)
     XCTAssertEqual(entry.artwork?.selected, true)
     XCTAssertLessThan(try XCTUnwrap(entry.decodedImage()).size.width, original.size.width)
-    XCTAssertEqual(entry.correctionInput(hint: "larger", mode: .accurate, preview: true).image?.size, original.size)
+    XCTAssertEqual(entry.correctionInput(hint: "larger", preview: true).image?.size, original.size)
     journal.chooseArtwork(for: entry.scanId, selected: false)
     journal.commitPreview(jobId: entry.scanId)
     XCTAssertEqual(journal.entries.first?.decodedImage()?.size, original.size)
@@ -354,6 +354,60 @@ final class ScanChecks: XCTestCase {
     XCTAssertTrue(journal.entries.isEmpty)
   }
 
+  func testRescanningUsesOriginalAndKeepsServingDayAndDefault() async throws {
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
+    journal.usePaidScanModes(true)
+    journal.setScanMode(.ultraAccurate)
+    journal.enqueueMeal(ScanInput(image: photo, mode: .fast), subscription: plan)
+    let first = try await preview(journal)
+    XCTAssertTrue(journal.changePortion(of: first, previewID: first.scanId, scale: 0.5, label: "Half"))
+    let pending = try await preview(journal)
+    let input = pending.rescanInput(mode: .accurate, preview: true)
+    XCTAssertEqual(input.image?.size, first.decodedImage(original: true)?.size)
+    XCTAssertNil(input.description)
+    XCTAssertNil(input.hint)
+    journal.enqueueMeal(input, subscription: plan, correctingPreviewID: pending.scanId)
+    let second = try await preview(journal)
+    XCTAssertEqual(second.calories,273)
+    XCTAssertEqual(second.fullServing.calories,546)
+    XCTAssertEqual(second.modeEnum,.accurate)
+    XCTAssertEqual(journal.jobs.count,1)
+    XCTAssertTrue(journal.entries.isEmpty)
+    journal.commitPreview(jobId: second.scanId)
+    let yesterday = MealEntry.isoString(from: Date().addingTimeInterval(-90000))
+    journal.entries[0].date = yesterday
+    let saved = journal.entries[0]
+    XCTAssertEqual(saved.correctionInput(hint: "No oil",preview: false).mode,.fast)
+    journal.enqueueMeal(saved.rescanInput(mode: .ultraAccurate, preview: false),
+                        subscription: plan, replacesId: saved.scanId, inlineEditID: "newScan")
+    let failure = await journal.finishInlineEdit("newScan")
+    XCTAssertNil(failure)
+    XCTAssertEqual(journal.entries.count,1)
+    XCTAssertEqual(journal.entries.first?.modeEnum,.ultraAccurate)
+    XCTAssertEqual(journal.entries.first?.date,yesterday)
+    XCTAssertEqual(journal.entries.first?.calories,273)
+    XCTAssertEqual(journal.scanMode,.ultraAccurate)
+    XCTAssertEqual(journal.todayTotals.calories,0)
+    var typed = saved
+    typed.imageUri = nil
+    let text = typed.rescanInput(mode: .accurate, preview: false)
+    XCTAssertNil(text.image)
+    XCTAssertTrue(text.description?.contains(saved.productName) == true)
+    XCTAssertFalse(text.description?.contains("Prior total") == true)
+  }
+
+  func testLockedRescanDoesNotReplaceMeal() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.enqueueMeal(ScanInput(image: photo), subscription: plan)
+    let pending = try await preview(journal)
+    for mode in [ScanMode.accurate,.ultraAccurate] {
+      journal.enqueueMeal(pending.rescanInput(mode: mode, preview: true), subscription: plan,
+                          correctingPreviewID: pending.scanId, inlineEditID: "locked")
+      XCTAssertTrue(journal.pendingJobs.isEmpty)
+      XCTAssertEqual(journal.activePreviewJob?.meal, pending)
+    }
+  }
+
   func testCorrectionKeepsPhotoPortionAndMaskUntilSuccess() async throws {
     let (journal, plan, photo) = try await setupUnlimitedJournal()
     journal.enqueueMeal(
@@ -361,9 +415,10 @@ final class ScanChecks: XCTestCase {
     let old = try await preview(journal)
     func correct(_ hint: String) {
       journal.enqueueMeal(
-        old.correctionInput(hint: hint, mode: old.modeEnum, preview: true),
+        old.correctionInput(hint: hint, preview: true),
         subscription: plan, correctingPreviewID: old.scanId)
     }
+    XCTAssertEqual(old.rescanInput(mode: .fast, preview: true).selection, "include")
     correct("reject")
     try await waitUntil { journal.firstFailedJob != nil }
     XCTAssertNil(journal.activePreviewJob)
@@ -380,7 +435,7 @@ final class ScanChecks: XCTestCase {
     let half = try await preview(journal)
     XCTAssertEqual(half.calories, 273)
     XCTAssertEqual(half.scanMetadata?.selection, "include")
-    XCTAssertEqual(half.modeEnum, .accurate)
+    XCTAssertEqual(half.modeEnum, .fast)
     XCTAssertNotNil(half.decodedImage())
     XCTAssertEqual(journal.jobs.count, 1)
     XCTAssertEqual(half.nutrients.ingredients?.first?.grams, 67.5)
@@ -459,7 +514,7 @@ final class ScanChecks: XCTestCase {
     journal.entries[0].date = yesterday
     let original = journal.entries[0]
     journal.enqueueMeal(
-      original.correctionInput(hint: "half portion", mode: .fast, preview: false),
+      original.correctionInput(hint: "half portion", preview: false),
       subscription: plan, replacesId: original.scanId)
     try await waitUntil { journal.pendingJobs.isEmpty }
     XCTAssertEqual(journal.entries.count, 1)
@@ -467,7 +522,7 @@ final class ScanChecks: XCTestCase {
     XCTAssertEqual(half.date, yesterday)
     XCTAssertEqual(half.calories, 273)
     XCTAssertEqual(journal.todayTotals.calories, 0)
-    let edit = half.correctionInput(hint: "slow", mode: .fast, preview: false)
+    let edit = half.correctionInput(hint: "slow", preview: false)
     journal.enqueueMeal(edit, subscription: plan, replacesId: half.scanId)
     try await Task.sleep(for: .milliseconds(150))
     journal.removeMeal(half)
@@ -624,7 +679,7 @@ final class ScanChecks: XCTestCase {
     XCTAssertEqual(JournalStore().usage?.scans, 3)
     XCTAssertFalse(plan.paywallPresented)
     journal.enqueueMeal(
-      meal.correctionInput(hint: "half portion", mode: .fast, preview: true),
+      meal.correctionInput(hint: "half portion", preview: true),
       subscription: plan, correctingPreviewID: meal.scanId)
     XCTAssertEqual(journal.activePreviewJob?.meal, meal)
     XCTAssertTrue(plan.paywallPresented)
