@@ -21,7 +21,7 @@ export function downloadIdentity(payload, now) {
 // Only accept the decoded result of applePayload, never the request body.
 // These builds must be exported with testFlightInternalTestingOnly. Remove
 // expired entries rather than widening the match to a marketing version.
-const internalBuilds = new Map([["25", Date.UTC(2027, 2, 21)], ["26", Date.UTC(2027, 2, 21)], ["27", Date.UTC(2027, 2, 21)]]);
+const internalBuilds = new Map([["25", Date.UTC(2027, 2, 21)], ["26", Date.UTC(2027, 2, 21)], ["27", Date.UTC(2027, 2, 21)], ["28", Date.UTC(2027, 2, 21)]]);
 
 export function isInternalDownload(proof, now) {
   const end = internalBuilds.get(proof?.applicationVersion);
