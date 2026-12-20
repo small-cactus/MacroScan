@@ -38,7 +38,7 @@ Before future rollouts test real model tool support, measure per-mode latency an
 
 Photo estimates cover the food and drinks shown, including visible remainders. Explicit portions, corrections and masks override that default. A photo alone cannot trigger the already-eaten shortcut. The three alternative serving sizes are computed on the device from the estimate.
 
-Opening Fix estimate with analysis enabled can request two optional questions using authenticated `POST /edit-suggestions`. The body includes only the result name, serving, up to eight ingredient names and app language. This uses the active fast text model once, with no image, browsing, scan reservation or extra work in the scan response. The endpoint throttles independently. If it fails, the manual note and serving controls still work. Only submitting a correction requests another scan. Practice runs locally.
+With analysis enabled the app prepares two optional questions after displaying a successful scan, or on opening Fix estimate for an uncached meal, using authenticated `POST /edit-suggestions`. The body includes only the result name, serving, up to eight ingredient names, the estimate’s short assumption and app language. The app shares in-flight work with the editor and keeps recent suggestions in memory only. This uses the active fast text model once, with no image, browsing, scan reservation or extra work in the scan response. The endpoint throttles independently. If it fails, the manual note and serving controls still work. Only submitting a correction requests another scan. Practice runs locally.
 
 ## Optional activity stream
 

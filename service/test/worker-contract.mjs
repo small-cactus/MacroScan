@@ -229,7 +229,7 @@ test("Worker, full food index and HTTP contract", async (t) => {
     const before = db.prepare("SELECT * FROM accounts").get();
     const calls = requests;
     assert.equal((await ask(summary, false)).status, 401);
-    for (const bad of [{ image: "abc" }, { hint: "private" }, { language: "en prompt" },
+    for (const bad of [{ image: "abc" }, { hint: "private" }, { assumption: "x".repeat(201) }, { language: "en prompt" },
                        { ingredients: [1] }, { name: "a".repeat(97) }]) {
       assert.equal((await ask({ ...summary, ...bad })).status, 400);
     }
@@ -251,6 +251,9 @@ test("Worker, full food index and HTTP contract", async (t) => {
     assert.match(sent.instructions, /most likely follow-up prompt/);
     assert.match(sent.instructions, /Spanish/);
     assert.match(sent.instructions, /Never ask them to weigh or measure/);
+    await ask({ ...summary, assumption: "Assumed plain banana." });
+    assert.equal(JSON.parse(sent.input).assumption, "Assumed plain banana.");
+    assert.match(sent.instructions, /most consequential uncertain assumption/);
     questions[0] = "¿Y si eran 160 g?";
     assert.deepEqual((await (await ask(summary)).json()).questions, [questions[1]]);
     assert.deepEqual(JSON.parse(sent.input), { name: "Banana", serving: "100 g", ingredients: ["Banana"] });
