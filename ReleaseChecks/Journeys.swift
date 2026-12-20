@@ -361,6 +361,39 @@ final class Journeys: XCTestCase {
     XCTAssertFalse(button(app, containing: "Salmon bowl").exists)
   }
 
+  func testHistoryPhotoAfterBackground() throws {
+    let app = launch("camera", camera: "frame", mode: "accurate", paidEditor: true)
+    tap(app.buttons["Take Photo"])
+    tap(button(app, containing: "Add to Today"))
+    XCTAssertTrue(button(app, containing: "Salmon bowl, Protein").waitForExistence(timeout: 6))
+    capture("HomeInitial")
+    tap(app.buttons["Insights"])
+    tap(app.buttons["History"])
+    let row = button(app, containing: "Salmon bowl")
+    XCTAssertTrue(row.waitForExistence(timeout: 6))
+    // Compare only the center of the thumbnail. Ignore text, clock and edges.
+    func pixels() throws -> Data {
+      let image = try XCTUnwrap(row.screenshot().image.cgImage)
+      let crop = CGRect(x: 0.10 * Double(image.width), y: 0.4 * Double(image.height),
+                        width: 0.05 * Double(image.width), height: 0.2 * Double(image.height)).integral
+      let center = try XCTUnwrap(image.cropping(to: crop))
+      return try XCTUnwrap(UIImage(cgImage: center).pngData())
+    }
+    Thread.sleep(forTimeInterval: 0.8)
+    capture("HistoryInitial")
+    let before = try pixels()
+    XCUIDevice.shared.press(.home)
+    Thread.sleep(forTimeInterval: 1)
+    app.activate()
+    XCTAssertTrue(row.waitForExistence(timeout: 6))
+    Thread.sleep(forTimeInterval: 0.8)
+    capture("HistoryReturn")
+    XCTAssertEqual(try pixels(), before)
+    tap(app.buttons["Home"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl, Protein").waitForExistence(timeout: 5))
+    capture("HomeReturn")
+  }
+
   func testCameraAutoAddAndUndo() {
     let app = captureMeal()
     XCTAssertTrue(button(app, containing: "auto-adding").exists)

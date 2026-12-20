@@ -1425,11 +1425,14 @@ struct HomeMealThumb: View {
     let size: CGFloat
     let cornerRadius: CGFloat
 
-    @State private var decoded: UIImage?
+    // NSCache can evict the fallback while this row is still mounted. Keep
+    // one thumbnail for the displayed source and never reuse it for another.
+    private var source: String { meal.scanId + (meal.artwork?.selected == true ? "-alternate" : "-original") }
+    @State private var decoded: (source: String, image: UIImage)?
 
     var body: some View {
         Group {
-            if let img = decoded ?? fallback {
+            if let img = fallback ?? (decoded?.source == source ? decoded?.image : nil) {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFill()
@@ -1444,17 +1447,20 @@ struct HomeMealThumb: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .task(id: meal.scanId + (meal.artwork?.selected == true ? "-alternate" : "")) {
-            guard fallback == nil, meal.nutrients.details?.isTextDescription != true,
-                  let uri = meal.imageUri, !uri.isEmpty else {
-                decoded = nil
+        .task(id: source + (fallback == nil ? "-journal" : "-cached")) {
+            let key = source
+            if let fallback {
+                decoded = (key, fallback)
                 return
             }
+            guard decoded?.source != key else { return }
+            decoded = nil
+            guard meal.nutrients.details?.isTextDescription != true else { return }
             let entry = meal
             let image = await Task.detached(priority: .userInitiated) {
                 entry.decodedImage()?.preparingThumbnail(of: CGSize(width: 360, height: 360))
             }.value
-            if !Task.isCancelled { decoded = image }
+            if !Task.isCancelled, let image { decoded = (key, image) }
         }
     }
 }

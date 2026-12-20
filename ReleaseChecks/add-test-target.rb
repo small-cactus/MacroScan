@@ -77,10 +77,22 @@ File.write(api, source)
 rootView='MacroScan/Views/MacroScanApp.swift'
 source=File.read(rootView)
 inject(source, 'journal.usePaidScanModes(productID != nil || subscription.betaScanProof != nil)', 'journal.usePaidScanModes(productID != nil || subscription.betaScanProof != nil || ProcessInfo.processInfo.environment["CHECK_PAID_EDITOR"] == "yes")')
+# Force a normal cache eviction while the actual history row stays mounted.
+inject(source, '            if phase == .active {', <<~'SWIFT')
+            if phase == .background { journal.dropTestThumbs() }
+            if phase == .active {
+SWIFT
 File.write(rootView,source)
 
 journal='MacroScan/Services/JournalStore.swift'
 source=File.read(journal)
+inject(source, '    func thumbnail(for id: String)', <<~'SWIFT'.chomp)
+    func dropTestThumbs() {
+        thumbnails.removeAllObjects()
+        objectWillChange.send()
+    }
+    func thumbnail(for id: String)
+SWIFT
 inject(source, '        loadState()', <<~'SWIFT')
         loadState()
         if ProcessInfo.processInfo.environment["CHECK_PAID_EDITOR"] == "yes" { usePaidScanModes(true) }
