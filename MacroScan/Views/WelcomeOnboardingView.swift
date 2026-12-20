@@ -1606,7 +1606,7 @@ private struct PracticeScan: View {
     @State private var editing = false
     @State private var afterDetails: NextAction?
     @State private var sample = makeMeal()
-    @State private var portion = 4
+    @State private var portion = 1.0
     @AccessibilityFocusState private var readResult: Bool
     private enum NextAction { case advance, edit }
 
@@ -1713,9 +1713,9 @@ private struct PracticeScan: View {
                 .presentationCornerRadius(32)
         }
         .sheet(isPresented: $editing) {
-            CorrectionEditor(request: MealCorrection(meal: Self.makeMeal(), mode: .fast), practicePortion: portion) { _, quarters in
-                portion = quarters
-                sample = Self.makeMeal(scale: Double(quarters) / 4)
+            CorrectionEditor(request: MealCorrection(meal: Self.makeMeal(), mode: .fast), practicePortion: portion) { _, scale in
+                portion = scale
+                sample = Self.makeMeal(scale: scale)
                 editing = false
             }
         }
@@ -1770,7 +1770,7 @@ private struct PracticeScan: View {
 
     private func retake() {
         framed = false
-        portion = 4
+        portion = 1.0
         sample = Self.makeMeal()
         demo = ScanJob(id: sample.scanId, label: sample.productName,
                        thumbnail: UIImage(named: "PracticeBowl"), status: .scanning, mode: .fast)

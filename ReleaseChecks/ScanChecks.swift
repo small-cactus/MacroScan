@@ -353,11 +353,40 @@ final class ScanChecks: XCTestCase {
     journal.setAnalysisEnabled(true)
   }
 
+  func testEditorSharesPreparedQuestionsAndClearsOnRemoval() async throws {
+    let (journal, plan, photo) = try await setupUnlimitedJournal()
+    journal.enqueueMeal(ScanInput(image: photo, mode: .fast), subscription: plan)
+    let meal = try await preview(journal)
+    let prepared = try XCTUnwrap(journal.editQuestions.first)
+    XCTAssertEqual(prepared.id, meal.scanId)
+    let questions = await journal.questions(for: meal)
+    XCTAssertEqual(questions.count, 2)
+    journal.commitPreview(jobId: meal.scanId)
+    let saved = try XCTUnwrap(journal.entries.first)
+    let again = await journal.questions(for: saved)
+    XCTAssertEqual(questions, again)
+    XCTAssertEqual(journal.editQuestions.first?.task, prepared.task)
+    journal.removeMeal(saved)
+    XCTAssertTrue(journal.editQuestions.isEmpty)
+    journal.enqueueMeal(ScanInput(image: photo, mode: .fast), subscription: plan)
+    let next = try await preview(journal)
+    let task = try XCTUnwrap(journal.editQuestions.first?.task)
+    journal.setAnalysisEnabled(false)
+    XCTAssertTrue(task.isCancelled)
+    let disabled = await journal.questions(for: next)
+    XCTAssertTrue(disabled.isEmpty)
+    XCTAssertTrue(journal.editQuestions.isEmpty)
+  }
+
   func testSavedPhotoCorrectionKeepsDayAndDeleteWins() async throws {
     let (journal, plan, photo) = try await setupUnlimitedJournal()
     journal.enqueueMeal(ScanInput(image: photo, hint: "eaten"), subscription: plan)
-    try await waitUntil { journal.entries.count == 1 }
-    XCTAssertEqual(journal.recentAutoLoggedId, journal.entries.first?.scanId)
+    // A stale server's "eaten" flag cannot bypass review of the photographed amount.
+    let pending = try await preview(journal)
+    XCTAssertTrue(journal.entries.isEmpty)
+    XCTAssertFalse(try XCTUnwrap(pending.looksEaten))
+    journal.commitPreview(jobId: pending.scanId)
+    XCTAssertEqual(journal.entries.count, 1)
     let yesterday = MealEntry.isoString(from: Date().addingTimeInterval(-90000))
     journal.entries[0].date = yesterday
     let original = journal.entries[0]

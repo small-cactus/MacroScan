@@ -260,6 +260,35 @@ final class JournalStore: ObservableObject {
         defaults.set(enabled, forKey: "ms_circle_to_scan")
     }
 
+    // One request per estimate, shared by preview, details and history. A completed Task
+    // retains just its result. Bound memory and never add suggestions to the saved journal.
+    private(set) var editQuestions: [(id: String, task: Task<[String], Never>)] = []
+
+    private func forgetQuestions(_ id: String) {
+        guard let index = editQuestions.firstIndex(where: { $0.id == id }) else { return }
+        editQuestions.remove(at: index).task.cancel()
+    }
+
+    @discardableResult
+    private func prepareQuestions(for meal: MealEntry) -> Task<[String], Never>? {
+        guard analysisEnabled else { return nil }
+        if let cached = editQuestions.first(where: { $0.id == meal.scanId }) { return cached.task }
+        if editQuestions.count >= 12 { editQuestions.removeFirst().task.cancel() }
+        let requiresApple = profile?.appleLinked == true
+        let task = Task { await MacroScanAPI.shared.editQuestions(for: meal, requiresApple: requiresApple) }
+        editQuestions.append((meal.scanId, task))
+        return task
+    }
+
+    func questions(for meal: MealEntry) async -> [String] {
+        guard let task = prepareQuestions(for: meal) else { return [] }
+        let result = await task.value
+        guard analysisEnabled, !Task.isCancelled,
+              editQuestions.contains(where: { $0.id == meal.scanId && $0.task == task }) else { return [] }
+        if result.isEmpty { forgetQuestions(meal.scanId) } // Retry only on a later open.
+        return result
+    }
+
     func setAnalysisEnabled(_ enabled: Bool) {
         analysisEnabled = enabled
         defaults.set(enabled, forKey: "ms_analysis_enabled")
@@ -509,12 +538,13 @@ final class JournalStore: ObservableObject {
             let editing = jobs.first(where: { $0.id == jobId })?.correctingPreviewID
             if let editing {
                 guard jobs.contains(where: { $0.id == editing }) else { cancelJob(id: jobId); return }
+                forgetQuestions(editing)
                 thumbnails.removeObject(forKey: editing as NSString)
                 jobs.removeAll { $0.id == editing }
             }
             let elapsed = String(format: "%.1f", max(0, Date().timeIntervalSince(start)))
-            // A cropped plate or a barcode cannot establish how much was eaten.
-            let looksEaten = result.alreadyEaten && input.selection == "all" && input.barcode == nil
+            // Even legacy responses can't infer consumption from a photo or skip its review.
+            let looksEaten = preparedBase64 == nil && input.barcode == nil && result.alreadyEaten
             var updatedFood = food
             updatedFood.looksEaten = looksEaten
             if updatedFood.details == nil { updatedFood.details = MealDetails() }
@@ -567,6 +597,8 @@ final class JournalStore: ObservableObject {
                 }
                 jobs.removeAll { $0.id == jobId }
             }
+            // Publish first. Do not await a helper model on the scan or quota path.
+            if food.name?.isEmpty == false { prepareQuestions(for: meal) }
         } catch let err as MacroScanAPIError {
             guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
             if case .canceled = err { return }
@@ -627,6 +659,7 @@ final class JournalStore: ObservableObject {
     func cancelJob(id: String) {
         let canceled = [id] + jobs.filter { $0.correctingPreviewID == id }.map(\.id)
         for key in canceled {
+            forgetQuestions(key)
             thumbnails.removeObject(forKey: key as NSString)
             activeTasks.removeValue(forKey: key)?.cancel()
         }
@@ -634,6 +667,8 @@ final class JournalStore: ObservableObject {
     }
 
     func cancelAllJobs() {
+        for request in editQuestions { request.task.cancel() }
+        editQuestions.removeAll()
         for job in jobs { thumbnails.removeObject(forKey: job.id as NSString) }
         for task in activeTasks.values { task.cancel() }
         activeTasks.removeAll()
@@ -641,6 +676,7 @@ final class JournalStore: ObservableObject {
     }
 
     func removeMeal(_ meal: MealEntry) {
+        forgetQuestions(meal.scanId)
         thumbnails.removeObject(forKey: meal.scanId as NSString)
         LocalMetrics.record(.deleted)
         if firstMealOfferID == meal.scanId { firstMealOfferID = nil }
@@ -812,6 +848,7 @@ final class JournalStore: ObservableObject {
         var saved = meal
         if let replacesId {
             guard let index = entries.firstIndex(where: { $0.scanId == replacesId }) else { return }
+            forgetQuestions(replacesId)
             saved.date = entries[index].date
             entries[index] = saved
         } else {

@@ -178,6 +178,23 @@ actor MacroScanAPI {
         deleteToken()
     }
 
+    // Optional text-only suggestions are independent of scan completion.
+    func editQuestions(for meal: MealEntry, requiresApple: Bool) async -> [String] {
+        struct Suggestions: Decodable { let questions: [String] }
+        guard !Task.isCancelled, let token = try? await ensureSession(requiresApple: requiresApple),
+              !Task.isCancelled else { return [] }
+        let body: [String: Any] = [
+            "language": Bundle.main.preferredLocalizations.first ?? "en",
+            "name": String(meal.displayTitle.prefix(80)),
+            "assumption": String((meal.nutrients.details?.bestSummary ?? "").prefix(160)),
+            "serving": String(MealCopy.clean(meal.nutrients.details?.servingSize).prefix(100)),
+            "ingredients": (meal.nutrients.ingredients ?? []).prefix(8)
+                .map { String($0.presentation.name.prefix(72)) }.filter { !$0.isEmpty }
+        ]
+        let result: Suggestions? = try? await post(path: "/edit-suggestions", body: body, token: token, timeout: 7)
+        return Array((result?.questions ?? []).prefix(2))
+    }
+
     // MARK: - Scan Request
 
     func scanMeal(

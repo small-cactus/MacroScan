@@ -756,17 +756,67 @@ struct MealDetailSheet: View {
 
 // MARK: - Meal corrections
 
+/// Always offer three changes relative to this estimate. Only show counts for
+/// recognizable individual items, never package rates or guessed weights.
+struct ServingChoice: Equatable {
+    let label: String
+    let scale: Double
+    var isCount = false
+
+    private static var half: Self { Self(label: String(localized: "Half"), scale: 0.5) }
+
+    private static let pieces: Set<String> = [
+        "sandwich", "apple", "banana", "taco", "slice", "piece", "nugget", "wing",
+        "egg", "cookie", "dumpling", "pancake", "roll", "burger", "wrap", "muffin",
+        "bagel", "donut", "waffle", "bottle", "can", "croissant", "hotdog", "burrito",
+        "meatball", "strawberry", "grape", "rib", "bar", "cracker", "drumstick"
+    ]
+    private static let containers: Set<String> = ["bowl", "plate", "drink", "cup", "serving"]
+    private static func plural(_ noun: String) -> String {
+        switch noun {
+        case "sandwich": "sandwiches"
+        case "strawberry": "strawberries"
+        default: noun + "s"
+        }
+    }
+
+    private static func portion(for meal: MealEntry) -> (count: Int, noun: String, name: String)? {
+        let serving = MealCopy.clean(meal.nutrients.details?.servingSize)
+        guard let match = serving.wholeMatch(of: #/([0-9]{1,3}) ((?:[\p{L}-]+ ){0,2}[\p{L}-]+)(?: \([^()]+\))?/#),
+              let count = Int(match.1), count > 0,
+              let unit = match.2.split(separator: " ").last?.lowercased(),
+              let noun = pieces.union(containers).first(where: { count == 1 ? $0 == unit : plural($0) == unit })
+        else { return nil }
+        return (count, noun, "\(count.formatted()) \(match.2)")
+    }
+
+    static func servingName(for meal: MealEntry) -> String? { portion(for: meal)?.name }
+
+    static func suggestions(for meal: MealEntry) -> [Self] {
+        if let (count, singular, _) = portion(for: meal), pieces.contains(singular) {
+            let plural = Self.plural(singular)
+            let amounts = count == 1 ? [2, 3] : count == 2 ? [1, 3, 4] : [count / 2, count - 1, count + 1]
+            return (count == 1 ? [half] : []) + amounts.map { n in
+                Self(label: "\(n.formatted()) \(n == 1 ? singular : plural)", scale: Double(n) / Double(count), isCount: true)
+            }
+        }
+        return [half, Self(label: String(localized: "Three quarters"), scale: 0.75),
+                Self(label: String(localized: "Double"), scale: 2)]
+    }
+}
+
 struct MealCorrection: Identifiable {
     let meal: MealEntry
     let mode: ScanMode
     var previewID: String? = nil
     var id: String { previewID ?? meal.scanId }
 
-    func hint(note: String, quarters: Int) -> String {
+    func hint(note: String, choice: ServingChoice?) -> String {
         let cleaned = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard quarters != 4 else { return cleaned }
-        let multiplier = Double(quarters) / 4
-        let portion = "Scale the prior serving (\(meal.calories) kcal) by \(multiplier)x, then apply any ingredient changes."
+        guard let choice else { return cleaned }
+        let factor = choice.scale.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).precision(.fractionLength(0...6)))
+        let target = choice.isCount ? " to \(choice.label)" : ""
+        let portion = "Change the prior serving (\(meal.calories) kcal)\(target). Scale to \(factor)x the prior total once, then apply any ingredient changes."
         return cleaned.isEmpty ? portion : portion + " " + cleaned
     }
 }
@@ -805,22 +855,25 @@ private struct CorrectionPresenter: ViewModifier {
 
 struct CorrectionEditor: View {
     let request: MealCorrection
-    var practicePortion: Int? = nil
-    let submit: (String, Int) -> Void
+    var practicePortion: Double? = nil
+    let submit: (String, Double) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var editing: Bool
     @State private var note = ""
-    @State private var quarters = 4
+    @EnvironmentObject private var journal: JournalStore
+    @State private var choice: ServingChoice?
+    @State private var questions: [String] = []
     @State private var photo: UIImage?
     private var meal: MealEntry { request.meal }
-    private var hint: String { request.hint(note: note, quarters: quarters) }
+    private var hint: String { request.hint(note: note, choice: choice) }
+    private var scale: Double { choice?.scale ?? 1 }
     private var canSubmit: Bool {
-        if let practicePortion { return quarters != practicePortion }
+        if let practicePortion { return scale != practicePortion }
         return !hint.isEmpty && hint.utf16.count <= 400
     }
-    private var calories: Int { Int((Double(meal.calories) * Double(quarters) / 4).rounded()) }
+    private var calories: Int { Int((Double(meal.calories) * scale).rounded()) }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -843,7 +896,10 @@ struct CorrectionEditor: View {
                 VStack(alignment: .leading, spacing: 16) {
                     mealSummary
                     serving
-                    if practicePortion == nil { noteField }
+                    if practicePortion == nil {
+                        noteField
+                        if !questions.isEmpty { followUps }
+                    }
                 }
                 .padding(.vertical, 2)
             }
@@ -853,7 +909,7 @@ struct CorrectionEditor: View {
                 guard canSubmit else { return }
                 editing = false
                 Haptics.play(.unfold)
-                submit(hint, quarters)
+                submit(hint, scale)
             } label: {
                 Label(practicePortion == nil ? LocalizedStringKey("Re-scan") : "Apply",
                       systemImage: practicePortion == nil ? "viewfinder" : "checkmark")
@@ -871,10 +927,17 @@ struct CorrectionEditor: View {
         .padding(.horizontal, 20)
         .padding(.top, 17)
         .padding(.bottom, 14)
-        .macroPanel(typeSize.isAccessibilitySize ? [.large] : [.height(practicePortion == nil ? 394 : 318), .large])
+        .macroPanel(typeSize.isAccessibilitySize ? [.large] : [.height(practicePortion == nil ? 532 : 346), .large])
+        .task(id: journal.analysisEnabled) {
+            questions = []
+            guard practicePortion == nil, journal.analysisEnabled else { return }
+            let suggestions = await journal.questions(for: meal)
+            guard !Task.isCancelled, journal.analysisEnabled else { return }
+            questions = suggestions
+        }
         .task {
             if let practicePortion {
-                quarters = practicePortion
+                choice = ServingChoice.suggestions(for: meal).first { $0.scale == practicePortion }
                 photo = UIImage(named: "PracticeBowl")
                 return
             }
@@ -910,35 +973,145 @@ struct CorrectionEditor: View {
                         .contentTransition(reduceMotion ? .opacity : .numericText())
                 }
                 .font(.title3.bold())
-                .animation(AppMotion(reduceMotion).control, value: quarters)
+                .animation(AppMotion(reduceMotion).control, value: scale)
             }
         }
     }
 
     private var serving: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Serving size").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-            Picker("Serving size", selection: $quarters) {
-                Text(verbatim: "½×").tag(2)
-                Text(verbatim: "¾×").tag(3)
-                Text(verbatim: "\(1.formatted())×").tag(4)
-                Text(verbatim: "\(1.formatted())½×").tag(6)
-                Text(verbatim: "\(2.formatted())×").tag(8)
+        let options = ServingChoice.suggestions(for: meal)
+        let stacked = typeSize >= .xxLarge || options.contains { $0.label.count > 14 }
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
+        let showDiagram = options.allSatisfy { !$0.isCount }
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Text("Serving size").font(.subheadline.weight(.semibold))
+                Spacer()
+                if let original = ServingChoice.servingName(for: meal), choice == nil {
+                    Text(verbatim: original).font(.subheadline).multilineTextAlignment(.trailing)
+                } else if choice != nil {
+                    Button {
+                        Haptics.selection()
+                        choice = nil
+                    } label: {
+                        Label("Reset", systemImage: "arrow.uturn.backward")
+                            .font(.subheadline.weight(.medium))
+                            .padding(.vertical, 10).contentShape(Rectangle()).padding(.vertical, -10)
+                    }
+                    .buttonStyle(ResponsivePress())
+                }
             }
-            .pickerStyle(.segmented)
-            .onChange(of: quarters) { _ in Haptics.selection() }
+            .foregroundStyle(.secondary)
+            .frame(minHeight: 22)
+            layout {
+                ForEach(options, id: \.label) { option in
+                    servingButton(option, showDiagram: showDiagram, stacked: stacked)
+                }
+            }
+        }
+    }
+
+    private func servingButton(_ option: ServingChoice, showDiagram: Bool, stacked: Bool) -> some View {
+        let selected = choice == option
+        return Button {
+            Haptics.selection()
+            choice = selected ? nil : option
+        } label: {
+            HStack(spacing: 6) {
+                if showDiagram && stacked { portionIcon(option.scale) }
+                VStack(spacing: 5) {
+                    if showDiagram && !stacked { portionIcon(option.scale) }
+                    Text(verbatim: option.label)
+                        .font((showDiagram && !stacked ? Font.footnote : Font.subheadline).weight(.semibold))
+                        .lineLimit(stacked ? nil : 1).minimumScaleFactor(0.8)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: showDiagram && !stacked ? 68 : 46)
+            .foregroundStyle(selected ? MacroPalette.actionInk : Color.primary)
+            .background(selected ? MacroPalette.actionFill : Color.primary.opacity(0.065),
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ResponsivePress())
+        .accessibilityLabel(Text(verbatim: option.label))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func portionIcon(_ amount: Double) -> some View {
+        HStack(spacing: 3) {
+            ForEach(0..<Int(ceil(amount)), id: \.self) { _ in
+                ZStack {
+                    Circle().opacity(0.15)
+                    Circle().trim(from: 0, to: min(amount, 1))
+                        .stroke(lineWidth: 10).padding(5).rotationEffect(.degrees(-90))
+                    Circle().strokeBorder(lineWidth: 1.4)
+                }
+                .frame(width: 20, height: 20)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func toggleQuestion(_ question: String) {
+        Haptics.selection()
+        if note == question {
+            note = ""
+        } else if note.hasSuffix(" " + question) {
+            note.removeLast(question.count + 1)
+        } else if note.isEmpty || questions.contains(note) {
+            note = question
+        } else {
+            note += " " + question
+        }
+    }
+
+    private var followUps: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(questions, id: \.self) { question in
+                let selected = note == question || note.hasSuffix(" " + question)
+                Button {
+                    toggleQuestion(question)
+                } label: {
+                    HStack(spacing: 12) {
+                        Text(verbatim: question).font(.subheadline.weight(.medium))
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Image(systemName: selected ? "checkmark" : "arrow.up.left")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 6)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(ResponsivePress())
+                .disabled(!selected && note.contains(question))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
         }
     }
 
     private var noteField: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(spacing: 10) {
                 Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityHidden(true)
-                TextField("e.g., half portion, oat milk, no mayo", text: $note, axis: .vertical)
-                    .lineLimit(1...4)
-                    .focused($editing)
-                    .accessibilityIdentifier("correction.note")
-                    .accessibilityLabel("Tell MacroScan what to adjust in this estimate.")
+                // SwiftUI's vertical TextField still truncates its native prompt to one line.
+                ZStack(alignment: .leading) {
+                    Text("e.g., half portion, oat milk, no mayo")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .opacity(note.isEmpty ? 1 : 0)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    TextField("", text: $note, axis: .vertical)
+                        .lineLimit(1...4)
+                        .focused($editing)
+                        .accessibilityIdentifier("correction.note")
+                        .accessibilityLabel("Tell MacroScan what to adjust in this estimate.")
+                        .accessibilityHint("e.g., half portion, oat milk, no mayo")
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)

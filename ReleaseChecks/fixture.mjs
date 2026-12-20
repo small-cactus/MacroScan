@@ -33,7 +33,7 @@ const rows = [
 ];
 
 function estimate(data, scenario) {
-  const half = data.hint === "half portion" || data.hint === "Scale the prior serving (546 kcal) by 0.5x, then apply any ingredient changes.";
+  const half = data.hint === "half portion" || data.hint === "Change the prior serving (546 kcal). Scale to 0.5x the prior total once, then apply any ingredient changes.";
   const food = journalCopy({
     name: half ? "Half salmon bowl" : scenario === "slow" ? "Late meal" : "Salmon bowl",
     serving: half ? "½ bowl (170 g)" : "1 bowl (340 g)",
@@ -75,6 +75,11 @@ async function serve(req, res) {
   if (!req.headers.authorization?.startsWith("Bearer local-")) return reply({ error: "sign_in" }, 401);
   if (req.url === "/usage") return reply({ scans: 0, day: new Date().toISOString().slice(0, 10) });
   if (req.url === "/delete") return reply({ deleted: true });
+  if (req.url === "/edit-suggestions") {
+    if (data.image || data.hint || data.assumption !== "Assumed a cup of cooked rice." || !Array.isArray(data.ingredients)) return reply({}, 400);
+    await sleep(350);
+    return reply({ questions: ["What if I skipped the avocado?", "What if the rice was brown?"] });
+  }
   if (req.url !== "/scan") return reply({}, 404);
 
   if (candidate && !candidate.validate(data)) return reply({ error: "invalid_input" }, 400);

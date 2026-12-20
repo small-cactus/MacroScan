@@ -134,6 +134,32 @@ final class Checks: XCTestCase {
     XCTAssertEqual(restored.scanMode, .accurate)
   }
 
+  func testServingSuggestionsAndCorrections() throws {
+    func choices(_ serving: String) -> [ServingChoice] {
+      let meal = MealEntry(scanId: "fixture", date: MealEntry.isoString(), productName: "Lunch",
+                           nutrients: FoodNutrients(details: MealDetails(servingSize: serving)))
+      return ServingChoice.suggestions(for: meal)
+    }
+    let tacos = choices("3 tacos (240 g)")
+    XCTAssertEqual(tacos.map(\.label), ["1 taco", "2 tacos", "4 tacos"])
+    XCTAssertEqual(tacos[1].scale, 2.0 / 3, accuracy: 0.0001)
+    XCTAssertEqual(choices("2 sandwiches").map(\.label), ["1 sandwich", "3 sandwiches", "4 sandwiches"])
+    XCTAssertEqual(choices("1 apple (180 g edible)").map(\.label), ["Half", "2 apples", "3 apples"])
+    XCTAssertEqual(choices("1 slice").map(\.label), ["Half", "2 slices", "3 slices"])
+    for serving in ["", "340 g", "1 bowl (340 g)", "0,5 L", "125 ml", "5 g", "1.5 kg", "0 g",
+                    "per 100 g", "2 × 50 g", "2 cups", "١ كوب (٢٥٠ مل)", "1杯 (300克)", "1 plate (about 320 g edible)"] {
+      let options = choices(serving)
+      XCTAssertEqual(options.map(\.label), ["Half", "Three quarters", "Double"])
+      XCTAssertEqual(options.map(\.scale), [0.5, 0.75, 2])
+    }
+    let request = MealCorrection(meal: MealEntry(scanId: "a", date: MealEntry.isoString(),
+      productName: "Tacos", nutrients: FoodNutrients(calories: NutrientAmount(amount: 600))), mode: .fast)
+    XCTAssertEqual(request.hint(note: " No cheese ", choice: nil), "No cheese")
+    let edited = request.hint(note: " No cheese ", choice: tacos[1])
+    XCTAssertTrue(edited.contains("2 tacos"))
+    XCTAssertTrue(edited.hasSuffix("No cheese"))
+  }
+
   func testQuotas() {
     let today = AppDateKey.utcDayString()
     let defaults = UserDefaults.standard
