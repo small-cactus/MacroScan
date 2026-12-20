@@ -49,14 +49,14 @@ test("Incomplete edits abstain and a repeated correction is never applied twice"
   assert.equal(await previewEdit({...input,note:"I added"}, "offline", pending),null);
 });
 
-const partial = {...input, portion:1, suggestions:[], note:"I only ate half of the rice"};
+const partial = {...input, portion:1, suggestions:[], note:"I ate half of the rice"};
 const score = (amount=4, probability=0.95) => [
   {name:"present", type:"predicate", probability}, {name:"share", type:"score", score:amount}
 ];
 const reply = answers => async () => Response.json({answers});
 test("A single Decisions call measures the original ingredient, then arithmetic preserves the rest", async () => {
   for (const [note,expected] of [
-    ["I only ate half of the rice",409],["I ate 1/2 my rice",409],["Used 50% of the rice",409],
+    ["I ate half of the rice",409],["I ate 1/2 my rice",409],["Used 50% of the rice",409],
     ["I left a quarter of the rice.",478],["I ate three quarters of the rice",478],
     ["I had ¼ of the rice",341],["I left 75% of my rice",341],
   ]) {
@@ -94,6 +94,10 @@ test("Mixed, masked, scaled, localized and measured corrections still use the fu
     const data={...partial,...change};
     assert.equal(await previewEdit(data,"offline", async (_,options) => {
       const {questions,input:[{content}]}=JSON.parse(options.body);
+      if (!questions) {
+        assert.equal(JSON.parse(content[0].text).note,data.note);
+        return new Response(null,{status:429});
+      }
       assert.equal(questions[0].name,"ready");
       assert.equal(content.at(-1).data.note,data.note);
       return new Response(null,{status:429});
@@ -130,4 +134,62 @@ test("An explicit removal measures just that ingredient and respects the prior p
     {name:"ready",type:"predicate",probability:1},{name:"original",type:"score",score:3},
     {name:"replacement",type:"score",score:5}
   ])),302);
+});
+
+const pan = {...partial,servings:4,prior:{...input.prior,name:"Chicken pilaf",serving:"1 pan (1,200 g)",
+  mealCalories:1900,ingredients:["Cooked rice","Chicken breast","Olive oil"],ingredientGrams:[730,190,30]}};
+
+test("Batch amounts, fractions, weights and user-stated yields are arithmetic on the original", async()=>{
+  for(const servings of [0,1,2.5,41,"4",null]) assert.equal(validPreview({...pan,servings}),false);
+  assert.equal(validPreview(pan),true);
+  for(const [note,kcal] of [["I only had a plate",475],["I had one and a half plates",713],
+    ["I only ate 1/10 of this pan",190],["I only ate 150 g of the dish",238],["I split this with 3 other people",475],
+    ["I ate two out of 5 servings",760],["the whole pan made 5 servings and i had one",380],["Solo comí un plato",475],
+    ["I only ate",null],["I ate half of",null]]) {
+    assert.equal(await previewEdit({...pan,note},"offline",assert.fail),kcal,note);
+  }
+});
+
+function servingReply(value,inspect=()=>{}) {
+  return async (url,opts)=>{
+    assert.equal(url,"https://api.openai.com/v1/responses");
+    const body=JSON.parse(opts.body);
+    assert.equal(body.store,false);
+    inspect(JSON.parse(body.input[0].content[0].text),body);
+    return Response.json({status:"completed",output:[{content:[{type:"output_text",
+      text:JSON.stringify({expression:"",calories:value})}]}]});
+  };
+}
+
+test("Eating only an ingredient starts at zero. An amount edit leaves all other foods intact",async()=>{
+  for (const [note,density,kcal] of [
+    ["I only ate the chicken",165,314],["I only had half the chicken from the pan",165,157],
+    ["I ate 100g of the rice only",130,130],["I ate 100g of the rice",130,1081],
+    ["I only ate 4 ounces of chicken",165,187],["I had half of the rice",130,1426],
+    ["I left half the chicken",165,1743],["the rice was 200 grams, the rest was right",130,1211]
+  ]) {
+    let calls=0;
+    const output=await previewEdit({...pan,note},"offline",servingReply(density,(data,body)=>{
+      calls++;
+      assert.deepEqual(Object.keys(data),["food"]);
+      assert.equal(body.input[0].content.length,1);
+    }));
+    assert.equal(calls,note.includes("rice") ? 0 : 1);
+    assert.equal(output,kcal,note);
+  }
+  for(const value of [0,-1,950,"130",null]) {
+    assert.equal(await previewEdit({...pan,note:"Only chicken"},"offline",servingReply(value)),null);
+  }
+});
+
+test("Volumes, multiple targets, unlisted foods and compound portions preserve their scope",async()=>{
+  assert.equal(await previewEdit({...pan,note:"I only had 1/2 cup of rice"},"offline",
+    servingReply(103,d=>assert.deepEqual(d,{name:"rice",volume:.5,unit:"cup"}))),103);
+  assert.equal(await previewEdit({...pan,note:"I only ate half the salmon"},"offline",
+    servingReply(300,d=>assert.equal(d.food,"salmon"))),150);
+  for(const note of ["I only had a cup of rice and 100g of chicken","I ate one plate without rice","only rice and chicken"]) {
+    assert.equal(await previewEdit({...pan,note},"offline",servingReply(320,d=>assert.equal(d.note,note))),320);
+  }
+  assert.equal(await previewEdit({...pan,portion:.5,note:"I only ate the chicken"},"offline",
+    servingReply(157,d=>assert.equal(d.portion,.5))),157);
 });

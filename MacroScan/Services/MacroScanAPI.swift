@@ -211,16 +211,25 @@ actor MacroScanAPI {
     }
 
     // Optional text-only suggestions are independent of scan completion.
-    func editQuestions(for meal: MealEntry, requiresApple: Bool) async -> [MealEditSuggestion] {
+    func editQuestions(for meal: MealEntry, requiresApple: Bool) async -> [MealEditSuggestion]? {
         struct Suggestions: Decodable { let suggestions: [MealEditSuggestion]? }
         let meal = meal.fullServing
         guard meal.calories > 0 else { return [] }
         guard !Task.isCancelled, let token = try? await ensureSession(requiresApple: requiresApple),
               !Task.isCancelled else { return [] }
         let body = editSummary(meal)
-        let result: Suggestions? = try? await post(path: "/edit-suggestions", body: body, token: token, timeout: 7)
+        // nil identifies a transient prefetch failure. An empty response is
+        // a legitimate result and must not trigger a second model request.
+        let result: Suggestions
+        do {
+            result = try await post(path: "/edit-suggestions", body: body, token: token, timeout: 7)
+        } catch MacroScanAPIError.timeout, MacroScanAPIError.service(code: nil, message: _) {
+            return nil
+        } catch {
+            return []
+        }
         var remaining = meal.calories
-        return (result?.suggestions ?? []).prefix(2).filter { suggestion in
+        return (result.suggestions ?? []).prefix(2).filter { suggestion in
             let delta = suggestion.calorieDelta
             guard !suggestion.text.isEmpty, delta != 0, delta > -remaining,
                   delta <= max(300, meal.calories) else { return false }
@@ -262,6 +271,9 @@ actor MacroScanAPI {
             }
         ]
         if let image { body["image"] = image }
+        if let batch = meal.nutrients.details?.batch, (2...40).contains(batch.count) {
+            body["servings"] = batch.count
+        }
         let response: Preview? = try? await post(path: "/edit-preview", body: body, token: token, timeout: 3)
         guard let calories = response?.calories, (1...30000).contains(calories) else { return nil }
         return calories

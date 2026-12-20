@@ -822,3 +822,16 @@ test("Shared cookware yields only safe, increasing, localized amounts smaller th
     assert.equal(sharedServings(invalid),undefined);
   }
 });
+
+test("Photo edits override the whole dish, resolve the reported portion once and preserve nonexclusive sides",async()=>{
+  const description="Prior estimate for this same meal: Pilaf · 1 pan (1,200 g) · Batch yield: 4 · Prior total 1900 kcal · Protein 40 g, carbs 220 g, fat 20 g · Cooked rice 730 g, Grilled chicken 190 g";
+  for(const [hint,rule] of [["I only ate half the chicken",/Log ONLY.*190 g with 95 g/],
+    ["I had one plate",/475 kcal total/],["I ate 100g of the rice",/Keep EVERY OTHER.*730 g with 100 g/],
+    ["Solo comí arroz y pollo",/rebuild from ZERO/],["I only ate the rice and half the chicken",/rebuild from ZERO/]]) {
+    await scan({mode:"fast",image,description,hint,includeEditClues:true},body=>{
+      assert.doesNotMatch(body.instructions,/Analyze all food in the meal/);
+      assert.match(body.instructions,rule);
+      return result({basis:"mixed"});
+    });
+  }
+});

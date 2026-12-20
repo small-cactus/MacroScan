@@ -320,7 +320,8 @@ struct MealEntry: Codable, Identifiable, Equatable {
         let totals = nutrients.calories == nil ? nil : "Prior total \(calories) kcal"
         let macros = nutrients.isUsableEstimate
             ? "Protein \(protein) g, carbs \(carbs) g, fat \(fat) g" : nil
-        let parts: [String?] = [productName, nutrients.details?.servingSize, totals, macros,
+        let yield = nutrients.details?.batch.map { "Batch yield: \($0.count)" }
+        let parts: [String?] = [productName, nutrients.details?.servingSize, yield, totals, macros,
                                 components.joined(separator: ", "), nutrients.details?.bestSummary]
         let previous = parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return String(decoding: ("Prior estimate for this same meal: " + previous).utf16.prefix(798), as: UTF16.self)

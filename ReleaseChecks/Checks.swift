@@ -150,6 +150,7 @@ final class Checks: XCTestCase {
                                      (2, ["½杯","1杯","1½杯"], [800,1600,2400]),
                                      (3, ["1 bol","1½ bols","2 bols"], [1067,1600,2133])] {
       tray.nutrients.details = MealDetails(batch: .init(count: count, labels: labels))
+      XCTAssertTrue(tray.correctionContext.contains("Batch yield: \(count) · Prior total 3200 kcal"))
       let options = ServingChoice.suggestions(for: tray)
       XCTAssertEqual(options.map(\.label), labels)
       XCTAssertEqual(options.map { tray.portioned(scale: $0.scale, label: $0.label).calories }, expected)

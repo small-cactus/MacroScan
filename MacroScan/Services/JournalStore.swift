@@ -272,7 +272,7 @@ final class JournalStore: ObservableObject {
 
     // One request per estimate, shared by preview, details and history. A completed Task
     // retains just its result. Bound memory and never add suggestions to the saved journal.
-    private(set) var editQuestions: [(id: String, task: Task<[MealEditSuggestion], Never>)] = []
+    private(set) var editQuestions: [(id: String, task: Task<[MealEditSuggestion]?, Never>)] = []
 
     private func forgetQuestions(_ id: String) {
         guard let index = editQuestions.firstIndex(where: { $0.id == id }) else { return }
@@ -280,7 +280,7 @@ final class JournalStore: ObservableObject {
     }
 
     @discardableResult
-    private func prepareQuestions(for meal: MealEntry) -> Task<[MealEditSuggestion], Never>? {
+    private func prepareQuestions(for meal: MealEntry) -> Task<[MealEditSuggestion]?, Never>? {
         guard analysisEnabled else { return nil }
         if let cached = editQuestions.first(where: { $0.id == meal.scanId }) { return cached.task }
         if editQuestions.count >= 12 { editQuestions.removeFirst().task.cancel() }
@@ -291,12 +291,16 @@ final class JournalStore: ObservableObject {
     }
 
     func questions(for meal: MealEntry) async -> [MealEditSuggestion] {
-        guard let task = prepareQuestions(for: meal) else { return [] }
-        let result = await task.value
-        guard analysisEnabled, !Task.isCancelled,
-              editQuestions.contains(where: { $0.id == meal.scanId && $0.task == task }) else { return [] }
-        if result.isEmpty { forgetQuestions(meal.scanId) } // Retry only on a later open.
-        return result
+        let prefetched = editQuestions.contains { $0.id == meal.scanId }
+        for _ in 0...(prefetched ? 1 : 0) {
+            guard !Task.isCancelled, let task = prepareQuestions(for: meal) else { return [] }
+            let result = await task.value
+            guard analysisEnabled, !Task.isCancelled,
+                  editQuestions.contains(where: { $0.id == meal.scanId && $0.task == task }) else { return [] }
+            if let result { return result }
+            forgetQuestions(meal.scanId)
+        }
+        return []
     }
 
     func setAnalysisEnabled(_ enabled: Bool) {

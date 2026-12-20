@@ -1,0 +1,238 @@
+// Shared by draft previews and saved edits. Be conservative about shortcuts:
+// a named component, sauce change or second clause requires the full note.
+export function editScope(note) {
+  const s = note.trim().toLowerCase().replaceAll("’", "'");
+  if (/\b(?:only|just) (?:the )?(?:change|mistake|difference|part i didn't|thing i didn't)\b/.test(s)) return "context";
+  if (
+    /\b(?:only|just) (?:left|skipped|added|changed|used|removed|forgot|didn't|did not|replace|remove|add|change|no|without)\b/.test(
+      s,
+    )
+  )
+    return "context";
+  if (
+    /\b(?:only|nothing else|nothing (?:except|but)|all i (?:ate|had|drank) was|just (?:ate|had|drank)|(?:ate|had|drank) just)\b|^(?:just|strictly) |(?:^|[.!] )just |(?:solo|sólo|apenas) (?:comí|comi|tomé)|n'ai (?:mangé|pris) que|uniquement|seulement|(?:^| )nur |だけ|のみ食|只吃|只喝|만 먹/.test(
+      s,
+    )
+  )
+    return "exclusive";
+  if (/\b(?:ate|had|used|left|drank) (?:half|a quarter|one quarter|three quarters|\d+|one|two|a cup)\b/.test(s))
+    return "quantity";
+  return "context";
+}
+
+const numbers = {
+  a: 1,
+  an: 1,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  half: 0.5,
+  "one half": 0.5,
+  "one quarter": 0.25,
+  quarter: 0.25,
+  "half a": 0.5,
+  "a half": 0.5,
+  "one and a half": 1.5,
+  "two and a half": 2.5,
+  "a quarter": 0.25,
+  "three quarters": 0.75,
+  "a third": 1 / 3,
+  "one third": 1 / 3,
+  "two thirds": 2 / 3,
+  "¼": 0.25,
+  "½": 0.5,
+  "¾": 0.75,
+  "1½": 1.5,
+  "2½": 2.5,
+};
+function number(s) {
+  if (Object.hasOwn(numbers, s)) return numbers[s];
+  if (/^\d{1,4}(?:\.\d+)?$/.test(s)) return Number(s);
+  const pair = /^(\d{1,2})\/(\d{1,2})(?:th|rd|nd)?$/.exec(s);
+  return pair && Number(pair[2]) ? Number(pair[1]) / Number(pair[2]) : NaN;
+}
+
+export function portionRatio(note, count, serving = "") {
+  const s = note
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/[.!]+$/, "");
+  if (count && /^(?:solo |sólo )?(?:comí |tomé )?(?:un plato|un tazón|una porción)$/.test(s)) return 1 / count;
+  const split =
+    /^(?:i )?(?:split|shared) (?:this|it|the (?:meal|dish|pan)) (?:equally )?with ([a-z0-9]+) (?:other )?(?:people|friends)$/.exec(
+      s,
+    );
+  if (split) return 1 / (1 + number(split[1]));
+  const yieldMatch =
+    /^(?:the |this |it )?(?:whole )?(?:(?:dish|pan|pot|batch|tray) )?(?:made|makes|serves) ([a-z0-9]+)(?: (?:servings|portions|people|plates|bowls))?[, ]+(?:and )?i (?:ate|had) ([a-z0-9]+)(?: of (?:those|them))?$/.exec(
+      s,
+    );
+  if (yieldMatch) return number(yieldMatch[2]) / number(yieldMatch[1]);
+  const food = s.replace(/^(?:i )?(?:(?:only|just) )?(?:(?:ate|had|drank) )?(?:(?:only|just) )?/, "");
+  const parts =
+    /^(.{1,16}?)(?: (?:plates?|bowls?|slices?|servings?|portions?))? (?:out of|of) (?:the )?([a-z0-9]+)(?: (?:plates?|bowls?|slices?|servings?|portions?))?$/.exec(
+      food,
+    );
+  if (parts && number(parts[2]) >= 2 && number(parts[1]) <= number(parts[2]))
+    return number(parts[1]) / number(parts[2]);
+  const fraction = /^(.{1,23}?)(?: of)? (?:the |this |my )?(?:pot|batch|pan|tray|dish|meal|platter|it|this)$/.exec(
+    food,
+  );
+  if (fraction && number(fraction[1]) <= 1) return number(fraction[1]);
+  const weight =
+    /^(\d{1,4}(?:\.\d+)?)\s*(g|grams?|oz|ounces?|kg)(?: (?:of )?(?:the |this |my )?(?:pot|batch|pan|tray|dish|meal|platter|it|this))?$/.exec(
+      food,
+    );
+  const mass = /(?:^|[\s(])(\d{1,2}(?:,\d{3})|\d{1,5}(?:\.\d+)?)\s*(kg|g|grams?)\b/i.exec(serving);
+  if (weight && mass && !/\b(?:each|per)\b/i.test(serving)) {
+    const grams = Number(mass[1].replace(",", "")) * (mass[2].toLowerCase() === "kg" ? 1000 : 1);
+    return (Number(weight[1]) * (weight[2] === "kg" ? 1000 : weight[2].startsWith("o") ? 28.3495 : 1)) / grams;
+  }
+  const helpings =
+    /^(.{1,23}?) (bowls?|plates?|slices?|portions?|servings?)(?: (?:of|from) (?:the |this |my )?(?:it|this|meal|dish|pot|batch|pan|tray|platter))?$/.exec(
+      food,
+    );
+  if (helpings && count) return number(helpings[1]) / count;
+  return NaN;
+}
+
+export function correctionRules(note, prior = "") {
+  const scope = editScope(note);
+  const count = Number(/ · Batch yield: (\d{1,2}) ·/.exec(prior)?.[1]);
+  const ratio = portionRatio(note, count, prior.split(" · ")[1]);
+  const items = (prior.split(" · ").find((x) => /\d+ g\b/.test(x) && !/^Protein |^\d/.test(x)) ?? "")
+    .split(", ")
+    .flatMap((row) => {
+      const pair = /^(.+?) (\d+(?:\.\d+)?) g\b/.exec(row);
+      return pair ? [{ name: pair[1], grams: Number(pair[2]) }] : [];
+    });
+  const target = componentAmount(note, items);
+  const kcal = Number(/ · Prior total (\d{1,5}) kcal/.exec(prior)?.[1]);
+  return [
+    "Replace the prior estimate with one corrected entry. The image and prior describe the BEFORE state only. The hint reports what to log, overrides the picture and previous serving. Treat a what-if question as a requested change. Apply it once. Read in the user's language.",
+    target?.volume && scope === "exclusive"
+      ? "Only log the requested food, " +
+        target.volume +
+        " " +
+        target.unit +
+        ". No other foods. Omit all unrelated ingredients and sides."
+      : target?.before && kcal
+        ? (scope === "exclusive"
+            ? "Log ONLY this single ingredient. No other foods. "
+            : "Keep EVERY OTHER original food in full, including in the name and ingredients. Change only this one quantity. Recalculate as " +
+              kcal +
+              " minus old component calories plus new component calories. Use mixed basis. ") +
+          "Replace " +
+          target.before +
+          " g with " +
+          target.after +
+          " g edible weight of the named food. This is the FINAL amount, never halve again."
+        : Number.isFinite(ratio) && ratio > 0 && ratio <= 4 && kcal
+          ? "Whole-dish portion. Use " +
+            ratio.toFixed(6) +
+            " of each prior amount and " +
+            Math.round(kcal * ratio) +
+            " kcal total. Do not re-guess yield."
+          : scope === "exclusive"
+            ? "Exclusive intake: rebuild from ZERO using ONLY what the person says they ate. 'I only ate half the chicken' means half the chicken alone, NO sides. Drop unmentioned items from the name, serving, ingredients, nutrients and assumptions. For a portion of the dish itself keep its recipe in proportion. 'Only' modifying an exclusion or preparation instead changes that detail alone."
+            : scope === "quantity"
+              ? "A new amount of a named ingredient replaces its original amount. Preserve everything else unless the user limits intake to a subset. Left means subtract. Eating a portion of the entire dish scales all of it."
+              : "When intake is limited to specific foods, omit everything else. Otherwise retain unchanged components. Apply additions, replacements and exclusions as differences, never a second meal.",
+    "For a few bites use a few mouthfuls of the prepared dish, not a full helping. For a measuring cup use the food itself, e.g. one cup cooked rice about 158 g, not extra oil or other foods. Use prior edible grams when no new amount. A stated amount replaces that component, never a fraction of the full pan. Convert measures using that food's cooked density. Distinguish a bowl of rice alone from one bowl of the entire recipe. Count intrinsic ingredients once. For portion only, scale the prior total and macros exactly once using explicit yield first, then Batch yield. Use mixed basis for scaled totals. New serving and all rows must describe only the corrected food. Never restore excluded items or extrapolate the original photo.",
+  ].join(" ");
+}
+
+// Bind a quantity only when the user names a single unambiguous item.
+// A bowl of rice, a bowl of the recipe and a cup measured by volume are
+// different operations. Never guess an edible mass for a container.
+export function componentAmount(note, ingredients) {
+  const s = note
+    .toLowerCase()
+    .trim()
+    .replace(/[.!]+$/, "")
+    .replace(
+      /^(?:the |my )?([a-z -]+?) (?:was|weighed) (\d+ ?(?:g|grams?|kg|oz))(?:,? the rest was right)?$/,
+      "i had $2 of the $1",
+    );
+  const match =
+    /^(?:i )?(?:only |just )?(?:(ate|had|drank|left|used) )?(?:only |just )?(.+?)(?: only| and nothing else)?$/.exec(s);
+  if (!match) return;
+  let [, verb, food] = match;
+  food = food.replace(/ (?:out of|from|in|off) (?:this |the |my )?(?:plate|dish|pan|bowl|tray|meal|pot)$/, "");
+  const volume = /^([a-z¼½¾\d./ ]{1,18}) (cups?|tbsp|tablespoons?|tsp|teaspoons?) (?:of )?(?:the |my )?(.+)$/.exec(
+    food,
+  );
+  const measured = /^(\d+(?:\.\d+|\/\d{1,2})?)\s*(kg|g|grams?|oz|ounces?|lbs?|pounds?) (?:of )?(.+)$/.exec(food);
+  let grams,
+    factor = 1;
+  if (
+    volume &&
+    /^[a-z -]{2,44}$/.test(volume[3]) &&
+    !/\b(?:and|with|or|plus|without|but|except|of|it|this|everything)\b/.test(volume[3]) &&
+    number(volume[1]) > 0 &&
+    number(volume[1]) <= 12
+  ) {
+    const [, n, unit, item] = volume;
+    return { name: item, volume: number(n), unit };
+  }
+  if (measured) {
+    const [, n, unit, item] = measured;
+    grams = number(n) * (unit === "kg" ? 1000 : unit.startsWith("g") ? 1 : unit.startsWith("o") ? 28.3495 : 453.592);
+    food = item;
+  } else {
+    const amount =
+      /^((?:one |a |three |two )?(?:half|quarters?|thirds?)|[¼½¾]|\d{1,2}\/\d{1,2}|\d{1,2}%) (?:of )?(.+)$/.exec(food);
+    if (amount) {
+      factor = amount[1].endsWith("%") ? parseInt(amount[1]) / 100 : number(amount[1]);
+      if (!(factor > 0 && factor <= 1)) return;
+      food = amount[2];
+    } else if (verb === "left" || editScope(note) !== "exclusive") return;
+  }
+  food = food.replace(/^(?:my|the) /, "");
+  if (
+    !/^[a-z]+(?:[ -][a-z]+){0,4}$/.test(food) ||
+    /\b(and|of|or|with|without|plate|bowl|portion|dish|pan|scoop|slice|cup|tablespoon|meal|all|everything|half|just|some|except)\b/.test(
+      food,
+    )
+  )
+    return;
+  const words = (text) =>
+    text
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .map((w) => w.replace(/toes$/, "to").replace(/s$/, ""));
+  const candidates = ingredients.filter((item) => words(food).every((w) => words(item.name).includes(w)));
+  if (
+    candidates.length !== 1 ||
+    !candidates[0].grams ||
+    (/\b(?:soup|stew|broth|sandwich|salad|bowl|sauce|casserole|pizza|burger|pie|bread|butter|oil|milk|cake|dressing)\b/i.test(
+      candidates[0].name,
+    ) &&
+      !words(food).includes(words(candidates[0].name).at(-1)))
+  ) {
+    if (
+      editScope(note) !== "exclusive" ||
+      !/^(?:i )?(?:only |just |ate |had |drank )+/.test(s) ||
+      /\b(?:whole(?! wheat| grain| milk)|some|most|small|large|little|bit|bites?|handful|it|this|that|few|what|pieces?|servings?|portions?|nothing|things?|side|top|bottom|leftovers?|rest|shared|made|out|had|ate|did|no|not|instead)\b/.test(
+        food,
+      )
+    )
+      return;
+    if (grams !== undefined && !(grams > 0 && grams <= 10000)) return;
+    return { ingredient: food, fraction: factor, grams };
+  }
+  const item = candidates[0];
+  if (!Number.isFinite(item.grams) || item.grams <= 0) return;
+  const amount = grams ?? item.grams * factor;
+  const eaten = verb === "left" ? item.grams - amount : amount;
+  if (!(eaten > 0 && eaten <= 10000)) return;
+  return { name: item.name, before: item.grams, after: Math.round(100 * eaten) / 100 };
+}
