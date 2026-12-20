@@ -365,6 +365,45 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Not now"])
   }
 
+  func testEditUsesKeyboardAtLargerTypeSizes() {
+    let app = captureMeal(dark: true, large: true)
+    tap(app.buttons["Fix estimate"])
+    let note = app.textFields["correction.note"]
+    tap(note)
+    note.typeText("I split the rice with a friend")
+    XCTAssertTrue(app.buttons["context.match"].waitForExistence(timeout: 4))
+    let apply = app.buttons["Apply"]
+    XCTAssertTrue(note.isHittable && apply.isHittable)
+    XCTAssertLessThanOrEqual(note.frame.maxY, apply.frame.minY + 1)
+    if app.keyboards.firstMatch.exists {
+      XCTAssertLessThanOrEqual(apply.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
+    }
+    capture("Editing a meal in larger type")
+    tap(apply)
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 442").waitForExistence(timeout: 7))
+    tap(app.buttons["Not now"])
+  }
+
+  func testEditAsksToClarifyWithoutLosingTheNote() {
+    let app = captureMeal()
+    tap(app.buttons["Fix estimate"])
+    let note = app.textFields["correction.note"]
+    tap(note)
+    note.typeText("unclear")
+    let hadKeyboard = app.keyboards.firstMatch.exists
+    tap(app.buttons["Apply"])
+    XCTAssertTrue(app.staticTexts["Which dish did you mean?"].waitForExistence(timeout: 5))
+    XCTAssertEqual(note.value as? String, "unclear")
+    if hadKeyboard { XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4)) }
+    XCTAssertFalse(app.buttons["Apply"].isEnabled)
+    capture("Clarifying a correction")
+    tap(app.buttons["correction.clear"])
+    note.typeText("I split the rice with a friend")
+    tap(app.buttons["Apply"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 442").waitForExistence(timeout: 7))
+    tap(app.buttons["Not now"])
+  }
+
   func testEditUsesSplitComponentWithoutChangingTheRest() {
     let app = captureMeal()
     tap(app.buttons["Fix estimate"])
@@ -790,6 +829,9 @@ final class Journeys: XCTestCase {
     note.typeText("Brown rice")
     let updated = app.staticTexts["correction.calories"]
     XCTAssertTrue(updated.wait(for: \.label, toEqual: "240 calories", timeout: 4))
+    if app.frame.height < 830, app.keyboards.firstMatch.exists {
+      XCTAssertFalse(avocado.exists, "Hide clipped suggestions above the compact keyboard")
+    }
     capture("Edit with keyboard")
     let back = app.buttons["correction.keyboard"]
     let apply = app.buttons["Apply"]
@@ -825,9 +867,15 @@ final class Journeys: XCTestCase {
     let note = app.textFields["correction.note"]
     tap(note)
     note.typeText("wait for edit")
+    let before = note.frame
+    let keptKeyboard = app.keyboards.firstMatch.exists
     tap(app.buttons["Apply"])
     XCTAssertTrue(app.staticTexts["Updating…"].waitForExistence(timeout: 3))
     XCTAssertEqual(note.value as? String, "wait for edit")
+    XCTAssertEqual(note.frame.minY, before.minY, accuracy: 4)
+    if keptKeyboard { XCTAssertTrue(app.keyboards.firstMatch.exists) }
+    XCTAssertFalse(first.exists && first.isEnabled)
+    XCTAssertFalse(second.exists && second.isEnabled)
     capture("Applying edit")
     tap(app.buttons["Cancel"])
     XCTAssertTrue(button(app, containing: "Salmon bowl, 546").waitForExistence(timeout: 6))

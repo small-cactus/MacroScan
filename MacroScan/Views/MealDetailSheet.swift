@@ -893,6 +893,15 @@ struct CorrectionEditor: View {
     var practicePortion: Double? = nil
     let submit: (String, Double, EditMeasurement?, MealReference?) -> String?
     @State private var intent: MealIntent = .estimate
+
+    // The start of “one more serving of rice” can match the whole meal.
+    // Wait for a pause before displaying a match, never before submission.
+    @State private var stableIntent: MealIntent = .estimate
+
+    private var shownIntent: MealIntent {
+        (intent == stableIntent || updating != nil) ? intent : .estimate
+    }
+
     @State private var clarification: String?
 
     private func interpret() {
@@ -905,19 +914,19 @@ struct CorrectionEditor: View {
     }
 
     @ViewBuilder private var matchedServing: some View {
-        if let item = intent.match {
+        if let item = shownIntent.match {
             ServingMatchRow(options: [item], selected: item) { _ in
                 intent = .estimate
-                editing = true
+                noteFocused = true
             }
-        } else if case let .clarify(options) = intent, !options.isEmpty {
+        } else if case let .clarify(options) = shownIntent, !options.isEmpty {
             ServingMatchRow(options: options, selected: nil, showQuestion: true) { item in
                 if let item { intent = .reuse(item) }
             }
         } else {
             Text(verbatim: clarification ?? String(localized: "What was different?"))
                 .font(.headline)
-                .foregroundStyle(intent.needsAnswer || clarification != nil ? Color.accentColor : .primary)
+                .foregroundStyle(shownIntent.needsAnswer || clarification != nil ? Color.accentColor : .primary)
                 .accessibilityAddTraits(.isHeader)
         }
     }
@@ -929,7 +938,17 @@ struct CorrectionEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var editing: Bool
+    @FocusState private var noteFocused: Bool
+    @State private var keepNoteLayout = false
+    @State private var dockingHeight: CGFloat?
+    private var editing: Bool { noteFocused || keepNoteLayout }
+
+    // Lock only the submitted text. Taking focus away from the field while
+    // waiting for an answer would tear the keyboard down and then rebuild it.
+    private var draftText: Binding<String> {
+        Binding(get: { note }, set: { if updating == nil { note = $0 } })
+    }
+
     @State private var note = ""
     @EnvironmentObject private var journal: JournalStore
     @State private var choice: ServingChoice?
@@ -984,19 +1003,24 @@ struct CorrectionEditor: View {
     private var calories: Int {
         if let liveEstimate, liveEstimate.draft == draft { return liveEstimate.calories }
         guard let previewBase else { return originalCalories }
-        let amount = intent.match?.known?.calories?.amount ?? 0
+        let amount = shownIntent.match?.known?.calories?.amount ?? 0
         return Int((previewBase * scale + (intent.match?.removing == true ? -amount : amount)).rounded())
     }
+
     private var panelHeight: CGFloat {
         if practicePortion != nil { return 322 }
-        return suggestions.count > 1 ? 514 : 460
+        return suggestions.count > 1 ? 482 : 424
     }
 
-    var body: some View {
-        VStack(spacing: editing ? 6 : 14) {
+    private func editor(height: CGFloat) -> some View {
+        // Keep the whole suggestions list below the note or put it away.
+        // A partially visible choice above Apply can look like a stray mark.
+        let showsSuggestions = !editing || (typeSize <= .large && height >= panelHeight + 32)
+        return VStack(spacing: editing ? 6 : 14) {
             HStack(alignment: .top, spacing: 6) {
                 mealSummary.frame(maxWidth: .infinity, alignment: .leading)
                 Button {
+                    keepNoteLayout = editing
                     if let updating, journal.pendingJobs.contains(where: { $0.id == updating }) { journal.cancelJob(id: updating) }
                     dismiss()
                 } label: {
@@ -1015,16 +1039,16 @@ struct CorrectionEditor: View {
             // Keep the same field mounted across focus changes so the caret and
             // composing text survive. Nothing in the sheet needs to scroll to type.
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if !editing { serving }
+                VStack(alignment: .leading, spacing: editing ? 10 : 20) {
+                    if !editing || typeSize < .xxLarge { serving.disabled(updating != nil) }
                     if practicePortion == nil {
                         VStack(alignment: .leading, spacing: editing ? 4 : 10) {
                             if editing || intent != .estimate || clarification != nil {
                                 HStack {
-                                    matchedServing
+                                    matchedServing.disabled(updating != nil)
                                     if editing {
                                         Spacer(minLength: 0)
-                                        Button { editing = false } label: {
+                                        Button { noteFocused = false } label: {
                                             Image(systemName: "keyboard.chevron.compact.down")
                                                 .font(.headline)
                                                 .frame(width: 44, height: 44)
@@ -1037,14 +1061,16 @@ struct CorrectionEditor: View {
                                 }
                             }
                             noteField
-                            if !editing && !suggestions.isEmpty && intent == .estimate && clarification == nil { followUps }
+                            if showsSuggestions && !suggestions.isEmpty && shownIntent == .estimate && clarification == nil {
+                                followUps.disabled(updating != nil)
+                            }
                         }
                     }
                 }
                 .padding(.vertical, 2)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .disabled(updating != nil)
+            .allowsHitTesting(updating == nil)
             HStack(spacing: 10) {
                 if let rescan, !editing, updating == nil, changes.isEmpty, scale == originalScale, journal.analysisEnabled {
                     Menu {
@@ -1069,7 +1095,7 @@ struct CorrectionEditor: View {
                 }
                 Button {
                     guard canSubmit, updating == nil else { return }
-                    editing = false
+                    keepNoteLayout = editing
                     Haptics.play(.unfold)
                     let measurement = practicePortion == nil ? EditMeasurement(
                         questions: questions, selected: selectedChanges, note: note,
@@ -1102,15 +1128,43 @@ struct CorrectionEditor: View {
                 }
                 .buttonStyle(ResponsivePress())
                 .disabled(!canSubmit || updating != nil)
-                .animation(AppMotion(reduceMotion).control, value: canSubmit)
             }
         }
         .fontDesign(.rounded)
         .padding(.horizontal, 20)
-        .padding(.top, editing ? 18 : 26)
+        .padding(.top, 22)
         .padding(.bottom, editing ? 8 : 14)
-        .macroPanel(typeSize >= .xxLarge ? [.large] : editing ? [.height(284)] : [.height(panelHeight), .large])
+    }
+
+    var body: some View {
+        // Keep the sheet anchored to the grabber while UIKit animates its
+        // bounds and keyboard insets independently on the first keystroke.
+        GeometryReader { area in
+            let height = max(area.size.height, dockingHeight ?? 0)
+            editor(height: height).frame(width: area.size.width, height: height)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { event in
+            guard noteFocused,
+                  let end = event.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            // Leave room above the sheet for the status bar and grabber.
+            dockingHeight = min(panelHeight, max(0, end.minY - 96))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            withAnimation(AppMotion(reduceMotion).control) { dockingHeight = nil }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            dockingHeight = nil
+        }
+        .macroPanel(typeSize >= .xxLarge ? [.large] : [.height(panelHeight), .large])
         .interactiveDismissDisabled(updating != nil)
+        .task(id: intent) {
+            guard intent != .estimate else {
+                stableIntent = .estimate
+                return
+            }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            if !Task.isCancelled { stableIntent = intent }
+        }
         .onChange(of: note) { _ in interpret() }
         .onChange(of: scale) { _ in interpret() }
         .onChange(of: selectedChanges) { _ in interpret() }
@@ -1146,7 +1200,8 @@ struct CorrectionEditor: View {
                 updating = nil
                 if let question {
                     clarification = question
-                    editing = true
+                    keepNoteLayout = false
+                    noteFocused = true
                 } else {
                     editError = error
                 }
@@ -1157,7 +1212,12 @@ struct CorrectionEditor: View {
         .alert("Edit meal", isPresented: Binding(
             get: { editError != nil }, set: { if !$0 { editError = nil } }
         )) {
-            Button("OK", role: .cancel) {}
+            Button("OK", role: .cancel) {
+                if keepNoteLayout {
+                    keepNoteLayout = false
+                    noteFocused = true
+                }
+            }
         } message: { Text(editError ?? "") }
         .task(id: journal.analysisEnabled) {
             selectedChanges.removeAll()
@@ -1212,7 +1272,7 @@ struct CorrectionEditor: View {
 
     private var mealSummary: some View {
         let large = typeSize.isAccessibilitySize
-        let diameter: CGFloat = large ? 52 : (editing ? 58 : 80)
+        let diameter: CGFloat = large ? 52 : 70
         return HStack(spacing: 16) {
             ZStack {
                 if let photo {
@@ -1375,30 +1435,18 @@ struct CorrectionEditor: View {
                 Image(systemName: "square.and.pencil")
                     .frame(width: 22).foregroundStyle(.secondary).accessibilityHidden(true)
                     .padding(.top, editing ? 2 : 0)
-                // Use the native prompt while typing so it shares the caret baseline.
-                // Reserve space on the container so clearing the field never
-                // recenters the empty prompt between multiple reserved lines.
-                ZStack(alignment: .leading) {
-                    if !editing && note.isEmpty {
-                        Text(notePrompt)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                    TextField("", text: $note, prompt: editing ? Text(notePrompt).foregroundColor(.secondary) : nil, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .lineLimit(editing ? 3 : 4)
-                        .focused($editing)
-                        .accessibilityIdentifier("correction.note")
-                        .accessibilityLabel("What was different?")
-                        .accessibilityHint("Tell MacroScan what to adjust in this estimate.")
-                }
+                TextField("", text: draftText, prompt: Text(notePrompt).foregroundColor(.secondary), axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .lineLimit(editing ? 3 : 4)
+                    .focused($noteFocused)
+                    .accessibilityIdentifier("correction.note")
+                    .accessibilityLabel("What was different?")
+                    .accessibilityHint("Tell MacroScan what to adjust in this estimate.")
                 if !note.isEmpty {
                     Button {
                         Haptics.tick()
                         note = ""
-                        editing = true
+                        noteFocused = true
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -1407,6 +1455,7 @@ struct CorrectionEditor: View {
                     }
                     .buttonStyle(ResponsivePress())
                     .accessibilityLabel("Clear description")
+                    .disabled(updating != nil)
                     .accessibilityIdentifier("correction.clear")
                     .padding(.vertical, editing ? -10 : -7)
                     .padding(.trailing, -8)
@@ -1421,8 +1470,7 @@ struct CorrectionEditor: View {
                     .strokeBorder(.primary.opacity(editing ? 0.55 : 0.07), lineWidth: editing ? 1.5 : 1)
             }
             .contentShape(Rectangle())
-            .onTapGesture { editing = true }
-            .animation(AppMotion(reduceMotion).control, value: editing)
+            .onTapGesture { noteFocused = true }
             if hint.utf16.count > 340 {
                 Text(verbatim: "\(hint.utf16.count.formatted()) / \(400.formatted())")
                     .font(.caption.monospacedDigit())
