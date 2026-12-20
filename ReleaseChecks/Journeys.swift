@@ -444,7 +444,7 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(question.isSelected)
     XCTAssertNotEqual(note.value as? String, question.label)
     XCTAssertTrue(app.staticTexts["I only ate"].exists)
-    XCTAssertTrue(app.staticTexts["What was different?"].exists)
+    XCTAssertEqual(note.label, "What was different?")
     capture("Selected question")
     tap(question)
     XCTAssertFalse(rescan.isEnabled)
@@ -514,11 +514,23 @@ final class Journeys: XCTestCase {
     capture("Combined edit")
     let note = app.textFields["correction.note"]
     tap(note)
-    note.typeText("test")
-    XCTAssertEqual(app.staticTexts["correction.calories"].label, "546 calories")
+    note.typeText("Brown rice")
+    XCTAssertEqual(app.staticTexts["correction.calories"].label, "237 calories")
+    capture("Edit with keyboard")
+    let back = app.buttons["correction.keyboard"]
+    let apply = app.buttons["Apply"]
+    XCTAssertTrue(back.isHittable && note.isHittable && apply.isHittable)
+    XCTAssertLessThan(note.frame.maxY, apply.frame.minY)
+    XCTAssertGreaterThanOrEqual(app.buttons["Cancel"].frame.minY, 0)
+    if app.keyboards.firstMatch.exists {
+      XCTAssertLessThanOrEqual(apply.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
+    }
     tap(app.buttons["correction.clear"])
     XCTAssertEqual(app.staticTexts["correction.calories"].label, "237 calories")
+    tap(back)
+    XCTAssertTrue(avocado.waitForExistence(timeout: 5))
     XCTAssertTrue(avocado.isSelected && app.buttons["Half"].isSelected)
+    tap(note)
     note.typeText("Brown rice")
     tap(app.buttons["Apply"])
     XCTAssertTrue(button(app, containing: "Salmon with brown rice, 240").waitForExistence(timeout: 8))

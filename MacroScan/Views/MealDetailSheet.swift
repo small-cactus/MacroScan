@@ -878,10 +878,6 @@ struct CorrectionEditor: View {
     @State private var editError: String?
     @State private var selectedChanges: Set<String> = []
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
-    private var surface: Color {
-        scheme == .dark ? Color.white.opacity(0.075) : .white
-    }
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var editing: Bool
@@ -909,11 +905,10 @@ struct CorrectionEditor: View {
     private var originalCalories: Int {
         Int(((meal.nutrients.calories?.amount ?? 0) * originalScale).rounded())
     }
-    // A note can supersede any of the suggestions. Keep the current meal visible
-    // until the server has interpreted it, and never save a preview as nutrition.
-    private var hasNote: Bool { !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    // Only preview portion and ingredient choices we can price locally. A note
+    // is interpreted on Apply and must not reset the preview while typing.
     private var previewBase: Double? {
-        guard !hasNote, let amount = meal.nutrients.calories?.amount else { return nil }
+        guard let amount = meal.nutrients.calories?.amount else { return nil }
         let adjusted = suggestions.reduce(amount) { total, suggestion in
             selectedChanges.contains(suggestion.text) ? total + Double(suggestion.calorieDelta) : total
         }
@@ -924,16 +919,19 @@ struct CorrectionEditor: View {
         return Int((previewBase * scale).rounded())
     }
     private var panelHeight: CGFloat {
-        if practicePortion != nil { return 346 }
-        return questions.count > 1 ? 568 : 516
+        if practicePortion != nil { return 322 }
+        return suggestions.count > 1 ? 514 : 460
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Text("Edit meal")
-                    .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Spacer()
+        VStack(spacing: editing ? 6 : 14) {
+            HStack(alignment: .top, spacing: 6) {
+                if editing && typeSize >= .xxLarge {
+                    Text(meal.displayTitle).font(.headline).lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    mealSummary.frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Button {
                     if let updating, journal.pendingJobs.contains(where: { $0.id == updating }) { journal.cancelJob(id: updating) }
                     dismiss()
@@ -947,30 +945,39 @@ struct CorrectionEditor: View {
                 }
                 .buttonStyle(ResponsivePress())
                 .accessibilityLabel("Cancel")
+                .padding(.top, -6)
+                .padding(.trailing, -5)
             }
+            // Keep the same field mounted across focus changes so the caret and
+            // composing text survive. Nothing in the sheet needs to scroll to type.
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    mealSummary
-                    serving
+                VStack(alignment: .leading, spacing: 20) {
+                    if !editing { serving }
                     if practicePortion == nil {
-                        VStack(alignment: .leading, spacing: 9) {
-                            Text("What was different?").font(.headline).accessibilityAddTraits(.isHeader)
-                            VStack(spacing: 0) {
-                                if !suggestions.isEmpty {
-                                    followUps
-                                    Divider().padding(.leading, 46)
+                        VStack(alignment: .leading, spacing: editing ? 4 : 10) {
+                            if editing {
+                                HStack {
+                                    Text("What was different?").font(.headline).accessibilityAddTraits(.isHeader)
+                                    Spacer(minLength: 0)
+                                    Button { editing = false } label: {
+                                        Image(systemName: "keyboard.chevron.compact.down")
+                                            .font(.headline)
+                                            .frame(width: 44, height: 44)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(ResponsivePress())
+                                    .accessibilityLabel("Back")
+                                    .accessibilityIdentifier("correction.keyboard")
                                 }
-                                noteField
                             }
-                            .background(surface, in: RoundedRectangle(cornerRadius: 18))
-                            .clipShape(RoundedRectangle(cornerRadius: 18))
+                            noteField
+                            if !editing && !suggestions.isEmpty { followUps }
                         }
                     }
                 }
                 .padding(.vertical, 2)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
             .disabled(updating != nil)
             Button {
                 guard canSubmit, updating == nil else { return }
@@ -1011,9 +1018,9 @@ struct CorrectionEditor: View {
         }
         .fontDesign(.rounded)
         .padding(.horizontal, 20)
-        .padding(.top, 17)
-        .padding(.bottom, 14)
-        .macroPanel(typeSize >= .xxLarge ? [.large] : [.height(panelHeight), .large])
+        .padding(.top, editing ? 18 : 26)
+        .padding(.bottom, editing ? 8 : 14)
+        .macroPanel(typeSize >= .xxLarge ? [.large] : editing ? [.height(306)] : [.height(panelHeight), .large])
         .interactiveDismissDisabled(updating != nil)
         .task(id: updating) {
             guard let id = updating else { return }
@@ -1060,7 +1067,7 @@ struct CorrectionEditor: View {
             }
             let entry = meal
             let image = await Task.detached(priority: .userInitiated) {
-                entry.decodedImage()?.preparingThumbnail(of: CGSize(width: 216, height: 216))
+                entry.decodedImage()?.preparingThumbnail(of: CGSize(width: 300, height: 300))
             }.value
             guard !Task.isCancelled else { return }
             photo = image
@@ -1069,7 +1076,7 @@ struct CorrectionEditor: View {
 
     private var servingDescription: String? {
         let serving = ServingChoice.servingName(for: meal)
-        guard previewBase != nil, let choice else { return serving }
+        guard let choice else { return serving }
         if !choice.isCount, let serving, serving.hasPrefix(1.formatted() + " "),
            let fraction = [0.25: "¼", 0.5: "½", 0.75: "¾"][choice.scale],
            let unit = serving.split(separator: " ", maxSplits: 1).last {
@@ -1079,7 +1086,9 @@ struct CorrectionEditor: View {
     }
 
     private var mealSummary: some View {
-        HStack(spacing: 14) {
+        let large = typeSize.isAccessibilitySize
+        let diameter: CGFloat = large ? 52 : (editing ? 58 : 80)
+        return HStack(spacing: 16) {
             ZStack {
                 if let photo {
                     Image(uiImage: photo).resizable().scaledToFill()
@@ -1087,41 +1096,34 @@ struct CorrectionEditor: View {
                     Image(systemName: "fork.knife").font(.title2)
                 }
             }
-            .frame(width: 68, height: 68)
+            .frame(width: diameter - 14, height: diameter - 14)
             .background(.primary.opacity(0.06))
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(Circle())
+            .padding(7)
+            .overlay {
+                Circle().strokeBorder(.primary.opacity(0.10), lineWidth: 4)
+                Circle().trim(from: 0, to: scale)
+                    .stroke(style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .padding(2).rotationEffect(.degrees(-90))
+            }
             .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(meal.displayTitle).font(.headline).lineLimit(2)
-                if let serving = servingDescription {
-                    Text(verbatim: serving).font(.subheadline).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(meal.displayTitle).font(.title3.bold()).lineLimit(editing ? 1 : (large ? 3 : 2))
+                    .accessibilityAddTraits(.isHeader)
+                if !editing, choice != nil, let serving = servingDescription {
+                    Text(verbatim: serving).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 }
-                let layout = typeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
-                    : AnyLayout(HStackLayout(spacing: 6))
-                layout {
-                    HStack(spacing: 5) {
-                        Image(systemName: "flame.fill").foregroundStyle(MacroPalette.flame).accessibilityHidden(true)
-                        if calories != originalCalories {
-                            Text(originalCalories, format: .number)
-                                .font(.body.monospacedDigit())
-                                .accessibilityLabel(Text("\(originalCalories) calories"))
-                            Image(systemName: "arrow.forward").font(.caption.bold()).accessibilityHidden(true)
-                        }
+                HStack(alignment: .firstTextBaseline, spacing: 1) {
+                    if previewBase != nil && !changes.isEmpty {
+                        Text(verbatim: "≈").font(.headline).accessibilityHidden(true)
                     }
-                    .foregroundStyle(.secondary)
-                    HStack(spacing: 2) {
-                        if previewBase != nil && !selectedChanges.isEmpty {
-                            Text(verbatim: "≈").font(.headline).accessibilityHidden(true)
-                        }
-                        Text("\(calories) calories")
-                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.78)
-                            .monospacedDigit()
-                            .accessibilityIdentifier("correction.calories")
-                            .contentTransition(reduceMotion ? .opacity : .numericText())
-                    }
+                    Text("\(calories) calories")
+                        .font(.headline).foregroundStyle(.secondary)
+                        .lineLimit(large ? nil : 1).minimumScaleFactor(0.7)
+                        .monospacedDigit()
+                        .accessibilityIdentifier("correction.calories")
+                        .contentTransition(reduceMotion ? .opacity : .numericText())
                 }
-                .font(.title3.bold())
                 .animation(AppMotion(reduceMotion).control, value: scale)
             }
         }
@@ -1130,8 +1132,7 @@ struct CorrectionEditor: View {
     private var serving: some View {
         let options = ServingChoice.suggestions(for: meal)
         let stacked = typeSize >= .xxLarge || options.contains { $0.label.count > 14 }
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
-        let showDiagram = options.allSatisfy { !$0.isCount }
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
         return VStack(alignment: .leading, spacing: 9) {
             HStack {
                 Text("I only ate").font(.headline).accessibilityAddTraits(.isHeader)
@@ -1141,7 +1142,7 @@ struct CorrectionEditor: View {
                         Haptics.selection()
                         choice = nil
                     } label: {
-                        Label("Reset", systemImage: "arrow.uturn.backward")
+                        Text("Reset")
                             .font(.subheadline.weight(.medium))
                             .padding(.vertical, 10).contentShape(Rectangle()).padding(.vertical, -10)
                     }
@@ -1151,13 +1152,15 @@ struct CorrectionEditor: View {
             .frame(minHeight: 22)
             layout {
                 ForEach(options, id: \.label) { option in
-                    servingButton(option, showDiagram: showDiagram, stacked: stacked)
+                    servingButton(option, stacked: stacked)
                 }
             }
+            .padding(4)
+            .background(.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 19))
         }
     }
 
-    private func servingButton(_ option: ServingChoice, showDiagram: Bool, stacked: Bool) -> some View {
+    private func servingButton(_ option: ServingChoice, stacked: Bool) -> some View {
         let selected = choice == option
         let amount = previewBase.map { Int(($0 * option.scale).rounded()).formatted() }
         let subtitle = amount.map { String(localized: "\($0) cal") }
@@ -1165,28 +1168,16 @@ struct CorrectionEditor: View {
             Haptics.selection()
             choice = selected ? nil : option
         } label: {
-            HStack(spacing: 6) {
-                if showDiagram && stacked { portionIcon(option.scale) }
-                VStack(spacing: 5) {
-                    if showDiagram && !stacked { portionIcon(option.scale) }
-                    Text(verbatim: option.label)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(stacked ? nil : 1).minimumScaleFactor(0.8)
-                        .multilineTextAlignment(.center)
-                    if let subtitle {
-                        Text(verbatim: subtitle)
-                            .font(.footnote.monospacedDigit())
-                            .opacity(0.76)
-                    }
-                }
-            }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, minHeight: showDiagram && !stacked ? 88 : 58)
-            .foregroundStyle(selected ? MacroPalette.actionInk : Color.primary)
-            .background(selected ? MacroPalette.actionFill : surface,
-                        in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .contentShape(Rectangle())
+            Text(verbatim: option.label)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(stacked ? nil : 1).minimumScaleFactor(0.78)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 3).padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .foregroundStyle(selected ? MacroPalette.actionInk : Color.primary)
+                .background(selected ? MacroPalette.actionFill : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .contentShape(Rectangle())
         }
         .buttonStyle(ResponsivePress())
         .accessibilityLabel(Text(verbatim: option.label))
@@ -1194,21 +1185,10 @@ struct CorrectionEditor: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func portionIcon(_ amount: Double) -> some View {
-        ZStack {
-            Circle().opacity(0.10)
-            Circle().trim(from: 0, to: amount)
-                .stroke(lineWidth: 10).padding(5).rotationEffect(.degrees(-90))
-            Circle().strokeBorder(lineWidth: 1.2).opacity(0.7)
-        }
-        .frame(width: 20, height: 20)
-        .accessibilityHidden(true)
-    }
-
     private var followUps: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(suggestions.enumerated()), id: \.offset) { index, suggestion in
-                if index > 0 { Divider().padding(.leading, 46) }
+                if index > 0 { Divider().padding(.leading, 38) }
                 let change = suggestion.text
                 let impact = suggestion.calorieLabel(scale: scale)
                 let selected = selectedChanges.contains(change)
@@ -1219,9 +1199,9 @@ struct CorrectionEditor: View {
                     else { selectedChanges.insert(change) }
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .font(.title3)
-                            .frame(width: 22)
+                        Image(systemName: selected ? "checkmark.circle.fill" : "plus")
+                            .font(selected ? .title3 : .subheadline.weight(.semibold))
+                            .frame(width: 26, height: 26)
                             .foregroundStyle(selected ? Color.primary : .secondary)
                             .accessibilityHidden(true)
                         let layout = typeSize.isAccessibilitySize
@@ -1238,9 +1218,8 @@ struct CorrectionEditor: View {
                         }
                     }
                     .padding(.vertical, 8)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 52)
-                    .background(.primary.opacity(selected ? 0.045 : 0))
+                    .padding(.horizontal, 2)
+                    .frame(minHeight: 50)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(ResponsivePress())
@@ -1257,7 +1236,7 @@ struct CorrectionEditor: View {
     }
 
     private var notePrompt: LocalizedStringKey {
-        suggestions.isEmpty ? "e.g., half portion, no dressing" : "Add another detail"
+        editing ? "e.g., half portion, no dressing" : "What was different?"
     }
 
     private var noteField: some View {
@@ -1274,11 +1253,11 @@ struct CorrectionEditor: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     TextField("", text: $note, axis: .vertical)
-                        .lineLimit(1...4)
+                        .lineLimit(editing ? 3 : 4, reservesSpace: editing)
                         .focused($editing)
                         .accessibilityIdentifier("correction.note")
-                        .accessibilityLabel("Tell MacroScan what to adjust in this estimate.")
-                        .accessibilityHint(Text(notePrompt))
+                        .accessibilityLabel("What was different?")
+                        .accessibilityHint("Tell MacroScan what to adjust in this estimate.")
                 }
                 if !note.isEmpty {
                     Button {
@@ -1300,11 +1279,11 @@ struct CorrectionEditor: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .frame(minHeight: 54)
-            .background(.primary.opacity(editing ? 0.04 : 0))
+            .frame(minHeight: editing ? 86 : 52)
+            .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 18))
             .overlay {
                 RoundedRectangle(cornerRadius: 18)
-                    .strokeBorder(.primary.opacity(editing ? 0.42 : 0), lineWidth: 1.5)
+                    .strokeBorder(.primary.opacity(editing ? 0.55 : 0.07), lineWidth: editing ? 1.5 : 1)
             }
             .contentShape(Rectangle())
             .onTapGesture { editing = true }
