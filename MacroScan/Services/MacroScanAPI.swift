@@ -211,23 +211,34 @@ actor MacroScanAPI {
     }
 
     // Optional text-only suggestions are independent of scan completion.
-    func editQuestions(for meal: MealEntry, requiresApple: Bool) async -> [String] {
-        struct Suggestions: Decodable { let questions: [String] }
+    func editQuestions(for meal: MealEntry, requiresApple: Bool) async -> [MealEditSuggestion] {
+        struct Suggestions: Decodable { let suggestions: [MealEditSuggestion]? }
+        let meal = meal.fullServing
+        guard meal.calories > 0 else { return [] }
         guard !Task.isCancelled, let token = try? await ensureSession(requiresApple: requiresApple),
               !Task.isCancelled else { return [] }
+        let ingredients = (meal.nutrients.ingredients ?? []).prefix(8).map(\.presentation).filter { !$0.name.isEmpty }
         var body: [String: Any] = [
             "language": Bundle.main.preferredLocalizations.first ?? "en",
             "name": String(meal.displayTitle.prefix(80)),
             "assumption": String((meal.nutrients.details?.bestSummary ?? "").prefix(160)),
             "serving": String(MealCopy.clean(meal.nutrients.details?.servingSize).prefix(100)),
-            "ingredients": (meal.nutrients.ingredients ?? []).prefix(8)
-                .map { String($0.presentation.name.prefix(72)) }.filter { !$0.isEmpty }
+            "mealCalories": meal.calories,
+            "ingredients": ingredients.map { String($0.name.prefix(72)) },
+            "ingredientGrams": ingredients.map { $0.grams as Any }
         ]
         if let clues = meal.nutrients.details?.editClues, !clues.isEmpty {
             body["editClues"] = Array(clues.prefix(2))
         }
         let result: Suggestions? = try? await post(path: "/edit-suggestions", body: body, token: token, timeout: 7)
-        return Array((result?.questions ?? []).prefix(2))
+        var remaining = meal.calories
+        return (result?.suggestions ?? []).prefix(2).filter { suggestion in
+            let delta = suggestion.calorieDelta
+            guard !suggestion.text.isEmpty, delta != 0, delta > -remaining,
+                  delta <= max(300, meal.calories) else { return false }
+            remaining += min(0, delta)
+            return true
+        }
     }
 
     // MARK: - Scan Request

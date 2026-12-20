@@ -162,8 +162,9 @@ async function handler(request, env, ctx) {
     if (!validEditSummary(data)) return fail("invalid_input", 400);
     if (!env.OPENAI_API_KEY || !(await throttle("edit-suggestions", 24, 6e4))) return json({ questions: [] });
     const route = activeProfile(account.profile).routes.fastText;
-    const questions = await editSuggestions(data, env.OPENAI_API_KEY, route, fetch, request.signal).catch(() => []);
-    return json({ questions });
+    const suggestions = await editSuggestions(data, env.OPENAI_API_KEY, route, fetch, request.signal).catch(() => []);
+    const questions = suggestions.map(s => s.text);
+    return json(data.mealCalories === undefined ? { questions } : { questions, suggestions });
   }
   // Old introductory buckets have a single aggregate and last scan time.
   // Carry it forward only when used today. Never reset an active counter twice.

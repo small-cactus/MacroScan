@@ -231,18 +231,20 @@ test("Worker, full food index and HTTP contract", async (t) => {
     assert.equal((await ask(summary, false)).status, 401);
     for (const bad of [{ image: "abc" }, { hint: "private" }, { assumption: "x".repeat(201) }, { editClues: ["a", "b", "c"] },
                        { editClues: [42] }, { editClues: ["x".repeat(121)] }, { language: "en prompt" },
+                       { mealCalories: "200" }, { mealCalories: -1 }, { ingredientGrams: [1] },
+                       { mealCalories: 200, ingredientGrams: [] }, { mealCalories: 200, ingredientGrams: [-1] },
                        { ingredients: [1] }, { name: "a".repeat(97) }]) {
       assert.equal((await ask({ ...summary, ...bad })).status, 400);
     }
     assert.equal(requests, calls);
     const questions = ["Lo comí frito", "Le puse miel"];
-    let targets = ["Banana", "Honey"];
+    let targets = ["Banana", "Honey"], deltas = [];
     let sent, redirect;
     globalThis.fetch = async (url, options) => {
       redirect = options.redirect;
       sent = JSON.parse(options.body);
       return Response.json({ status: "completed", output: [
-        { content: [{ type: "output_text", text: JSON.stringify({ edits: questions.map((text, i) => ({ text, target: targets[i] })) }) }] }
+        { content: [{ type: "output_text", text: JSON.stringify({ edits: questions.map((text, i) => ({ text, target: targets[i], calorieDelta: deltas[i] })) }) }] }
       ] });
     };
     const response = await ask(summary);
@@ -283,6 +285,20 @@ test("Worker, full food index and HTTP contract", async (t) => {
       questions.splice(0, 2, extra, "I ate half the rice");
       assert.deepEqual((await (await ask(bowl)).json()).questions, [questions[1]]);
     }
+    const measured = { ...bowl, mealCalories: 520, ingredientGrams: [125, null] };
+    questions.splice(0, 2, "I cooked it in butter", "I left the outer crust");
+    deltas = [45, -80];
+    const pair = questions.map((text, i) => ({ text, calorieDelta: deltas[i] }));
+    assert.deepEqual(await (await ask(measured)).json(), { questions, suggestions: pair });
+    assert.deepEqual(JSON.parse(sent.input).ingredientGrams, [125, null]);
+    assert.equal(JSON.parse(sent.input).mealCalories, 520);
+    assert.deepEqual(sent.text.format.schema.properties.edits.items.required, ["target", "text", "calorieDelta"]);
+    deltas = [-520, -80];
+    assert.deepEqual((await (await ask(measured)).json()).suggestions, [pair[1]]);
+    deltas = [-450, -80];
+    assert.equal((await (await ask(measured)).json()).suggestions.length, 1);
+    deltas = [0, 55];
+    assert.deepEqual((await (await ask(measured)).json()).suggestions, []);
     globalThis.fetch = async () => { throw Error("offline"); };
     assert.deepEqual(await (await ask(summary)).json(), { questions: [] });
     assert.deepEqual(db.prepare("SELECT * FROM accounts").get(), before);

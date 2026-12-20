@@ -51,6 +51,20 @@ struct NutrientAmount: Codable, Equatable {
     }
 }
 
+/// A display-only estimate. Applying the edit still recalculates the meal.
+struct MealEditSuggestion: Decodable, Equatable, Sendable {
+    let text: String
+    let calorieDelta: Int
+
+    func calorieLabel(scale: Double) -> String {
+        let scaled = Double(calorieDelta) * scale
+        let amount = abs(scaled) < 0.5
+            ? scaled.formatted(.number.precision(.fractionLength(0...2)).sign(strategy: .always()))
+            : scaled.rounded().formatted(.number.sign(strategy: .always()))
+        return String(localized: "\(amount) cal")
+    }
+}
+
 struct MealIngredient: Codable, Equatable, Identifiable {
     var id: String { "\(name)-\(description ?? "")-\(grams ?? 0)" }
     var name: String

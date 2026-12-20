@@ -87,7 +87,12 @@ async function serve(req, res) {
     if (data.name === "Salmon bowl" && data.editClues?.[0] !== "Rice under salmon: full cup vs half") return reply({}, 400);
     if (data.image || data.hint || data.assumption !== "Assumed a cup of cooked rice." || !Array.isArray(data.ingredients)) return reply({}, 400);
     await sleep(350);
-    return reply({ questions: ["I skipped the avocado", "I had half the rice"] });
+    if (data.name === "Salmon bowl" && (data.mealCalories !== 546 || data.ingredientGrams?.[0] !== 135)) return reply({}, 400);
+    const suggestions = [
+      {text: "I skipped the avocado", calorieDelta: -72},
+      {text: "I had half the rice", calorieDelta: -104},
+    ];
+    return reply({ questions: suggestions.map(s => s.text), suggestions });
   }
   if (req.url !== "/scan") return reply({}, 404);
 

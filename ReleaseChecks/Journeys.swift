@@ -481,8 +481,13 @@ final class Journeys: XCTestCase {
   func testCombinedPortionSuggestionAndNote() {
     let app = captureMeal()
     tap(app.buttons["Fix estimate"])
+    let avocado = app.buttons["I skipped the avocado"]
+    XCTAssertTrue(avocado.waitForExistence(timeout: 6))
+    XCTAssertEqual(avocado.value as? String, "-72 cal")
     tap(app.buttons["Half"])
-    tap(app.buttons["I skipped the avocado"])
+    tap(avocado)
+    XCTAssertEqual(avocado.value as? String, "-36 cal")
+    XCTAssertEqual(app.buttons["I had half the rice"].value as? String, "-52 cal")
     capture("Combined edit")
     let note = app.textFields["correction.note"]
     tap(note)

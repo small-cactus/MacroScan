@@ -261,7 +261,7 @@ final class JournalStore: ObservableObject {
 
     // One request per estimate, shared by preview, details and history. A completed Task
     // retains just its result. Bound memory and never add suggestions to the saved journal.
-    private(set) var editQuestions: [(id: String, task: Task<[String], Never>)] = []
+    private(set) var editQuestions: [(id: String, task: Task<[MealEditSuggestion], Never>)] = []
 
     private func forgetQuestions(_ id: String) {
         guard let index = editQuestions.firstIndex(where: { $0.id == id }) else { return }
@@ -269,7 +269,7 @@ final class JournalStore: ObservableObject {
     }
 
     @discardableResult
-    private func prepareQuestions(for meal: MealEntry) -> Task<[String], Never>? {
+    private func prepareQuestions(for meal: MealEntry) -> Task<[MealEditSuggestion], Never>? {
         guard analysisEnabled else { return nil }
         if let cached = editQuestions.first(where: { $0.id == meal.scanId }) { return cached.task }
         if editQuestions.count >= 12 { editQuestions.removeFirst().task.cancel() }
@@ -279,7 +279,7 @@ final class JournalStore: ObservableObject {
         return task
     }
 
-    func questions(for meal: MealEntry) async -> [String] {
+    func questions(for meal: MealEntry) async -> [MealEditSuggestion] {
         guard let task = prepareQuestions(for: meal) else { return [] }
         let result = await task.value
         guard analysisEnabled, !Task.isCancelled,

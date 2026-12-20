@@ -884,7 +884,8 @@ struct CorrectionEditor: View {
     @State private var note = ""
     @EnvironmentObject private var journal: JournalStore
     @State private var choice: ServingChoice?
-    @State private var questions: [String] = []
+    @State private var suggestions: [MealEditSuggestion] = []
+    private var questions: [String] { suggestions.map(\.text) }
     @State private var photo: UIImage?
     private var meal: MealEntry { request.meal.fullServing }
     private var changes: String {
@@ -1001,7 +1002,7 @@ struct CorrectionEditor: View {
         } message: { Text(editError ?? "") }
         .task(id: journal.analysisEnabled) {
             selectedChanges.removeAll()
-            questions = []
+            suggestions = []
             guard practicePortion == nil, journal.analysisEnabled else { return }
             if !opened {
                 opened = true
@@ -1015,7 +1016,7 @@ struct CorrectionEditor: View {
             if suggestions.isEmpty { LocalMetrics.record(.editorEmpty) }
             else { LocalMetrics.record(delay < .milliseconds(100) ? .suggestionsReady :
                                         delay < .seconds(1) ? .suggestionsWait : .suggestionsSlow) }
-            questions = suggestions
+            self.suggestions = suggestions
         }
         .task {
             if let practicePortion {
@@ -1139,7 +1140,9 @@ struct CorrectionEditor: View {
 
     private var followUps: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(questions.enumerated()), id: \.offset) { index, change in
+            ForEach(Array(suggestions.enumerated()), id: \.offset) { index, suggestion in
+                let change = suggestion.text
+                let impact = suggestion.calorieLabel(scale: scale)
                 let selected = selectedChanges.contains(change)
                 Button {
                     Haptics.selection()
@@ -1152,15 +1155,26 @@ struct CorrectionEditor: View {
                             .font(.title3)
                             .foregroundStyle(selected ? Color.primary : .secondary)
                             .accessibilityHidden(true)
-                        Text(verbatim: change).font(.body.weight(.medium))
-                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
+                        let layout = typeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                            : AnyLayout(HStackLayout(spacing: 8))
+                        layout {
+                            Text(verbatim: change).font(.body.weight(.medium))
+                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Text(verbatim: impact)
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(selected ? Color.primary : .secondary)
+                                .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+                        }
                     }
                     .padding(.vertical, 5)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(ResponsivePress())
+                .accessibilityLabel(Text(verbatim: change))
+                .accessibilityValue(Text(verbatim: impact))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .onAppear {
                     if seen.insert(index).inserted {
