@@ -155,7 +155,7 @@ final class Checks: XCTestCase {
                     "1 bowl (340 g)", "0,5 L", "125 ml", "5 g", "1.5 kg", "0 g",
                     "per 100 g", "2 × 50 g", "2 cups", "١ كوب (٢٥٠ مل)", "1杯 (300克)", "1 plate (about 320 g edible)"] {
       let options = choices(serving)
-      XCTAssertEqual(options.map(\.label), ["Quarter", "Half", "Three quarters"])
+      XCTAssertEqual(options.map(\.label), ["One quarter", "Half", "Three quarters"])
       XCTAssertEqual(options.map(\.scale), [0.25, 0.5, 0.75])
     }
     let request = MealCorrection(meal: MealEntry(scanId: "a", date: MealEntry.isoString(),

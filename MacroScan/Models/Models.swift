@@ -200,6 +200,45 @@ struct MealEntry: Codable, Identifiable, Equatable {
     var isWebSearch: Bool?
     var scanMetadata: ScanMetadata?
 
+    // Keep the unrounded scan for reversible portion edits, even after relaunch.
+    // Never duplicate the image or chain fractions of a previously scaled meal.
+    struct Portion: Codable, Equatable {
+        let original: FoodNutrients
+        let scale: Double
+    }
+    var portion: Portion?
+
+    var fullServing: MealEntry {
+        guard let portion else { return self }
+        var meal = self
+        meal.nutrients = portion.original
+        meal.portion = nil
+        return meal
+    }
+
+    func portioned(scale: Double, label: String) -> MealEntry {
+        var meal = fullServing
+        guard scale > 0, scale < 1 else { return meal }
+        meal.portion = Portion(original: meal.nutrients, scale: scale)
+        for path in [\FoodNutrients.calories, \.proteins, \.carbohydrates, \.fats, \.fiber, \.sodium] {
+            meal.nutrients[keyPath: path]?.amount *= scale
+        }
+        meal.nutrients.ingredients = meal.nutrients.ingredients?.map { ingredient in
+            var scaled = ingredient
+            let item = ingredient.presentation
+            scaled.grams = item.grams.map { $0 * scale }
+            // Free text can contain obsolete counts, weights or measures.
+            scaled.description = item.note.contains(where: { $0.isNumber }) ? nil : item.note
+            return scaled
+        }
+        var details = meal.nutrients.details ?? MealDetails()
+        details.servingSize = label
+        details.summary = nil
+        details.summaryText = nil
+        meal.nutrients.details = details
+        return meal
+    }
+
     var id: String { scanId }
 
     /// Clean, human-friendly meal title stripping raw database qualifiers like "(raw)".
@@ -447,6 +486,7 @@ struct ScanJob: Identifiable, Equatable {
     var originalDescription: String?
     var originalImageBase64: String?
     var correctingPreviewID: String?
+    var inlineEdit = false
 
     private(set) var provisionalTitle: String?
     private(set) var trail: [ScanStage] = []

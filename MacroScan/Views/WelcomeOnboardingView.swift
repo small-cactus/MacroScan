@@ -1717,6 +1717,7 @@ private struct PracticeScan: View {
                 portion = scale
                 sample = Self.makeMeal(scale: scale)
                 editing = false
+                return nil
             }
         }
     }

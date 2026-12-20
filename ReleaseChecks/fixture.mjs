@@ -80,7 +80,7 @@ async function serve(req, res) {
     if (data.name === "Salmon bowl" && data.editClues?.[0] !== "Rice under salmon: full cup vs half") return reply({}, 400);
     if (data.image || data.hint || data.assumption !== "Assumed a cup of cooked rice." || !Array.isArray(data.ingredients)) return reply({}, 400);
     await sleep(350);
-    return reply({ questions: ["What if I skipped the avocado?", "What if I had half the rice?"] });
+    return reply({ questions: ["I skipped the avocado", "I had half the rice"] });
   }
   if (req.url !== "/scan") return reply({}, 404);
 
@@ -127,7 +127,7 @@ async function serve(req, res) {
   if (expired.has(req.headers.authorization)) return reply({ error: "sign_in" }, 401);
   if (scenario === "reject") return reply({ error: "busy" }, 429);
   if (scenario === "nofood") return reply({ food: null });
-  if (scenario === "slow") await sleep(750);
+  if (scenario === "slow" || scenario === "wait for edit") await sleep(data.hint === "wait for edit" ? 6500 : 750);
   if (scenario === "half portion" && !data.description?.includes("340 g"))
     return reply({ error: "invalid_input" }, 400);
   if (data.selection !== "all" && !data.image) return reply({ error: "invalid_input" }, 400);
@@ -145,6 +145,11 @@ async function serve(req, res) {
     if (data.cameraEvidence.optics?.focalMM !== 6.9 || data.mode === "fast" || data.selection !== "all")
       return reply({ error: "invalid_input" }, 400);
     result.food.name = "Optics received";
+  }
+  if (data.hint === "Change the prior serving (546 kcal). Scale to 0.5x the prior total once, then apply any ingredient changes. I skipped the avocado. Brown rice" &&
+      data.description?.includes("Prior total 546 kcal") && data.image) {
+    result.food.name = "Salmon with brown rice";
+    result.food.calories.amount = 240;
   }
   if (scenario === "bad nutrients") result.food.calories.amount = -10;
   if (scenario === "huge") result.food.calories.amount = 1e100;

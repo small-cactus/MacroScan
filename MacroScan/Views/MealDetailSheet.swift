@@ -807,7 +807,7 @@ struct ServingChoice: Equatable {
                 Self(label: "\(n.formatted()) \(n == 1 ? singular : plural)", scale: Double(n) / Double(count), isCount: true)
             }
         }
-        return [Self(label: String(localized: "Quarter"), scale: 0.25),
+        return [Self(label: String(localized: "One quarter"), scale: 0.25),
                 Self(label: String(localized: "Half"), scale: 0.5),
                 Self(label: String(localized: "Three quarters"), scale: 0.75)]
     }
@@ -824,7 +824,7 @@ struct MealCorrection: Identifiable {
         guard let choice else { return cleaned }
         let factor = choice.scale.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).precision(.fractionLength(0...6)))
         let target = choice.isCount ? " to \(choice.label)" : ""
-        let portion = "Change the prior serving (\(meal.calories) kcal)\(target). Scale to \(factor)x the prior total once, then apply any ingredient changes."
+        let portion = "Change the prior serving (\(meal.fullServing.calories) kcal)\(target). Scale to \(factor)x the prior total once, then apply any ingredient changes."
         return cleaned.isEmpty ? portion : portion + " " + cleaned
     }
 }
@@ -839,23 +839,28 @@ private struct CorrectionPresenter: ViewModifier {
     @EnvironmentObject private var journal: JournalStore
     @EnvironmentObject private var subscription: SubscriptionManager
     @Binding var target: MealCorrection?
-    @State private var submitted: (MealCorrection, String)?
+    @State private var blocked: (MealCorrection, ScanInput)?
 
     func body(content: Content) -> some View {
         content.sheet(item: $target, onDismiss: {
-            // The editor must be gone before a quota sheet or a scan error can appear.
-            guard let (request, hint) = submitted else { return }
-            submitted = nil
-            let meal = request.meal
-            let input = meal.correctionInput(hint: hint, mode: request.mode, preview: request.previewID != nil)
+            guard let (request, input) = blocked else { return }
+            blocked = nil
             journal.enqueueMeal(input, subscription: subscription,
-                                replacesId: request.previewID == nil ? meal.scanId : nil,
+                                replacesId: request.previewID == nil ? request.meal.scanId : nil,
                                 correctingPreviewID: request.previewID)
         }) { request in
             CorrectionEditor(request: request) { hint, _ in
-                guard submitted == nil else { return }
-                submitted = (request, hint)
-                target = nil
+                let input = request.meal.fullServing.correctionInput(hint: hint, mode: request.mode, preview: request.previewID != nil)
+                let id = UUID().uuidString
+                journal.enqueueMeal(input, subscription: subscription,
+                                    replacesId: request.previewID == nil ? request.meal.scanId : nil,
+                                    correctingPreviewID: request.previewID, inlineEditID: id)
+                guard journal.jobs.contains(where: { $0.id == id }) else {
+                    blocked = (request, input)
+                    target = nil
+                    return nil
+                }
+                return id
             }
         }
     }
@@ -864,7 +869,10 @@ private struct CorrectionPresenter: ViewModifier {
 struct CorrectionEditor: View {
     let request: MealCorrection
     var practicePortion: Double? = nil
-    let submit: (String, Double) -> Void
+    let submit: (String, Double) -> String?
+    @State private var updating: String?
+    @State private var editError: String?
+    @State private var selectedChanges: Set<String> = []
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -874,22 +882,32 @@ struct CorrectionEditor: View {
     @State private var choice: ServingChoice?
     @State private var questions: [String] = []
     @State private var photo: UIImage?
-    private var meal: MealEntry { request.meal }
-    private var hint: String { request.hint(note: note, choice: choice) }
+    private var meal: MealEntry { request.meal.fullServing }
+    private var changes: String {
+        let text = questions.filter { selectedChanges.contains($0) } + [note.trimmingCharacters(in: .whitespacesAndNewlines)]
+        return text.filter { !$0.isEmpty }.joined(separator: ". ")
+    }
+    private var hint: String {
+        request.hint(note: changes, choice: choice)
+    }
     private var scale: Double { choice?.scale ?? 1 }
     private var canSubmit: Bool {
         if let practicePortion { return scale != practicePortion }
-        return !hint.isEmpty && hint.utf16.count <= 400
+        if changes.isEmpty { return scale != (request.meal.portion?.scale ?? 1) }
+        return hint.utf16.count <= 400
     }
-    private var calories: Int { Int((Double(meal.calories) * scale).rounded()) }
+    private var calories: Int { Int(((meal.nutrients.calories?.amount ?? 0) * scale).rounded()) }
 
     var body: some View {
         VStack(spacing: 14) {
             HStack {
-                Text("Fix estimate")
+                Text("Edit meal")
                     .font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button { dismiss() } label: {
+                Button {
+                    if let updating, journal.pendingJobs.contains(where: { $0.id == updating }) { journal.cancelJob(id: updating) }
+                    dismiss()
+                } label: {
                     Image(systemName: "xmark")
                         .font(.subheadline.bold())
                         .frame(width: 34, height: 34)
@@ -905,38 +923,72 @@ struct CorrectionEditor: View {
                     mealSummary
                     serving
                     if practicePortion == nil {
-                        noteField
-                        if !questions.isEmpty { followUps }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("What was different?").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            if !questions.isEmpty { followUps }
+                            noteField
+                        }
                     }
                 }
                 .padding(.vertical, 2)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
+            .disabled(updating != nil)
             Button {
-                guard canSubmit else { return }
+                guard canSubmit, updating == nil else { return }
                 editing = false
                 Haptics.play(.unfold)
-                submit(hint, scale)
+                if practicePortion == nil, changes.isEmpty {
+                    journal.changePortion(of: request.meal, previewID: request.previewID,
+                                          scale: scale, label: choice?.label ?? "")
+                    dismiss()
+                } else {
+                    updating = submit(hint, scale)
+                }
             } label: {
-                Label(practicePortion == nil ? LocalizedStringKey("Re-scan") : "Apply",
-                      systemImage: practicePortion == nil ? "viewfinder" : "checkmark")
-                    .font(.headline.bold())
-                    .frame(maxWidth: .infinity, minHeight: 54)
-                    .foregroundStyle(MacroPalette.actionInk)
-                    .background(MacroPalette.actionFill, in: Capsule())
-                    .opacity(canSubmit ? 1 : 0.38)
+                HStack(spacing: 8) {
+                    if updating != nil {
+                        ProgressView().tint(MacroPalette.actionInk)
+                        Text("Updating…")
+                    } else {
+                        Label("Apply", systemImage: "checkmark")
+                    }
+                }
+                .font(.headline.bold())
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .foregroundStyle(MacroPalette.actionInk)
+                .background(MacroPalette.actionFill, in: Capsule())
+                .opacity(canSubmit ? 1 : 0.38)
             }
             .buttonStyle(ResponsivePress())
-            .disabled(!canSubmit)
+            .disabled(!canSubmit || updating != nil)
             .animation(AppMotion(reduceMotion).control, value: canSubmit)
         }
         .fontDesign(.rounded)
         .padding(.horizontal, 20)
         .padding(.top, 17)
         .padding(.bottom, 14)
-        .macroPanel(typeSize.isAccessibilitySize ? [.large] : [.height(practicePortion == nil ? 532 : 346), .large])
+        .macroPanel(typeSize.isAccessibilitySize ? [.large] : [.height(practicePortion == nil ? 556 : 346), .large])
+        .interactiveDismissDisabled(updating != nil)
+        .task(id: updating) {
+            guard let id = updating else { return }
+            let error = await journal.finishInlineEdit(id)
+            guard !Task.isCancelled, updating == id else { return }
+            if let error {
+                updating = nil
+                editError = error
+            } else {
+                dismiss()
+            }
+        }
+        .alert("Edit meal", isPresented: Binding(
+            get: { editError != nil }, set: { if !$0 { editError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(editError ?? "") }
         .task(id: journal.analysisEnabled) {
+            selectedChanges.removeAll()
             questions = []
             guard practicePortion == nil, journal.analysisEnabled else { return }
             let suggestions = await journal.questions(for: meal)
@@ -948,6 +1000,9 @@ struct CorrectionEditor: View {
                 choice = ServingChoice.suggestions(for: meal).first { $0.scale == practicePortion }
                 photo = UIImage(named: "PracticeBowl")
                 return
+            }
+            if let prior = request.meal.portion {
+                choice = ServingChoice.suggestions(for: meal).first { $0.scale == prior.scale }
             }
             let entry = meal
             let image = await Task.detached(priority: .userInitiated) {
@@ -973,6 +1028,9 @@ struct CorrectionEditor: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(meal.displayTitle).font(.headline).lineLimit(2)
+                if let original = ServingChoice.servingName(for: meal) {
+                    Text(verbatim: original).font(.subheadline).foregroundStyle(.secondary)
+                }
                 HStack(spacing: 5) {
                     Image(systemName: "flame.fill").foregroundStyle(MacroPalette.flame)
                     Text("\(calories) calories")
@@ -993,11 +1051,9 @@ struct CorrectionEditor: View {
         let showDiagram = options.allSatisfy { !$0.isCount }
         return VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("Serving size").font(.subheadline.weight(.semibold))
+                Text("I only ate").font(.subheadline.weight(.semibold))
                 Spacer()
-                if let original = ServingChoice.servingName(for: meal), choice == nil {
-                    Text(verbatim: original).font(.subheadline).multilineTextAlignment(.trailing)
-                } else if choice != nil {
+                if choice != nil {
                     Button {
                         Haptics.selection()
                         choice = nil
@@ -1059,39 +1115,29 @@ struct CorrectionEditor: View {
         .accessibilityHidden(true)
     }
 
-    private func toggleQuestion(_ question: String) {
-        Haptics.selection()
-        if note == question {
-            note = ""
-        } else if note.hasSuffix(" " + question) {
-            note.removeLast(question.count + 1)
-        } else if note.isEmpty || questions.contains(note) {
-            note = question
-        } else {
-            note += " " + question
-        }
-    }
-
     private var followUps: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(questions, id: \.self) { question in
-                let selected = note == question || note.hasSuffix(" " + question)
+            ForEach(questions, id: \.self) { change in
+                let selected = selectedChanges.contains(change)
                 Button {
-                    toggleQuestion(question)
+                    Haptics.selection()
+                    if selected { selectedChanges.remove(change) }
+                    else { selectedChanges.insert(change) }
                 } label: {
-                    HStack(spacing: 12) {
-                        Text(verbatim: question).font(.subheadline.weight(.medium))
+                    HStack(spacing: 10) {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(selected ? Color.primary : .secondary)
+                            .accessibilityHidden(true)
+                        Text(verbatim: change).font(.body.weight(.medium))
                             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
-                        Image(systemName: selected ? "checkmark" : "arrow.up.left")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 5)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(ResponsivePress())
-                .disabled(!selected && note.contains(question))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -1103,7 +1149,7 @@ struct CorrectionEditor: View {
                 Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityHidden(true)
                 // SwiftUI's vertical TextField still truncates its native prompt to one line.
                 ZStack(alignment: .leading) {
-                    Text("e.g., half portion, oat milk, no mayo")
+                    Text("Add another detail")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .opacity(note.isEmpty ? 1 : 0)
@@ -1114,7 +1160,7 @@ struct CorrectionEditor: View {
                         .focused($editing)
                         .accessibilityIdentifier("correction.note")
                         .accessibilityLabel("Tell MacroScan what to adjust in this estimate.")
-                        .accessibilityHint("e.g., half portion, oat milk, no mayo")
+                        .accessibilityHint("Add another detail")
                 }
             }
             .padding(.horizontal, 14)

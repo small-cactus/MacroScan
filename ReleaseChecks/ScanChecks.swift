@@ -294,6 +294,37 @@ final class ScanChecks: XCTestCase {
     try await waitUntil { JournalStore().entries.isEmpty }
   }
 
+  func testPortionEditIsLocalReversibleAndPreservesTheOriginal() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.enqueueMeal(ScanInput(image: photo, mode: .fast), subscription: plan)
+    let original = try await preview(journal)
+    let id = original.scanId
+    let usage = journal.usage?.scans
+    journal.changePortion(of: original, previewID: id, scale: 0.5, label: "Half")
+    let half = try await preview(journal)
+    XCTAssertEqual(half.calories, 273)
+    XCTAssertEqual(half.protein, 18)
+    XCTAssertEqual(half.nutrients.fiber?.amount, 3.5)
+    XCTAssertEqual(half.sodium, 183)
+    XCTAssertEqual(half.nutrients.ingredients?.first?.grams, 67.5)
+    XCTAssertEqual(half.fullServing, original)
+    XCTAssertTrue(journal.entries.isEmpty)
+    journal.commitPreview(jobId: id)
+    let saved = try XCTUnwrap(journal.entries.first)
+    journal.changePortion(of: saved, previewID: nil, scale: 0.75, label: "Three quarters")
+    try await waitUntil { JournalStore().entries.first?.calories == 410 }
+    let updated = try XCTUnwrap(JournalStore().entries.first)
+    XCTAssertEqual(updated.date, saved.date)
+    XCTAssertEqual(updated.fullServing, saved.fullServing)
+    journal.changePortion(of: updated, previewID: nil, scale: 1, label: "")
+    XCTAssertEqual(journal.entries, [saved.fullServing])
+    XCTAssertEqual(journal.usage?.scans, usage)
+    XCTAssertTrue(journal.pendingJobs.isEmpty)
+    journal.removeMeal(saved.fullServing)
+    journal.changePortion(of: updated, previewID: nil, scale: 1, label: "")
+    XCTAssertTrue(journal.entries.isEmpty)
+  }
+
   func testCorrectionKeepsPhotoPortionAndMaskUntilSuccess() async throws {
     let (journal, plan, photo) = try await setupUnlimitedJournal()
     journal.enqueueMeal(
@@ -361,7 +392,7 @@ final class ScanChecks: XCTestCase {
     let prepared = try XCTUnwrap(journal.editQuestions.first)
     XCTAssertEqual(prepared.id, meal.scanId)
     let questions = await journal.questions(for: meal)
-    XCTAssertEqual(questions, ["What if I skipped the avocado?", "What if I had half the rice?"])
+    XCTAssertEqual(questions, ["I skipped the avocado", "I had half the rice"])
     journal.commitPreview(jobId: meal.scanId)
     let saved = try XCTUnwrap(journal.entries.first)
     let again = await journal.questions(for: saved)

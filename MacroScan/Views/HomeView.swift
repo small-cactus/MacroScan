@@ -240,7 +240,7 @@ struct HomeView: View {
                     resumePreviewBanner(job: preview.job, meal: preview.meal)
                         .transition(motion.tray)
                 }
-                if !journal.pendingJobs.isEmpty {
+                if journal.pendingJobs.contains(where: { !$0.inlineEdit }) {
                     pendingTray
                         .transition(motion.tray)
                 }
@@ -665,7 +665,7 @@ struct HomeView: View {
     }
 
     private var pendingTray: some View {
-        let jobs = journal.pendingJobs
+        let jobs = journal.pendingJobs.filter { !$0.inlineEdit }
         let featured = jobs.first(where: { $0.mode != .fast }) ?? jobs.first
         let label = jobs.count == 1 ? String(localized: "Analyzing meal") : String(localized: "Analyzing \(jobs.count) meals")
         return VStack(spacing: 0) {

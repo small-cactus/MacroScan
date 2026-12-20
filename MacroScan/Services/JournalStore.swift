@@ -82,7 +82,7 @@ final class JournalStore: ObservableObject {
     }
 
     var firstFailedJob: (id: String, message: String, code: String?)? {
-        for job in jobs {
+        for job in jobs where !job.inlineEdit {
             if case let .failed(msg, code) = job.status {
                 return (job.id, msg, code)
             }
@@ -344,7 +344,8 @@ final class JournalStore: ObservableObject {
         _ input: ScanInput,
         subscription: SubscriptionManager,
         replacesId: String? = nil,
-        correctingPreviewID: String? = nil
+        correctingPreviewID: String? = nil,
+        inlineEditID: String? = nil
     ) {
         if let id = correctingPreviewID {
             guard replacesId == nil, let original = jobs.first(where: { $0.id == id }),
@@ -355,10 +356,14 @@ final class JournalStore: ObservableObject {
                   !jobs.contains(where: { $0.replacesId == id && $0.status == .scanning }) else { return }
         }
         guard analysisEnabled else {
+            guard inlineEditID == nil else { return }
             subscription.alertMessage = String(localized: "Meal analysis is off in Profile → Settings → Privacy & Data.")
             return
         }
         func unlock(_ placement: String) {
+            // Blocked edits retry the gate after dismissing the editor, so the
+            // system can present the subscription sheet without racing it.
+            guard inlineEditID == nil else { return }
             let generation = resetGeneration
             subscription.presentPaywall(placement: placement, image: input.image, hasPendingMeal: true) {
                 [weak self, weak subscription] purchased in
@@ -379,6 +384,7 @@ final class JournalStore: ObservableObject {
             let counts = usage?.day == AppDateKey.utcDayString() ? usage : nil
             let used = counts?.scans ?? 0
             if used + pendingJobs.count >= Self.dailyScanLimit(isPlus: subscription.isPlus) {
+                guard inlineEditID == nil else { return }
                 subscription.alertMessage = String(localized: "Your remaining scans are in progress.")
                 return
             }
@@ -389,12 +395,13 @@ final class JournalStore: ObservableObject {
                     return
                 }
                 if pendingJobs.contains(where: { $0.mode == input.mode }) {
+                    guard inlineEditID == nil else { return }
                     subscription.alertMessage = String(localized: "That scan mode is already in use.")
                     return
                 }
             }
         }
-        let jobId = "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
+        let jobId = inlineEditID ?? "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
         let label = input.description?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             ?? input.hint?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             ?? String(localized: "Meal photo")
@@ -413,6 +420,7 @@ final class JournalStore: ObservableObject {
             originalImageBase64: input.base64JPEG
         )
         job.correctingPreviewID = correctingPreviewID
+        job.inlineEdit = inlineEditID != nil
         job.record(thumb == nil ? .text : .photo)
         if input.barcode != nil { LocalMetrics.record(.barcode) }
         if input.selection != "all" { LocalMetrics.record(.circle) }
@@ -423,6 +431,28 @@ final class JournalStore: ObservableObject {
             await self.runScanJob(jobId: jobId, input: input, subscription: subscription, replacesId: replacesId)
         }
         activeTasks[jobId] = task
+    }
+
+    func changePortion(of original: MealEntry, previewID: String?, scale: Double, label: String) {
+        guard scale > 0, scale <= 1 else { return }
+        let meal = original.portioned(scale: scale, label: label)
+        if let previewID {
+            guard let index = jobs.firstIndex(where: { $0.id == previewID }),
+                  case let .preview(current) = jobs[index].status, current == original,
+                  !jobs.contains(where: { $0.correctingPreviewID == previewID }) else { return }
+            jobs[index].status = .preview(meal)
+        } else {
+            guard entries.contains(original), !jobs.contains(where: { $0.replacesId == original.scanId }) else { return }
+            commitEntry(meal, replacesId: original.scanId)
+        }
+    }
+
+    func finishInlineEdit(_ id: String) async -> String? {
+        await activeTasks[id]?.value
+        guard let job = jobs.first(where: { $0.id == id && $0.inlineEdit }),
+              case let .failed(message, _) = job.status else { return nil }
+        cancelJob(id: id)
+        return message
     }
 
     private func runScanJob(jobId: String, input: ScanInput, subscription: SubscriptionManager, replacesId: String?) async {
@@ -536,6 +566,12 @@ final class JournalStore: ObservableObject {
             // Swap only once we have a valid replacement. A canceled or failed
             // request leaves the original available for another edit.
             let editing = jobs.first(where: { $0.id == jobId })?.correctingPreviewID
+            let priorArtwork: MealArtwork? = {
+                if let editing, let original = jobs.first(where: { $0.id == editing }),
+                   case .preview(let entry) = original.status { return entry.artwork }
+                if let replacesId { return entries.first { $0.scanId == replacesId }?.artwork }
+                return nil
+            }()
             if let editing {
                 guard jobs.contains(where: { $0.id == editing }) else { cancelJob(id: jobId); return }
                 forgetQuestions(editing)
@@ -561,7 +597,7 @@ final class JournalStore: ObservableObject {
                 date: originalDate,
                 productName: food.name ?? input.description ?? String(localized: "Meal"),
                 imageUri: preparedBase64,
-                artwork: artwork,
+                artwork: artwork ?? priorArtwork,
                 looksEaten: looksEaten,
                 nutrients: updatedFood,
                 hadBarcode: !(input.barcode ?? "").isEmpty,
@@ -848,7 +884,7 @@ final class JournalStore: ObservableObject {
         var saved = meal
         if let replacesId {
             guard let index = entries.firstIndex(where: { $0.scanId == replacesId }) else { return }
-            forgetQuestions(replacesId)
+            if saved.scanId != replacesId { forgetQuestions(replacesId) }
             saved.date = entries[index].date
             entries[index] = saved
         } else {

@@ -384,20 +384,23 @@ final class Journeys: XCTestCase {
     let app = captureMeal()
     tap(button(app, containing: "Salmon bowl"))
     tap(app.scrollViews.buttons["Fix estimate"])
-    let rescan = app.buttons["Re-scan"]
+    let rescan = app.buttons["Apply"]
     XCTAssertTrue(rescan.waitForExistence(timeout: 6))
     XCTAssertFalse(rescan.isEnabled)
-    let question = app.buttons["What if I skipped the avocado?"]
+    let question = app.buttons["I skipped the avocado"]
     XCTAssertTrue(question.waitForExistence(timeout: 6))
     XCTAssertTrue(app.buttons["Three quarters"].exists)
     XCTAssertEqual(app.buttons["Three quarters"].frame.height, app.buttons["Half"].frame.height, accuracy: 1)
-    XCTAssertTrue(app.buttons["Quarter"].exists)
+    XCTAssertTrue(app.buttons["One quarter"].exists)
     XCTAssertFalse(app.buttons["Double"].exists)
     capture("Fix estimate")
     tap(question)
     XCTAssertTrue(rescan.isEnabled)
     let note = app.textFields["correction.note"]
-    XCTAssertEqual(note.value as? String, question.label)
+    XCTAssertTrue(question.isSelected)
+    XCTAssertNotEqual(note.value as? String, question.label)
+    XCTAssertTrue(app.staticTexts["I only ate"].exists)
+    XCTAssertTrue(app.staticTexts["What was different?"].exists)
     capture("Selected question")
     tap(question)
     XCTAssertFalse(rescan.isEnabled)
@@ -409,9 +412,9 @@ final class Journeys: XCTestCase {
     XCTAssertFalse(rescan.isEnabled)
     tap(app.buttons["Three quarters"])
     XCTAssertEqual(app.staticTexts["correction.calories"].label, "410 calories")
-    tap(app.buttons["Quarter"])
+    tap(app.buttons["One quarter"])
     XCTAssertEqual(app.staticTexts["correction.calories"].label, "137 calories")
-    tap(app.buttons["Quarter"])
+    tap(app.buttons["One quarter"])
     XCTAssertFalse(rescan.isEnabled)
     tap(app.buttons["Cancel"])
     XCTAssertTrue(button(app, containing: "Salmon bowl, 546").waitForExistence(timeout: 6))
@@ -424,9 +427,18 @@ final class Journeys: XCTestCase {
     tap(button(app, containing: "Salmon bowl, Protein"))
     tap(app.scrollViews.buttons["Fix estimate"])
     tap(app.buttons["Half"])
-    tap(app.buttons["Re-scan"])
-    XCTAssertTrue(button(app, containing: "Half salmon bowl, Protein").waitForExistence(timeout: 8))
-    XCTAssertFalse(button(app, containing: "Salmon bowl, Protein").exists)
+    tap(app.buttons["Apply"])
+    let saved = button(app, containing: "Salmon bowl, Protein")
+    tap(saved)
+    tap(app.scrollViews.buttons["Fix estimate"])
+    XCTAssertTrue(app.buttons["Half"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Half"].isSelected)
+    XCTAssertEqual(app.staticTexts["correction.calories"].label, "273 calories")
+    XCTAssertFalse(app.buttons["Apply"].isEnabled)
+    tap(app.buttons["Reset"])
+    XCTAssertEqual(app.staticTexts["correction.calories"].label, "546 calories")
+    tap(app.buttons["Apply"])
+    XCTAssertTrue(saved.waitForExistence(timeout: 5))
   }
 
   func testFailedPhotoCorrectionRestoresOriginal() {
@@ -436,8 +448,47 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(field.waitForExistence(timeout: 4))
     field.tap()
     field.typeText("reject")
-    tap(app.buttons["Re-scan"])
+    tap(app.buttons["Apply"])
     tap(app.alerts.buttons["OK"])
+    XCTAssertEqual(field.value as? String, "reject")
+    tap(app.buttons["Cancel"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 546").waitForExistence(timeout: 6))
+    tap(app.buttons["Not now"])
+  }
+
+  func testCombinedPortionSuggestionAndNote() {
+    let app = captureMeal()
+    tap(app.buttons["Fix estimate"])
+    tap(app.buttons["Half"])
+    tap(app.buttons["I skipped the avocado"])
+    capture("Combined edit")
+    let note = app.textFields["correction.note"]
+    tap(note)
+    note.typeText("Brown rice")
+    tap(app.buttons["Apply"])
+    XCTAssertTrue(button(app, containing: "Salmon with brown rice, 240").waitForExistence(timeout: 8))
+    tap(app.buttons["Not now"])
+  }
+
+  func testInlineEditKeepsDraftAndCanCancel() {
+    let app = captureMeal()
+    tap(app.buttons["Fix estimate"])
+    let first = app.buttons["I skipped the avocado"]
+    let second = app.buttons["I had half the rice"]
+    tap(first)
+    tap(second)
+    XCTAssertTrue(first.isSelected && second.isSelected)
+    tap(first)
+    XCTAssertTrue(second.isSelected)
+    tap(second)
+    let note = app.textFields["correction.note"]
+    tap(note)
+    note.typeText("wait for edit")
+    tap(app.buttons["Apply"])
+    XCTAssertTrue(app.staticTexts["Updating…"].waitForExistence(timeout: 3))
+    XCTAssertEqual(note.value as? String, "wait for edit")
+    capture("Applying edit")
+    tap(app.buttons["Cancel"])
     XCTAssertTrue(button(app, containing: "Salmon bowl, 546").waitForExistence(timeout: 6))
     tap(app.buttons["Not now"])
   }
@@ -450,7 +501,7 @@ final class Journeys: XCTestCase {
     field.tap()
     field.typeText("half portion")
     capture("Correction note")
-    tap(app.buttons["Re-scan"])
+    tap(app.buttons["Apply"])
     let corrected = button(app, containing: "Half salmon bowl")
     XCTAssertTrue(corrected.waitForExistence(timeout: 8))
     XCTAssertTrue(corrected.label.contains("273"))
