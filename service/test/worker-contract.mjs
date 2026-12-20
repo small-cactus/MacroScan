@@ -250,6 +250,9 @@ test("Worker, full food index and HTTP contract", async (t) => {
     assert.equal(sent.tools, undefined);
     assert.match(sent.instructions, /most likely follow-up prompt/);
     assert.match(sent.instructions, /Spanish/);
+    assert.match(sent.instructions, /Never ask them to weigh or measure/);
+    questions[0] = "¿Y si eran 160 g?";
+    assert.deepEqual((await (await ask(summary)).json()).questions, [questions[1]]);
     assert.deepEqual(JSON.parse(sent.input), { name: "Banana", serving: "100 g", ingredients: ["Banana"] });
     globalThis.fetch = async () => { throw Error("offline"); };
     assert.deepEqual(await (await ask(summary)).json(), { questions: [] });
