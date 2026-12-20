@@ -829,6 +829,10 @@ final class Journeys: XCTestCase {
     note.typeText("Brown rice")
     let updated = app.staticTexts["correction.calories"]
     XCTAssertTrue(updated.wait(for: \.label, toEqual: "240 calories", timeout: 4))
+    let portion = app.staticTexts["correction.portion"]
+    XCTAssertTrue(portion.exists)
+    let portionLabel = portion.label
+    XCTAssertLessThanOrEqual(portion.frame.maxY, updated.frame.minY)
     if app.frame.height < 830, app.keyboards.firstMatch.exists {
       XCTAssertFalse(avocado.exists, "Hide clipped suggestions above the compact keyboard")
     }
@@ -846,6 +850,8 @@ final class Journeys: XCTestCase {
     tap(back)
     XCTAssertTrue(avocado.waitForExistence(timeout: 5))
     XCTAssertTrue(avocado.isSelected && app.buttons["Half"].isSelected)
+    XCTAssertEqual(portion.label, portionLabel)
+    XCTAssertLessThanOrEqual(portion.frame.maxY, updated.frame.minY)
     tap(note)
     note.typeText("Brown rice")
     tap(app.buttons["Apply"])

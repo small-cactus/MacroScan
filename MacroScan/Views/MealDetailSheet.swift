@@ -1273,6 +1273,8 @@ struct CorrectionEditor: View {
     private var mealSummary: some View {
         let large = typeSize.isAccessibilitySize
         let diameter: CGFloat = large ? 52 : 70
+        let approximate = !selectedChanges.isEmpty || (draft != nil && liveEstimate?.draft == draft)
+        let reading = String(localized: "\(calories) calories")
         return HStack(spacing: 16) {
             ZStack {
                 if let photo {
@@ -1292,29 +1294,29 @@ struct CorrectionEditor: View {
                     .padding(2).rotationEffect(.degrees(-90))
             }
             .accessibilityHidden(true)
+            // Keep the same rows while UIKit moves the sheet with the keyboard.
+            // A separate approximation sign can move a frame ahead of the number.
             VStack(alignment: .leading, spacing: 4) {
-                Text(meal.displayTitle).font(.title3.bold()).lineLimit(editing ? 1 : (large ? 3 : 2))
+                Text(meal.displayTitle).font(.title3.bold()).lineLimit(large ? 3 : 2)
                     .accessibilityAddTraits(.isHeader)
-                if !editing, choice != nil, let serving = servingDescription {
+                if choice != nil, let serving = servingDescription {
                     Text(verbatim: serving).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        .lineLimit(large ? 2 : 1).minimumScaleFactor(0.8)
+                        .accessibilityIdentifier("correction.portion")
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 1) {
-                    if !selectedChanges.isEmpty || (draft != nil && liveEstimate?.draft == draft) {
-                        Text(verbatim: "≈").font(.headline).accessibilityHidden(true)
+                Text(verbatim: approximate ? "≈\(reading)" : reading)
+                    .font(.headline).foregroundStyle(.secondary)
+                    .lineLimit(large ? nil : 1).minimumScaleFactor(0.7)
+                    .monospacedDigit()
+                    .accessibilityLabel(Text(verbatim: reading))
+                    .accessibilityIdentifier("correction.calories")
+                    .contentTransition(reduceMotion ? .opacity : .numericText())
+                    .overlay(alignment: .trailing) {
+                        if estimating != nil && estimating == draft {
+                            ProgressView().controlSize(.mini).offset(x: 20)
+                        }
                     }
-                    Text("\(calories) calories")
-                        .font(.headline).foregroundStyle(.secondary)
-                        .lineLimit(large ? nil : 1).minimumScaleFactor(0.7)
-                        .monospacedDigit()
-                        .accessibilityIdentifier("correction.calories")
-                        .contentTransition(reduceMotion ? .opacity : .numericText())
-                }
-                .overlay(alignment: .trailing) {
-                    if estimating != nil && estimating == draft {
-                        ProgressView().controlSize(.mini).offset(x: 20)
-                    }
-                }
-                .animation(AppMotion(reduceMotion).control, value: calories)
+                    .animation(AppMotion(reduceMotion).control, value: calories)
             }
         }
     }
