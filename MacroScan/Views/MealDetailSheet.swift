@@ -901,7 +901,28 @@ struct CorrectionEditor: View {
         if changes.isEmpty { return scale != (request.meal.portion?.scale ?? 1) }
         return hint.utf16.count <= 400
     }
-    private var calories: Int { Int(((meal.nutrients.calories?.amount ?? 0) * scale).rounded()) }
+    private var originalScale: Double { practicePortion ?? request.meal.portion?.scale ?? 1 }
+    private var originalCalories: Int {
+        Int(((meal.nutrients.calories?.amount ?? 0) * originalScale).rounded())
+    }
+    // A note can supersede any of the suggestions. Keep the current meal visible
+    // until the server has interpreted it, and never save a preview as nutrition.
+    private var hasNote: Bool { !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var previewBase: Double? {
+        guard !hasNote, let amount = meal.nutrients.calories?.amount else { return nil }
+        let adjusted = suggestions.reduce(amount) { total, suggestion in
+            selectedChanges.contains(suggestion.text) ? total + Double(suggestion.calorieDelta) : total
+        }
+        return adjusted > 0 ? adjusted : nil
+    }
+    private var calories: Int {
+        guard let previewBase else { return originalCalories }
+        return Int((previewBase * scale).rounded())
+    }
+    private var panelHeight: CGFloat {
+        if practicePortion != nil { return 346 }
+        return questions.count > 1 ? 568 : 516
+    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -929,7 +950,7 @@ struct CorrectionEditor: View {
                     serving
                     if practicePortion == nil {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("What was different?").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            Text("What was different?").font(.headline).accessibilityAddTraits(.isHeader)
                             if !questions.isEmpty { followUps }
                             noteField
                         }
@@ -982,7 +1003,7 @@ struct CorrectionEditor: View {
         .padding(.horizontal, 20)
         .padding(.top, 17)
         .padding(.bottom, 14)
-        .macroPanel(typeSize.isAccessibilitySize ? [.large] : [.height(practicePortion == nil ? 556 : 346), .large])
+        .macroPanel(typeSize >= .xxLarge ? [.large] : [.height(panelHeight), .large])
         .interactiveDismissDisabled(updating != nil)
         .task(id: updating) {
             guard let id = updating else { return }
@@ -1036,6 +1057,13 @@ struct CorrectionEditor: View {
         }
     }
 
+    private var servingDescription: String? {
+        let serving = ServingChoice.servingName(for: meal)
+        guard previewBase != nil, let choice else { return serving }
+        if choice.isCount { return choice.label }
+        return [serving, choice.label].compactMap { $0 }.joined(separator: " · ")
+    }
+
     private var mealSummary: some View {
         HStack(spacing: 14) {
             ZStack {
@@ -1051,12 +1079,26 @@ struct CorrectionEditor: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(meal.displayTitle).font(.headline).lineLimit(2)
-                if let original = ServingChoice.servingName(for: meal) {
-                    Text(verbatim: original).font(.subheadline).foregroundStyle(.secondary)
+                if let serving = servingDescription {
+                    Text(verbatim: serving).font(.subheadline).foregroundStyle(.secondary)
                 }
-                HStack(spacing: 5) {
-                    Image(systemName: "flame.fill").foregroundStyle(MacroPalette.flame)
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                    : AnyLayout(HStackLayout(spacing: 6))
+                layout {
+                    HStack(spacing: 5) {
+                        Image(systemName: "flame.fill").foregroundStyle(MacroPalette.flame).accessibilityHidden(true)
+                        if calories != originalCalories {
+                            Text(originalCalories, format: .number)
+                                .font(.body.monospacedDigit())
+                                .accessibilityLabel(Text("\(originalCalories) calories"))
+                            Image(systemName: "arrow.forward").font(.caption.bold()).accessibilityHidden(true)
+                            if !selectedChanges.isEmpty { Text(verbatim: "≈").accessibilityHidden(true) }
+                        }
+                    }
+                    .foregroundStyle(.secondary)
                     Text("\(calories) calories")
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.78)
                         .monospacedDigit()
                         .accessibilityIdentifier("correction.calories")
                         .contentTransition(reduceMotion ? .opacity : .numericText())
@@ -1074,7 +1116,7 @@ struct CorrectionEditor: View {
         let showDiagram = options.allSatisfy { !$0.isCount }
         return VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("I only ate").font(.subheadline.weight(.semibold))
+                Text("I only ate").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if choice != nil {
                     Button {
@@ -1088,7 +1130,6 @@ struct CorrectionEditor: View {
                     .buttonStyle(ResponsivePress())
                 }
             }
-            .foregroundStyle(.secondary)
             .frame(minHeight: 22)
             layout {
                 ForEach(options, id: \.label) { option in
@@ -1100,6 +1141,8 @@ struct CorrectionEditor: View {
 
     private func servingButton(_ option: ServingChoice, showDiagram: Bool, stacked: Bool) -> some View {
         let selected = choice == option
+        let amount = previewBase.map { Int(($0 * option.scale).rounded()).formatted() }
+        let subtitle = amount.map { String(localized: "\($0) cal") }
         return Button {
             Haptics.selection()
             choice = selected ? nil : option
@@ -1112,11 +1155,16 @@ struct CorrectionEditor: View {
                         .font((showDiagram && !stacked ? Font.footnote : Font.subheadline).weight(.semibold))
                         .lineLimit(stacked ? nil : 1).minimumScaleFactor(0.8)
                         .multilineTextAlignment(.center)
+                    if let subtitle {
+                        Text(verbatim: subtitle)
+                            .font(.footnote.monospacedDigit())
+                            .opacity(0.76)
+                    }
                 }
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, minHeight: showDiagram && !stacked ? 68 : 46)
+            .frame(maxWidth: .infinity, minHeight: showDiagram && !stacked ? 88 : 58)
             .foregroundStyle(selected ? MacroPalette.actionInk : Color.primary)
             .background(selected ? MacroPalette.actionFill : Color.primary.opacity(0.065),
                         in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -1124,6 +1172,7 @@ struct CorrectionEditor: View {
         }
         .buttonStyle(ResponsivePress())
         .accessibilityLabel(Text(verbatim: option.label))
+        .accessibilityValue(Text(verbatim: subtitle ?? ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -1139,7 +1188,7 @@ struct CorrectionEditor: View {
     }
 
     private var followUps: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(suggestions.enumerated()), id: \.offset) { index, suggestion in
                 let change = suggestion.text
                 let impact = suggestion.calorieLabel(scale: scale)
@@ -1168,8 +1217,10 @@ struct CorrectionEditor: View {
                                 .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
                         }
                     }
-                    .padding(.vertical, 5)
-                    .frame(minHeight: 44)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 48)
+                    .background(.primary.opacity(selected ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 16))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(ResponsivePress())
@@ -1191,7 +1242,7 @@ struct CorrectionEditor: View {
                 Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityHidden(true)
                 // SwiftUI's vertical TextField still truncates its native prompt to one line.
                 ZStack(alignment: .leading) {
-                    Text("Add another detail")
+                    Text("e.g., half portion, no dressing")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .opacity(note.isEmpty ? 1 : 0)
@@ -1202,7 +1253,24 @@ struct CorrectionEditor: View {
                         .focused($editing)
                         .accessibilityIdentifier("correction.note")
                         .accessibilityLabel("Tell MacroScan what to adjust in this estimate.")
-                        .accessibilityHint("Add another detail")
+                        .accessibilityHint("e.g., half portion, no dressing")
+                }
+                if !note.isEmpty {
+                    Button {
+                        Haptics.tick()
+                        note = ""
+                        editing = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ResponsivePress())
+                    .accessibilityLabel("Clear description")
+                    .accessibilityIdentifier("correction.clear")
+                    .padding(.vertical, -7)
+                    .padding(.trailing, -8)
                 }
             }
             .padding(.horizontal, 14)
