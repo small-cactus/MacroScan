@@ -1,6 +1,6 @@
 // Short-lived estimates for an existing result. No model-generated text, scan
 // reservation, history write, or cache of a person's drafts.
-import { componentAmount, editScope, matchIngredient, portionRatio } from "./meal-edit.mjs";
+import { componentAmount, editScope, matchIngredient, pieceShare, portionRatio, roundedShare, wholeShare } from "./meal-edit.mjs";
 import { homeGuidance, usablePreparation } from "./meal-context.mjs";
 import { editStaple, measureChange, measuredStaple, repeatStaple } from "./estimator.mjs";
 import { foodRecord, listedReduction } from "./ingredient-reduction.mjs";
@@ -226,16 +226,10 @@ export async function previewEdit(data, key, fetcher, signal) {
     const total = base + sign * Number(change[2]);
     return total > 0 && total <= 30000 ? total : null;
   }
-  const whole = /^(?:i )?(?:only )?(?:(ate|had|left|drank) (?:only )?)?(half|(?:a|one|1) (?:quarter|third)|three quarters|two thirds|[1-9]\/[2-9]|(?:100|[1-9]\d?)%|¼|½|¾|⅓|⅔)(?:(?: of)? (?:it|this|everything|(?:the |my )?(?:meal|dish|portion)))?[.!]?$/i.exec(note.trim().toLowerCase());
-  if (whole) {
-    const amount = whole[2];
-    const [top,bottom] = amount.split("/").map(Number);
-    const fraction = amount.endsWith("%") ? parseInt(amount,10)/100 :
-      bottom ? top/bottom : ["half","½"].includes(amount) ? 0.5 :
-      ["three quarters","¾"].includes(amount) ? 0.75 :
-      ["two thirds","⅔"].includes(amount) ? 2/3 :
-      amount.endsWith("third") || amount === "⅓" ? 1/3 : 0.25;
-    const total = Math.round(base * (whole[1] === "left" ? 1 - fraction : fraction));
+  const share = wholeShare(note) ?? (portion === 1 && selection === "all" && !suggestions.some(s => s.selected)
+    ? pieceShare(note, prior.serving, prior.name, prior.ingredients) : undefined);
+  if (share !== undefined) {
+    const total = roundedShare(base, share);
     return total > 0 && total <= 30000 ? total : null;
   }
   if (/^(?:it was |i (?:ate|had) )?(?:twice (?:that|this|the) (?:much|amount)|double (?:it|that|the portion))[.!]?$/i.test(note.trim())) {
@@ -251,7 +245,7 @@ export async function previewEdit(data, key, fetcher, signal) {
   }
   const ratio = portionRatio(note, data.servings, prior.serving, prior.name);
   if (Number.isFinite(ratio) && ratio > 0 && ratio <= 4 && portion === 1) {
-    const total = Math.round(base * ratio);
+    const total = roundedShare(base, ratio);
     return total > 0 && total <= 30000 ? total : null;
   }
   if (/^(?:i )?(?:only |just )?(?:ate|had|drank)(?: (?:only|just|the|a|half of|some of))?[.!]?$/i.test(note.trim())) return null;

@@ -1,5 +1,5 @@
 import { fixComponent, homeGuidance, mealQuestion, questionPrompt, usablePreparation } from "./meal-context.mjs";
-import { correctionRules, editScope, kitchenEdit, priorComponent, priorItems } from "./meal-edit.mjs";
+import { correctionRules, editScope, kitchenEdit, pieceShare, priorComponent, priorItems, roundedShare, wholeShare } from "./meal-edit.mjs";
 import { foodRecord, listedReduction, milkChange, plainMilk } from "./ingredient-reduction.mjs";
 import { defaultProfile } from "./profile.mjs";
 import { readMealStream } from "./meal-stream.mjs";
@@ -466,13 +466,11 @@ function instructions(profile, input, directions) {
     .join("\n");
 }
 
-// A meal can include an unknown entrée and a precisely known change. Keep
-// the prior macros for unchanged foods, even when that entrée has no match.
-// Only a complete, unambiguous list of changed weights may use this path.
-function adjustKnownChanges(data, { input, deps, trace, records, refs }, measure) {
+// Only accept a complete, untruncated prior from the journal.
+function priorAmounts(input) {
   const prior = input.description;
   if (input.mode !== "fast" || !input.hint || input.barcode || input.componentGrams ||
-      (input.selection ?? "all") !== "all" || (data.basis !== "components" && !(measure && data.basis === "mixed")) ||
+      (input.selection ?? "all") !== "all" ||
       !prior?.startsWith("Prior estimate for this same meal: ") || prior.length >= 798) return;
   const facts = / · Prior total (\d+) kcal · Protein (\d+) g, carbs (\d+) g, fat (\d+) g · ([^·]+)/.exec(prior);
   if (!facts) return;
@@ -484,7 +482,45 @@ function adjustKnownChanges(data, { input, deps, trace, records, refs }, measure
     const part = /^([^,]+) (\d+(?:\.\d+)?) g$/.exec(item);
     return part && { name: part[1], grams: Number(part[2]) };
   });
-  if (original.length < 2 || original.length > 12) return;
+  if (!original.length || original.length > 12 || original.some(item => !item || !(item.grams > 0 && item.grams <= 10000))) return;
+  return { totals, original };
+}
+
+// The saved portion should match the editor even if the model re-estimates
+// the recipe. Check every named weight before using the prior meal's rates.
+// Fiber and sodium are not part of the prior. Keep their independent estimates.
+function scaleVerifiedShare(data, input) {
+  if (!input.hint || !["mixed", "components"].includes(data.basis) ||
+      !["en", undefined].includes(input.language) || !completeMass(data)) return false;
+  const prior = priorAmounts(input);
+  if (!prior || prior.original.length !== data.ingredients.length) return false;
+  const { original, totals } = prior;
+  const [title, serving] = input.description.split(" · ");
+  const ratio = wholeShare(input.hint) ?? pieceShare(input.hint, serving,
+    title.replace(/^Prior estimate for this same meal: /, ""), original.map(i => i.name));
+  if (!(ratio > 0 && ratio < 1) || totals.some(v => !Number.isFinite(v) || v > 30000) ||
+      roundedShare(totals[0], ratio) < 1) return false;
+  const remaining = new Map(original.map(item => [item.name.trim().toLowerCase(), item.grams * ratio]));
+  if (remaining.size !== original.length) return false;
+  for (const { name, grams } of data.ingredients) {
+    if (typeof name !== "string" || !(Number.isFinite(grams) && grams > 0)) return false;
+    const key = name.trim().toLowerCase();
+    const expected = remaining.get(key);
+    if (!expected || Math.abs(expected - grams) > Math.min(0.501, expected * 0.1)) return false;
+    remaining.delete(key);
+  }
+  [data.calories, data.proteins, data.carbohydrates, data.fats] =
+    totals.map((v, i) => i ? roundedShare(v * 10, ratio) / 10 : roundedShare(v, ratio));
+  return true;
+}
+
+// A meal can include an unknown entrée and a precisely known change. Keep
+// the prior macros for unchanged foods, even when that entrée has no match.
+function adjustKnownChanges(data, { input, deps, trace, records, refs }, measure) {
+  if (data.basis !== "components" && !(measure && data.basis === "mixed")) return;
+  const prior = priorAmounts(input);
+  if (!prior || prior.original.length < 2) return;
+  const { totals, original } = prior;
   const changes = new Map();
   for (const [sign, items] of [[-1, original], [1, data.ingredients]]) {
     const seen = new Set();
@@ -681,8 +717,10 @@ function finalize(data, context) {
   const canScale = data.basis === "components" && data.ingredients.length > 0 && data.ingredients.length <= 12 && completeMass(data);
   let scaled;
   const measure = measuredCorrection(input);
-  if (measure && data.basis === "mixed" && completeMass(data)) adjustKnownChanges(data, context, measure);
-  if (canScale) {
+  const verifiedShare = scaleVerifiedShare(data, input);
+  if (verifiedShare) trace.push("scale_portions");
+  else if (measure && data.basis === "mixed" && completeMass(data)) adjustKnownChanges(data, context, measure);
+  if (!verifiedShare && canScale) {
     const portions = data.ingredients.map(({ name, id, grams }) => {
       if (id === null && input.mode === "fast" && !input.barcode) {
         const match = editStaple(name);

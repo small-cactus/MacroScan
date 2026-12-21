@@ -92,6 +92,56 @@ function kitchenVolume(food) {
   if (volume > 0 && volume <= 12) return { name, volume, unit };
 }
 
+// A complete fraction of the dish can be calculated without estimating the
+// contents again. Match the entire note. "Half the rice" is a different edit.
+export function wholeShare(note) {
+  const s = note.toLowerCase().trim().replace(/[.!]+$/, "").replace(/\s+/g, " ");
+  const fraction = /^(?:i )?(?:(?:only|just) )?(?:(ate|had|left|drank|finished) (?:(?:only|just) )?)?(half|(?:a|one|1) (?:quarter|third|half)|three quarters|two thirds|\d{1,2}\/\d{1,2}|(?:100|[1-9]\d?)%|¼|½|¾|⅓|⅔)(?:(?: of)? (?:it|this|that|everything|(?:the |my |this |that )?(?:meal|dish|plate|portion|batch|pan|tray|platter)))?$/.exec(s);
+  if (fraction) {
+    const raw = fraction[2];
+    const value = raw.endsWith("%") ? parseInt(raw, 10) / 100 : number(raw.replace(/^1 /, "one "));
+    if (value > 0 && value <= 1) {
+      if (fraction[1] !== "left") return value;
+      if (raw.endsWith("%")) return (100 - parseInt(raw, 10)) / 100;
+      return 1 - value;
+    }
+  }
+  const split = /^(?:i )?(?:split|shared) (?:this|it|the (?:meal|dish|pan|platter|plate)) (?:(?:equally|evenly) )?with ([a-z0-9]+) (?:other )?(?:people|person|friends?)$/.exec(s);
+  if (split && number(split[1]) >= 1 && number(split[1]) < 40) return 1 / (1 + number(split[1]));
+  if (/^(?:(?:i )?split (?:it|this|the meal) with my (?:partner|friend)|my (?:partner|friend) and i split (?:it|this|the meal) (?:evenly|equally))$/.test(s))
+    return 0.5;
+  const portions = /^(?:i )?(?:only |just )?(?:ate |had )?(?:only |just )?([a-z0-9]+) (?:out of|of) (?:the )?([a-z0-9]+) (?:servings|portions)$/.exec(s);
+  if (portions) {
+    const top = number(portions[1]), bottom = number(portions[2]);
+    if (top > 0 && bottom >= 2 && bottom <= 40 && top <= bottom) return top / bottom;
+  }
+}
+
+// A plate with six nuggets and a side is not six equal pieces. Only use
+// the photographed count on a single named food with a matching unit.
+export function pieceShare(note, serving, name, ingredients) {
+  if (ingredients?.length !== 1 || !name || !serving) return;
+  const before = /^(\d{1,2}) (?:small |medium |large |chicken )?([a-z]+)(?: \((?:about )?[\d,.]+ ?g(?: edible)?\))?$/i.exec(serving.trim());
+  if (!before || +before[1] < 2 || +before[1] > 40) return;
+  const plural = before[2].toLowerCase();
+  if (!/^(?:cookies|crackers|dumplings|eggs|figs|meatballs|nuggets|pancakes|patties|pieces|rolls|sandwiches|slices|squares|tacos|tenders|tostadas|wedges|wings)$/.test(plural)) return;
+  const single = plural === "patties" ? "patty" : plural.replace(/ches$/, "ch").replace(/s$/, "");
+  const names = [name, ingredients[0]];
+  if (names.some(n => /[+,&/]|\b(?:and|or|plus|with|side|assorted|combo|variety|mixed|dip|dipping)\b/i.test(n))) return;
+  if (!/^(?:pieces|slices|wedges|squares|patties)$/.test(plural) &&
+      !names.some(n => [single, plural].includes(n.toLowerCase().trim().split(/[ -]/).at(-1)))) return;
+  const s = note.trim().toLowerCase().replace(/[.!]+$/, "").replace(/\s+/g, " ");
+  const match = /^(?:i )?(?:only |just )?(?:(ate|had|left|finished) )?(?:only |just )?([a-z0-9]+) (?:(?:out of |of )(?:the )?([a-z0-9]+) )?([a-z]+|of them)$/.exec(s);
+  if (!match || ![single, plural, "of them"].includes(match[4])) return;
+  const count = +before[1], part = number(match[2]);
+  if (match[3] && number(match[3]) !== count) return;
+  if (!Number.isInteger(part) || part <= 0 || part >= count) return;
+  return (match[1] === "left" ? count - part : part) / count;
+}
+
+// Binary fractions can land just below a half calorie, e.g. 25 × 0.58.
+export const roundedShare = (total, ratio) => Math.round(total * ratio + 1e-9);
+
 export function portionRatio(note, count, serving = "", name = "") {
   const s = note
     .trim()
@@ -99,11 +149,8 @@ export function portionRatio(note, count, serving = "", name = "") {
     .replace(/\s+/g, " ")
     .replace(/[.!]+$/, "");
   if (count && /^(?:solo |sólo )?(?:comí |tomé )?(?:un plato|un tazón|una porción)$/.test(s)) return 1 / count;
-  const split =
-    /^(?:i )?(?:split|shared) (?:this|it|the (?:meal|dish|pan|platter|plate)) (?:equally )?with ([a-z0-9]+) (?:other )?(?:people|person|friends?)$/.exec(
-      s,
-    );
-  if (split) return 1 / (1 + number(split[1]));
+  const share = wholeShare(s);
+  if (share !== undefined) return share;
   const yieldMatch =
     /^(?:the |this |it )?(?:whole )?(?:(?:dish|pan|pot|batch|tray) )?(?:made|makes|serves) ([a-z0-9]+)(?: (?:servings|portions|people|plates|bowls))?[, ]+(?:and )?i (?:ate|had) ([a-z0-9]+)(?: of (?:those|them))?$/.exec(
       s,
@@ -200,9 +247,12 @@ export function correctionRules(note, prior = "", measure) {
   const scope = editScope(note);
   const count = Number(/ · Batch yield: (\d{1,2}) ·/.exec(prior)?.[1]);
   const [title,serving] = prior.split(" · ");
-  const ratio = portionRatio(note, count, serving, title.replace(/^Prior estimate for this same meal: /, ""));
   const items = priorItems(prior);
-  const target = measure ?? componentAmount(note, items);
+  const dish = title.replace(/^Prior estimate for this same meal: /, "");
+  const single = / · Protein \d+ g, carbs \d+ g, fat \d+ g · [^,·]+ \d+(?:\.\d+)? g(?: · |$)/.test(prior);
+  const pieces = single && prior.length < 798 ? pieceShare(note, serving, dish, items.map(i => i.name)) : undefined;
+  const ratio = pieces ?? portionRatio(note, count, serving, dish);
+  const target = measure ?? (pieces === undefined ? componentAmount(note, items) : undefined);
   const kcal = Number(/ · Prior total (\d{1,5}) kcal/.exec(prior)?.[1]);
   const swap = /^(?:i (?:ate|had|used) )?(.{1,80}?) instead of (?:the )?(.{1,80}?)\.?$/i.exec(note.trim());
   const swapOriginal = swap && matchIngredient(swap[2], items);
@@ -258,7 +308,7 @@ export function correctionRules(note, prior = "", measure) {
           ? "Whole-dish portion. Use " +
             ratio.toFixed(6) +
             " of each prior amount and " +
-            Math.round(kcal * ratio) +
+            roundedShare(kcal, ratio) +
             " kcal total. Do not re-guess yield."
           : scope === "exclusive"
             ? "Exclusive intake: rebuild from ZERO using ONLY what the person says they ate. 'I only ate half the chicken' means half the chicken alone, NO sides. Drop unmentioned items from the name, serving, ingredients, nutrients and assumptions. For a portion of the dish itself keep its recipe in proportion. 'Only' modifying an exclusion or preparation instead changes that detail alone."
