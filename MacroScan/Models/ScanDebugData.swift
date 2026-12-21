@@ -160,6 +160,7 @@ struct ScanDebugRecord: Identifiable, Equatable {
             case succeeded
             case clarified(String)
             case failed(String, String?)
+            case localOnly
         }
         var state: State
         var productName: String?
@@ -234,8 +235,24 @@ struct ScanDebugRecord: Identifiable, Equatable {
     // Live prediction result
     var outcome: Outcome
 
+    // On-device monocular depth models (computed lazily in Debug Mode for comparison)
+    var visionDepth: DepthComparisonMap? = nil
+    var depthPro2Depth: DepthComparisonMap? = nil
+    var visionError: String? = nil
+    var depthPro2Error: String? = nil
+
+    var lidarComparisonMap: DepthComparisonMap? {
+        if let hi = hiResDepth {
+            return DepthComparisonMap.fromLiDAR(hi, label: "LiDAR \(hi.width)×\(hi.height) (absolute mm)")
+        }
+        if let raw = uprightDepth {
+            return DepthComparisonMap.fromLiDAR(raw, label: "LiDAR \(raw.width)×\(raw.height) (absolute mm)")
+        }
+        return nil
+    }
+
     var hasAnyDepthVisual: Bool {
-        uprightDepth != nil || serverGrid != nil || relativeLayers != nil
+        uprightDepth != nil || serverGrid != nil || relativeLayers != nil || visionDepth != nil || depthPro2Depth != nil
     }
 
     var shortDepthBadge: String {
@@ -248,11 +265,20 @@ struct ScanDebugRecord: Identifiable, Equatable {
         if relativeLayers != nil {
             return "4×4 Layers"
         }
+        if depthPro2Depth != nil || visionDepth != nil {
+            return "ML Depth"
+        }
         return "No depth"
     }
 
     static func == (lhs: ScanDebugRecord, rhs: ScanDebugRecord) -> Bool {
-        lhs.id == rhs.id && lhs.outcome == rhs.outcome && lhs.redactedPayloadJSON == rhs.redactedPayloadJSON
+        lhs.id == rhs.id &&
+        lhs.outcome == rhs.outcome &&
+        lhs.redactedPayloadJSON == rhs.redactedPayloadJSON &&
+        lhs.visionDepth == rhs.visionDepth &&
+        lhs.depthPro2Depth == rhs.depthPro2Depth &&
+        lhs.visionError == rhs.visionError &&
+        lhs.depthPro2Error == rhs.depthPro2Error
     }
 }
 
@@ -486,6 +512,108 @@ enum ScanDebugPayloadFormatter {
             surfaceStats: surfaceStats,
             redactedPayloadJSON: json,
             outcome: ScanDebugRecord.Outcome(state: .scanning)
+        )
+    }
+
+    /// Builds an ephemeral, local-only debug record from an already-taken photo (no server call),
+    /// preserving any embedded LiDAR / Portrait depth and EXIF optics for 3-way depth comparison.
+    static func buildLocalPhotoComparisonRecord(
+        id: String = "depth-compare-\(UUID().uuidString.prefix(8))",
+        photo: UIImage,
+        measurement: CameraSample?,
+        rawByteCount: Int? = nil
+    ) -> ScanDebugRecord {
+        let photoW: Int
+        let photoH: Int
+        if let cg = photo.cgImage {
+            photoW = cg.width
+            photoH = cg.height
+        } else {
+            photoW = max(1, Int((photo.size.width * photo.scale).rounded()))
+            photoH = max(1, Int((photo.size.height * photo.scale).rounded()))
+        }
+
+        let uprightRaw = measurement?.uprightDepthMap()
+        let uprightDepth = uprightRaw.flatMap {
+            UprightDepthMap(width: $0.width, height: $0.height, distancesMM: $0.distancesMM)
+        }
+        let depthHeatmap = uprightDepth?.renderHeatmapImage()
+
+        let hiResRaw = measurement?.uprightHiResDepthMap()
+        let hiResDepth = hiResRaw.flatMap {
+            UprightDepthMap(width: $0.width, height: $0.height, distancesMM: $0.distancesMM)
+        }
+        let hiResHeatmap = hiResDepth?.renderHeatmapImage()
+
+        let aspect = Double(photoW) / Double(max(1, photoH))
+        let gridDiag = measurement?.alignedGridDiagnostics(aspect: aspect)
+        let serverGrid = gridDiag?.grid
+        let serverGridHeatmap = serverGrid.flatMap(UprightDepthMap.renderGridHeatmap)
+        let aspectDriftPercent: Double? = {
+            let refAspect: Double? = serverGrid.map { Double($0.columns) / Double($0.rows) }
+                ?? uprightDepth.map { Double($0.width) / Double($0.height) }
+            guard let refAspect else { return nil }
+            return abs(aspect - refAspect) / aspect * 100.0
+        }()
+
+        let relativeLayers = measurement?.rawLayers
+        let optics = measurement?.rawOptics.hasAnyValue == true ? measurement?.rawOptics : nil
+        let surfaceStats = measurement?.depth?.surfaceStats()
+
+        let depthStatusNote: String = {
+            if let note = measurement?.depthDiagnosticNote, !note.isEmpty { return note }
+            if uprightDepth != nil { return "Embedded absolute depth map extracted" }
+            if relativeLayers != nil { return "Embedded relative Portrait disparity (4×4 layers)" }
+            return "No embedded LiDAR depth — compare Apple Vision vs Depth Pro 2"
+        }()
+
+        return ScanDebugRecord(
+            id: id,
+            capturedAt: Date(),
+            mode: .accurate,
+            source: .gallery,
+            endpointHost: "Local only",
+            selection: "all",
+            language: Bundle.main.preferredLocalizations.first ?? "en",
+            region: nil,
+            photoImage: photo,
+            photoWidth: photoW,
+            photoHeight: photoH,
+            photoJPEGBytes: rawByteCount,
+            photoBase64Bytes: nil,
+            maxSide: max(photoW, photoH),
+            tileImages: [],
+            tilesTotalBase64Bytes: 0,
+            includeEditClues: false,
+            descriptionText: nil,
+            hintText: nil,
+            barcode: nil,
+            homeDefaults: [],
+            canClarify: false,
+            useSavedPortion: false,
+            componentGrams: nil,
+            authSummary: "Local depth comparison (not uploaded)",
+            depthOrigin: measurement?.captureOrigin ?? .none,
+            depthStatusNote: depthStatusNote,
+            uprightDepth: uprightDepth,
+            depthHeatmapImage: depthHeatmap,
+            hiResDepth: hiResDepth,
+            hiResHeatmapImage: hiResHeatmap,
+            serverGrid: serverGrid,
+            serverGridHeatmapImage: serverGridHeatmap,
+            serverGridSent: false,
+            serverGridNote: gridDiag?.reason ?? "Local photo comparison (not uploaded)",
+            relativeLayers: relativeLayers,
+            relativeLayersSent: false,
+            optics: optics,
+            opticsSent: false,
+            exifOrientation: measurement?.exifOrientation,
+            aspectDriftPercent: aspectDriftPercent,
+            principalOffsetXPercent: measurement?.principalPointOffset.map { $0.dx * 100.0 },
+            principalOffsetYPercent: measurement?.principalPointOffset.map { $0.dy * 100.0 },
+            surfaceStats: surfaceStats,
+            redactedPayloadJSON: "{\n  \"mode\": \"local_depth_comparison\",\n  \"uploaded\": false\n}",
+            outcome: ScanDebugRecord.Outcome(state: .localOnly, productName: "Depth Compare Photo")
         )
     }
 }

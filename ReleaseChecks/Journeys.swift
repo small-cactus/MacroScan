@@ -1292,6 +1292,7 @@ final class Journeys: XCTestCase {
     tap(previewDebug)
 
     XCTAssertTrue(app.navigationBars["Scan Inspector"].waitForExistence(timeout: 6))
+    XCTAssertTrue(app.buttons["debug.export"].waitForExistence(timeout: 4))
     let canvas = app.descendants(matching: .any)["debug.depth.canvas"].firstMatch
     XCTAssertTrue(canvas.waitForExistence(timeout: 6))
     capture("Debug Depth Overlay")
@@ -1301,24 +1302,49 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(app.descendants(matching: .any)["debug.depth.probe"].waitForExistence(timeout: 4))
     capture("Debug Depth Probe")
 
+    // Switch to Apple Vision and Depth Pro 2 overlays, then Server Grid
+    let visionMode = app.buttons["debug.depth.mode.vision"].firstMatch
+    XCTAssertTrue(visionMode.waitForExistence(timeout: 4))
+    tap(visionMode)
+    capture("Debug Vision Depth Overlay")
+
+    let dp2Mode = app.buttons["debug.depth.mode.depth-pro-2"].firstMatch
+    XCTAssertTrue(dp2Mode.waitForExistence(timeout: 4))
+    tap(dp2Mode)
+    capture("Debug Depth Pro 2 Overlay")
+
     // Switch to Server Grid display mode (directly overlaid over photo with mm cell labels!)
     let gridMode = app.buttons["debug.depth.mode.server-grid"].firstMatch
     XCTAssertTrue(gridMode.waitForExistence(timeout: 4))
     tap(gridMode)
     capture("Debug Server Grid On Photo")
 
-    // Toggle Split Wipe comparison mode to verify pixel-exact alignment
+    // Switch to Split A|B Wipe comparison mode to verify pixel-exact alignment
     let splitBtn = app.buttons["debug.depth.split"].firstMatch
     XCTAssertTrue(splitBtn.waitForExistence(timeout: 4))
     tap(splitBtn)
     capture("Debug Split Wipe Compare")
-    tap(splitBtn)
 
-    // Scroll to verify Depth Model Results card (On-Device Mass Model + Server measure_region + visualCheck)
+    // Switch to synchronized 2x2 Compare All grid (Photo, LiDAR, Vision, Depth Pro 2)
+    let compareAllBtn = app.buttons["debug.depth.view.compare-all"].firstMatch
+    XCTAssertTrue(compareAllBtn.waitForExistence(timeout: 4))
+    tap(compareAllBtn)
+    capture("Debug Compare All 3 Engines")
+
+    // Return to Overlay mode
+    let overlayBtn = app.buttons["debug.depth.view.overlay"].firstMatch
+    XCTAssertTrue(overlayBtn.waitForExistence(timeout: 4))
+    tap(overlayBtn)
+
+    // Scroll to verify 3-Engine Depth Benchmark & Depth Model Results cards
+    app.swipeUp()
+    XCTAssertTrue(app.staticTexts["3-Engine Depth Benchmark"].waitForExistence(timeout: 6))
+    capture("Debug 3-Engine Benchmark")
     app.swipeUp()
     XCTAssertTrue(app.staticTexts["Depth Model Results"].waitForExistence(timeout: 4))
     XCTAssertTrue(app.staticTexts["Server Depth Measurements"].waitForExistence(timeout: 4))
     capture("Debug Depth Model Results")
+    app.swipeDown()
     app.swipeDown()
 
     // Switch to Inputs tab
@@ -1349,6 +1375,8 @@ final class Journeys: XCTestCase {
     tap(loggedRow)
     let detailDebug = app.buttons["detail.debug"].firstMatch
     XCTAssertTrue(detailDebug.waitForExistence(timeout: 6))
+    let detailExport = app.buttons["detail.debug.export"].firstMatch
+    XCTAssertTrue(detailExport.waitForExistence(timeout: 4))
     capture("Logged Meal With Debug Button")
     app.terminate()
 

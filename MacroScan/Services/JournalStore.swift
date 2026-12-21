@@ -106,9 +106,39 @@ final class JournalStore: ObservableObject {
         }
     }
 
+    func updateDebugDepthComparison(
+        for id: String,
+        visionDepth: DepthComparisonMap? = nil,
+        visionError: String? = nil,
+        depthPro2Depth: DepthComparisonMap? = nil,
+        depthPro2Error: String? = nil,
+        clearErrors: Bool = false
+    ) {
+        guard var rec = debugRecords[id] else { return }
+        if clearErrors {
+            rec.visionError = nil
+            rec.depthPro2Error = nil
+        }
+        if let visionDepth {
+            rec.visionDepth = visionDepth
+            rec.visionError = nil
+        } else if let visionError {
+            rec.visionError = visionError
+        }
+        if let depthPro2Depth {
+            rec.depthPro2Depth = depthPro2Depth
+            rec.depthPro2Error = nil
+        } else if let depthPro2Error {
+            rec.depthPro2Error = depthPro2Error
+        }
+        debugRecords[id] = rec
+    }
+
     func clearDebugRecords() {
         debugRecords.removeAll()
         debugOrder.removeAll()
+        DebugCaptureStore.shared.clearAll()
+        Task { await DebugDepthEngine.shared.releaseModels() }
     }
     // Keep a small decoded image ready through the processing, review and history handoff.
     private let thumbnails: NSCache<NSString, UIImage> = {
@@ -688,6 +718,11 @@ final class JournalStore: ObservableObject {
         let preferences = homeDefaults
 
         if captureDebug {
+            if let rawCapture = input.measurement?.rawDebugCapture {
+                DebugCaptureStore.shared.save(rawCapture, for: jobId)
+            } else if let replacesId {
+                DebugCaptureStore.shared.cloneCapture(from: replacesId, to: jobId)
+            }
             let host = MacroScanAPI.currentEndpointHost
             let debugRecord = await Task.detached(priority: .userInitiated) {
                 ScanDebugPayloadFormatter.buildRecord(
@@ -1039,6 +1074,7 @@ final class JournalStore: ObservableObject {
         LocalMetrics.record(.deleted)
         if firstMealOfferID == meal.scanId { firstMealOfferID = nil }
         entries.removeAll { $0.scanId == meal.scanId }
+        DebugCaptureStore.shared.removeCapture(for: meal.scanId)
         refreshMealReminders()
         if recentAutoLoggedId == meal.scanId { recentAutoLoggedId = nil }
         for job in jobs where job.id == meal.scanId || job.replacesId == meal.scanId || job.referenceSource == meal.scanId {

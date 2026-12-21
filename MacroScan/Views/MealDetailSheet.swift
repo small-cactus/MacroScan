@@ -27,10 +27,22 @@ struct MealDetailSheet: View {
     @State private var decodedHeroImage: UIImage?
     @State private var selectedArtwork: Bool?
     @State private var showDebugInspector = false
+    @State private var isExportingDebugZip = false
+    @State private var exportedDebugZipURL: URL? = nil
+    @State private var exportDebugError: String? = nil
 
     private var debugRecord: ScanDebugRecord? {
         guard subscription.scanDebugEnabled else { return nil }
         return journal.debugRecord(for: previewJobId ?? meal.scanId)
+    }
+
+    private var rawCaptureManifest: DebugCaptureStore.StoredManifest? {
+        guard subscription.scanDebugEnabled else { return nil }
+        return DebugCaptureStore.shared.manifest(for: previewJobId ?? meal.scanId)
+    }
+
+    private var canExportDebugHistoryScan: Bool {
+        subscription.scanDebugEnabled && practiceGoals == nil
     }
     private var displayedMeal: MealEntry {
         var copy = meal
@@ -147,6 +159,52 @@ struct MealDetailSheet: View {
                     .environmentObject(journal)
                     .presentationDragIndicator(.visible)
                     .presentationCornerRadius(32)
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { exportedDebugZipURL != nil },
+            set: { if !$0 { exportedDebugZipURL = nil } }
+        )) {
+            if let url = exportedDebugZipURL {
+                DebugShareSheet(items: [url])
+                    .ignoresSafeArea()
+            }
+        }
+        .alert("Export Failed", isPresented: Binding(
+            get: { exportDebugError != nil },
+            set: { if !$0 { exportDebugError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(verbatim: exportDebugError ?? "")
+        }
+    }
+
+    private func exportHistoryDebugArchive() {
+        guard !isExportingDebugZip else { return }
+        isExportingDebugZip = true
+        let scanId = previewJobId ?? meal.scanId
+        let mealSnapshot = meal
+        let recordSnapshot = debugRecord
+        Task {
+            let result: Result<URL, Error> = await Task.detached(priority: .userInitiated) {
+                do {
+                    return .success(try DebugScanExporter.buildExportZip(
+                        scanId: scanId,
+                        meal: mealSnapshot,
+                        debugRecord: recordSnapshot
+                    ))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            isExportingDebugZip = false
+            switch result {
+            case .success(let url):
+                Haptics.success()
+                exportedDebugZipURL = url
+            case .failure(let err):
+                exportDebugError = err.localizedDescription
             }
         }
     }
@@ -288,6 +346,26 @@ struct MealDetailSheet: View {
                     }
                     .accessibilityLabel("Scan Inspector")
                     .accessibilityIdentifier("detail.debug")
+                }
+                if canExportDebugHistoryScan {
+                    Button {
+                        Haptics.selection()
+                        exportHistoryDebugArchive()
+                    } label: {
+                        Group {
+                            if isExportingDebugZip {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.headline)
+                            }
+                        }
+                        .frame(width: 44, height: 44)
+                        .background { MacroSurface(shape: Circle()) { _ in Circle().fill(.regularMaterial) } }
+                    }
+                    .disabled(isExportingDebugZip)
+                    .accessibilityLabel("Export Raw Scan & LiDAR")
+                    .accessibilityIdentifier("detail.debug.export")
                 }
                 if let onFix {
                     Button {
@@ -566,6 +644,56 @@ struct MealDetailSheet: View {
                 }
                 .buttonStyle(ResponsivePress(scale: 0.985))
                 .accessibilityIdentifier("detail.debug.card")
+            }
+
+            if canExportDebugHistoryScan {
+                let manifest = rawCaptureManifest
+                let hasRawLiDAR = manifest?.hasFullLiDAR == true
+                let subtitle: String = {
+                    if let m = manifest {
+                        if let w = m.rawDepthWidth, let h = m.rawDepthHeight, m.hasFullLiDAR {
+                            return "Original \(m.originalFileName.split(separator: ".").last?.uppercased() ?? "photo") + full LiDAR \(w)×\(h) & calibration (.zip)"
+                        }
+                        return "Original \(m.originalFileName.split(separator: ".").last?.uppercased() ?? "photo") + EXIF metadata (.zip)"
+                    }
+                    return "Stored meal photo & JSON metadata (.zip)"
+                }()
+
+                Button {
+                    Haptics.selection()
+                    exportHistoryDebugArchive()
+                } label: {
+                    HStack(spacing: 12) {
+                        Group {
+                            if isExportingDebugZip {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(hasRawLiDAR ? MacroPalette.carbs : .primary)
+                            }
+                        }
+                        .frame(width: 34, height: 34)
+                        .background((hasRawLiDAR ? MacroPalette.carbs : Color.primary).opacity(0.12), in: Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: isExportingDebugZip ? "Preparing Export Archive…" : "Export Raw Capture & LiDAR")
+                                .roundedFont(15, weight: .bold)
+                                .foregroundStyle(.primary)
+                            Text(verbatim: subtitle)
+                                .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                                .foregroundStyle(MacroPalette.caption)
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.bold())
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(14)
+                    .macroCard(20)
+                }
+                .disabled(isExportingDebugZip)
+                .buttonStyle(ResponsivePress(scale: 0.985))
+                .accessibilityIdentifier("detail.debug.export.card")
             }
 
             if !summary.isEmpty {

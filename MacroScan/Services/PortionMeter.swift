@@ -266,6 +266,7 @@ struct CameraSample: Sendable {
   var depthDiagnosticNote: String? = nil
   #if os(iOS)
   var hiResDepth: PortionMeter.HighResFrame? = nil
+  var rawDebugCapture: DebugRawCapture? = nil
   #endif
   var principalPointOffset: (dx: Double, dy: Double)? = nil
 

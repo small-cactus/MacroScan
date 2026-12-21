@@ -381,7 +381,7 @@ final class CameraSessionController: NSObject, ObservableObject {
             let depthNote: String
             if canCaptureDepth {
                 settings.isDepthDataDeliveryEnabled = true
-                settings.embedsDepthDataInPhoto = false
+                settings.embedsDepthDataInPhoto = captureHighResDebug
                 depthNote = "LiDAR 1× depth requested"
             } else if self.depthInput == nil {
                 depthNote = "Device has no LiDAR depth sensor"
@@ -410,6 +410,7 @@ extension CameraSessionController: AVCapturePhotoCaptureDelegate {
         didFinishProcessingPhoto photo: AVCapturePhoto,
         error: Error?
     ) {
+        let fileData = error == nil ? photo.fileDataRepresentation() : nil
         let meter = error == nil ? PortionMeter.from(photo.depthData) : nil
         let sample: CameraSample?
         if error == nil {
@@ -428,15 +429,24 @@ extension CameraSessionController: AVCapturePhotoCaptureDelegate {
                 depthDiagnosticNote: note,
                 principalPointOffset: PortionMeter.principalOffset(from: photo.depthData)
             )
-            if captureHighResDebugDepth, meter != nil {
-                built.hiResDepth = PortionMeter.highRes(from: photo.depthData)
+            if captureHighResDebugDepth {
+                if meter != nil {
+                    built.hiResDepth = PortionMeter.highRes(from: photo.depthData)
+                }
+                if let fileData {
+                    built.rawDebugCapture = DebugRawCapture.fromAVCapturePhoto(
+                        fileData: fileData,
+                        metadata: photo.metadata,
+                        depthData: photo.depthData
+                    )
+                }
             }
             sample = built
         } else {
             sample = nil
         }
         finishPhoto(id: photo.resolvedSettings.uniqueID,
-                    data: error == nil ? photo.fileDataRepresentation() : nil,
+                    data: fileData,
                     measurement: sample)
     }
 
@@ -1130,6 +1140,7 @@ struct CameraView: View {
         isLoadingLibraryPhoto = true
         let mode = selectedMode
         let useCircle = (captureStyle == .circle)
+        let captureRaw = subscription.scanDebugEnabled
 
         Task {
             defer {
@@ -1139,7 +1150,7 @@ struct CameraView: View {
                 }
             }
             if let data = try? await item.loadTransferable(type: Data.self),
-               let photo = await MacroScanAPI.decodeMealPhoto(data) {
+               let photo = await MacroScanAPI.decodeMealPhoto(data, captureDebugRaw: captureRaw) {
                 let barcode = needsBarcode ? await PackageBarcode.readPhoto(data) : nil
                 guard visible else { return }
                 if needsBarcode && barcode == nil { unreadableBarcode = true; return }

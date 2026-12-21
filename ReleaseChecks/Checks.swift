@@ -1161,4 +1161,156 @@ final class Checks: XCTestCase {
       XCTAssertEqual(grid.zMM[gy * grid.columns + gx], 240, "Server grid misaligned at EXIF \(orientation)")
     }
   }
+
+  /// Verifies bundled Apple Vision (Depth Anything V2 Small Core ML) and Apple Depth Pro 2 Small
+  /// run cleanly on-device, preserve photo aspect alignment, and compute accurate 3-way comparison
+  /// metrics against LiDAR.
+  func testDebugDepthComparisonModelsAndMetrics() async throws {
+    let photo = try XCTUnwrap(UIImage(named: "PracticeBowl") ?? UIImage(named: "WelcomeBowl"))
+    let photoAspect = Double(photo.size.width / max(1, photo.size.height))
+
+    // Construct a synthetic LiDAR reference map with a closer central bowl mound (350 mm) vs outer table (500 mm)
+    var lidarVals = [Float](repeating: 500, count: 80 * 60)
+    for y in 0..<60 {
+      for x in 0..<80 {
+        let r = hypot(Float(x) - 39.5, Float(y) - 29.5)
+        lidarVals[y * 80 + x] = 500 - max(0, 1 - (r / 22) * (r / 22)) * 150
+      }
+    }
+    let uprightLiDAR = try XCTUnwrap(UprightDepthMap(width: 80, height: 60, distancesMM: lidarVals))
+    let lidarMap = try XCTUnwrap(DepthComparisonMap.fromLiDAR(uprightLiDAR, label: "LiDAR 80×60"))
+    XCTAssertTrue(lidarMap.isMetricMM)
+    XCTAssertNotNil(lidarMap.heatmapImage)
+
+    // 1. Run Apple Vision (Depth Anything V2 Small via VNCoreMLRequest)
+    let visionMap = try await DebugDepthEngine.shared.runVisionDepth(photo: photo, lidarReference: lidarMap)
+    XCTAssertEqual(visionMap.source, .vision)
+    XCTAssertFalse(visionMap.isMetricMM)
+    XCTAssertNotNil(visionMap.heatmapImage)
+    XCTAssertEqual(Double(visionMap.width) / Double(visionMap.height), photoAspect, accuracy: 0.03)
+    let visionCenter = visionMap.sample(normalizedX: 0.5, normalizedY: 0.5)
+    let visionCorner = visionMap.sample(normalizedX: 0.04, normalizedY: 0.04)
+    XCTAssertNotNil(visionCenter.relativeNearness)
+    XCTAssertNotNil(visionCorner.relativeNearness)
+    XCTAssertGreaterThan(visionCenter.relativeNearness ?? 0, visionCorner.relativeNearness ?? 1)
+
+    // 2. Run Apple Depth Pro 2 Small (Core ML metric depth)
+    let optics = CameraSample.Optics(focalMM: 6.86, equivalent35MM: 26, aperture: 1.8, exposureMS: 16, iso: 100, flash: false)
+    let dp2Map = try await DebugDepthEngine.shared.runDepthPro2(photo: photo, optics: optics, serverGrid: nil)
+    XCTAssertEqual(dp2Map.source, .depthPro2)
+    XCTAssertTrue(dp2Map.isMetricMM)
+    XCTAssertNotNil(dp2Map.heatmapImage)
+    XCTAssertEqual(Double(dp2Map.width) / Double(dp2Map.height), photoAspect, accuracy: 0.03)
+    let dp2Center = dp2Map.sample(normalizedX: 0.5, normalizedY: 0.5)
+    let dp2Corner = dp2Map.sample(normalizedX: 0.04, normalizedY: 0.04)
+    XCTAssertNotNil(dp2Center.metricMM)
+    XCTAssertNotNil(dp2Corner.metricMM)
+    XCTAssertLessThan(dp2Center.metricMM ?? 9999, dp2Corner.metricMM ?? 0)
+
+    // 3. Pairwise metrics across all 3 combinations
+    let dp2VsVision = try XCTUnwrap(DepthComparisonMetrics.compare(reference: dp2Map, candidate: visionMap))
+    XCTAssertGreaterThan(dp2VsVision.shapeCorrelation ?? -1, 0.5)
+    let dp2VsLidar = try XCTUnwrap(DepthComparisonMetrics.compare(reference: lidarMap, candidate: dp2Map))
+    XCTAssertNotNil(dp2VsLidar.maeMM)
+    XCTAssertNotNil(dp2VsLidar.medianBiasMM)
+    XCTAssertNotNil(dp2VsLidar.absRelPercent)
+    let visionVsLidar = try XCTUnwrap(DepthComparisonMetrics.compare(reference: lidarMap, candidate: visionMap))
+    XCTAssertTrue(visionVsLidar.isCalibratedFit)
+    XCTAssertNotNil(visionVsLidar.shapeCorrelation)
+
+    // 4. Shared metric scale heatmap & local-only photo comparison record
+    let sharedRange = try XCTUnwrap(DepthComparisonMetrics.sharedRangeMM(lidarMap, dp2Map))
+    XCTAssertNotNil(lidarMap.renderHeatmap(sharedRangeMM: sharedRange))
+    XCTAssertNotNil(dp2Map.renderHeatmap(sharedRangeMM: sharedRange))
+
+    let localRec = ScanDebugPayloadFormatter.buildLocalPhotoComparisonRecord(photo: photo, measurement: nil, rawByteCount: 120_000)
+    XCTAssertEqual(localRec.outcome.state, .localOnly)
+    XCTAssertEqual(localRec.endpointHost, "Local only")
+    XCTAssertFalse(localRec.serverGridSent)
+
+    // 5. Verify letterbox edge replication eliminates black borders
+    var rgba = [UInt8](repeating: 0, count: 6 * 4 * 4)
+    for y in 1..<3 {
+      for x in 2..<4 {
+        let i = (y * 6 + x) * 4
+        rgba[i] = 200; rgba[i + 1] = 100; rgba[i + 2] = 50; rgba[i + 3] = 255
+      }
+    }
+    DebugDepthEngine.replicateLetterboxEdges(rgba: &rgba, width: 6, height: 4, padX: 2, padY: 1, activeW: 2, activeH: 2)
+    XCTAssertEqual(rgba[0], 200)
+    XCTAssertEqual(rgba[(3 * 6 + 5) * 4 + 1], 100)
+
+    await DebugDepthEngine.shared.releaseModels()
+  }
+
+  /// Verifies Debug Mode raw camera/library capture archiving and ZIP export preserves
+  /// the exact original image bytes, full native LiDAR float32 + 16-bit PNG + Apple plist
+  /// + camera calibration JSON, and wipes cleanly when cleared.
+  func testDebugRawCaptureAndZipExportArchive() throws {
+    let fixtureURL = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "metric-disparity", withExtension: "jpg"))
+    let fixtureData = try Data(contentsOf: fixtureURL)
+    let raw = DebugRawCapture.fromImageData(fixtureData)
+    XCTAssertEqual(raw.originalFileData, fixtureData)
+    XCTAssertEqual(raw.originalFileExtension, "jpg")
+    XCTAssertTrue(raw.hasFullLiDAR)
+    XCTAssertNotNil(raw.rawDepthMetersFloat32)
+    XCTAssertNotNil(raw.uprightDepthMMFloat32)
+    XCTAssertNotNil(raw.uprightDepth16BitPNG)
+    XCTAssertNotNil(raw.auxiliaryDepthPlist)
+    XCTAssertNotNil(raw.calibrationJSON)
+    XCTAssertNotNil(raw.rawImagePropertiesJSON)
+    if let calData = raw.calibrationJSON,
+       let cal = try JSONSerialization.jsonObject(with: calData) as? [String: Any] {
+      XCTAssertEqual(cal["depthDataAccuracy"] as? String, "absolute")
+      XCTAssertNotNil(cal["cameraCalibrationData"])
+    } else {
+      XCTFail("Expected valid calibration JSON")
+    }
+
+    let scanId = "export-test-\(UUID().uuidString)"
+    defer { DebugCaptureStore.shared.removeCapture(for: scanId) }
+    DebugCaptureStore.shared.save(raw, for: scanId)
+    // Drain async save queue via synchronous read
+    let storedFiles = DebugCaptureStore.shared.storedFiles(for: scanId)
+    XCTAssertTrue(DebugCaptureStore.shared.hasRawCapture(for: scanId))
+    let storedNames = Set(storedFiles.map(\.name))
+    XCTAssertTrue(storedNames.contains("original_photo.jpg"))
+    XCTAssertTrue(storedNames.contains("lidar_depth_raw_meters_float32.bin"))
+    XCTAssertTrue(storedNames.contains("lidar_depth_upright_mm_float32.bin"))
+    XCTAssertTrue(storedNames.contains("lidar_depth_upright_mm_16bit.png"))
+    XCTAssertTrue(storedNames.contains("lidar_auxiliary_data.plist"))
+    XCTAssertTrue(storedNames.contains("lidar_calibration.json"))
+    XCTAssertTrue(storedNames.contains("camera_metadata.json"))
+
+    let meal = MealEntry(
+      scanId: scanId,
+      date: MealEntry.isoString(),
+      productName: "Salmon Bowl",
+      nutrients: FoodNutrients(
+        name: "Salmon Bowl",
+        calories: .init(amount: 540),
+        proteins: .init(amount: 38),
+        carbohydrates: .init(amount: 55),
+        fats: .init(amount: 18)
+      )
+    )
+    let zipURL = try DebugScanExporter.buildExportZip(scanId: scanId, meal: meal, debugRecord: nil)
+    defer { try? FileManager.default.removeItem(at: zipURL) }
+    let zipBytes = try Data(contentsOf: zipURL)
+    XCTAssertGreaterThan(zipBytes.count, fixtureData.count)
+    // ZIP local file header magic: PK\x03\x04
+    XCTAssertEqual(Array(zipBytes.prefix(4)), [0x50, 0x4B, 0x03, 0x04])
+    // Confirm key filenames exist inside central directory
+    let zipLatin = String(data: zipBytes, encoding: .isoLatin1) ?? ""
+    XCTAssertTrue(zipLatin.contains("original_photo.jpg"))
+    XCTAssertTrue(zipLatin.contains("lidar_depth_raw_meters_float32.bin"))
+    XCTAssertTrue(zipLatin.contains("lidar_calibration.json"))
+    XCTAssertTrue(zipLatin.contains("scan_summary.json"))
+    XCTAssertTrue(zipLatin.contains("README.txt"))
+
+    // Verify cleanup removes capture cleanly
+    DebugCaptureStore.shared.removeCapture(for: scanId)
+    XCTAssertTrue(DebugCaptureStore.shared.storedFiles(for: scanId).isEmpty)
+    XCTAssertFalse(DebugCaptureStore.shared.hasRawCapture(for: scanId))
+  }
 }

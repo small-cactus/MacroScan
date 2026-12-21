@@ -207,8 +207,8 @@ struct HomeView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             MacroHeader {
-                if subscription.scanDebugEnabled, let latest = journal.latestDebugRecord {
-                    debugHeaderButton(record: latest)
+                if subscription.scanDebugEnabled {
+                    debugHeaderButton(record: journal.latestDebugRecord)
                 }
                 nativeModeDropdown
                 streakPill
@@ -334,14 +334,14 @@ struct HomeView: View {
 
     // MARK: - Dashboard header
 
-    private func debugHeaderButton(record: ScanDebugRecord) -> some View {
+    private func debugHeaderButton(record: ScanDebugRecord?) -> some View {
         Button {
             Haptics.selection()
-            inspectedDebugID = record.id
+            inspectedDebugID = record?.id ?? ""
         } label: {
             Image(systemName: "cube.transparent")
                 .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(record.hasAnyDepthVisual ? MacroPalette.protein : .primary)
+                .foregroundStyle(record?.hasAnyDepthVisual == true ? MacroPalette.protein : .primary)
                 .frame(width: 36, height: 36)
                 .macroGlass(in: Circle(), interactive: true)
         }

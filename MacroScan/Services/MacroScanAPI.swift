@@ -552,7 +552,7 @@ actor MacroScanAPI {
         await decodeMealPhoto(data, fromGallery: false)?.image
     }
 
-    nonisolated static func decodeMealPhoto(_ data: Data, fromGallery: Bool = true) async -> MealPhoto? {
+    nonisolated static func decodeMealPhoto(_ data: Data, fromGallery: Bool = true, captureDebugRaw: Bool = false) async -> MealPhoto? {
         await Task.detached(priority: .userInitiated) {
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -565,9 +565,19 @@ actor MacroScanAPI {
             let index = CGImageSourceGetPrimaryImageIndex(source)
             guard let frame = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary),
                   CGImageSourceGetStatusAtIndex(source, index) == .statusComplete else { return nil }
-            let sample = fromGallery ? CameraSample.imported(
+            var sample = fromGallery ? CameraSample.imported(
                 source: source, index: index, aspect: Double(frame.width) / Double(frame.height)
             ) : nil
+            if captureDebugRaw {
+                let raw = DebugRawCapture.fromImageData(data)
+                if sample != nil {
+                    sample?.rawDebugCapture = raw
+                } else {
+                    var fallback = CameraSample(metadata: [:], depth: nil)
+                    fallback.rawDebugCapture = raw
+                    sample = fallback
+                }
+            }
             return MealPhoto(image: UIImage(cgImage: frame), measurement: sample, fromGallery: fromGallery)
         }.value
     }
