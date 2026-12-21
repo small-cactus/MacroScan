@@ -276,13 +276,59 @@ const freshSides = new Map([
   ["kiwi", ["kiwifruit green raw", 168153]],
   ["peach", ["peaches yellow raw", 169928]],
 ]);
+function freshSide(key) {
+  const fruit = key.replace(/^fresh /, "").replace(/^(pear|orange|kiwi)s$/, "$1").replace(/^peaches$/, "peach");
+  return freshSides.get(fruit);
+}
 export function repeatStaple(name) {
   const key = name.trim().toLowerCase();
   const rice = /^(?:(?:plain|steamed|cooked|boiled) )?(?:(?:white|long[- ]grain white) )?rice$/.test(key)
     ? "cooked white rice" : /^(?:(?:plain|steamed|cooked|boiled) )?(?:long[- ]grain )?brown rice$/.test(key)
     ? "cooked brown rice" : key;
-  const fruit = key.replace(/^fresh /, "").replace(/^(pear|orange|kiwi)s$/, "$1").replace(/^peaches$/, "peach");
-  return savedNames.get(key) ?? freshSides.get(fruit) ?? editStaple(rice);
+  return savedNames.get(key) ?? freshSide(key) ?? editStaple(rice);
+}
+
+// A brief ingredient name may put the preparation in its note. The phone
+// uses just the name and grams for a later helping, so keep a material
+// difference in the name too. Never promote arbitrary note text to a name.
+function keepPreparation(item, ingredients) {
+  if (item.id !== null || typeof item.description !== "string" || !item.description || !repeatStaple(item.name)) return;
+  const note = item.description.toLowerCase().slice(0, 160)
+    .replace(/\b(?:air[- ]fried|\w+[- ]free)\b/g, "")
+    .split(/[,;.]|\bbut\b/)
+    .filter(s => !/\b(?:without|no|not|excluding|excluded|removed|separately|on the side|optional|unknown|possibly)\b/.test(s))
+    .join(" ");
+  if (!note) return;
+  const separate = pattern => ingredients.some(other => other !== item && pattern.test(other.name));
+  const name = item.name.toLowerCase().trim();
+  function qualify(title, redundant) {
+    item.name = title;
+    // Leave the serving count and any other non-repeated detail intact.
+    item.description = item.description.split(/[,;]/).map(s => s.trim()).filter(s => !redundant.test(s)).join(", ");
+  }
+  if (/\bchicken\b/.test(name) && /\b(?:skin[- ]on|with skin|skin included)\b/.test(note) &&
+      !separate(/\bskin\b/i)) {
+    qualify(name.replace(/\bmeat only\b/, "").replace(/ +/g, " ").trim() + " (skin included)",
+            /^(?:skin[- ]on|with skin|skin included)$/i);
+    return;
+  }
+  const base = name.replace(/^(?:plain|fresh|raw|cooked|steamed|boiled|roasted|grilled) /, "");
+  let prep;
+  if (/\b(?:breaded|battered)\b/.test(note) && !separate(/\b(?:breading|batter|breadcrumbs)\b/i))
+    prep = /\bbreaded\b/.test(note) ? "breaded" : "battered";
+  else if (/\b(?:candied|caramelized in sugar)\b/.test(note) && !separate(/\bsugar\b/i)) prep = "candied";
+  else if (/\b(?:chocolate[- ](?:coated|covered|dipped)|(?:coated|covered|dipped) (?:in|with) chocolate)\b/.test(note) &&
+           !separate(/\bchocolate\b/i)) prep = "chocolate-covered";
+  else if (/\bhoney[- ]glazed\b/.test(note) && !separate(/\bhoney\b/i)) prep = "honey-glazed";
+  else if (/\b(?:dried|dehydrated)\b/.test(note) && (/\b(?:blueberries|strawberries|bananas?|apples?)\b/.test(base) ||
+           freshSide(base))) prep = "dried";
+  else if (/\brice\b/.test(base) && /\bcoconut milk\b/.test(note) && !separate(/\bcoconut milk\b/i)) prep = "coconut";
+  else if (/\b(?:rice|pasta|quinoa|broccoli|carrots?|spinach|chicken|salmon)\b/.test(base) &&
+           !separate(/\b(?:oil|butter|ghee|cooking fat)\b/i)) {
+    if (/\b(?:buttered|(?:with|in) (?:a little |melted )?butter)\b/.test(note)) prep = "buttered";
+    else if (/\bfried\b/.test(note)) prep = "fried";
+  }
+  if (prep) qualify(prep + " " + base, new RegExp("^" + prep.replace("-", "[- ]") + "$", "i"));
 }
 
 function repeatedComponent(input, deps, refs, records) {
@@ -446,6 +492,11 @@ function finalize(data, context) {
   }
   if (!Array.isArray(data.ingredients) || !Array.isArray(data.references) || typeof data.looksEaten !== "boolean")
     throw Error("invalid_result");
+  if (input.mode === "fast" && !input.hint && !input.barcode && !input.componentGrams &&
+      (input.selection ?? "all") === "all" && ["en", undefined].includes(input.language) &&
+      ["mixed", "components"].includes(data.basis) && data.ingredients.length <= 12) {
+    for (const item of data.ingredients) keepPreparation(item, data.ingredients);
+  }
   // For a complete decomposition use one full-precision sum, never a partial
   // database total. A missing nutrient retains its own independent estimate.
   const canScale = data.basis === "components" && data.ingredients.length > 0 && data.ingredients.length <= 12;

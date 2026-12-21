@@ -427,3 +427,68 @@ test("Home cooking evidence overrides generic visual cues in every photo stage, 
     }
   }
 });
+
+test("A preparation in the note can rule out a plain food for both this scan and the next serving", async () => {
+  const scan = async (name, description, changes = {}, extras = {}, rest = []) => {
+    let calls = 0;
+    const {food} = await analyze({mode:"fast", language:"en", image, includeEditClues:true, ...extras}, "", async () => {
+      calls++;
+      return completed({found:true, looksEaten:false, name:"Dinner", serving:"1 plate", summary:"",
+        basis:"components", totalGrams:350, calories:486, proteins:24, carbohydrates:50, fats:18, fiber:10, sodium:720,
+        uncertainty:23, references:[], ingredients:[
+          {name, description, grams:160, kcal:258, p:2, c:22, f:12, id:null},
+          {name:"House stew", description:"Family recipe", grams:190, kcal:228, p:22, c:28, f:6, id:null},
+          ...rest,
+        ], ...changes});
+    });
+    assert.equal(calls, 1);
+    return food;
+  };
+  for (const [name, description, prepared] of [
+    ["Steamed brown rice", "mixed with butter", "Buttered brown rice"],
+    ["Rice", "1 bowl, prepared with coconut milk", "Coconut rice"],
+    ["Cooked white rice", "fried in oil", "Fried white rice"],
+    ["Grilled chicken breast", "skin-on, bone excluded", "Grilled chicken breast (skin included)"],
+    ["Roasted chicken breast", "4 pieces, breaded", "Breaded chicken breast"],
+    ["Raw blueberries", "candied", "Candied blueberries"],
+    ["Raw strawberries", "coated in chocolate", "Chocolate-covered strawberries"],
+    ["Almonds", "honey glazed", "Honey-glazed almonds"],
+    ["Raw blueberries", "Dried", "Dried blueberries"],
+    ["Fresh pineapple", "3 chunks, dehydrated", "Dried pineapple"],
+  ]) {
+    for (const basis of ["mixed", "components"]) {
+      const food = await scan(name, description, {basis});
+      const side = food.ingredients[0];
+      assert.equal(side.name, prepared);
+      assert.equal(side.grams, 160);
+      assert.equal(repeatStaple(side.name), undefined);
+      assert.equal(side.unitNutrition, undefined);
+      assert.equal(food.calories.amount, 486);
+      assert.equal(food.fats.amount, 18);
+      assert.equal(food.details.sources.length, 0);
+      if (description.startsWith("4")) assert.equal(side.description, "4 pieces");
+      if (description.startsWith("skin")) assert.equal(side.description, "Bone excluded");
+    }
+  }
+  for (const note of ["without butter", "no added oil", "1 bowl", "not fried", "butter on the side",
+    "no butter or oil", "oil-free", "butter counted separately", "air-fried, no oil"]) {
+    const food = await scan("Steamed brown rice", note);
+    assert.equal(food.ingredients[0].name, "Steamed brown rice", note);
+    assert.equal(food.ingredients[0].unitNutrition.calories.amount, 196.8);
+    assert.equal(food.calories.amount, 425);
+  }
+  const separate = await scan("Steamed brown rice", "with butter", {}, {}, [
+    {name:"Salted butter", description:"", grams:5, kcal:35, p:0, c:0, f:4, id:null},
+  ]);
+  assert.equal(separate.ingredients[0].name, "Steamed brown rice");
+  assert.equal(separate.calories.amount, 461);
+  for (const note of ["skinless", "skin removed", "without skin", "4 pieces", "no breading"]) {
+    const food = await scan("Grilled chicken breast", note);
+    assert.equal(food.ingredients[0].unitNutrition.calories.amount, 241.6);
+  }
+  const label = await scan("Almonds", "honey glazed", {basis:"label"});
+  assert.equal(label.calories.amount,486);
+  assert.equal(label.ingredients[0].name, "Almonds");
+  const otherLang = await scan("Almonds", "honey glazed", {basis:"mixed"}, {language:"it"});
+  assert.equal(otherLang.ingredients[0].name, "Almonds");
+});
