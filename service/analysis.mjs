@@ -356,6 +356,36 @@ function usesVolume(product, serving) {
   return String(product.product_quantity_unit ?? "").trim().toLowerCase() === "ml";
 }
 
+// A catalog can repeat the kJ figure in its kcal field. Convert only a
+// near-duplicate with a large discrepancy and matching macros.
+// Ordinary differences, explicit zero, missing fields and foods with alcohol
+// or sugar alcohols are not evidence of a unit mix-up.
+function caloriesFromDuplicateKJ(n) {
+  const kcal = n["energy-kcal_100g"], kj = n["energy-kj_100g"];
+  const valid = (v, limit) => Number.isFinite(v) && v >= 0 && v <= limit;
+  // 100 g of fat is about 3,766 kJ. Larger figures need another source.
+  if (!Number.isFinite(kcal) || kcal <= 0 || !valid(kj, 3766) || kj <= 0 ||
+      Math.abs(kcal - kj) > kj * 0.01 || !Number.isFinite(n.energy_100g) || Math.abs(n.energy_100g - kj) > 1 ||
+      n["energy-kcal_unit"] !== "kcal" || !["kJ", "kj"].includes(n["energy-kj_unit"]) ||
+      !["kJ", "kj"].includes(n.energy_unit)) return;
+
+  const p = n.proteins_100g, c = n.carbohydrates_100g, f = n.fat_100g;
+  if (![p, c, f].every(v => valid(v, 100)) || p + c + f > 105) return;
+  const sugars = n.sugars_100g, saturated = n["saturated-fat_100g"];
+  const optional = (v, limit) => v == null || valid(v, limit);
+  if (!optional(n.salt_100g, 100) || !optional(sugars, c + 1) || !optional(saturated, f + 1) || !optional(n.fiber_100g, 100) ||
+      ![n.alcohol_100g, n.polyols_100g, n["organic-acids_100g"]].every(v => optional(v, 0))) return;
+
+  // Repeated nonzero values across unrelated fields can indicate a bad import.
+  const values = [p, c, f, sugars, saturated, n.fiber_100g, n.salt_100g];
+  if (values.some(v => v > 0 && values.filter(x => x === v).length >= 4)) return;
+  const converted = kj / 4.184;
+  const macros = 4 * (p + c) + 9 * f;
+  if (Math.abs(macros - converted) <= Math.max(8, converted * 0.06) &&
+      Math.abs(kcal - converted) > Math.max(60, converted * 0.3) &&
+      Math.abs(kcal - macros) >= 50) return converted;
+}
+
 async function packaged(barcode, fetcher) {
   const url =
     "https://world.openfoodfacts.org/api/v2/product/" +
@@ -371,6 +401,7 @@ async function packaged(barcode, fetcher) {
     const { product } = await response.json();
     if (!product?.nutriments || !product.product_name) return;
     const n = product.nutriments;
+    const converted = caloriesFromDuplicateKJ(n);
     const serving = typeof product.serving_size === "string" ? product.serving_size.trim().slice(0, 120) : undefined;
     const rate = usesVolume(product, serving) ? "per100ml" : "per100g";
     return {
@@ -378,7 +409,9 @@ async function packaged(barcode, fetcher) {
       brand: typeof product.brands === "string" ? product.brands.slice(0, 64) : undefined,
       name: String(product.product_name).slice(0, 125),
       serving,
+      ...(converted !== undefined && { estimatedKcal: true }),
       [rate]: ["energy-kcal", "proteins", "carbohydrates", "fat", "fiber", "sodium"].map((k) => {
+        if (k === "energy-kcal" && converted !== undefined) return converted;
         const v = n[k + "_100g"];
         return Number.isFinite(v) && v >= 0 ? v * (k === "sodium" ? 1e3 : 1) : null;
       }),

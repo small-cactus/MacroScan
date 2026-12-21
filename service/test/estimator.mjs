@@ -296,6 +296,62 @@ test("Production modules use the checked schema, USDA, product units and both to
   assert.equal(res.food.fiber.amount, 2);
 });
 
+const duplicateEnergy = {
+  "energy-kcal_100g": 502, "energy-kj_100g": 502, energy_100g: 502,
+  "energy-kcal_unit": "kcal", "energy-kj_unit": "kJ", energy_unit: "kJ",
+  proteins_100g: 20, carbohydrates_100g: 1, fat_100g: 4, fiber_100g: 0.5, sodium_100g: 0.2,
+};
+
+test("A probable kJ duplicate changes only the barcode fallback, never a legible panel", async () => {
+  for (const mode of ["fast", "accurate", "search"]) {
+    for (const basis of ["components", "label", "mixed"]) {
+      let lookups = 0, calls = 0;
+      const res = await analyze({ mode, barcode: "0123456789012", image }, "", async (url, options) => {
+        if (url.startsWith("https://world.openfoodfacts.org/")) {
+          lookups++;
+          return Response.json({ product: { product_name: "Example", nutriments: duplicateEnergy } });
+        }
+        if (++calls === 1) {
+          const body = JSON.parse(options.body);
+          const { product } = JSON.parse(body.input[0].content[0].text);
+          assert.deepEqual(product.per100g, [502 / 4.184, 20, 1, 4, 0.5, 200]);
+          assert.match(body.instructions, /already converted from kJ/);
+          if (mode !== "fast") return investigate(["Example"]);
+        }
+        if (calls === 2) return web();
+        return result({ basis, calories: 83, ingredients: [{ ...fruit, id: 0, grams: 75 }] });
+      });
+      assert.equal(res.food.calories.amount, basis === "components" ? 90 : 83);
+      assert.equal(lookups, 1);
+      assert.equal(calls, mode === "fast" ? 1 : 3);
+    }
+  }
+});
+
+test("Barcode energy requires matching units, a large discrepancy and credible macros", async () => {
+  const read = (patch, unit = "g") => packaged("0123456789012", async () => Response.json({
+    product: { product_name: "Example", serving_quantity_unit: unit, nutriments: { ...duplicateEnergy, ...patch } },
+  }));
+  const drink = await read({ "energy-kcal_100g": 504, "energy-kj_unit": "kj" }, "ml");
+  assert.equal(drink.per100g, undefined);
+  assert.deepEqual(drink.per100ml, [502 / 4.184, 20, 1, 4, 0.5, 200]);
+  for (const patch of [
+    { "energy-kcal_100g": 120 }, { "energy-kcal_100g": 0 }, { "energy-kcal_100g": 510 },
+    { "energy-kj_100g": undefined }, { "energy-kj_100g": "502" }, { energy_100g: 305 },
+    { energy_unit: "kcal" }, { "energy-kj_unit": null }, { "energy-kcal_unit": "kJ" },
+    { fat_100g: undefined }, { fat_100g: 18 }, { proteins_100g: -1 }, { carbohydrates_100g: "1" },
+    { alcohol_100g: 2 }, { polyols_100g: 1 }, { "organic-acids_100g": 3 },
+    { salt_100g: "unknown" }, { sugars_100g: 6 }, { "saturated-fat_100g": 12 }, { fiber_100g: -3 },
+    { proteins_100g: 14, carbohydrates_100g: 5, sugars_100g: 5, fat_100g: 5, "saturated-fat_100g": 5 },
+    { "energy-kcal_100g": 42, "energy-kj_100g": 42, energy_100g: 42,
+      proteins_100g: 0, fat_100g: 0, carbohydrates_100g: 2.5 },
+  ]) {
+    const product = await read(patch);
+    assert.equal(product.per100g[0], patch["energy-kcal_100g"] ?? 502, JSON.stringify(patch));
+    assert.equal(product.estimatedKcal, undefined);
+  }
+});
+
 test("Volume-based barcode nutrition never replaces label or portion totals with gram arithmetic", async () => {
   for (const mode of ["fast", "accurate", "search"]) {
     for (const basis of ["components", "label"]) {

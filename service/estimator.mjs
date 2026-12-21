@@ -1041,6 +1041,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   }
   const naming = [
     namingInstructions(input, allowPhoto),
+    product?.estimatedKcal && "Product 0 calories are an estimate already converted from kJ due to conflicting database units. Prefer legible printed nutrition and its serving size (basis=label).",
     product?.per100ml && "Product 0 is per100ml in the same nutrient order. Scale by pictured milliliters, never grams. Keep ingredient weights in grams. Do not call scale_portions for this product. Prefer the visible label.",
     allowPhoto && menuPrompt,
     allowPhoto && packagePrompt,
