@@ -625,15 +625,17 @@ enum DebugScanExporter {
                 add("depth_maps/server_grid_\(grid.columns)x\(grid.rows).json", gridData)
             }
             if let vision = rec.visionDepth {
-                add("depth_maps/vision_\(vision.width)x\(vision.height)_disparity_float32.bin",
-                    vision.values.withUnsafeBufferPointer { Data(buffer: $0) })
+                add("depth_maps/vision_\(vision.width)x\(vision.height)_mm_float32.bin",
+                    vision.distancesMM.withUnsafeBufferPointer { Data(buffer: $0) })
+                add("depth_maps/vision_mm_16bit.png",
+                    DebugRawCapture.encode16BitDepthPNG(width: vision.width, height: vision.height, distancesMM: vision.distancesMM))
                 add("depth_maps/vision_heatmap.png", vision.heatmapImage?.pngData())
             }
             if let dp2 = rec.depthPro2Depth {
                 add("depth_maps/depthpro2_\(dp2.width)x\(dp2.height)_mm_float32.bin",
-                    dp2.values.withUnsafeBufferPointer { Data(buffer: $0) })
+                    dp2.distancesMM.withUnsafeBufferPointer { Data(buffer: $0) })
                 add("depth_maps/depthpro2_mm_16bit.png",
-                    DebugRawCapture.encode16BitDepthPNG(width: dp2.width, height: dp2.height, distancesMM: dp2.values))
+                    DebugRawCapture.encode16BitDepthPNG(width: dp2.width, height: dp2.height, distancesMM: dp2.distancesMM))
                 add("depth_maps/depthpro2_heatmap.png", dp2.heatmapImage?.pngData())
             }
             add("scan_payload_redacted.json", Data(rec.redactedPayloadJSON.utf8))
@@ -703,6 +705,9 @@ enum DebugScanExporter {
                 summary["appleVisionDepth"] = [
                     "width": vision.width,
                     "height": vision.height,
+                    "medianMM": vision.medianMM,
+                    "p05MM": vision.p05MM,
+                    "p95MM": vision.p95MM,
                     "inferenceMS": vision.inferenceMS as Any,
                     "subtitle": vision.subtitle
                 ]
@@ -711,9 +716,9 @@ enum DebugScanExporter {
                 summary["depthPro2"] = [
                     "width": dp2.width,
                     "height": dp2.height,
-                    "medianMM": dp2.medianValue,
-                    "p05MM": dp2.p05Value,
-                    "p95MM": dp2.p95Value,
+                    "medianMM": dp2.medianMM,
+                    "p05MM": dp2.p05MM,
+                    "p95MM": dp2.p95MM,
                     "inferenceMS": dp2.inferenceMS as Any,
                     "subtitle": dp2.subtitle
                 ]

@@ -7,6 +7,10 @@ import UIKit
 import Vision
 
 /// Depth estimation source available in TestFlight Scan Debug Mode.
+/// All three sources produce metric distances in millimetres:
+/// - `.lidar`: Hardware ground truth (`AVDepthData`)
+/// - `.vision`: RGB-only Apple Vision `VNCoreMLRequest` + Depth Anything V2 Metric Indoor Small (zero LiDAR input)
+/// - `.depthPro2`: RGB-only Apple Depth Pro 2 Small + photo EXIF focal length (zero LiDAR input)
 enum DepthSourceKind: String, CaseIterable, Identifiable, Sendable {
     case lidar
     case vision
@@ -37,45 +41,29 @@ enum DepthSourceKind: String, CaseIterable, Identifiable, Sendable {
         case .depthPro2: return "cube.transparent"
         }
     }
-
-    var isMetric: Bool {
-        switch self {
-        case .lidar, .depthPro2: return true
-        case .vision: return false
-        }
-    }
 }
 
-/// Ephemeral upright depth map produced by LiDAR, Apple Vision (Depth Anything V2 Core ML),
-/// or Apple Depth Pro 2. Pixel-aligned 1:1 to the upright RGB photo. Never persisted or transmitted.
+/// Ephemeral upright metric depth map (millimetres) produced by LiDAR, Apple Vision
+/// (Depth Anything V2 Metric Indoor Small), or Apple Depth Pro 2.
+/// Pixel-aligned 1:1 to the upright RGB photo. Never persisted or transmitted.
 struct DepthComparisonMap: Equatable, Sendable {
     struct Sample: Equatable, Sendable {
         let col: Int
         let row: Int
-        /// Metric distance in millimetres (for LiDAR & Depth Pro 2, or LiDAR-calibrated fit for Vision).
-        let metricMM: Float?
-        /// True when `metricMM` is an affine least-squares fit to LiDAR rather than native metric output.
-        let isCalibratedFit: Bool
-        /// Relative nearness in 0...1 (1 = nearest, 0 = farthest) for relative sources like Vision.
-        let relativeNearness: Float?
+        let mm: Float?
     }
 
     let source: DepthSourceKind
     let width: Int
     let height: Int
-    /// For metric sources (`.lidar`, `.depthPro2`): distance in mm (smaller = nearer).
-    /// For `.vision`: relative inverse depth / disparity (larger = nearer).
-    let values: [Float]
-    let isMetricMM: Bool
+    /// Metric distances in millimetres (smaller = nearer, larger = farther; NaN = invalid).
+    let distancesMM: [Float]
     let validCount: Int
-    let minValue: Float
-    let p05Value: Float
-    let medianValue: Float
-    let p95Value: Float
-    let maxValue: Float
-    /// Optional affine inverse-depth fit `1/Z_mm ≈ invScale * value + invBias` against LiDAR.
-    let lidarFitInvScale: Double?
-    let lidarFitInvBias: Double?
+    let minMM: Float
+    let p05MM: Float
+    let medianMM: Float
+    let p95MM: Float
+    let maxMM: Float
     let inferenceMS: Double?
     let subtitle: String
     let heatmapImage: UIImage?
@@ -87,11 +75,10 @@ struct DepthComparisonMap: Equatable, Sendable {
     }
 
     /// Valid metric distance range in millimetres.
-    static func metricRange(for source: DepthSourceKind) -> ClosedRange<Float> {
+    static func validRangeMM(for source: DepthSourceKind) -> ClosedRange<Float> {
         switch source {
         case .lidar: return 150...1200
-        case .depthPro2: return 80...8000
-        case .vision: return 0...1
+        case .vision, .depthPro2: return 50...15000
         }
     }
 
@@ -99,46 +86,34 @@ struct DepthComparisonMap: Equatable, Sendable {
         source: DepthSourceKind,
         width: Int,
         height: Int,
-        values: [Float],
-        isMetricMM: Bool,
+        distancesMM: [Float],
         inferenceMS: Double?,
-        subtitle: String,
-        lidarFitInvScale: Double? = nil,
-        lidarFitInvBias: Double? = nil
+        subtitle: String
     ) {
-        guard width > 0, height > 0, values.count == width * height else { return nil }
-        let valid: [Float]
-        if isMetricMM {
-            let range = Self.metricRange(for: source)
-            valid = values.filter { $0.isFinite && range.contains($0) }.sorted()
-        } else {
-            valid = values.filter { $0.isFinite }.sorted()
-        }
+        guard width > 0, height > 0, distancesMM.count == width * height else { return nil }
+        let range = Self.validRangeMM(for: source)
+        let valid = distancesMM.filter { $0.isFinite && range.contains($0) }.sorted()
         guard let first = valid.first, let last = valid.last else { return nil }
 
         self.source = source
         self.width = width
         self.height = height
-        self.values = values
-        self.isMetricMM = isMetricMM
+        self.distancesMM = distancesMM
         self.validCount = valid.count
-        self.minValue = first
-        self.p05Value = valid[valid.count * 5 / 100]
-        self.medianValue = valid[valid.count / 2]
-        self.p95Value = valid[min(valid.count - 1, valid.count * 95 / 100)]
-        self.maxValue = last
-        self.lidarFitInvScale = lidarFitInvScale
-        self.lidarFitInvBias = lidarFitInvBias
+        self.minMM = first
+        self.p05MM = valid[valid.count * 5 / 100]
+        self.medianMM = valid[valid.count / 2]
+        self.p95MM = valid[min(valid.count - 1, valid.count * 95 / 100)]
+        self.maxMM = last
         self.inferenceMS = inferenceMS
         self.subtitle = subtitle
         self.heatmapImage = Self.renderHeatmap(
             source: source,
             width: width,
             height: height,
-            values: values,
-            isMetricMM: isMetricMM,
-            low: self.p05Value,
-            high: self.p95Value
+            distancesMM: distancesMM,
+            lowMM: self.p05MM,
+            highMM: self.p95MM
         )
     }
 
@@ -148,113 +123,51 @@ struct DepthComparisonMap: Equatable, Sendable {
             source: .lidar,
             width: map.width,
             height: map.height,
-            values: map.distancesMM,
-            isMetricMM: true,
+            distancesMM: map.distancesMM,
             inferenceMS: nil,
             subtitle: label
         )
     }
 
-    /// Returns a copy with an affine inverse-depth calibration fit against a LiDAR reference map.
-    func calibrated(against lidar: DepthComparisonMap?) -> DepthComparisonMap {
-        guard !isMetricMM, let lidar, lidar.isMetricMM else { return self }
-        guard let fit = DepthComparisonMetrics.fitInverseDepthToMetricMM(relative: self, metric: lidar) else {
-            return self
-        }
-        return DepthComparisonMap(
-            source: source,
-            width: width,
-            height: height,
-            values: values,
-            isMetricMM: false,
-            inferenceMS: inferenceMS,
-            subtitle: subtitle,
-            lidarFitInvScale: fit.scale,
-            lidarFitInvBias: fit.bias
-        ) ?? self
-    }
-
-    /// Renders a heatmap using an explicit shared mm range (e.g., comparing LiDAR vs Depth Pro 2 on identical colors).
+    /// Renders a heatmap using an explicit shared mm range so multiple engines share identical colors.
     func renderHeatmap(sharedRangeMM: ClosedRange<Float>) -> UIImage? {
-        guard isMetricMM else { return heatmapImage }
-        return Self.renderHeatmap(
+        Self.renderHeatmap(
             source: source,
             width: width,
             height: height,
-            values: values,
-            isMetricMM: true,
-            low: sharedRangeMM.lowerBound,
-            high: sharedRangeMM.upperBound
+            distancesMM: distancesMM,
+            lowMM: sharedRangeMM.lowerBound,
+            highMM: sharedRangeMM.upperBound
         )
     }
 
     func sample(normalizedX: CGFloat, normalizedY: CGFloat) -> Sample {
         let col = min(width - 1, max(0, Int((normalizedX * CGFloat(width)).rounded(.down))))
         let row = min(height - 1, max(0, Int((normalizedY * CGFloat(height)).rounded(.down))))
-        let raw = values[row * width + col]
-
-        if isMetricMM {
-            let range = Self.metricRange(for: source)
-            let ok = raw.isFinite && range.contains(raw)
-            return Sample(col: col, row: row, metricMM: ok ? raw : nil, isCalibratedFit: false, relativeNearness: nil)
-        } else {
-            guard raw.isFinite else {
-                return Sample(col: col, row: row, metricMM: nil, isCalibratedFit: false, relativeNearness: nil)
-            }
-            let span = max(0.0001, p95Value - p05Value)
-            let nearness = min(1, max(0, (raw - p05Value) / span))
-            var fitMM: Float? = nil
-            if let s = lidarFitInvScale, let b = lidarFitInvBias {
-                let invMM = s * Double(raw) + b
-                if invMM > 1.0 / 5000.0 {
-                    let candidate = Float(1.0 / invMM)
-                    if (80...5000).contains(candidate) {
-                        fitMM = candidate
-                    }
-                }
-            }
-            return Sample(col: col, row: row, metricMM: fitMM, isCalibratedFit: fitMM != nil, relativeNearness: nearness)
-        }
-    }
-
-    /// Returns inverse-depth (`1 / mm`) for metric sources or raw disparity for relative sources.
-    /// Higher always means NEARER, allowing mathematically uniform shape correlation across all pairs.
-    func nearnessSignal(normalizedX: Double, normalizedY: Double) -> Double? {
-        let col = min(width - 1, max(0, Int((normalizedX * Double(width)).rounded(.down))))
-        let row = min(height - 1, max(0, Int((normalizedY * Double(height)).rounded(.down))))
-        let raw = values[row * width + col]
-        guard raw.isFinite else { return nil }
-        if isMetricMM {
-            let range = Self.metricRange(for: source)
-            guard range.contains(raw), raw > 0 else { return nil }
-            return 1.0 / Double(raw)
-        }
-        return Double(raw)
+        let raw = distancesMM[row * width + col]
+        let range = Self.validRangeMM(for: source)
+        let ok = raw.isFinite && range.contains(raw)
+        return Sample(col: col, row: row, mm: ok ? raw : nil)
     }
 
     private static func renderHeatmap(
         source: DepthSourceKind,
         width: Int,
         height: Int,
-        values: [Float],
-        isMetricMM: Bool,
-        low: Float,
-        high: Float
+        distancesMM: [Float],
+        lowMM: Float,
+        highMM: Float
     ) -> UIImage? {
-        let metricRange = Self.metricRange(for: source)
-        let span = isMetricMM ? max(25, high - low) : max(0.0001, high - low)
+        let validRange = Self.validRangeMM(for: source)
+        let span = max(25, highMM - lowMM)
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
 
         for i in 0..<(width * height) {
-            let v = values[i]
+            let z = distancesMM[i]
             let offset = i * 4
-            let valid = isMetricMM ? (v.isFinite && metricRange.contains(v)) : v.isFinite
-            if valid {
+            if z.isFinite && validRange.contains(z) {
                 // DepthColorMap: 0 = nearest (coral-orange), 1 = farthest (deep indigo).
-                // Metric distances increase with farness; Vision disparity increases with nearness.
-                let normFar: Float = isMetricMM
-                    ? (v - low) / span
-                    : (high - v) / span
+                let normFar = (z - lowMM) / span
                 let (r, g, b) = DepthColorMap.rgb(for: normFar)
                 pixels[offset] = r
                 pixels[offset + 1] = g
@@ -293,170 +206,109 @@ struct DepthComparisonMap: Equatable, Sendable {
         lhs.width == rhs.width &&
         lhs.height == rhs.height &&
         lhs.validCount == rhs.validCount &&
-        lhs.medianValue == rhs.medianValue &&
+        lhs.medianMM == rhs.medianMM &&
         lhs.inferenceMS == rhs.inferenceMS &&
-        lhs.subtitle == rhs.subtitle &&
-        lhs.lidarFitInvScale == rhs.lidarFitInvScale
+        lhs.subtitle == rhs.subtitle
     }
 }
 
-/// Pairwise quantitative agreement between two depth maps sampled on the same optical grid.
+/// Pairwise native metric agreement between two depth maps sampled on the exact same optical grid.
 struct DepthPairMetrics: Identifiable, Equatable, Sendable {
     let reference: DepthSourceKind
     let candidate: DepthSourceKind
     let sampleCount: Int
-    /// Pearson correlation in inverse-depth space (higher = closer): +1.0 is identical 3D shape.
+    /// Pearson correlation in inverse-depth space (`1/mm`): +1.0 = identical 3D shape.
     let shapeCorrelation: Double?
-    /// Mean absolute error in millimetres (native for metric pairs, or affine-calibrated for Vision vs LiDAR).
-    let maeMM: Double?
-    let rmseMM: Double?
+    /// Native metric Mean Absolute Error in millimetres.
+    let maeMM: Double
+    /// Native metric Root Mean Square Error in millimetres.
+    let rmseMM: Double
     /// Median signed bias (`candidate - reference`) in millimetres.
-    let medianBiasMM: Double?
+    let medianBiasMM: Double
     /// Standard AbsRel depth error percentage: `mean(|pred - ref| / ref) * 100`.
-    let absRelPercent: Double?
-    let isCalibratedFit: Bool
+    let absRelPercent: Double
 
     var id: String { "\(reference.rawValue)-\(candidate.rawValue)" }
 }
 
 enum DepthComparisonMetrics {
-    /// Fits `1 / Z_mm ≈ scale * disparity + bias` via ordinary least squares on an evenly spaced grid.
-    static func fitInverseDepthToMetricMM(
-        relative: DepthComparisonMap,
-        metric: DepthComparisonMap
-    ) -> (scale: Double, bias: Double)? {
-        guard !relative.isMetricMM, metric.isMetricMM else { return nil }
-        var xs: [Double] = []
-        var ys: [Double] = []
-        let gridN = 48
-        xs.reserveCapacity(gridN * gridN)
-        ys.reserveCapacity(gridN * gridN)
-        for r in 0..<gridN {
-            let ny = (Double(r) + 0.5) / Double(gridN)
-            for c in 0..<gridN {
-                let nx = (Double(c) + 0.5) / Double(gridN)
-                if let x = relative.nearnessSignal(normalizedX: nx, normalizedY: ny),
-                   let y = metric.nearnessSignal(normalizedX: nx, normalizedY: ny) {
-                    xs.append(x)
-                    ys.append(y)
-                }
-            }
-        }
-        guard xs.count >= 64 else { return nil }
-        let n = Double(xs.count)
-        let meanX = xs.reduce(0, +) / n
-        let meanY = ys.reduce(0, +) / n
-        var cov = 0.0, varX = 0.0
-        for i in 0..<xs.count {
-            let dx = xs[i] - meanX
-            cov += dx * (ys[i] - meanY)
-            varX += dx * dx
-        }
-        guard varX > 1e-10 else { return nil }
-        let scale = cov / varX
-        guard scale.isFinite, scale > 0 else { return nil }
-        let bias = meanY - scale * meanX
-        guard bias.isFinite else { return nil }
-        return (scale, bias)
-    }
-
-    /// Computes shape correlation and (where applicable) metric accuracy between two depth maps.
+    /// Computes native metric accuracy & 3D shape agreement between any two metric depth maps.
     static func compare(reference: DepthComparisonMap, candidate: DepthComparisonMap) -> DepthPairMetrics? {
         let gridN = 64
-        var refSignals: [Double] = []
-        var candSignals: [Double] = []
         var refMMs: [Double] = []
         var candMMs: [Double] = []
-        refSignals.reserveCapacity(gridN * gridN)
-        candSignals.reserveCapacity(gridN * gridN)
-
-        let useCalibratedCandidate = reference.isMetricMM && !candidate.isMetricMM
-        let calibratedCandidate = useCalibratedCandidate ? candidate.calibrated(against: reference) : candidate
+        refMMs.reserveCapacity(gridN * gridN)
+        candMMs.reserveCapacity(gridN * gridN)
 
         for r in 0..<gridN {
-            let ny = (Double(r) + 0.5) / Double(gridN)
+            let ny = CGFloat(r) + 0.5
+            let v = ny / CGFloat(gridN)
             for c in 0..<gridN {
-                let nx = (Double(c) + 0.5) / Double(gridN)
-                guard let rs = reference.nearnessSignal(normalizedX: nx, normalizedY: ny),
-                      let cs = calibratedCandidate.nearnessSignal(normalizedX: nx, normalizedY: ny)
-                else { continue }
-                refSignals.append(rs)
-                candSignals.append(cs)
-
-                if reference.isMetricMM {
-                    let refS = reference.sample(normalizedX: nx, normalizedY: ny)
-                    let candS = calibratedCandidate.sample(normalizedX: nx, normalizedY: ny)
-                    if let rm = refS.metricMM, let cm = candS.metricMM, rm > 0, cm > 0 {
-                        refMMs.append(Double(rm))
-                        candMMs.append(Double(cm))
-                    }
+                let nx = CGFloat(c) + 0.5
+                let u = nx / CGFloat(gridN)
+                if let rm = reference.sample(normalizedX: u, normalizedY: v).mm,
+                   let cm = candidate.sample(normalizedX: u, normalizedY: v).mm,
+                   rm > 0, cm > 0 {
+                    refMMs.append(Double(rm))
+                    candMMs.append(Double(cm))
                 }
             }
         }
-        guard refSignals.count >= 64 else { return nil }
+        guard refMMs.count >= 64 else { return nil }
 
-        // Pearson correlation in inverse-depth space
-        let n = Double(refSignals.count)
-        let meanR = refSignals.reduce(0, +) / n
-        let meanC = candSignals.reduce(0, +) / n
+        // Inverse-depth Pearson shape correlation (scale-invariant 3D geometry check)
+        let n = Double(refMMs.count)
+        let refInv = refMMs.map { 1.0 / $0 }
+        let candInv = candMMs.map { 1.0 / $0 }
+        let meanR = refInv.reduce(0, +) / n
+        let meanC = candInv.reduce(0, +) / n
         var num = 0.0, denR = 0.0, denC = 0.0
-        for i in 0..<refSignals.count {
-            let dr = refSignals[i] - meanR
-            let dc = candSignals[i] - meanC
+        for i in 0..<refMMs.count {
+            let dr = refInv[i] - meanR
+            let dc = candInv[i] - meanC
             num += dr * dc
             denR += dr * dr
             denC += dc * dc
         }
         let rCorr: Double? = (denR > 1e-12 && denC > 1e-12) ? (num / sqrt(denR * denC)) : nil
 
-        var mae: Double? = nil
-        var rmse: Double? = nil
-        var bias: Double? = nil
-        var absRel: Double? = nil
-        if refMMs.count >= 64 {
-            var sumAbs = 0.0, sumSq = 0.0, sumRel = 0.0
-            var diffs: [Double] = []
-            diffs.reserveCapacity(refMMs.count)
-            for i in 0..<refMMs.count {
-                let d = candMMs[i] - refMMs[i]
-                diffs.append(d)
-                sumAbs += abs(d)
-                sumSq += d * d
-                sumRel += abs(d) / refMMs[i]
-            }
-            let m = Double(refMMs.count)
-            mae = sumAbs / m
-            rmse = sqrt(sumSq / m)
-            absRel = (sumRel / m) * 100.0
-            diffs.sort()
-            bias = diffs[diffs.count / 2]
+        // Native metric error stats in millimetres
+        var sumAbs = 0.0, sumSq = 0.0, sumRel = 0.0
+        var diffs: [Double] = []
+        diffs.reserveCapacity(refMMs.count)
+        for i in 0..<refMMs.count {
+            let d = candMMs[i] - refMMs[i]
+            diffs.append(d)
+            sumAbs += abs(d)
+            sumSq += d * d
+            sumRel += abs(d) / refMMs[i]
         }
+        diffs.sort()
 
         return DepthPairMetrics(
             reference: reference.source,
             candidate: candidate.source,
-            sampleCount: refSignals.count,
+            sampleCount: refMMs.count,
             shapeCorrelation: rCorr,
-            maeMM: mae,
-            rmseMM: rmse,
-            medianBiasMM: bias,
-            absRelPercent: absRel,
-            isCalibratedFit: useCalibratedCandidate
+            maeMM: sumAbs / n,
+            rmseMM: sqrt(sumSq / n),
+            medianBiasMM: diffs[diffs.count / 2],
+            absRelPercent: (sumRel / n) * 100.0
         )
     }
 
-    /// Computes a shared robust mm range across two metric maps for apples-to-apples heatmap comparison.
-    static func sharedRangeMM(_ a: DepthComparisonMap, _ b: DepthComparisonMap) -> ClosedRange<Float>? {
-        guard a.isMetricMM, b.isMetricMM else { return nil }
-        let low = min(a.p05Value, b.p05Value)
-        let high = max(a.p95Value, b.p95Value)
-        guard low.isFinite, high.isFinite, high > low else { return nil }
+    /// Computes a shared robust mm color scale across 2 or 3 metric maps for apples-to-apples comparison.
+    static func sharedRangeMM(_ maps: [DepthComparisonMap]) -> ClosedRange<Float>? {
+        guard !maps.isEmpty else { return nil }
+        guard let low = maps.map(\.p05MM).min(),
+              let high = maps.map(\.p95MM).max(),
+              low.isFinite, high.isFinite else { return nil }
         return low...max(low + 25, high)
     }
 }
 
-/// On-device Core ML / Vision runner for Scan Debug Mode depth comparisons.
-/// Lazily loads bundled `.mlmodelc` packages on demand and releases them when Debug Mode is turned off.
+/// On-device RGB-only Core ML / Vision runner for Scan Debug Mode depth comparisons.
+/// Neither model ever receives LiDAR depth or LiDAR calibration inputs.
 actor DebugDepthEngine {
     static let shared = DebugDepthEngine()
 
@@ -487,11 +339,11 @@ actor DebugDepthEngine {
         cachedDepthPro2Size = nil
     }
 
-    // MARK: - 1. Apple Vision + Depth Anything V2 Small (Core ML)
+    // MARK: - 1. Apple Vision + Depth Anything V2 Metric Indoor Small (Pure RGB → mm)
 
-    func runVisionDepth(photo: UIImage, lidarReference: DepthComparisonMap? = nil) throws -> DepthComparisonMap {
+    func runVisionDepth(photo: UIImage) throws -> DepthComparisonMap {
         guard #available(iOS 17.0, *) else {
-            throw EngineError.unsupportedOS("Apple Vision Depth Anything V2 requires iOS 17+")
+            throw EngineError.unsupportedOS("Apple Vision Depth Anything V2 Metric requires iOS 17+")
         }
         guard let cgImage = Self.uprightCGImage(from: photo) else {
             throw EngineError.invalidPhoto
@@ -510,7 +362,7 @@ actor DebugDepthEngine {
         let elapsedMS = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
 
         guard let obs = request.results?.first as? VNPixelBufferObservation else {
-            throw EngineError.inferenceFailed("Vision returned no depth pixel buffer")
+            throw EngineError.inferenceFailed("Vision returned no metric depth pixel buffer")
         }
 
         let pb = obs.pixelBuffer
@@ -526,7 +378,6 @@ actor DebugDepthEngine {
         }
         let stride = CVPixelBufferGetBytesPerRow(pb)
 
-        // Resample to photo's exact aspect ratio (max side 320) so pixels are square and 1:1 aligned.
         let photoW = Double(cgImage.width)
         let photoH = Double(cgImage.height)
         let maxOut = 320.0
@@ -534,7 +385,7 @@ actor DebugDepthEngine {
         let outW = max(32, Int((photoW * scale).rounded()))
         let outH = max(32, Int((photoH * scale).rounded()))
 
-        var values = [Float](repeating: .nan, count: outW * outH)
+        var distancesMM = [Float](repeating: .nan, count: outW * outH)
         let isFloat16 = fmt == kCVPixelFormatType_OneComponent16Half
             || fmt == kCVPixelFormatType_DepthFloat16
             || fmt == kCVPixelFormatType_DisparityFloat16
@@ -551,10 +402,12 @@ actor DebugDepthEngine {
             let rowPtr = base.advanced(by: sy * stride)
             for x in 0..<outW {
                 let sx = min(srcW - 1, (2 * x + 1) * srcW / (2 * outW))
-                let val: Float = isFloat16
+                let meters: Float = isFloat16
                     ? Float(rowPtr.assumingMemoryBound(to: Float16.self)[sx])
                     : rowPtr.assumingMemoryBound(to: Float.self)[sx]
-                values[y * outW + x] = val
+                if meters.isFinite && meters > 0 {
+                    distancesMM[y * outW + x] = meters * 1000.0
+                }
             }
         }
 
@@ -562,20 +415,19 @@ actor DebugDepthEngine {
             source: .vision,
             width: outW,
             height: outH,
-            values: values,
-            isMetricMM: false,
+            distancesMM: distancesMM,
             inferenceMS: elapsedMS,
-            subtitle: "Vision VNCoreMLRequest · Depth Anything V2 Small (\(outW)×\(outH), relative)"
+            subtitle: "Vision · Depth Anything V2 Metric Indoor (\(outW)×\(outH), RGB only)"
         ) else {
-            throw EngineError.inferenceFailed("Vision depth output contained no valid values")
+            throw EngineError.inferenceFailed("Vision metric depth output contained no valid values")
         }
-        return map.calibrated(against: lidarReference)
+        return map
     }
 
     private func loadVisionModel() throws -> VNCoreMLModel {
         if let cached = cachedVisionModel { return cached }
-        guard let url = Self.findModelURL(named: "DepthAnythingV2SmallF16INT8") else {
-            throw EngineError.missingModel("DepthAnythingV2SmallF16INT8")
+        guard let url = Self.findModelURL(named: "DepthAnythingV2MetricIndoorSmall") else {
+            throw EngineError.missingModel("DepthAnythingV2MetricIndoorSmall")
         }
         let config = MLModelConfiguration()
         #if targetEnvironment(simulator)
@@ -589,12 +441,11 @@ actor DebugDepthEngine {
         return vnModel
     }
 
-    // MARK: - 2. Apple Depth Pro 2 (Core ML Metric Depth)
+    // MARK: - 2. Apple Depth Pro 2 (Pure RGB + EXIF Focal Length → mm, Zero LiDAR)
 
     func runDepthPro2(
         photo: UIImage,
-        optics: CameraSample.Optics?,
-        serverGrid: CameraSample.Grid?
+        optics: CameraSample.Optics?
     ) throws -> DepthComparisonMap {
         guard #available(iOS 18.0, *) else {
             throw EngineError.unsupportedOS("Apple Depth Pro 2 requires iOS 18+")
@@ -609,7 +460,6 @@ actor DebugDepthEngine {
         let photoW = cgImage.width
         let photoH = cgImage.height
 
-        // Aspect-fit into the model's 16:9 frame while preserving square pixels and upright gravity.
         let fitScale = min(Double(modelW) / Double(photoW), Double(modelH) / Double(photoH))
         let scaledW = max(16, min(modelW, Int((Double(photoW) * fitScale).rounded())))
         let scaledH = max(16, min(modelH, Int((Double(photoH) * fitScale).rounded())))
@@ -629,10 +479,8 @@ actor DebugDepthEngine {
             throw EngineError.invalidPhoto
         }
         ctx.interpolationQuality = .high
-        // CoreGraphics origin is bottom-left; top-left padY maps to cgY = modelH - padY - scaledH.
         ctx.draw(cgImage, in: CGRect(x: padX, y: modelH - padY - scaledH, width: scaledW, height: scaledH))
 
-        // Edge-replicate outermost photo pixels into letterbox margins to avoid artificial border cliffs.
         Self.replicateLetterboxEdges(
             rgba: &rgba,
             width: modelW,
@@ -665,7 +513,6 @@ actor DebugDepthEngine {
             }
         }
 
-        // Fresh state per photo so temporal window w4 never leaks across unrelated scans.
         let state = model.makeState()
         let input = try MLDictionaryFeatureProvider(dictionary: ["frame": MLFeatureValue(multiArray: frameArray)])
         let t0 = CFAbsoluteTimeGetCurrent()
@@ -676,11 +523,10 @@ actor DebugDepthEngine {
             throw EngineError.inferenceFailed("Depth Pro 2 returned no inverse_depth tensor")
         }
 
-        let (photoFx, focalNote) = Self.resolvePhotoFocalPixels(
+        let (photoFx, focalNote) = Self.resolveExifFocalPixels(
             photoW: photoW,
             photoH: photoH,
-            optics: optics,
-            serverGrid: serverGrid
+            optics: optics
         )
         let focalModelPx = photoFx * fitScale
         let metricScaleMM = (focalModelPx / Double(modelW)) * 1000.0
@@ -691,8 +537,8 @@ actor DebugDepthEngine {
         let outPtr16 = isFloat16 ? invDepth.dataPointer.assumingMemoryBound(to: Float16.self) : nil
         let outPtr32 = !isFloat16 ? invDepth.dataPointer.assumingMemoryBound(to: Float.self) : nil
 
-        // Crop strictly to the active photo rectangle so the resulting map aligns 1:1 with the upright photo.
         var distancesMM = [Float](repeating: .nan, count: scaledW * scaledH)
+        let validRange = DepthComparisonMap.validRangeMM(for: .depthPro2)
         for y in 0..<scaledH {
             let my = padY + y
             let rowOffset = my * outYStride
@@ -707,9 +553,9 @@ actor DebugDepthEngine {
                     rawInv = invDepth[rowOffset + mx * outXStride].doubleValue
                 }
                 if rawInv.isFinite, rawInv > 1e-5 {
-                    let mm = metricScaleMM / rawInv
-                    if mm.isFinite, (80...8000).contains(mm) {
-                        distancesMM[y * scaledW + x] = Float(mm)
+                    let mm = Float(metricScaleMM / rawInv)
+                    if mm.isFinite, validRange.contains(mm) {
+                        distancesMM[y * scaledW + x] = mm
                     }
                 }
             }
@@ -719,10 +565,9 @@ actor DebugDepthEngine {
             source: .depthPro2,
             width: scaledW,
             height: scaledH,
-            values: distancesMM,
-            isMetricMM: true,
+            distancesMM: distancesMM,
             inferenceMS: elapsedMS,
-            subtitle: "Depth Pro 2 S · \(scaledW)×\(scaledH) (\(focalNote))"
+            subtitle: "Depth Pro 2 S · \(scaledW)×\(scaledH) (RGB only · \(focalNote))"
         ) else {
             throw EngineError.inferenceFailed("Depth Pro 2 output had no valid depth samples")
         }
@@ -748,7 +593,6 @@ actor DebugDepthEngine {
         do {
             model = try MLModel(contentsOf: url, configuration: config)
         } catch {
-            // Fallback to CPU-only if GPU compilation fails on an older simulator/host.
             config.computeUnits = .cpuOnly
             model = try MLModel(contentsOf: url, configuration: config)
         }
@@ -762,25 +606,16 @@ actor DebugDepthEngine {
 
     // MARK: - Helpers
 
-    /// Resolves horizontal focal length in upright photo pixels from best available camera metadata.
-    static func resolvePhotoFocalPixels(
+    /// Resolves focal length strictly from standard photo EXIF (never from LiDAR calibration).
+    static func resolveExifFocalPixels(
         photoW: Int,
         photoH: Int,
-        optics: CameraSample.Optics?,
-        serverGrid: CameraSample.Grid?
+        optics: CameraSample.Optics?
     ) -> (focalPx: Double, sourceNote: String) {
-        if let grid = serverGrid, grid.columns > 0, grid.fx > 0 {
-            let fx = Double(photoW) * (grid.fx / Double(grid.columns))
-            if fx.isFinite, fx > 10 {
-                return (fx, "LiDAR intrinsics")
-            }
-        }
-        if let eq35 = optics?.equivalent35MM, (8...600).contains(eq35) {
-            let longSide = Double(max(photoW, photoH))
-            let fx = longSide * (Double(eq35) / 36.0)
-            return (fx, "EXIF \(eq35)mm eq")
-        }
         let longSide = Double(max(photoW, photoH))
+        if let eq35 = optics?.equivalent35MM, (8...600).contains(eq35) {
+            return (longSide * (Double(eq35) / 36.0), "EXIF \(eq35)mm eq")
+        }
         return (longSide * (26.0 / 36.0), "Est. 26mm eq")
     }
 
@@ -800,7 +635,6 @@ actor DebugDepthEngine {
         let topY = padY
         let bottomY = min(height - 1, padY + activeH - 1)
 
-        // Horizontal fill for active rows
         if leftX > 0 || rightX < width - 1 {
             for y in topY...bottomY {
                 let rowStart = y * width * 4
@@ -824,7 +658,6 @@ actor DebugDepthEngine {
                 }
             }
         }
-        // Vertical fill for top/bottom margins
         let rowBytes = width * 4
         if topY > 0 {
             let srcStart = topY * rowBytes
@@ -842,7 +675,6 @@ actor DebugDepthEngine {
         }
     }
 
-    /// Produces an upright `CGImage` matching how `UIImage` renders on screen.
     static func uprightCGImage(from image: UIImage) -> CGImage? {
         if image.imageOrientation == .up, let cg = image.cgImage {
             return cg

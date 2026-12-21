@@ -364,21 +364,19 @@ struct ScanDebugSheet: View {
     private func runDepthModelsIfNeeded(for record: ScanDebugRecord, force: Bool) async {
         guard let photo = record.photoImage else { return }
         let recID = record.id
-        let lidarRef = record.lidarComparisonMap
         let optics = record.optics
-        let grid = record.serverGrid
 
         if force {
             journal.updateDebugDepthComparison(for: recID, clearErrors: true)
         }
 
-        // 1. Run Apple Vision (Depth Anything V2 Small) first — fast (~30–70ms)
+        // 1. Run Apple Vision (Depth Anything V2 Metric Indoor Small) — pure RGB → mm, zero LiDAR input
         let needVision = force || (record.visionDepth == nil && record.visionError == nil)
         if needVision {
             runningVisionID = recID
             let result: Result<DepthComparisonMap, Error> = await Task.detached(priority: .userInitiated) {
                 do {
-                    return .success(try await DebugDepthEngine.shared.runVisionDepth(photo: photo, lidarReference: lidarRef))
+                    return .success(try await DebugDepthEngine.shared.runVisionDepth(photo: photo))
                 } catch {
                     return .failure(error)
                 }
@@ -395,7 +393,7 @@ struct ScanDebugSheet: View {
 
         guard !Task.isCancelled else { return }
 
-        // 2. Run Apple Depth Pro 2 sequentially to keep peak memory low on iPhone
+        // 2. Run Apple Depth Pro 2 — pure RGB + photo EXIF focal length → mm, zero LiDAR input
         let latestRec = journal.debugRecord(for: recID) ?? record
         let needDP2 = force || (latestRec.depthPro2Depth == nil && latestRec.depthPro2Error == nil)
         if needDP2 {
@@ -403,7 +401,7 @@ struct ScanDebugSheet: View {
             let result: Result<DepthComparisonMap, Error> = await Task.detached(priority: .userInitiated) {
                 do {
                     return .success(try await DebugDepthEngine.shared.runDepthPro2(
-                        photo: photo, optics: optics, serverGrid: grid
+                        photo: photo, optics: optics
                     ))
                 } catch {
                     return .failure(error)
@@ -576,12 +574,20 @@ struct ScanDebugSheet: View {
         guard useSharedMetricScale else { return nil }
         guard let a = metricMap(for: left, in: record),
               let b = metricMap(for: right, in: record) else { return nil }
-        return DepthComparisonMetrics.sharedRangeMM(a, b)
+        return DepthComparisonMetrics.sharedRangeMM([a, b])
+    }
+
+    private func sharedAllEnginesRange(for record: ScanDebugRecord) -> ClosedRange<Float>? {
+        guard useSharedMetricScale else { return nil }
+        let maps = [record.lidarComparisonMap, record.visionDepth, record.depthPro2Depth].compactMap { $0 }
+        guard maps.count >= 2 else { return nil }
+        return DepthComparisonMetrics.sharedRangeMM(maps)
     }
 
     private func metricMap(for layer: DepthLayerOption, in record: ScanDebugRecord) -> DepthComparisonMap? {
         switch layer {
         case .lidar: return record.lidarComparisonMap
+        case .vision: return record.visionDepth
         case .depthPro2: return record.depthPro2Depth
         case .meter: return record.uprightDepth.flatMap { DepthComparisonMap.fromLiDAR($0, label: "80×60") }
         default: return nil
@@ -598,6 +604,9 @@ struct ScanDebugSheet: View {
             }
             return record.hiResHeatmapImage ?? record.depthHeatmapImage ?? record.serverGridHeatmapImage
         case .vision:
+            if let sharedRange, let m = record.visionDepth {
+                return m.renderHeatmap(sharedRangeMM: sharedRange)
+            }
             return record.visionDepth?.heatmapImage
         case .depthPro2:
             if let sharedRange, let m = record.depthPro2Depth {
@@ -1009,13 +1018,14 @@ struct ScanDebugSheet: View {
     }
 
     private func compareAllGridToolbar(_ record: ScanDebugRecord) -> some View {
-        HStack(spacing: 8) {
-            if record.lidarComparisonMap != nil && record.depthPro2Depth != nil {
+        let readyCount = [record.lidarComparisonMap != nil, record.visionDepth != nil, record.depthPro2Depth != nil].filter { $0 }.count
+        return HStack(spacing: 8) {
+            if readyCount >= 2 {
                 Button {
                     Haptics.tick()
                     useSharedMetricScale.toggle()
                 } label: {
-                    Label(useSharedMetricScale ? "Shared LiDAR & DP2 mm scale" : "Per-model auto scale", systemImage: "slider.horizontal.3")
+                    Label(useSharedMetricScale ? "Shared mm color scale" : "Per-model auto scale", systemImage: "slider.horizontal.3")
                         .roundedFont(12, weight: .semibold)
                         .foregroundStyle(useSharedMetricScale ? MacroPalette.actionInk : .primary)
                         .padding(.horizontal, 11)
@@ -1245,9 +1255,9 @@ struct ScanDebugSheet: View {
     // MARK: - Canvas 3: Synchronized 2×2 Compare All Grid
 
     private func compareAllGridCanvas(_ record: ScanDebugRecord, canvasAspect: CGFloat) -> some View {
-        let shared = (useSharedMetricScale ? sharedMetricRange(for: record, left: .lidar, right: .depthPro2) : nil)
+        let shared = sharedAllEnginesRange(for: record)
         let lidarImg = heatmapImage(for: .lidar, in: record, sharedRange: shared)
-        let visionImg = heatmapImage(for: .vision, in: record)
+        let visionImg = heatmapImage(for: .vision, in: record, sharedRange: shared)
         let dp2Img = heatmapImage(for: .depthPro2, in: record, sharedRange: shared)
 
         let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
@@ -1264,7 +1274,7 @@ struct ScanDebugSheet: View {
             )
             compareGridTile(
                 title: "LiDAR",
-                badge: record.lidarComparisonMap.map { "\(Int($0.medianValue.rounded()))mm" },
+                badge: record.lidarComparisonMap.map { "\(Int($0.medianMM.rounded()))mm" },
                 basePhoto: record.photoImage,
                 heatmap: lidarImg,
                 isLoading: false,
@@ -1274,7 +1284,7 @@ struct ScanDebugSheet: View {
             )
             compareGridTile(
                 title: "Apple Vision",
-                badge: record.visionDepth?.inferenceMS.map { "\(Int($0.rounded()))ms" },
+                badge: record.visionDepth.map { "\(Int($0.medianMM.rounded()))mm" },
                 basePhoto: record.photoImage,
                 heatmap: visionImg,
                 isLoading: runningVisionID == record.id,
@@ -1284,7 +1294,7 @@ struct ScanDebugSheet: View {
             )
             compareGridTile(
                 title: "Depth Pro 2",
-                badge: record.depthPro2Depth.map { "\(Int($0.medianValue.rounded()))mm" },
+                badge: record.depthPro2Depth.map { "\(Int($0.medianMM.rounded()))mm" },
                 basePhoto: record.photoImage,
                 heatmap: dp2Img,
                 isLoading: runningDepthPro2ID == record.id,
@@ -1507,12 +1517,15 @@ struct ScanDebugSheet: View {
     private func probeReadoutStrip(_ record: ScanDebugRecord) -> some View {
         Group {
             if let norm = probePoint {
-                let lidarSample = record.lidarComparisonMap?.sample(normalizedX: norm.x, normalizedY: norm.y)
-                let visionSample = record.visionDepth?.sample(normalizedX: norm.x, normalizedY: norm.y)
-                let dp2Sample = record.depthPro2Depth?.sample(normalizedX: norm.x, normalizedY: norm.y)
+                let lidarMM = record.lidarComparisonMap?.sample(normalizedX: norm.x, normalizedY: norm.y).mm
+                let visionMM = record.visionDepth?.sample(normalizedX: norm.x, normalizedY: norm.y).mm
+                let dp2MM = record.depthPro2Depth?.sample(normalizedX: norm.x, normalizedY: norm.y).mm
 
-                let lidarMM = lidarSample?.metricMM
-                let dp2MM = dp2Sample?.metricMM
+                let visionDelta: String? = {
+                    guard let l = lidarMM, let v = visionMM else { return nil }
+                    let diff = Int((v - l).rounded())
+                    return "\(diff >= 0 ? "+" : "")\(diff) mm"
+                }()
                 let dp2Delta: String? = {
                     guard let l = lidarMM, let d = dp2MM else { return nil }
                     let diff = Int((d - l).rounded())
@@ -1547,8 +1560,8 @@ struct ScanDebugSheet: View {
                         )
                         probeCell(
                             title: "Vision",
-                            value: visionSample?.relativeNearness.map { "\(Int(($0 * 100).rounded()))%" } ?? "–",
-                            sub: visionSample?.metricMM.map { "≈\(Int($0.rounded())) mm" } ?? (record.visionDepth != nil ? "Nearness" : "Pending"),
+                            value: visionMM.map { "\(Int($0.rounded())) mm" } ?? "–",
+                            sub: visionDelta ?? (visionMM.map { String(format: "%.1f cm", $0 / 10) } ?? "Pending"),
                             tint: MacroPalette.carbs
                         )
                         probeCell(
@@ -1569,7 +1582,7 @@ struct ScanDebugSheet: View {
                         .font(.caption.weight(.semibold))
                     Text(verbatim: layoutMode == .split
                          ? "Drag left or right across the photo to wipe between \(splitLeftLayer.shortLabel) and \(splitRightLayer.shortLabel)"
-                         : "Tap anywhere on the image to compare exact readings across LiDAR, Vision & Depth Pro 2")
+                         : "Tap anywhere on the image to compare millimetres across LiDAR, Vision & Depth Pro 2")
                         .font(.system(size: 12, weight: .medium, design: .rounded))
                 }
                 .foregroundStyle(MacroPalette.caption)
@@ -1608,7 +1621,7 @@ struct ScanDebugSheet: View {
                 return sharedMetricRange(for: record, left: splitLeftLayer, right: splitRightLayer)
             }
             if layoutMode == .compareAll {
-                return sharedMetricRange(for: record, left: .lidar, right: .depthPro2)
+                return sharedAllEnginesRange(for: record)
             }
             return nil
         }()
@@ -1618,31 +1631,25 @@ struct ScanDebugSheet: View {
                 let mid = (shared.lowerBound + shared.upperBound) / 2
                 return DepthComparisonMap(
                     source: .depthPro2, width: 3, height: 1,
-                    values: [shared.lowerBound, mid, shared.upperBound],
-                    isMetricMM: true, inferenceMS: nil, subtitle: ""
+                    distancesMM: [shared.lowerBound, mid, shared.upperBound],
+                    inferenceMS: nil, subtitle: ""
                 )
             }
             switch overlayLayer {
-            case .lidar, .meter: return record.lidarComparisonMap
+            case .lidar, .meter, .grid: return record.lidarComparisonMap
+            case .vision: return record.visionDepth
             case .depthPro2: return record.depthPro2Depth
-            case .vision: return nil
-            case .grid: return record.lidarComparisonMap
-            case .photo: return record.lidarComparisonMap ?? record.depthPro2Depth
+            case .photo: return record.lidarComparisonMap ?? record.depthPro2Depth ?? record.visionDepth
             }
         }()
 
-        let isRelativeOnly = layoutMode == .overlay && overlayLayer == .vision
         let lowLabel: String
         let midLabel: String
         let highLabel: String
-        if isRelativeOnly {
-            lowLabel = "Nearest (100%)"
-            midLabel = "Mid (50%)"
-            highLabel = "Farthest (0%)"
-        } else if let m = activeMetric {
-            lowLabel = "Near \(formatCM(Int(m.p05Value.rounded())))"
-            midLabel = sharedRange != nil ? "Mid \(formatCM(Int(m.medianValue.rounded())))" : "Median \(formatCM(Int(m.medianValue.rounded())))"
-            highLabel = "Far \(formatCM(Int(m.p95Value.rounded())))"
+        if let m = activeMetric {
+            lowLabel = "Near \(formatCM(Int(m.p05MM.rounded())))"
+            midLabel = sharedRange != nil ? "Mid \(formatCM(Int(m.medianMM.rounded())))" : "Median \(formatCM(Int(m.medianMM.rounded())))"
+            highLabel = "Far \(formatCM(Int(m.p95MM.rounded())))"
         } else {
             lowLabel = "Near"
             midLabel = "Mid"
@@ -1773,16 +1780,10 @@ struct ScanDebugSheet: View {
                     }
                 }
                 if let map {
-                    if map.isMetricMM {
-                        Text(verbatim: "Med \(formatCM(Int(map.medianValue.rounded()))) · \(Int(map.p05Value.rounded()))–\(Int(map.p95Value.rounded())) mm")
-                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(MacroPalette.caption)
-                    } else {
-                        Text(verbatim: map.lidarFitInvScale != nil ? "Relative disparity · LiDAR-calibrated fit" : "Relative disparity (0–100% nearness)")
-                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                            .foregroundStyle(MacroPalette.caption)
-                    }
+                    Text(verbatim: "Med \(formatCM(Int(map.medianMM.rounded()))) · \(Int(map.p05MM.rounded()))–\(Int(map.p95MM.rounded())) mm")
+                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(MacroPalette.caption)
                 } else if isRunning {
                     Text(verbatim: "Running on-device Core ML inference…")
                         .font(.system(size: 11.5, weight: .medium, design: .rounded))
@@ -1817,34 +1818,22 @@ struct ScanDebugSheet: View {
     }
 
     private func pairMetricsRow(_ pair: DepthPairMetrics) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let sign = pair.medianBiasMM >= 0 ? "+" : ""
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(verbatim: "\(pair.candidate.shortTitle) vs \(pair.reference.shortTitle)")
                     .roundedFont(13, weight: .bold)
                 Spacer()
-                if pair.isCalibratedFit {
-                    statusBadge("Affine Fit", tint: MacroPalette.carbs)
-                } else if pair.maeMM != nil {
-                    statusBadge("Native Metric", tint: MacroPalette.protein)
-                } else {
-                    statusBadge("Shape Only", tint: MacroPalette.caption)
-                }
+                statusBadge(pair.reference == .lidar ? "vs LiDAR mm" : "RGB vs RGB", tint: pair.reference == .lidar ? MacroPalette.protein : MacroPalette.carbs)
             }
 
             HStack(spacing: 8) {
+                miniStat("MAE", value: "\(Int(pair.maeMM.rounded()))mm")
+                miniStat("Bias", value: "\(sign)\(Int(pair.medianBiasMM.rounded()))mm")
+                miniStat("AbsRel", value: String(format: "%.1f%%", pair.absRelPercent))
                 if let r = pair.shapeCorrelation {
                     let rColor: Color = r >= 0.85 ? MacroPalette.protein : r >= 0.65 ? MacroPalette.carbs : MacroPalette.fat
                     miniStat("Shape r", value: String(format: "%.2f", r), color: rColor)
-                }
-                if let mae = pair.maeMM {
-                    miniStat(pair.isCalibratedFit ? "Fit MAE" : "MAE", value: "\(Int(mae.rounded()))mm")
-                }
-                if let bias = pair.medianBiasMM, !pair.isCalibratedFit {
-                    let sign = bias >= 0 ? "+" : ""
-                    miniStat("Bias", value: "\(sign)\(Int(bias.rounded()))mm")
-                }
-                if let absRel = pair.absRelPercent {
-                    miniStat("AbsRel", value: String(format: "%.1f%%", absRel))
                 }
             }
         }
