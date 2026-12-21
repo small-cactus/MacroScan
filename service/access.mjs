@@ -21,10 +21,13 @@ export function downloadIdentity(payload, now) {
 // Only accept the decoded result of applePayload, never the request body.
 // These builds must be exported with testFlightInternalTestingOnly. Remove
 // expired entries rather than widening the match to a marketing version.
-const internalBuilds = new Map([["25", Date.UTC(2027, 2, 21)], ["26", Date.UTC(2027, 2, 21)], ["27", Date.UTC(2027, 2, 21)], ["28", Date.UTC(2027, 2, 21)], ["29", Date.UTC(2027, 2, 22)]]);
+const internalBuilds = new Map([["25", Date.UTC(2027, 2, 21)], ["26", Date.UTC(2027, 2, 21)], ["27", Date.UTC(2027, 2, 21)], ["28", Date.UTC(2027, 2, 21)], ["29", Date.UTC(2027, 2, 22)], ["30", Date.UTC(2027, 2, 22)]]);
 
 export function isInternalDownload(proof, now, scopedBuild) {
-  if (scopedBuild !== undefined && scopedBuild !== proof?.applicationVersion) return false;
+  if (scopedBuild !== undefined) {
+    const allowed = String(scopedBuild).split(",").map((v) => v.trim()).filter(Boolean);
+    if (!allowed.includes(proof?.applicationVersion)) return false;
+  }
   const end = internalBuilds.get(proof?.applicationVersion);
   return !!end && now < end && proof.bundleId === "com.macroscan.app" &&
     proof.receiptType === "Sandbox" && (!proof.environment || proof.environment === "Sandbox") &&

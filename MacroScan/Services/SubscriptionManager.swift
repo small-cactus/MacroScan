@@ -97,6 +97,17 @@ final class SubscriptionManager: ObservableObject {
     private var expirationTask: Task<Void, Never>?
     private var updatesTask: Task<Void, Never>?
 
+    @Published private(set) var isTestFlight = false
+    @Published private(set) var scanDebugMode = false
+    private static let scanDebugKey = "ms_testflight_scan_debug"
+
+    var scanDebugEnabled: Bool { isTestFlight && scanDebugMode }
+
+    func setScanDebugMode(_ enabled: Bool) {
+        scanDebugMode = enabled && isTestFlight
+        UserDefaults.standard.set(scanDebugMode, forKey: Self.scanDebugKey)
+    }
+
     #if MACROSCAN_BETA_ACCESS
     // Only the preference is persisted. Never restore access without the
     // current installation's verified, Apple-signed sandbox download.
@@ -108,13 +119,26 @@ final class SubscriptionManager: ObservableObject {
         testFlightUnlimited = enabled && testFlightDownload != nil
         UserDefaults.standard.set(testFlightUnlimited, forKey: Self.betaKey)
     }
+    #endif
 
     private func refreshTestFlightDownload() async {
         let result = try? await AppTransaction.shared
         guard let result, case .verified(let download) = result,
               download.environment == .sandbox,
-              download.bundleID == "com.macroscan.app",
-              download.bundleID == Bundle.main.bundleIdentifier,
+              download.bundleID == Bundle.main.bundleIdentifier
+        else {
+            isTestFlight = false
+            scanDebugMode = false
+            #if MACROSCAN_BETA_ACCESS
+            testFlightDownload = nil
+            testFlightUnlimited = false
+            #endif
+            return
+        }
+        isTestFlight = true
+        scanDebugMode = UserDefaults.standard.bool(forKey: Self.scanDebugKey)
+        #if MACROSCAN_BETA_ACCESS
+        guard download.bundleID == "com.macroscan.app",
               download.appVersion == Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         else {
             testFlightDownload = nil
@@ -123,8 +147,8 @@ final class SubscriptionManager: ObservableObject {
         }
         testFlightDownload = result.jwsRepresentation
         testFlightUnlimited = UserDefaults.standard.bool(forKey: Self.betaKey)
+        #endif
     }
-    #endif
 
     var betaScanProof: String? {
         #if MACROSCAN_BETA_ACCESS
@@ -219,6 +243,7 @@ final class SubscriptionManager: ObservableObject {
     }
 
     func resetPresentation() {
+        setScanDebugMode(false)
         #if MACROSCAN_BETA_ACCESS
         setTestFlightUnlimited(false)
         #endif
@@ -327,9 +352,7 @@ final class SubscriptionManager: ObservableObject {
         // A snapshot started before a verified purchase cannot override its delivery.
         guard revision == entitlementRevision else { return }
         apply(best, proof: proof)
-        #if MACROSCAN_BETA_ACCESS
         await refreshTestFlightDownload()
-        #endif
     }
 
     func purchase(_ option: PlanOption, remindBeforeTrial: Bool = false) async {

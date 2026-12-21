@@ -126,6 +126,8 @@ final class CameraSessionController: NSObject, ObservableObject {
     @Published var hasTorchOrFlash: Bool = false
     @Published var isCapturing: Bool = false
     @Published var detectedBarcode: String?
+    @Published var lidarAvailable: Bool = false
+    @Published var lidarActive: Bool = false
 
     private let sessionQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.session")
     private let photoOutput = AVCapturePhotoOutput()
@@ -141,6 +143,8 @@ final class CameraSessionController: NSObject, ObservableObject {
     // Only accessed on sessionQueue. The terminal delegate may be the only
     // callback on an interrupted capture.
     private var pendingPhoto: (id: Int64, completion: (UIImage?, CameraSample?) -> Void)?
+    private var pendingDepthNote: String?
+    private var captureHighResDebugDepth = false
     private var barcodeResetWorkItem: DispatchWorkItem?
 
     private var active = false
@@ -276,6 +280,7 @@ final class CameraSessionController: NSObject, ObservableObject {
             self.supportsUltraWide = hasUltraWide
             self.hasTorchOrFlash = device.hasFlash
             self.activeZoomPreset = 1.0
+            self.lidarAvailable = self.depthInput != nil
         }
 
         return true
@@ -320,6 +325,8 @@ final class CameraSessionController: NSObject, ObservableObject {
         }
         guard let activeInput = session.inputs.first as? AVCaptureDeviceInput else { return }
         videoDevice = activeInput.device
+        let isLiDAR = activeInput.device.deviceType == .builtInLiDARDepthCamera && photoOutput.isDepthDataDeliveryEnabled
+        DispatchQueue.main.async { self.lidarActive = isLiDAR }
         applyZoomFactorLocked(device: activeInput.device, displayPreset: currentPreset)
     }
 
@@ -355,27 +362,42 @@ final class CameraSessionController: NSObject, ObservableObject {
         flashSetting = flashSetting.next
     }
 
-    func capturePhoto(completion: @escaping (UIImage?, CameraSample?) -> Void) {
+    func capturePhoto(captureHighResDebug: Bool = false, completion: @escaping (UIImage?, CameraSample?) -> Void) {
         guard !isCapturing else { return }
         isCapturing = true
         let requestedFlash = flashSetting.avFlashMode
 
         sessionQueue.async { [weak self] in
             guard let self else { return }
+            self.captureHighResDebugDepth = captureHighResDebug
             guard self.isConfigured, self.session.isRunning else {
                 DispatchQueue.main.async { self.isCapturing = false; completion(nil, nil) }
                 return
             }
             let settings = AVCapturePhotoSettings()
-            self.pendingPhoto = (settings.uniqueID, completion)
-            if self.photoOutput.supportedFlashModes.contains(requestedFlash) {
-                settings.flashMode = requestedFlash
-            }
-            if self.foodMode, self.currentPreset == 1, requestedFlash == .off,
-               self.photoOutput.isDepthDataDeliveryEnabled,
-               self.videoDevice?.deviceType == .builtInLiDARDepthCamera {
+            let canCaptureDepth = self.foodMode && self.currentPreset == 1 && requestedFlash == .off &&
+                self.photoOutput.isDepthDataDeliveryEnabled &&
+                self.videoDevice?.deviceType == .builtInLiDARDepthCamera
+            let depthNote: String
+            if canCaptureDepth {
                 settings.isDepthDataDeliveryEnabled = true
                 settings.embedsDepthDataInPhoto = false
+                depthNote = "LiDAR 1× depth requested"
+            } else if self.depthInput == nil {
+                depthNote = "Device has no LiDAR depth sensor"
+            } else if !self.foodMode {
+                depthNote = "LiDAR disabled outside Food mode"
+            } else if self.currentPreset != 1 {
+                depthNote = String(format: "LiDAR disabled at %.1f× zoom (requires 1×)", self.currentPreset)
+            } else if requestedFlash != .off {
+                depthNote = "LiDAR disabled when flash is On or Auto"
+            } else {
+                depthNote = "LiDAR depth delivery unavailable"
+            }
+            self.pendingPhoto = (settings.uniqueID, completion)
+            self.pendingDepthNote = depthNote
+            if self.photoOutput.supportedFlashModes.contains(requestedFlash) {
+                settings.flashMode = requestedFlash
             }
             self.photoOutput.capturePhoto(with: settings, delegate: self)
         }
@@ -388,9 +410,34 @@ extension CameraSessionController: AVCapturePhotoCaptureDelegate {
         didFinishProcessingPhoto photo: AVCapturePhoto,
         error: Error?
     ) {
+        let meter = error == nil ? PortionMeter.from(photo.depthData) : nil
+        let sample: CameraSample?
+        if error == nil {
+            let note: String?
+            if meter != nil {
+                note = "LiDAR 1× absolute depth captured (80×60)"
+            } else if photo.depthData != nil {
+                note = "LiDAR depth rejected (accuracy/quality check)"
+            } else {
+                note = nil
+            }
+            var built = CameraSample(
+                metadata: photo.metadata,
+                depth: meter,
+                captureOrigin: meter != nil ? .lidarCamera : .none,
+                depthDiagnosticNote: note,
+                principalPointOffset: PortionMeter.principalOffset(from: photo.depthData)
+            )
+            if captureHighResDebugDepth, meter != nil {
+                built.hiResDepth = PortionMeter.highRes(from: photo.depthData)
+            }
+            sample = built
+        } else {
+            sample = nil
+        }
         finishPhoto(id: photo.resolvedSettings.uniqueID,
                     data: error == nil ? photo.fileDataRepresentation() : nil,
-                    measurement: error == nil ? CameraSample(metadata: photo.metadata, depth: PortionMeter.from(photo.depthData)) : nil)
+                    measurement: sample)
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor settings: AVCaptureResolvedPhotoSettings,
@@ -402,11 +449,23 @@ extension CameraSessionController: AVCapturePhotoCaptureDelegate {
         sessionQueue.async { [weak self] in
             guard let self, let pending = self.pendingPhoto, pending.id == id else { return }
             self.pendingPhoto = nil
+            let fallbackNote = self.pendingDepthNote
+            self.pendingDepthNote = nil
+            var finalMeasurement = measurement
+            if finalMeasurement?.depth == nil && (finalMeasurement?.depthDiagnosticNote ?? "").isEmpty,
+               let fallbackNote, !fallbackNote.isEmpty {
+                if finalMeasurement == nil {
+                    finalMeasurement = CameraSample(metadata: [:], depth: nil, captureOrigin: .none,
+                                                    depthDiagnosticNote: fallbackNote)
+                } else {
+                    finalMeasurement?.depthDiagnosticNote = fallbackNote
+                }
+            }
             if self.lensChangePending { self.selectLensLocked() }
             Task { @MainActor in
                 let image: UIImage? = if let data { await MacroScanAPI.decodePhoto(data) } else { nil }
                 self.isCapturing = false
-                pending.completion(image, measurement)
+                pending.completion(image, finalMeasurement)
             }
         }
     }
@@ -548,6 +607,13 @@ struct CameraView: View {
                     tipBanner
                         .padding(.horizontal, 18)
                         .padding(.top, 12)
+                        .transition(motion.blurFade)
+                }
+
+                if subscription.scanDebugEnabled && controller.authState == .authorized {
+                    lidarDebugStatusPill
+                        .padding(.top, 10)
+                        .allowsHitTesting(false)
                         .transition(motion.blurFade)
                 }
 
@@ -829,6 +895,37 @@ struct CameraView: View {
         }
     }
 
+    private var lidarDebugStatusPill: some View {
+        let ready = controller.lidarActive && captureStyle == .food &&
+            abs(controller.activeZoomPreset - 1.0) < 0.05 && controller.flashSetting == .off
+        let label: String = {
+            if ready { return "LiDAR 1× Ready" }
+            if !controller.lidarAvailable { return "No LiDAR Sensor" }
+            if captureStyle != .food { return "LiDAR Off · \(captureStyle.rawValue)" }
+            if abs(controller.activeZoomPreset - 1.0) >= 0.05 {
+                let z = controller.activeZoomPreset.formatted(.number.precision(.fractionLength(0...1)))
+                return "LiDAR Off · \(z)× Zoom"
+            }
+            if controller.flashSetting != .off { return "LiDAR Off · Flash \(controller.flashSetting == .on ? "On" : "Auto")" }
+            return "LiDAR Standby"
+        }()
+        return HStack(spacing: 7) {
+            Circle()
+                .fill(ready ? MacroPalette.protein : MacroPalette.fat)
+                .frame(width: 7, height: 7)
+            Image(systemName: "cube.transparent")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white.opacity(0.9))
+            Text(verbatim: label)
+                .roundedFont(12, weight: .semibold)
+                .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .macroGlass(in: Capsule())
+        .accessibilityIdentifier("camera.debug.lidar")
+    }
+
     private func barcodePill(_ code: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "barcode.viewfinder")
@@ -1020,7 +1117,7 @@ struct CameraView: View {
         let mode = selectedMode
         let useCircle = (captureStyle == .circle)
 
-        controller.capturePhoto { image, measurement in
+        controller.capturePhoto(captureHighResDebug: subscription.scanDebugEnabled) { image, measurement in
             guard visible, scenePhase != .background else { return }
             guard let image else { photoFailed = true; return }
             closeView()

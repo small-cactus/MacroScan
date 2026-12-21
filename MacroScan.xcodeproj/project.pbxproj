@@ -25,6 +25,8 @@
 		A9B548D88A7AB57E135B5C3F /* WelcomeOnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D86E4C1B28673891879D9D40 /* WelcomeOnboardingView.swift */; };
 		DCD1216C46E6BA8986473AD1 /* InsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97C8D1DF62C943DCEE86F2D7 /* InsightsView.swift */; };
 		E79658A079E43E18B080735A /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4843D6C96CB3EF849CBC8EF5 /* Models.swift */; };
+		E79658A079E43E18B080735B /* ScanDebugData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4843D6C96CB3EF849CBC8EF6 /* ScanDebugData.swift */; };
+		A95DAEBB1B2253A6082703C3 /* ScanDebugView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED992727D523EB5E79659E57 /* ScanDebugView.swift */; };
 		CE439EAF46044B47959DA52F /* MealContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = B13603D88A2D4605B9561A05 /* MealContext.swift */; };
 		112A30688E3345CFA17B5233 /* PackagePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34270C55B5974CD5AC0386FB /* PackagePanel.swift */; };
 		1CBA30688E3345CFA17B5233 /* NutritionExample.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14270C55B5974CD5AC0386FB /* NutritionExample.swift */; };
@@ -41,6 +43,8 @@
 		20EB8E1264F26975EB7BA3C2 /* MacroScan.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacroScan.entitlements; sourceTree = "<group>"; };
 		3412DE38BA554103B726A007 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		4843D6C96CB3EF849CBC8EF5 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		4843D6C96CB3EF849CBC8EF6 /* ScanDebugData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanDebugData.swift; sourceTree = "<group>"; };
+		ED992727D523EB5E79659E57 /* ScanDebugView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanDebugView.swift; sourceTree = "<group>"; };
 		B13603D88A2D4605B9561A05 /* MealContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealContext.swift; sourceTree = "<group>"; };
 		34270C55B5974CD5AC0386FB /* PackagePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PackagePanel.swift; sourceTree = "<group>"; };
 		14270C55B5974CD5AC0386FB /* NutritionExample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NutritionExample.swift; sourceTree = "<group>"; };
@@ -138,6 +142,7 @@
 				F9E58E60153E77882F2E1EAE /* PaywallView.swift */,
 				25B57AFF87158A70576B756A /* PortionDemo.swift */,
 				86C72DBDBBD89E15CA966048 /* ProfileView.swift */,
+				ED992727D523EB5E79659E57 /* ScanDebugView.swift */,
 				D86E4C1B28673891879D9D40 /* WelcomeOnboardingView.swift */,
 			);
 			path = Views;
@@ -147,6 +152,7 @@
 			isa = PBXGroup;
 			children = (
 				4843D6C96CB3EF849CBC8EF5 /* Models.swift */,
+				4843D6C96CB3EF849CBC8EF6 /* ScanDebugData.swift */,
 				B13603D88A2D4605B9561A05 /* MealContext.swift */,
 				34270C55B5974CD5AC0386FB /* PackagePanel.swift */,
 				14270C55B5974CD5AC0386FB /* NutritionExample.swift */,
@@ -285,7 +291,9 @@
 				04B85F0D877EF2352F7B3A89 /* MacroScanAPI.swift in Sources */,
 				EA353BE5F94E9255D25A828F /* MacroScanApp.swift in Sources */,
 				A95DAEBB1B2253A6082703C2 /* MealDetailSheet.swift in Sources */,
+				A95DAEBB1B2253A6082703C3 /* ScanDebugView.swift in Sources */,
 				E79658A079E43E18B080735A /* Models.swift in Sources */,
+				E79658A079E43E18B080735B /* ScanDebugData.swift in Sources */,
 				CE439EAF46044B47959DA52F /* MealContext.swift in Sources */,
 				112A30688E3345CFA17B5233 /* PackagePanel.swift in Sources */,
 				1CBA30688E3345CFA17B5233 /* NutritionExample.swift in Sources */,
@@ -351,7 +359,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 29;
+				CURRENT_PROJECT_VERSION = 30;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 39XZ43SJ93;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -438,7 +446,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 29;
+				CURRENT_PROJECT_VERSION = 30;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 39XZ43SJ93;
 				ENABLE_NS_ASSERTIONS = NO;

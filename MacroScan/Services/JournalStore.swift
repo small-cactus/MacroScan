@@ -83,6 +83,33 @@ final class JournalStore: ObservableObject {
 
     @Published var jobs: [ScanJob] = []
     @Published var recentAutoLoggedId: String?
+    // Ephemeral, memory-only scan diagnostics for TestFlight Scan Debug Mode.
+    // Never persisted to disk or included in journal.json.
+    @Published private(set) var debugRecords: [String: ScanDebugRecord] = [:]
+    @Published private(set) var debugOrder: [String] = []
+
+    func debugRecord(for id: String) -> ScanDebugRecord? {
+        debugRecords[id]
+    }
+
+    var latestDebugRecord: ScanDebugRecord? {
+        debugOrder.first.flatMap { debugRecords[$0] }
+    }
+
+    func storeDebugRecord(_ record: ScanDebugRecord) {
+        debugRecords[record.id] = record
+        debugOrder.removeAll { $0 == record.id }
+        debugOrder.insert(record.id, at: 0)
+        if debugOrder.count > 16 {
+            let evicted = debugOrder.removeLast()
+            debugRecords.removeValue(forKey: evicted)
+        }
+    }
+
+    func clearDebugRecords() {
+        debugRecords.removeAll()
+        debugOrder.removeAll()
+    }
     // Keep a small decoded image ready through the processing, review and history handoff.
     private let thumbnails: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
@@ -628,7 +655,9 @@ final class JournalStore: ObservableObject {
             return
         }
 
+        let captureDebug = subscription.scanDebugEnabled
         let portionGrams: Int?
+        let portionDiagnostics: PortionMeter.EstimateDiagnostics?
         let cameraEvidence: CameraSample.Evidence?
         if !detailed, let index = jobs.firstIndex(where: { $0.id == jobId }) {
             jobs[index].record(input.barcode != nil ? .barcode : preparedBase64 == nil ? .analyze : .inspect)
@@ -637,10 +666,21 @@ final class JournalStore: ObservableObject {
            replacesId == nil, input.base64JPEG == nil, input.selection == "all",
            input.hint == nil, input.description == nil, input.barcode == nil {
             let aspect = Double(photo.size.width / max(1, photo.size.height))
-            (portionGrams, cameraEvidence) = await Task.detached(priority: .userInitiated) {
-                (measurement.depth?.estimate(jpeg: jpeg), measurement.scanEvidence(aspect: aspect, detailed: detailed))
-            }.value
+            if captureDebug {
+                let (diag, evidence) = await Task.detached(priority: .userInitiated) {
+                    (measurement.depth?.diagnose(jpeg: jpeg), measurement.scanEvidence(aspect: aspect, detailed: detailed))
+                }.value
+                portionDiagnostics = diag
+                portionGrams = diag?.grams
+                cameraEvidence = evidence
+            } else {
+                portionDiagnostics = nil
+                (portionGrams, cameraEvidence) = await Task.detached(priority: .userInitiated) {
+                    (measurement.depth?.estimate(jpeg: jpeg), measurement.scanEvidence(aspect: aspect, detailed: detailed))
+                }.value
+            }
         } else {
+            portionDiagnostics = nil
             portionGrams = nil
             cameraEvidence = nil
         }
@@ -655,13 +695,36 @@ final class JournalStore: ObservableObject {
 
         if Task.isCancelled { return }
 
+        let transaction = subscription.jwsToken
+        let betaProof = subscription.betaScanProof
+        let unlimitedAtRequest = subscription.isUnlimited
+        let requiresApple = profile?.appleLinked == true
+        let preferences = homeDefaults
+
+        if captureDebug {
+            let host = MacroScanAPI.currentEndpointHost
+            let debugRecord = await Task.detached(priority: .userInitiated) {
+                ScanDebugPayloadFormatter.buildRecord(
+                    id: jobId,
+                    input: input,
+                    preparedBase64: preparedBase64,
+                    tiles: tiles,
+                    portionGrams: portionGrams,
+                    portionDiagnostics: portionDiagnostics,
+                    cameraEvidence: cameraEvidence,
+                    homeDefaults: preferences,
+                    transactionJWS: transaction,
+                    betaProof: betaProof,
+                    endpointHost: host
+                )
+            }.value
+            if !Task.isCancelled {
+                storeDebugRecord(debugRecord)
+            }
+        }
+
         do {
             // Thumbnail decoding can run while the request is in flight.
-            let transaction = subscription.jwsToken
-            let betaProof = subscription.betaScanProof
-            let unlimitedAtRequest = subscription.isUnlimited
-            let requiresApple = profile?.appleLinked == true
-            let preferences = homeDefaults
             async let response = MacroScanAPI.shared.scanMeal(
                 base64Image: repeating ? nil : preparedBase64,
                 tiles: tiles,
@@ -676,7 +739,8 @@ final class JournalStore: ObservableObject {
                 mode: input.mode,
                 transactionJWS: transaction,
                 betaProof: betaProof,
-                requiresApple: requiresApple
+                requiresApple: requiresApple,
+                includeDepthDebug: captureDebug
             ) { [weak self] update in
                 guard !Task.isCancelled, let self,
                       let index = self.jobs.firstIndex(where: { $0.id == jobId }) else { return }
@@ -717,6 +781,9 @@ final class JournalStore: ObservableObject {
                         followUp.base64JPEG = preparedBase64
                     }
                     jobs[index].followUp = followUp
+                }
+                if captureDebug {
+                    debugRecords[jobId]?.outcome.state = .clarified(prompt)
                 }
                 updateJob(jobId, status: .failed(message: prompt, code: "clarify"))
                 return
@@ -842,6 +909,26 @@ final class JournalStore: ObservableObject {
             if let portion = input.rescanPortion {
                 meal = meal.portioned(scale: portion.scale, label: portion.label)
             }
+            if captureDebug, var rec = debugRecords[jobId] {
+                let gramsList = (meal.nutrients.ingredients ?? []).compactMap { $0.presentation.grams }
+                rec.outcome = ScanDebugRecord.Outcome(
+                    state: .succeeded,
+                    productName: meal.displayTitle,
+                    calories: meal.calories,
+                    protein: meal.protein,
+                    carbs: meal.carbs,
+                    fat: meal.fat,
+                    ingredientGramsTotal: gramsList.isEmpty ? nil : gramsList.reduce(0, +),
+                    ingredientCount: meal.nutrients.ingredients?.count ?? 0,
+                    modelUsed: result.model,
+                    profile: result.profile,
+                    tools: result.tools ?? [],
+                    processingTime: elapsed,
+                    reused: result.reused == true,
+                    depthDebug: result.depthDebug
+                )
+                debugRecords[jobId] = rec
+            }
             hasEverScanned = true
             defaults.set(true, forKey: "ms_has_ever_scanned")
             LocalMetrics.record(.scanSucceeded)
@@ -878,9 +965,15 @@ final class JournalStore: ObservableObject {
                     return
                 }
             }
+            if captureDebug {
+                debugRecords[jobId]?.outcome.state = .failed(err.localizedDescription, err.code)
+            }
             updateJob(jobId, status: .failed(message: err.localizedDescription, code: err.code))
         } catch {
             if Task.isCancelled { return }
+            if captureDebug {
+                debugRecords[jobId]?.outcome.state = .failed(error.localizedDescription, nil)
+            }
             updateJob(jobId, status: .failed(message: error.localizedDescription, code: nil))
         }
     }
@@ -981,6 +1074,7 @@ final class JournalStore: ObservableObject {
     func clearJournal() {
         defaults.removeObject(forKey: Self.preferenceKey)
         cancelAllJobs()
+        clearDebugRecords()
         reminders.update(lastMeal: nil)
         thumbnails.removeAllObjects()
         firstMealOfferID = nil
@@ -1068,6 +1162,7 @@ final class JournalStore: ObservableObject {
             }
         }
         cancelAllJobs()
+        clearDebugRecords()
         usageRevision += 1
         reminders.update(lastMeal: nil)
         thumbnails.removeAllObjects()

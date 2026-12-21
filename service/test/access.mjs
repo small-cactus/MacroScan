@@ -82,7 +82,11 @@ test("only recent sandbox downloads for the exact internal build qualify", () =>
   assert.equal(isInternalDownload({...proof,applicationVersion:"27"},now),true);
   assert.equal(isInternalDownload({...proof,applicationVersion:"28"},now),true);
   const build29 = {...proof, applicationVersion:"29"};
+  const build30 = {...proof, applicationVersion:"30"};
   assert.equal(isInternalDownload(build29, now, "29"), true);
+  assert.equal(isInternalDownload(build30, now, "29,30"), true);
+  assert.equal(isInternalDownload(build29, now, "29,30"), true);
+  assert.equal(isInternalDownload(build30, now, "29"), false);
   assert.equal(isInternalDownload(build29, now, "28"), false);
   assert.equal(isInternalDownload(proof, now, "29"), false);
   assert.equal(isInternalDownload({...build29,receiptType:"Production"}, now, "29"), false);
@@ -95,7 +99,7 @@ test("only recent sandbox downloads for the exact internal build qualify", () =>
   const expiry = Date.UTC(2027,2,21);
   assert.equal(isInternalDownload({...proof,receiptCreationDate:expiry}, expiry), false);
   for (const change of [
-    {applicationVersion:"1.0"}, {applicationVersion:"24"}, {applicationVersion:"30"},
+    {applicationVersion:"1.0"}, {applicationVersion:"24"}, {applicationVersion:"31"},
     {applicationVersion:undefined}, {appAppleId:6496864219}, {bundleId:bundleID},
     {receiptType:"Production"}, {environment:"Production"}, {receiptType:"Xcode"},
     {receiptCreationDate:undefined}, {receiptCreationDate:now+300001},

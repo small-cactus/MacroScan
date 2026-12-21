@@ -213,8 +213,9 @@ export async function runScan(request, env, ctx, account, now, product, data, ve
   const refund = isInternalDownload(verifiedDownload, now, env.INTERNAL_BUILD) ? async () => {} :
     await reserve(env.DB, account, now, product, data.mode, data.selection);
   if (!refund) return fail("upgrade", 402);
+  const includeDepthDebug = Boolean(env.INTERNAL_BUILD) && request.headers.get("X-Scan-Debug") === "1";
   const run = (progress, signal) =>
-    analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(account.profile), env.IMAGES, progress, signal);
+    analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(account.profile), env.IMAGES, progress, signal, includeDepthDebug);
   const titles = request.headers.get("X-Scan-Title") === "1";
   if ((titles || data.mode !== "fast") && request.headers.get("Accept") === "application/x-ndjson")
     return streamScan(run, refund, ctx, titles, request.headers.get("X-Scan-Labels") === "1");

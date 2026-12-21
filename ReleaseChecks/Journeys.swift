@@ -1241,4 +1241,135 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Continue"])
     XCTAssertTrue(app.staticTexts["How old are you?"].waitForExistence(timeout: 4))
   }
+
+  func testScanDebugModeToggleAndVisualInspector() {
+    // 1. Must NOT be visible outside TestFlight
+    let nonTF = XCUIApplication()
+    nonTF.launchArguments = ["--route", "settings", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    nonTF.launchEnvironment["CHECK_GOALS"] = "yes"
+    nonTF.launchEnvironment["CHECK_INTERNAL_DOWNLOAD"] = "no"
+    nonTF.launch()
+    XCTAssertTrue(nonTF.staticTexts["Scan mode"].waitForExistence(timeout: 8))
+    XCTAssertFalse(nonTF.switches["testflight.debug"].exists)
+    nonTF.terminate()
+
+    // 2. Visible on TestFlight, starts off, persists when toggled on
+    let settings = XCUIApplication()
+    settings.launchArguments = ["--route", "settings", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    settings.launchEnvironment["CHECK_GOALS"] = "yes"
+    settings.launchEnvironment["CHECK_INTERNAL_DOWNLOAD"] = "yes"
+    settings.launch()
+    let debugSwitch = settings.switches["testflight.debug"].firstMatch
+    XCTAssertTrue(debugSwitch.waitForExistence(timeout: 8))
+    XCTAssertEqual(debugSwitch.value as? String, "0")
+    debugSwitch.tap()
+    let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: debugSwitch)
+    XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 4), .completed)
+    capture("Settings Debug Mode On")
+    settings.terminate()
+
+    // 3. Full scan flow with LiDAR depth fixture -> open visual Scan Inspector from preview & logged detail
+    let app = XCUIApplication()
+    app.launchArguments = [
+      "--route", "camera", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+      "-ms_appearance", "Light", "-ms_scan_mode", "accurate", "-ms_paid_scan_mode", "accurate",
+      "-ms_testflight_scan_debug", "1"
+    ]
+    app.launchEnvironment["CHECK_GOALS"] = "yes"
+    app.launchEnvironment["CHECK_INTERNAL_DOWNLOAD"] = "yes"
+    app.launchEnvironment["CHECK_PAID_EDITOR"] = "yes"
+    app.launchEnvironment["CHECK_CAMERA"] = "frame"
+    app.launchEnvironment["CHECK_DEPTH_FIXTURE"] = "yes"
+    app.launch()
+
+    XCTAssertTrue(app.descendants(matching: .any)["camera.debug.lidar"].waitForExistence(timeout: 8))
+    capture("Camera Debug Pill")
+    tap(app.buttons["Take Photo"])
+
+    let previewDebug = app.buttons["preview.debug"].firstMatch
+    XCTAssertTrue(previewDebug.waitForExistence(timeout: 10))
+    capture("Preview With Debug Strip")
+    tap(previewDebug)
+
+    XCTAssertTrue(app.navigationBars["Scan Inspector"].waitForExistence(timeout: 6))
+    let canvas = app.descendants(matching: .any)["debug.depth.canvas"].firstMatch
+    XCTAssertTrue(canvas.waitForExistence(timeout: 6))
+    capture("Debug Depth Overlay")
+
+    // Probe the center of the depth canvas
+    canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    XCTAssertTrue(app.descendants(matching: .any)["debug.depth.probe"].waitForExistence(timeout: 4))
+    capture("Debug Depth Probe")
+
+    // Switch to Server Grid display mode (directly overlaid over photo with mm cell labels!)
+    let gridMode = app.buttons["debug.depth.mode.server-grid"].firstMatch
+    XCTAssertTrue(gridMode.waitForExistence(timeout: 4))
+    tap(gridMode)
+    capture("Debug Server Grid On Photo")
+
+    // Toggle Split Wipe comparison mode to verify pixel-exact alignment
+    let splitBtn = app.buttons["debug.depth.split"].firstMatch
+    XCTAssertTrue(splitBtn.waitForExistence(timeout: 4))
+    tap(splitBtn)
+    capture("Debug Split Wipe Compare")
+    tap(splitBtn)
+
+    // Scroll to verify Depth Model Results card (On-Device Mass Model + Server measure_region + visualCheck)
+    app.swipeUp()
+    XCTAssertTrue(app.staticTexts["Depth Model Results"].waitForExistence(timeout: 4))
+    XCTAssertTrue(app.staticTexts["Server Depth Measurements"].waitForExistence(timeout: 4))
+    capture("Debug Depth Model Results")
+    app.swipeDown()
+
+    // Switch to Inputs tab
+    let tabs = app.segmentedControls["debug.tabs"].firstMatch
+    XCTAssertTrue(tabs.waitForExistence(timeout: 4))
+    tap(tabs.buttons["Inputs"])
+    XCTAssertTrue(app.staticTexts["Image Sent to Model"].waitForExistence(timeout: 4))
+    capture("Debug Inputs")
+
+    // Switch to Payload tab and copy JSON
+    tap(tabs.buttons["Payload"])
+    XCTAssertTrue(app.staticTexts["POST /scan Payload"].waitForExistence(timeout: 4))
+    let copyBtn = app.buttons["debug.payload.copy"].firstMatch
+    XCTAssertTrue(copyBtn.waitForExistence(timeout: 4))
+    tap(copyBtn)
+    capture("Debug Payload")
+
+    // Close inspector and confirm preview was paused & still available
+    tap(app.buttons["debug.close"].firstMatch)
+    XCTAssertTrue(previewDebug.waitForExistence(timeout: 4))
+    tap(button(app, containing: "Add to Today"))
+
+    // Verify Home debug icon exists and MealDetailSheet also exposes Scan Inspector
+    XCTAssertTrue(app.buttons["home.debug"].waitForExistence(timeout: 6))
+    capture("Home With Debug Icon")
+    let loggedRow = button(app, containing: "Depth received")
+    XCTAssertTrue(loggedRow.waitForExistence(timeout: 5))
+    tap(loggedRow)
+    let detailDebug = app.buttons["detail.debug"].firstMatch
+    XCTAssertTrue(detailDebug.waitForExistence(timeout: 6))
+    capture("Logged Meal With Debug Button")
+    app.terminate()
+
+    // 4. Verify Dark Mode visual rendering
+    let darkApp = XCUIApplication()
+    darkApp.launchArguments = [
+      "--route", "camera", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+      "-ms_appearance", "Dark", "-ms_scan_mode", "accurate", "-ms_paid_scan_mode", "accurate",
+      "-ms_testflight_scan_debug", "1"
+    ]
+    darkApp.launchEnvironment["CHECK_GOALS"] = "yes"
+    darkApp.launchEnvironment["CHECK_INTERNAL_DOWNLOAD"] = "yes"
+    darkApp.launchEnvironment["CHECK_PAID_EDITOR"] = "yes"
+    darkApp.launchEnvironment["CHECK_CAMERA"] = "frame"
+    darkApp.launchEnvironment["CHECK_DEPTH_FIXTURE"] = "yes"
+    darkApp.launch()
+    tap(darkApp.buttons["Take Photo"])
+    let darkDebug = darkApp.buttons["preview.debug"].firstMatch
+    XCTAssertTrue(darkDebug.waitForExistence(timeout: 10))
+    tap(darkDebug)
+    XCTAssertTrue(darkApp.navigationBars["Scan Inspector"].waitForExistence(timeout: 6))
+    capture("Debug Dark Mode")
+  }
 }

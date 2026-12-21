@@ -55,10 +55,44 @@ inject(source, 'authState = .unavailable', <<~'SWIFT')
 SWIFT
 inject(source, 'let requestedFlash = flashSetting.avFlashMode', <<~'SWIFT')
     if let fixture = ProcessInfo.processInfo.environment["CHECK_CAMERA"] {
-        let data = UIImage(named: "WelcomeBowl")?.jpegData(compressionQuality: 0.94)
+        let data: Data?
+        let sample: CameraSample?
+        if fixture == "frame" && ProcessInfo.processInfo.environment["CHECK_DEPTH_FIXTURE"] == "yes" {
+            let renderer = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 480))
+            let img = renderer.image { ctx in
+                UIImage(named: "WelcomeBowl")?.draw(in: CGRect(x: 0, y: 0, width: 640, height: 480))
+            }
+            data = img.jpegData(compressionQuality: 0.9)
+            var dist = [Float](repeating: 410, count: 80 * 60)
+            for y in 0..<60 {
+                for x in 0..<80 {
+                    let dx = Float(x) - 39.5, dy = Float(y) - 29.5
+                    let r = hypot(dx, dy)
+                    let mound = max(0, 1 - (r / 20) * (r / 20)) * 55
+                    dist[y * 80 + x] = 410 - mound
+                }
+            }
+            let meter = PortionMeter(distances: dist, horizontalSpan: 1.28, verticalSpan: 0.96)
+            let meta: [String: Any] = [
+                kCGImagePropertyOrientation as String: 1,
+                kCGImagePropertyExifDictionary as String: [
+                    kCGImagePropertyExifFocalLength as String: 6.86,
+                    kCGImagePropertyExifFocalLenIn35mmFilm as String: 24,
+                    kCGImagePropertyExifFNumber as String: 1.78,
+                    kCGImagePropertyExifExposureTime as String: 0.0167,
+                    kCGImagePropertyExifISOSpeedRatings as String: [125],
+                    kCGImagePropertyExifFlash as String: 0
+                ]
+            ]
+            sample = CameraSample(metadata: meta, depth: meter, captureOrigin: .lidarCamera,
+                                  depthDiagnosticNote: "LiDAR 1× absolute depth captured (80×60)")
+        } else {
+            data = UIImage(named: "WelcomeBowl")?.jpegData(compressionQuality: 0.94)
+            sample = nil
+        }
         sessionQueue.async {
             self.pendingPhoto = (42, completion)
-            self.finishPhoto(id: 42, data: fixture == "frame" ? data : nil)
+            self.finishPhoto(id: 42, data: fixture == "frame" ? data : nil, measurement: fixture == "frame" ? sample : nil)
             self.finishPhoto(id: 42, data: nil)
         }
         return
@@ -164,6 +198,8 @@ inject(source, '        guard let id = activeProductID else { return false }', <
 SWIFT
 inject(source, '        let result = try? await AppTransaction.shared', <<~'SWIFT')
         if ProcessInfo.processInfo.environment["CHECK_INTERNAL_DOWNLOAD"] == "yes" {
+            isTestFlight = true
+            scanDebugMode = UserDefaults.standard.bool(forKey: Self.scanDebugKey)
             testFlightDownload = "fixture-only"
             testFlightUnlimited = UserDefaults.standard.bool(forKey: Self.betaKey)
             return

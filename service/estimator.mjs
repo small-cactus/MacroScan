@@ -904,7 +904,7 @@ function closeUp(zoom) {
   ];
 }
 
-export async function estimate(input, key, fetcher, profile, deps, images, progress = () => {}, signal) {
+export async function estimate(input, key, fetcher, profile, deps, images, progress = () => {}, signal, includeDepthDebug = false) {
   if (!deps.validate(input)) throw Error("invalid_input");
   if (input.useSavedPortion) return { reused: true };
   const { mode, image, barcode, description, hint } = input;
@@ -916,6 +916,15 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   const camera = captureEvidence(input);
   const measured = cameraPortion(input);
   const checkPhoto = mode === "search" && measured !== undefined;
+  const depthTrace = includeDepthDebug ? {
+    cameraGramsReceived: measured ?? null,
+    fovDegreesXY: camera?.info?.fovDegreesXY ?? null,
+    relativeDepthUsed: Boolean(camera?.info?.relativeDepthRows),
+    depthToolOffered: Boolean(!fast && camera?.measure),
+    measuredRegions: [],
+    reconcile: null,
+    visualCheck: null,
+  } : null;
   const budget = { ...limits[mode], views: mode === "accurate" ? 1 : 4 };
   const viewer = !fast && image && (images || input.tiles?.length) ? imageTool(!!images) : null;
   // Batch the first inspection with nutrition research. Later views can run
@@ -1189,7 +1198,22 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const text = result.output.flatMap((o) => o.content || []).find((c) => c.type === "output_text")?.text;
       if (!text) throw Error("no_result");
       const parsed = JSON.parse(text);
-      const data = compact ? reconcileMass(expandPortionResult(parsed), measured) : parsed;
+      const preReconcile = compact ? expandPortionResult(parsed) : parsed;
+      const data = compact ? reconcileMass(preReconcile, measured) : parsed;
+      if (depthTrace && compact && measured !== undefined) {
+        const sumGrams = (m) => Array.isArray(m?.ingredients) && m.ingredients.every((i) => Number.isFinite(i?.grams))
+          ? Math.round(m.ingredients.reduce((s, i) => s + i.grams, 0))
+          : null;
+        const beforeG = sumGrams(preReconcile), afterG = sumGrams(data);
+        depthTrace.reconcile = {
+          applied: data !== preReconcile,
+          rgbGrams: beforeG,
+          cameraGrams: measured,
+          adjustedGrams: afterG,
+          rgbCalories: Number.isFinite(preReconcile?.calories) ? preReconcile.calories : null,
+          adjustedCalories: Number.isFinite(data?.calories) ? data.calories : null,
+        };
+      }
       fixComponent(data, input);
       if (!fast && data.found && !trace.includes("lookup_foods")) throw Error("missing_tool");
       const display = allowPhoto && data.found ? data.display : null;
@@ -1213,7 +1237,12 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         }
       }
       if (formatted.food && !formatted.menuPhoto) formatted.menuCrop = thumbnailBox(display);
-      return { ...formatted, profile: profile.version + (allowPhoto ? "-subject1" : batch ? "-batch1" : "-portion3"), tools: trace };
+      return {
+        ...formatted,
+        profile: profile.version + (allowPhoto ? "-subject1" : batch ? "-batch1" : "-portion3"),
+        tools: trace,
+        ...(depthTrace ? { depthDebug: depthTrace } : {}),
+      };
     }
     const [call] = calls;
     if (
@@ -1261,6 +1290,21 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       }
       const measure =
         batch && args.measure && Object.keys(args.measure).length === 4 ? camera?.measure?.(args.measure) : undefined;
+      if (depthTrace && batch && args.measure && Object.keys(args.measure).length === 4) {
+        depthTrace.measuredRegions.push(
+          measure
+            ? {
+                regionPercent: measure.regionPercent,
+                depthP10MedianP90MM: measure.depthP10MedianP90MM,
+                frameWidthHeightAtMedianMM: measure.frameWidthHeightAtMedianMM,
+                ...(measure.surfaceSpansMM ? { surfaceSpansMM: measure.surfaceSpansMM } : {}),
+              }
+            : {
+                regionPercent: [args.measure.left, args.measure.top, args.measure.right, args.measure.bottom],
+                error: "No reliable depth here",
+              },
+        );
+      }
       // Only verified public menu words can reach a search. Keep a separate
       // marketplace result for composition, never as a substitute for official facts.
       const domain = { DoorDash: "doordash.com", "Uber Eats": "ubereats.com", Grubhub: "grubhub.com" }[platform];
@@ -1305,6 +1349,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         useCenter ? automaticView() : undefined,
       ]);
       signal?.throwIfAborted();
+      if (depthTrace && visualCheck) depthTrace.visualCheck = visualCheck;
       seen.add(topic);
       if (photos.length) trace.push("inspect_photo");
       progress(photos.length ? "inspect" : web ? "compare" : "analyze");
@@ -1340,6 +1385,21 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       progress("inspect");
       const scale = args && Object.keys(args).length === 4 && camera.measure(args);
       if (scale) trace.push("inspect_photo");
+      if (depthTrace && args && Object.keys(args).length === 4) {
+        depthTrace.measuredRegions.push(
+          scale
+            ? {
+                regionPercent: scale.regionPercent,
+                depthP10MedianP90MM: scale.depthP10MedianP90MM,
+                frameWidthHeightAtMedianMM: scale.frameWidthHeightAtMedianMM,
+                ...(scale.surfaceSpansMM ? { surfaceSpansMM: scale.surfaceSpansMM } : {}),
+              }
+            : {
+                regionPercent: [args.left, args.top, args.right, args.bottom],
+                error: "No reliable depth here",
+              },
+        );
+      }
       output = JSON.stringify(scale || { error: "No reliable depth here. Use visual evidence." });
     } else if (call.name === "view_image") {
       const view = parseView(args, !!images);

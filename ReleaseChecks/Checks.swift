@@ -970,4 +970,199 @@ final class Checks: XCTestCase {
     XCTAssertTrue(manager.isUnlimited)
     XCTAssertFalse(manager.paywallPresented)
   }
+
+  func testScanDebugModeRequiresTestFlightAndRedactsPayload() async throws {
+    let plan = SubscriptionManager()
+    for _ in 0..<160 where !plan.initialStoreCheckComplete {
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    let saved = UserDefaults.standard.object(forKey: "ms_testflight_scan_debug")
+    defer {
+      unsetenv("CHECK_INTERNAL_DOWNLOAD")
+      UserDefaults.standard.set(saved, forKey: "ms_testflight_scan_debug")
+    }
+    unsetenv("CHECK_INTERNAL_DOWNLOAD")
+    await plan.refreshEntitlements()
+    XCTAssertFalse(plan.isTestFlight)
+    plan.setScanDebugMode(true)
+    XCTAssertFalse(plan.scanDebugEnabled)
+
+    setenv("CHECK_INTERNAL_DOWNLOAD", "yes", 1)
+    await plan.refreshEntitlements()
+    XCTAssertTrue(plan.isTestFlight)
+    XCTAssertFalse(plan.scanDebugEnabled)
+    plan.setScanDebugMode(true)
+    XCTAssertTrue(plan.scanDebugEnabled)
+    await plan.refreshEntitlements()
+    XCTAssertTrue(plan.scanDebugEnabled)
+
+    // Verify depth map orientation, heatmap rendering, sampling, and payload redaction
+    var dist = [Float](repeating: 410, count: 80 * 60)
+    for y in 0..<60 {
+      for x in 0..<80 {
+        let r = hypot(Float(x) - 39.5, Float(y) - 29.5)
+        dist[y * 80 + x] = 410 - max(0, 1 - (r / 20) * (r / 20)) * 55
+      }
+    }
+    let meter = PortionMeter(distances: dist, horizontalSpan: 1.28, verticalSpan: 0.96)
+    let geo = meter.analyzeGeometry()
+    XCTAssertEqual(geo.features, meter.features())
+    XCTAssertNotNil(geo.features)
+    XCTAssertNil(geo.rejectionReason)
+    XCTAssertGreaterThan(geo.reliefMM ?? 0, 20)
+
+    // Flat surface must fail geometry gate with a clear reason
+    let flat = PortionMeter(distances: [Float](repeating: 400, count: 80 * 60), horizontalSpan: 1.28, verticalSpan: 0.96)
+    XCTAssertNil(flat.features())
+    XCTAssertNotNil(flat.analyzeGeometry().rejectionReason)
+
+    let metaPortrait: [String: Any] = [kCGImagePropertyOrientation as String: 6]
+    let samplePortrait = CameraSample(metadata: metaPortrait, depth: meter)
+    let uprightPortrait = try XCTUnwrap(samplePortrait.uprightDepthMap())
+    XCTAssertEqual(uprightPortrait.width, 60)
+    XCTAssertEqual(uprightPortrait.height, 80)
+    let depthMap = try XCTUnwrap(UprightDepthMap(width: uprightPortrait.width, height: uprightPortrait.height, distancesMM: uprightPortrait.distancesMM))
+    let heat = try XCTUnwrap(depthMap.renderHeatmapImage())
+    XCTAssertEqual(heat.cgImage?.width, 60)
+    XCTAssertEqual(heat.cgImage?.height, 80)
+    let centerSample = depthMap.sample(normalizedX: 0.5, normalizedY: 0.5)
+    XCTAssertLessThan(centerSample.mm ?? 999, 370)
+
+    let grid = try XCTUnwrap(samplePortrait.alignedGridDiagnostics(aspect: 0.75).grid)
+    XCTAssertEqual(grid.columns, 12)
+    XCTAssertEqual(grid.rows, 16)
+    XCTAssertNotNil(UprightDepthMap.renderGridHeatmap(grid: grid))
+
+    let secretJWS = "eyJhbGciOiJFUzI1NiJ9.super-secret-receipt.signature"
+    let payload = MacroScanAPI.buildScanPayload(
+      base64Image: String(repeating: "A", count: 4000),
+      tiles: [String(repeating: "B", count: 500), String(repeating: "C", count: 500),
+              String(repeating: "D", count: 500), String(repeating: "E", count: 500)],
+      portionGrams: 340,
+      cameraEvidence: samplePortrait.evidence(aspect: 0.75),
+      homeDefaults: ["noOil"],
+      description: nil,
+      hint: nil,
+      barcode: nil,
+      selection: "all",
+      mode: .accurate,
+      transactionJWS: secretJWS,
+      betaProof: secretJWS
+    )
+    let formatted = ScanDebugPayloadFormatter.format(
+      payload: payload, photoWidth: 1536, photoHeight: 1152, photoJPEGBytes: 180_000, tilesBase64Bytes: 2000
+    )
+    XCTAssertFalse(formatted.contains(secretJWS))
+    XCTAssertFalse(formatted.contains("AAAAAAAAAAAA"))
+    XCTAssertTrue(formatted.contains("redacted"))
+    XCTAssertTrue(formatted.contains("1536×1152"))
+    XCTAssertTrue(formatted.contains("\"portionGrams\" : 340"))
+    XCTAssertTrue(formatted.contains("\"noOil\""))
+
+    plan.setScanDebugMode(false)
+    XCTAssertFalse(plan.scanDebugEnabled)
+    plan.setScanDebugMode(true)
+    unsetenv("CHECK_INTERNAL_DOWNLOAD")
+    await plan.refreshEntitlements()
+    XCTAssertFalse(plan.isTestFlight)
+    XCTAssertFalse(plan.scanDebugEnabled)
+  }
+
+  /// Proves mathematically that for EVERY EXIF orientation (1...8), the RGB photo decoded by
+  /// `MacroScanAPI.decodePhoto`, the 80×60 `PortionMeter` upright depth map, the 240×180 high-res
+  /// LiDAR map, and the 16×12/12×16 server grid map an asymmetric target to the exact same
+  /// normalized (u, v) image coordinates with zero optical misalignment.
+  func testOpticalAlignmentAcrossAllEightExifOrientations() async throws {
+    let rawW = 640, rawH = 480
+    // Place a bright white + near-depth target asymmetrically in raw sensor space at (25%, 20%).
+    let targetX = rawW / 4, targetY = rawH / 5
+    let ctx = try XCTUnwrap(CGContext(
+      data: nil, width: rawW, height: rawH, bitsPerComponent: 8, bytesPerRow: rawW * 4,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+    ))
+    ctx.setFillColor(red: 0.05, green: 0.05, blue: 0.05, alpha: 1)
+    ctx.fill(CGRect(x: 0, y: 0, width: rawW, height: rawH))
+    ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+    // CoreGraphics origin is bottom-left; top-left y = targetY corresponds to cgY = rawH - targetY
+    ctx.fill(CGRect(x: targetX - 24, y: rawH - targetY - 24, width: 48, height: 48))
+    let rawCG = try XCTUnwrap(ctx.makeImage())
+
+    var meterDist = [Float](repeating: 480, count: 80 * 60)
+    for y in 0..<60 {
+      for x in 0..<80 {
+        let sx = (2 * x + 1) * rawW / 160
+        let sy = (2 * y + 1) * rawH / 120
+        if abs(sx - targetX) <= 24 && abs(sy - targetY) <= 24 {
+          meterDist[y * 80 + x] = 240
+        }
+      }
+    }
+    var hiDist = [Float](repeating: 480, count: 240 * 180)
+    for y in 0..<180 {
+      for x in 0..<240 {
+        let sx = (2 * x + 1) * rawW / 480
+        let sy = (2 * y + 1) * rawH / 360
+        if abs(sx - targetX) <= 24 && abs(sy - targetY) <= 24 {
+          hiDist[y * 240 + x] = 240
+        }
+      }
+    }
+    let meter = PortionMeter(distances: meterDist, horizontalSpan: 1.28, verticalSpan: 0.96)
+    let hiFrame = PortionMeter.HighResFrame(width: 240, height: 180, distancesMM: hiDist)
+
+    for orientation in 1...8 {
+      let jpegData = NSMutableData()
+      let dest = try XCTUnwrap(CGImageDestinationCreateWithData(jpegData, "public.jpeg" as CFString, 1, nil))
+      CGImageDestinationAddImage(dest, rawCG, [kCGImagePropertyOrientation: orientation] as CFDictionary)
+      XCTAssertTrue(CGImageDestinationFinalize(dest))
+      let decodedPhoto = await MacroScanAPI.decodePhoto(jpegData as Data)
+      let uprightRGB = try XCTUnwrap(decodedPhoto)
+      let rgbCG = try XCTUnwrap(uprightRGB.cgImage)
+      let rgbW = rgbCG.width, rgbH = rgbCG.height
+
+      // Locate bright white RGB target centroid in normalized upright (u, v)
+      var rgbBytes = [UInt8](repeating: 0, count: rgbW * rgbH * 4)
+      let readCtx = try XCTUnwrap(CGContext(
+        data: &rgbBytes, width: rgbW, height: rgbH, bitsPerComponent: 8, bytesPerRow: rgbW * 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+      ))
+      readCtx.draw(rgbCG, in: CGRect(x: 0, y: 0, width: rgbW, height: rgbH))
+      var sumX = 0.0, sumY = 0.0, count = 0.0
+      for y in stride(from: 0, to: rgbH, by: 4) {
+        for x in stride(from: 0, to: rgbW, by: 4) {
+          let i = (y * rgbW + x) * 4
+          if rgbBytes[i] > 200 && rgbBytes[i + 1] > 200 && rgbBytes[i + 2] > 200 {
+            sumX += Double(x) / Double(rgbW)
+            sumY += Double(y) / Double(rgbH)
+            count += 1
+          }
+        }
+      }
+      XCTAssertGreaterThan(count, 10, "Orientation \(orientation) missing RGB target")
+      let rgbU = sumX / count, rgbV = sumY / count
+
+      // Compare against upright 80×60 depth, 240×180 high-res depth, and 16×12/12×16 server grid
+      var sample = CameraSample(metadata: [kCGImagePropertyOrientation as String: orientation], depth: meter)
+      sample.hiResDepth = hiFrame
+      let aspect = Double(rgbW) / Double(rgbH)
+
+      let up80 = try XCTUnwrap(sample.uprightDepthMap())
+      let map80 = try XCTUnwrap(UprightDepthMap(width: up80.width, height: up80.height, distancesMM: up80.distancesMM))
+      XCTAssertEqual(Double(up80.width) / Double(up80.height), aspect, accuracy: 0.005, "80×60 aspect orient \(orientation)")
+      let s80 = map80.sample(normalizedX: rgbU, normalizedY: rgbV)
+      XCTAssertEqual(s80.mm ?? 999, 240, accuracy: 1, "80×60 misaligned at EXIF \(orientation)")
+
+      let upHi = try XCTUnwrap(sample.uprightHiResDepthMap())
+      let mapHi = try XCTUnwrap(UprightDepthMap(width: upHi.width, height: upHi.height, distancesMM: upHi.distancesMM))
+      XCTAssertEqual(Double(upHi.width) / Double(upHi.height), aspect, accuracy: 0.005, "hiRes aspect orient \(orientation)")
+      let sHi = mapHi.sample(normalizedX: rgbU, normalizedY: rgbV)
+      XCTAssertEqual(sHi.mm ?? 999, 240, accuracy: 1, "hiRes misaligned at EXIF \(orientation)")
+
+      let grid = try XCTUnwrap(sample.alignedGridDiagnostics(aspect: aspect).grid)
+      XCTAssertEqual(Double(grid.columns) / Double(grid.rows), aspect, accuracy: 0.005, "grid aspect orient \(orientation)")
+      let gx = min(grid.columns - 1, max(0, Int((rgbU * Double(grid.columns)).rounded(.down))))
+      let gy = min(grid.rows - 1, max(0, Int((rgbV * Double(grid.rows)).rounded(.down))))
+      XCTAssertEqual(grid.zMM[gy * grid.columns + gx], 240, "Server grid misaligned at EXIF \(orientation)")
+    }
+  }
 }

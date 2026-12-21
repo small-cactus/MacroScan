@@ -14,6 +14,7 @@ struct MealDetailSheet: View {
     var onRepeat: ((MealEntry) -> Void)? = nil
 
     @EnvironmentObject var journal: JournalStore
+    @EnvironmentObject var subscription: SubscriptionManager
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
@@ -25,6 +26,12 @@ struct MealDetailSheet: View {
     @State private var selectedSection: DetailSection = .nutrition
     @State private var decodedHeroImage: UIImage?
     @State private var selectedArtwork: Bool?
+    @State private var showDebugInspector = false
+
+    private var debugRecord: ScanDebugRecord? {
+        guard subscription.scanDebugEnabled else { return nil }
+        return journal.debugRecord(for: previewJobId ?? meal.scanId)
+    }
     private var displayedMeal: MealEntry {
         var copy = meal
         if let selectedArtwork { copy.artwork?.selected = selectedArtwork }
@@ -133,6 +140,14 @@ struct MealDetailSheet: View {
             }.value
             guard !Task.isCancelled else { return }
             withAnimation(motion.fade) { decodedHeroImage = image }
+        }
+        .sheet(isPresented: $showDebugInspector) {
+            if let record = debugRecord {
+                ScanDebugSheet(recordID: record.id)
+                    .environmentObject(journal)
+                    .presentationDragIndicator(.visible)
+                    .presentationCornerRadius(32)
+            }
         }
     }
 
@@ -261,6 +276,19 @@ struct MealDetailSheet: View {
                 }
                 .accessibilityLabel("Close")
                 Spacer()
+                if debugRecord != nil {
+                    Button {
+                        Haptics.selection()
+                        showDebugInspector = true
+                    } label: {
+                        Image(systemName: "cube.transparent")
+                            .font(.headline)
+                            .frame(width: 44, height: 44)
+                            .background { MacroSurface(shape: Circle()) { _ in Circle().fill(.regularMaterial) } }
+                    }
+                    .accessibilityLabel("Scan Inspector")
+                    .accessibilityIdentifier("detail.debug")
+                }
                 if let onFix {
                     Button {
                         Haptics.selection()
@@ -509,6 +537,37 @@ struct MealDetailSheet: View {
         let sources = mergedSources
 
         return VStack(spacing: 12) {
+            if let record = debugRecord {
+                Button {
+                    Haptics.selection()
+                    showDebugInspector = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "cube.transparent")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(record.hasAnyDepthVisual ? MacroPalette.protein : MacroPalette.fat)
+                            .frame(width: 34, height: 34)
+                            .background((record.hasAnyDepthVisual ? MacroPalette.protein : MacroPalette.fat).opacity(0.14), in: Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: "Scan Inspector")
+                                .roundedFont(15, weight: .bold)
+                                .foregroundStyle(.primary)
+                            Text(verbatim: "\(record.shortDepthBadge) · View depth map & inputs")
+                                .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                                .foregroundStyle(MacroPalette.caption)
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.bold())
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(14)
+                    .macroCard(20)
+                }
+                .buttonStyle(ResponsivePress(scale: 0.985))
+                .accessibilityIdentifier("detail.debug.card")
+            }
+
             if !summary.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Summary")

@@ -208,6 +208,22 @@ async function serve(req, res) {
         /FixtureSecret|GPS|SerialNumber/.test(JSON.stringify(data.cameraEvidence)))
       return reply({ error: "invalid_input" }, 400);
     result.food.name = camera.measure ? "Depth received" : camera.info.relativeDepthRows ? "Layers received" : "Optics received";
+    if (req.headers["x-scan-debug"] === "1") {
+      const box = camera.measure ? camera.measure({ left: 22, top: 20, right: 78, bottom: 78 }) : null;
+      result.depthDebug = {
+        cameraGramsReceived: data.portionGrams ?? null,
+        fovDegreesXY: camera.info.fovDegreesXY ?? null,
+        relativeDepthUsed: Boolean(camera.info.relativeDepthRows),
+        depthToolOffered: Boolean(camera.measure),
+        measuredRegions: box ? [{
+          regionPercent: box.regionPercent,
+          depthP10MedianP90MM: box.depthP10MedianP90MM,
+          frameWidthHeightAtMedianMM: box.frameWidthHeightAtMedianMM,
+          ...(box.surfaceSpansMM ? { surfaceSpansMM: box.surfaceSpansMM } : {}),
+        }] : [],
+        visualCheck: data.mode !== "fast" ? { scene: "intact", grams: 350, calories: 560, protein: 38, carbs: 60, fat: 18 } : null,
+      };
+    }
   }
   if (data.hint === "Change the prior serving (546 kcal). Scale to 0.5x the prior total once, then apply any ingredient changes. I skipped the avocado. Brown rice" &&
       data.description?.includes("Prior total 546 kcal") && data.image) {

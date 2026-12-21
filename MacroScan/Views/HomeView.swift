@@ -21,6 +21,7 @@ struct HomeView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var detailPresentation: MealDetailPresentation?
+    @State private var inspectedDebugID: String?
     @Binding var dismissedPreviewJobId: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var weekdayHighlight
@@ -147,7 +148,7 @@ struct HomeView: View {
     }
 
     private var availableForResponse: Bool {
-        canPresentScanResponse && detailPresentation == nil && correction == nil &&
+        canPresentScanResponse && detailPresentation == nil && inspectedDebugID == nil && correction == nil &&
             pendingFix == nil && !showStreakSheet
     }
 
@@ -206,6 +207,9 @@ struct HomeView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             MacroHeader {
+                if subscription.scanDebugEnabled, let latest = journal.latestDebugRecord {
+                    debugHeaderButton(record: latest)
+                }
                 nativeModeDropdown
                 streakPill
             }
@@ -302,6 +306,17 @@ struct HomeView: View {
                 .environmentObject(journal)
                 .macroPanel([.height(264), .large])
         }
+        .sheet(isPresented: Binding(
+            get: { inspectedDebugID != nil },
+            set: { if !$0 { inspectedDebugID = nil } }
+        )) {
+            if let id = inspectedDebugID {
+                ScanDebugSheet(recordID: id)
+                    .environmentObject(journal)
+                    .presentationDragIndicator(.visible)
+                    .presentationCornerRadius(32)
+            }
+        }
         .mealCorrectionSheet($correction)
         .sheet(isPresented: questionBinding) { MealQuestionSheet() }
         .alert("Scan Couldn't Finish", isPresented: failedJobAlertBinding, presenting: journal.firstFailedJob) { failed in
@@ -318,6 +333,22 @@ struct HomeView: View {
     }
 
     // MARK: - Dashboard header
+
+    private func debugHeaderButton(record: ScanDebugRecord) -> some View {
+        Button {
+            Haptics.selection()
+            inspectedDebugID = record.id
+        } label: {
+            Image(systemName: "cube.transparent")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(record.hasAnyDepthVisual ? MacroPalette.protein : .primary)
+                .frame(width: 36, height: 36)
+                .macroGlass(in: Circle(), interactive: true)
+        }
+        .buttonStyle(ResponsivePress())
+        .accessibilityLabel("Scan Inspector")
+        .accessibilityIdentifier("home.debug")
+    }
 
     @ViewBuilder
     private var nativeModeDropdown: some View {
@@ -1014,6 +1045,8 @@ struct MealPreviewSheet: View {
     let onFix: () -> Void
     let onInspectDetails: () -> Void
     let paused: Bool
+    var debugRecord: ScanDebugRecord? = nil
+    var onInspectDebug: (() -> Void)? = nil
     var onDismiss: (() -> Void)? = nil
 
     @GestureState private var dragOffset: CGFloat = 0
@@ -1070,6 +1103,35 @@ struct MealPreviewSheet: View {
                 nutrient(String(localized: "Protein"), meal.protein, MacroPalette.proteinIcon, MacroPalette.protein)
                 nutrient(String(localized: "Carbs"), meal.carbs, MacroPalette.carbsIcon, MacroPalette.carbs)
                 nutrient(String(localized: "Fat"), meal.fat, MacroPalette.fatIcon, MacroPalette.fat)
+            }
+
+            if let debugRecord, let onInspectDebug {
+                Button {
+                    Haptics.selection()
+                    onInspectDebug()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "cube.transparent")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(debugRecord.hasAnyDepthVisual ? MacroPalette.protein : MacroPalette.fat)
+                        Text(verbatim: "Depth & Inputs")
+                            .roundedFont(13.5, weight: .bold)
+                        Text(verbatim: "· \(debugRecord.shortDepthBadge)")
+                            .roundedFont(13, weight: .semibold)
+                            .foregroundStyle(MacroPalette.caption)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.forward")
+                            .font(.caption2.bold())
+                            .foregroundStyle(MacroPalette.caption)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 40)
+                    .macroSurface(in: Capsule(), fallback: Color.primary.opacity(0.06))
+                }
+                .buttonStyle(ResponsivePress())
+                .accessibilityIdentifier("preview.debug")
+                .accessibilityHint("Inspect depth map and prediction inputs. Pauses auto-add.")
             }
 
             HStack(spacing: 10) {

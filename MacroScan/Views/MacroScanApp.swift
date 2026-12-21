@@ -121,6 +121,7 @@ struct RootTabContainer: View {
     @State private var hasLaunched = false
     @State private var dismissedFloatingPreviewJobId: String?
     @State private var inspectedPreviewMeal: (meal: MealEntry, jobId: String)?
+    @State private var inspectedDebugRecordID: String?
     @State private var previewFixTarget: MealCorrection?
     @State private var pendingPreviewFix: MealCorrection?
 
@@ -390,7 +391,7 @@ struct RootTabContainer: View {
         !shouldShowWelcome && !scanMenuExpanded && !cameraPresented &&
         !photoLoadFailed && pendingCircle == nil && pendingScan == nil && !showPhotoPicker && loadingPhotos == 0 && circleImageWrapper == nil && !showTypeMealSheet &&
         !subscription.paywallPresented && subscription.alertMessage == nil && !subscription.isPurchasing &&
-        !subscription.isRestoring && inspectedPreviewMeal == nil && previewFixTarget == nil && pendingPreviewFix == nil
+        !subscription.isRestoring && inspectedPreviewMeal == nil && inspectedDebugRecordID == nil && previewFixTarget == nil && pendingPreviewFix == nil
     }
 
     private var isIdle: Bool {
@@ -412,7 +413,7 @@ struct RootTabContainer: View {
     private var mainAppShell: some View {
         let review = visibleReview
         let reviewing = review != nil
-        let paused = inspectedPreviewMeal != nil || previewFixTarget != nil || pendingPreviewFix != nil ||
+        let paused = inspectedPreviewMeal != nil || inspectedDebugRecordID != nil || previewFixTarget != nil || pendingPreviewFix != nil ||
             journal.firstFailedJob != nil || subscription.alertMessage != nil
         return ZStack(alignment: .bottom) {
             Group {
@@ -525,6 +526,10 @@ struct RootTabContainer: View {
                         inspectedPreviewMeal = (active.meal, active.job.id)
                     },
                     paused: paused,
+                    debugRecord: subscription.scanDebugEnabled ? journal.debugRecord(for: active.job.id) : nil,
+                    onInspectDebug: subscription.scanDebugEnabled ? {
+                        inspectedDebugRecordID = active.job.id
+                    } : nil,
                     onDismiss: {
                         withAnimation(motion.handoff) {
                             dismissedFloatingPreviewJobId = active.job.id
@@ -580,6 +585,17 @@ struct RootTabContainer: View {
             }
         }
         .mealCorrectionSheet($previewFixTarget)
+        .sheet(isPresented: Binding(
+            get: { inspectedDebugRecordID != nil },
+            set: { if !$0 { inspectedDebugRecordID = nil } }
+        )) {
+            if let id = inspectedDebugRecordID {
+                ScanDebugSheet(recordID: id)
+                    .environmentObject(journal)
+                    .presentationDragIndicator(.visible)
+                    .presentationCornerRadius(32)
+            }
+        }
     }
 
     private var liquidGlassBottomDock: some View {

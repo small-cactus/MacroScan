@@ -499,21 +499,36 @@ struct ProfileView: View {
 
     @ViewBuilder
     private var settingsSections: some View {
-        #if MACROSCAN_BETA_ACCESS
-        if subscription.testFlightDownload != nil {
+        if subscription.isTestFlight {
             settingsGroup("TestFlight") {
+                #if MACROSCAN_BETA_ACCESS
+                if subscription.testFlightDownload != nil {
+                    Toggle(isOn: Binding(
+                        get: { subscription.testFlightUnlimited },
+                        set: { subscription.setTestFlightUnlimited($0) }
+                    )) {
+                        Label("MacroScan Unlimited", systemImage: "infinity")
+                    }
+                    .tint(MacroPalette.switchTint)
+                    .accessibilityIdentifier("testflight.unlimited")
+                    .disabled(subscription.isPurchasing || subscription.isRestoring)
+                }
+                #endif
+
                 Toggle(isOn: Binding(
-                    get: { subscription.testFlightUnlimited },
-                    set: { subscription.setTestFlightUnlimited($0) }
+                    get: { subscription.scanDebugMode },
+                    set: { enabled in
+                        Haptics.selection()
+                        subscription.setScanDebugMode(enabled)
+                        if !enabled { journal.clearDebugRecords() }
+                    }
                 )) {
-                    Label("MacroScan Unlimited", systemImage: "infinity")
+                    Label("Scan Debug Mode", systemImage: "cube.transparent")
                 }
                 .tint(MacroPalette.switchTint)
-                .accessibilityIdentifier("testflight.unlimited")
-                .disabled(subscription.isPurchasing || subscription.isRestoring)
+                .accessibilityIdentifier("testflight.debug")
             }
         }
-        #endif
         scannerSection
         dailyGoalsSection
         appAndPrivacySection

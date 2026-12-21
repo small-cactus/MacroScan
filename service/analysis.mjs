@@ -422,7 +422,7 @@ async function packaged(barcode, fetcher) {
 }
 
 export { validate, lookup, packaged };
-export function analyze(input, key, fetcher = fetch, profile = defaultProfile, images, progress, signal) {
+export function analyze(input, key, fetcher = fetch, profile = defaultProfile, images, progress, signal, includeDepthDebug = false) {
   const config = { ...profile, prompts: profile.prompts ?? defaultProfile.prompts };
   return estimate(
     input,
@@ -437,5 +437,6 @@ export function analyze(input, key, fetcher = fetch, profile = defaultProfile, i
     images,
     progress,
     signal,
+    includeDepthDebug,
   );
 }

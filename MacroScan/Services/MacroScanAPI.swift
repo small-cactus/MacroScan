@@ -31,6 +31,44 @@ struct SessionResponse: Decodable {
 
 struct ScanAPIResponse: Decodable {
     struct MenuPhoto: Decodable { let data: String; let source: String? }
+    struct DepthModelDebug: Decodable, Equatable, Sendable {
+        struct MeasuredRegion: Decodable, Equatable, Sendable {
+            let regionPercent: [Int]
+            let depthP10MedianP90MM: [Int]?
+            let frameWidthHeightAtMedianMM: [Int]?
+            let surfaceSpansMM: [Int]?
+            let error: String?
+        }
+        struct Reconcile: Decodable, Equatable, Sendable {
+            let applied: Bool
+            let rgbGrams: Double?
+            let cameraGrams: Int?
+            let adjustedGrams: Double?
+            let rgbCalories: Double?
+            let adjustedCalories: Double?
+        }
+        struct VisualCheck: Decodable, Equatable, Sendable {
+            let scene: String?
+            let mainFood: String?
+            let grams: Double?
+            let calories: Double?
+            let protein: Double?
+            let carbs: Double?
+            let fat: Double?
+            let kcal: Int?
+            let lower: Int?
+            let likely: Int?
+            let upper: Int?
+            let uncertain: String?
+        }
+        let cameraGramsReceived: Int?
+        let fovDegreesXY: [Int]?
+        let relativeDepthUsed: Bool?
+        let depthToolOffered: Bool?
+        let measuredRegions: [MeasuredRegion]?
+        let reconcile: Reconcile?
+        let visualCheck: VisualCheck?
+    }
     let menuPhoto: MenuPhoto?
     let menuCrop: [Int]?
     let orderScreenshot: Bool?
@@ -41,6 +79,7 @@ struct ScanAPIResponse: Decodable {
     let profile: String?
     let tools: [String]?
     let looksEaten: Bool?
+    let depthDebug: DepthModelDebug?
 
     // Legacy servers omit this signal. Keep the review step when evidence is missing.
     var alreadyEaten: Bool { looksEaten ?? food?.looksEaten ?? false }
@@ -75,9 +114,12 @@ actor MacroScanAPI {
     // and every other build stay on the shared service regardless of plan.
     nonisolated static func scanEndpoint(build: String?) -> URL {
         #if MACROSCAN_BETA_ACCESS
-        if build == "29" { return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")! }
+        if build == "29" || build == "30" { return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")! }
         #endif
         return URL(string: "https://macroscan-service.antmannacho.workers.dev")!
+    }
+    nonisolated static var currentEndpointHost: String {
+        scanEndpoint(build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String).host ?? "macroscan-service"
     }
     private let endpoint = MacroScanAPI.scanEndpoint(build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
     private let keychainAccount = "macroscan.session.v1"
@@ -310,7 +352,8 @@ actor MacroScanAPI {
 
     // MARK: - Scan Request
 
-    func scanMeal(
+    /// Pure payload builder shared by `scanMeal` and TestFlight scan debug inspection.
+    nonisolated static func buildScanPayload(
         base64Image: String?,
         tiles: [String]?,
         portionGrams: Int? = nil,
@@ -323,10 +366,8 @@ actor MacroScanAPI {
         selection: String,
         mode: ScanMode,
         transactionJWS: String?,
-        betaProof: String? = nil,
-        requiresApple: Bool,
-        progress: @escaping ScanProgress
-    ) async throws -> ScanAPIResponse {
+        betaProof: String? = nil
+    ) -> [String: Any] {
         var body: [String: Any] = [
             "mode": mode.rawValue,
             "selection": selection
@@ -378,13 +419,51 @@ actor MacroScanAPI {
             body["testFlightAppTransaction"] = betaProof
         }
         #endif
+        return body
+    }
+
+    func scanMeal(
+        base64Image: String?,
+        tiles: [String]?,
+        portionGrams: Int? = nil,
+        cameraEvidence: CameraSample.Evidence? = nil,
+        reference: MealReference? = nil,
+        homeDefaults: [String] = [],
+        description: String?,
+        hint: String?,
+        barcode: String?,
+        selection: String,
+        mode: ScanMode,
+        transactionJWS: String?,
+        betaProof: String? = nil,
+        requiresApple: Bool,
+        includeDepthDebug: Bool = false,
+        progress: @escaping ScanProgress
+    ) async throws -> ScanAPIResponse {
+        let body = Self.buildScanPayload(
+            base64Image: base64Image,
+            tiles: tiles,
+            portionGrams: portionGrams,
+            cameraEvidence: cameraEvidence,
+            reference: reference,
+            homeDefaults: homeDefaults,
+            description: description,
+            hint: hint,
+            barcode: barcode,
+            selection: selection,
+            mode: mode,
+            transactionJWS: transactionJWS,
+            betaProof: betaProof
+        )
         let timeout = mode.requestTimeout
         let token = try await ensureSession(requiresApple: requiresApple)
         do {
-            return try await post(path: "/scan", body: body, token: token, timeout: timeout, progress: progress)
+            return try await post(path: "/scan", body: body, token: token, timeout: timeout,
+                                  includeDepthDebug: includeDepthDebug, progress: progress)
         } catch let err as MacroScanAPIError where err.code == "sign_in" {
             let renewed = try await ensureSession(requiresApple: requiresApple, rejected: token)
-            return try await post(path: "/scan", body: body, token: renewed, timeout: timeout, progress: progress)
+            return try await post(path: "/scan", body: body, token: renewed, timeout: timeout,
+                                  includeDepthDebug: includeDepthDebug, progress: progress)
         }
     }
 
@@ -395,12 +474,16 @@ actor MacroScanAPI {
         body: [String: Any],
         token: String?,
         timeout: TimeInterval,
+        includeDepthDebug: Bool = false,
         progress: ScanProgress? = nil
     ) async throws -> T {
         var req = URLRequest(url: endpoint.appendingPathComponent(path))
         req.httpMethod = "POST"
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if includeDepthDebug {
+            req.setValue("1", forHTTPHeaderField: "X-Scan-Debug")
+        }
         if let token {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
