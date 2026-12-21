@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { menuPortions } from "./menu-portions.mjs";
+import { menuPortions, packageOptions } from "./menu-portions.mjs";
 import catalog from "./menu-data.json" with { type: "json" };
 
 // Public vocabulary only. No raw model string, restaurant address, order
@@ -252,15 +252,22 @@ export function orderContext(order, refs, region, foods) {
     !Array.isArray(order.items)
   )
     return;
-  const verified = order.items.slice(0, 6).map(resolveMenu).filter(Boolean);
-  const names = verified.map(({ restaurant, name }) =>
+  const verified = order.items.slice(0, 6).map(resolveMenu);
+  const options = packageOptions(order, region);
+  const names = verified.filter(Boolean).map(({ restaurant, name }) =>
     name && key(name).startsWith(key(restaurant)) ? name : [restaurant, name].filter(Boolean).join(" "),
   );
   const facts = [];
   // Package rows are alternative sizes, never extra portions. Do not anchor
   // a photograph to the default menu size before evaluating the actual boxes.
   const choices = new Set();
-  for (const { restaurant, name, record } of verified) {
+  for (const [index, item] of verified.entries()) {
+    if (!item) continue;
+    if (options?.[index]) {
+      for (const option of options[index]) choices.add(option);
+      continue;
+    }
+    const { restaurant, name, record } = item;
     if (order.platform === "packaging" && restaurant === "Chick-fil-A" && name?.endsWith("Nuggets")) {
       for (const option of catalog)
         if (

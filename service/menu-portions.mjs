@@ -110,15 +110,109 @@ for (const [count, kcal, protein] of counts) {
     [[count + " pc Chicken McNuggets", count + " pieces without sauce", kcal, protein]]);
 }
 
+// A menu thumbnail often uses one default serving. It cannot establish the
+// size of a photographed carton. Keep these rates separate from image matching.
+// Source for all rows: the US nutrition table, checked 2026-12-21.
+// Serving, grams, kcal, protein, carbohydrate, fat, fiber, sodium.
+const chickFilA = "Chick-fil-A";
+const packets = new Map();
+function registerSizes(labels, sizes) {
+  const [name, ...aliases] = labels.split("|");
+  const options = sizes.map(([size, grams, kcal, protein, carbs, fat, fiber, sodium]) => ({
+    brand: chickFilA, name: size ? size + " " + name : name, portion: grams + " g",
+    kcal, protein, carbs, fat, fiber, sodium, page: "https://www.chick-fil-a.com/nutrition-allergens",
+  }));
+  for (const label of [name, ...aliases]) {
+    if (sizes.length > 1) packets.set(token(label), options);
+    for (const [i, [size]] of sizes.entries()) {
+      const row = [options[i]];
+      packets.set(token(size + " " + label), row);
+      packets.set(token(label + " " + size), row);
+      if (size.endsWith(" ct")) packets.set(token(size.slice(0, -3) + " " + label), row);
+      if (!size) packets.set(token(label + " packet"), row);
+    }
+  }
+}
+registerSizes("Waffle Potato Fries|waffle fries|fries", [
+  ["Small", 96, 320, 4, 35, 19, 4, 190],
+  ["Medium", 125, 420, 5, 45, 24, 5, 240],
+  ["Large", 179, 600, 7, 65, 35, 7, 340],
+]);
+registerSizes("Hash Browns", [
+  ["Small", 77, 270, 3, 23, 18, 3, 440],
+  ["Large", 121, 420, 4, 35, 29, 4, 700],
+]);
+registerSizes("Fruit Cup", [
+  ["Small", 107, 60, 1, 14, 0, 2, 0],
+  ["Medium", 125, 70, 1, 16, 0, 2, 0],
+  ["Large", 215, 120, 1, 28, 0, 4, 0],
+]);
+registerSizes("Mac & Cheese|mac and cheese", [
+  ["Small", 136, 270, 12, 17, 17, 2, 710],
+  ["Medium", 227, 450, 20, 28, 29, 3, 1190],
+]);
+registerSizes("Chicken Noodle Soup", [
+  ["Cup", 252, 190, 11, 27, 4.5, 2, 1290],
+  ["Bowl", 476, 320, 20, 42, 8, 3, 2280],
+]);
+registerSizes("Chick-n-Strips|chicken strips", [
+  ["2 ct", 91, 200, 19, 11, 9, 0, 580],
+  ["3 ct", 136, 310, 29, 16, 14, 0, 870],
+  ["4 ct", 181, 410, 39, 22, 19, 0, 1150],
+  ["10 ct", 452, 1020, 96, 54, 46, 0, 2870],
+]);
+registerSizes("Chick-n-Minis", [
+  ["4 ct", 127, 360, 20, 41, 13, 2, 1060],
+  ["10 ct", 318, 910, 49, 103, 34, 6, 2640],
+]);
+// Kids' entrées exclude sides and drinks. Require an explicit five count.
+registerSizes("Nuggets|chicken nuggets|breaded nuggets|breaded chicken nuggets", [["5 ct", 71, 160, 17, 7, 7, 0, 760]]);
+registerSizes("Grilled Nuggets|grilled chicken nuggets", [["5 ct", 59, 80, 16, 1, 2, 0, 270]]);
+// Only a named dipping packet qualifies. A generic sauce cup could contain anything.
+registerSizes("Chick-fil-A Sauce", [["", 28, 140, 0, 6, 13, 0, 170]]);
+registerSizes("Spicy Chick-fil-A Sauce", [["", 28, 130, 0, 6, 12, 0, 210]]);
+registerSizes("Barbeque Sauce|barbecue sauce|bbq sauce", [["", 28, 45, 0, 11, 0, 0, 200]]);
+registerSizes("Garden Herb Ranch Sauce", [["", 21, 100, 0, 1, 11, 0, 170]]);
+registerSizes("Honey Mustard Sauce", [["", 28, 50, 0, 11, 0, 0, 160]]);
+registerSizes("Polynesian Sauce", [["", 28, 110, 0, 14, 6, 0, 210]]);
+registerSizes("Sweet & Spicy Sriracha Sauce|sweet and spicy sriracha sauce", [["", 28, 45, 0, 11, 0, 0, 380]]);
+registerSizes("Zesty Buffalo Sauce", [["", 21, 25, 0, 1, 2.5, 0, 570]]);
+registerSizes("Honey Roasted BBQ Sauce", [["", 12, 60, 0, 3, 5, 0, 75]]);
+
+function confirmed(items, accepts) {
+  return Array.isArray(items) && items.length > 0 && items.length <= 6 &&
+    items.every(item => accepts(item?.restaurant) &&
+      typeof item?.item === "string" && item.item.trim() && item.item.length <= 90 &&
+      Number.isInteger(item.confidence) && item.confidence >= 92 && item.confidence <= 100);
+}
+
+export function packageOptions(order, region) {
+  if (region !== "US" || !confirmed(order?.items, brand => token(brand).replaceAll(" ", "") === "chickfila")) return;
+  const groups = order.items.map(({ item }) => {
+    if (item.trimStart().startsWith("-")) return;
+    const label = token(item).replace(/\bchickfila\b/g, "chick fil a")
+      .replace(/\b(\d+) ?(?:pcs?|pieces?|ct|count)\b/g, "$1 ct")
+      .replace(/^(cup|bowl) of /, "$1 ");
+    return packets.get(label) ?? packets.get(label.replace(/^((?:small|medium|large|cup|bowl|\d+(?: ct)?) )?chick fil a /, "$1"));
+  });
+  // Share repeated rates. Prioritize explicit servings, then whole sets of
+  // alternatives. Never truncate a range and leave a misleading default.
+  const selected = new Set(groups.filter(group => group?.length === 1).flat());
+  return groups.map(group => {
+    if (!group || group.length === 1) return group;
+    if (selected.size + group.filter(option => !selected.has(option)).length > 8) return [];
+    for (const option of group) selected.add(option);
+    return group;
+  });
+}
+
 // Only local exact matches can nominate a reference. Do not put a model's
 // order text or food queries into a reference, URL or public search term.
 export function menuPortions(order, foods, region) {
   const items = order?.items;
-  if (region !== "US" || !Array.isArray(items) || !items.length || items.length > 6) return [];
+  if (region !== "US" || !Array.isArray(items)) return [];
   const brand = restaurants.get(token(items[0]?.restaurant));
-  if (!brand || !items.every(item => restaurants.get(token(item?.restaurant)) === brand &&
-      typeof item.item === "string" && item.item.trim() && item.item.length <= 90 &&
-      Number.isInteger(item.confidence) && item.confidence >= 92 && item.confidence <= 100)) return [];
+  if (!brand || !confirmed(items, name => restaurants.get(token(name)) === brand)) return [];
   const catalog = servings.get(brand), matches = new Set();
   const add = (name) => {
     const row = catalog.get(name);
