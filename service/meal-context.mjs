@@ -32,12 +32,27 @@ export function homeGuidance(values) {
   ].filter(Boolean).join(" ");
 }
 
+// FNDDS 2021–2023 prepared rice. Only the complete preparation selects
+// these rows. Keep bare rice and separately logged cooking oil distinct.
+const oilRice = new Map([["oil-cooked white rice", 2708404], ["oil-cooked brown rice", 2708410]]);
+const oilRiceIDs = new Set(oilRice.values());
+export function riceInOil(key) {
+  const id = oilRice.get(key);
+  if (id) return [key, id];
+}
+
 // A generic cooked record can include the very fat the user excludes.
 // If its preparation is uncertain, let the estimator use the actual evidence.
 // Never filter a label or the explicitly logged oil, dressing or butter itself.
 export function usablePreparation(row, values) {
   if (!row) return false;
   if (!values?.length || row[0] <= 0) return true;
+  // These two FNDDS recipes explicitly use oil. One says "fat added",
+  // the other says "made with oil". Neither assumes butter.
+  if (oilRiceIDs.has(row[0])) return !values.includes("noOil");
+  // These two FNDDS recipes explicitly use oil. One says "fat added",
+  // the other says "made with oil". Neither assumes butter.
+  if (oilRiceIDs.has(row[0])) return !values.includes("noOil");
   const name = row[1];
   if (values.includes("noOil") || values.includes("noButter")) {
     if (/\b(?:fried|pan[- ]?fried|scrambled|omelets?|sauteed|fat added|cooked in (?:oil|butter))\b/i.test(name) &&

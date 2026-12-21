@@ -1,4 +1,4 @@
-import { fixComponent, homeGuidance, mealQuestion, questionPrompt, usablePreparation } from "./meal-context.mjs";
+import { fixComponent, homeGuidance, mealQuestion, questionPrompt, riceInOil, usablePreparation } from "./meal-context.mjs";
 import { correctionRules, editScope, kitchenEdit, pieceShare, priorComponent, priorItems, roundedShare, sideEdit, wholeShare } from "./meal-edit.mjs";
 import { foodRecord, listedReduction, milkChange, plainMilk } from "./ingredient-reduction.mjs";
 import { defaultProfile } from "./profile.mjs";
@@ -142,7 +142,7 @@ export function editStaple(name) {
   const item = /^(?:cooked|steamed)(?: white)? rice$/.test(key) ? "rice white long grain cooked" :
     /^(?:cooked|steamed) brown rice$/.test(key) ? "rice brown long grain cooked" :
     /^(?:grilled|roasted) chicken breast$/.test(key) ? key+" meat only" : key;
-  return staple(item);
+  return riceInOil(key) ?? staple(item);
 }
 
 // A zero-call estimate is safe only when every amount and preparation matches.
@@ -377,19 +377,54 @@ function measuredCorrection(input) {
   return measureChange(hint, description, calories, input.homeDefaults);
 }
 
+// Require an explicit preparation on this side, not a visual guess.
+// A count or the word "fresh" can precede it. Other clauses (uncertainty,
+// exclusions or a second food) cannot select a standard recipe.
+function photoPreparation(name, description, separate, defaults) {
+  const note = description.toLowerCase().trim().replace(/\.$/, "")
+    .replace(/^(?:fresh|\d+(?:\.\d+)? (?:bowls?|cups?|pieces?|servings?))[,;] */, "");
+  if ((defaults?.includes("noOil") && /\boil\b/.test(note)) ||
+      (defaults?.includes("noButter") && /\bbutter\b/.test(note))) return;
+  if (/\bscrambled eggs?\b/.test(name) && !separate(/\b(?:cheese|cheddar|mozzarella|parmesan|feta)\b/i) &&
+      /^(?:(?:scrambled|mixed|cooked|topped) )?with (?:butter and )?(?:cheese|cheddar(?: cheese)?|mozzarella|parmesan|feta)(?: and (?:butter|oil|margarine|cooking spray)|, no extra fat)?$/.test(note))
+    return "cheesy";
+  if (/\bchicken breast\b/.test(name) && !separate(/\b(?:barbecue|bbq|teriyaki|glaze|sauce)\b/i)) {
+    const glaze = /^(?:brushed|glazed|coated|tossed) (?:with|in) (barbecue|bbq|teriyaki) sauce$/.exec(note);
+    if (glaze) return glaze[1] === "teriyaki" ? "teriyaki" : "barbecue";
+  }
+  if (!/\b(?:rice|quinoa|broccoli|carrots?|spinach|pasta)\b/.test(name) ||
+      separate(/\b(?:oil|butter|ghee|cooking fat|dressing|vinaigrette)\b/i)) return;
+  const oil = /^(?:(cooked|made|tossed|dressed|drizzled|seasoned|saut[eé]ed) )?(?:in|with) (.+)$/.exec(note);
+  if (!oil) return;
+  const dose = /^[1-9]\d?(?:\.\d+)?\s*(?:g|ml|tsp|tbsp|teaspoons?|tablespoons?) (?:of )?/.exec(oil[2])?.[0] ?? "";
+  const fat = oil[2].slice(dose.length);
+  if (!/^(?:(?:extra[- ]virgin )?(?:olive|sesame|canola|vegetable|avocado|coconut|sunflower) )?oil$/.test(fat)) return;
+  if (oil[1]?.startsWith("saut")) return "sautéed";
+  // The survey recipe assumes an unspecified amount of generic oil.
+  // Preserve a more specific estimate instead of pricing it as plain rice.
+  if (dose || fat !== "oil") return "seasoned";
+  return ["made", "cooked"].includes(oil[1]) ? "oil-cooked" : "oil-dressed";
+}
+
 // A brief ingredient name may put the preparation in its note. The phone
 // uses just the name and grams for a later helping, so keep a material
 // difference in the name too. Never promote arbitrary note text to a name.
-function keepPreparation(item, ingredients) {
-  if (item.id !== null || typeof item.description !== "string" || !item.description || !repeatStaple(item.name)) return;
+function keepPreparation(item, ingredients, photo) {
+  if (item.id !== null || typeof item.name !== "string" || typeof item.description !== "string") return;
+  const name = item.name.toLowerCase().trim();
+  const separate = pattern => ingredients.some(other => other !== item && pattern.test(other.name));
+  // An explicit oil row is already part of the sum.
+  if (photo && riceInOil(name) && separate(/\boil\b/i)) {
+    item.name = name.replace(/^oil-cooked /, "cooked ");
+    return;
+  }
+  if (!item.description || !repeatStaple(name)) return;
   const note = item.description.toLowerCase().slice(0, 160)
     .replace(/\b(?:air[- ]fried|\w+[- ]free)\b/g, "")
     .split(/[,;.]|\bbut\b/)
     .filter(s => !/\b(?:without|no|not|excluding|excluded|removed|separately|on the side|optional|unknown|possibly)\b/.test(s))
     .join(" ");
   if (!note) return;
-  const separate = pattern => ingredients.some(other => other !== item && pattern.test(other.name));
-  const name = item.name.toLowerCase().trim();
   function qualify(title, redundant) {
     item.name = title;
     // Leave the serving count and any other non-repeated detail intact.
@@ -417,7 +452,16 @@ function keepPreparation(item, ingredients) {
     if (/\b(?:buttered|(?:with|in) (?:a little |melted )?butter)\b/.test(note)) prep = "buttered";
     else if (/\bfried\b/.test(note)) prep = "fried";
   }
-  if (prep) qualify(prep + " " + base, new RegExp("^" + prep.replace("-", "[- ]") + "$", "i"));
+  if (prep) return qualify(prep + " " + base, new RegExp("^" + prep.replace("-", "[- ]") + "$", "i"));
+  if (photo && item.description.length <= 160) {
+    const combined = photoPreparation(name, item.description, separate, photo.homeDefaults);
+    if (combined) {
+      const title = combined + " " + base.replace(/^unsalted (?:boiled|cooked) /, "");
+      // Retain specifics such as the type of oil or cheese.
+      if (combined === "oil-cooked") qualify(title, /^(?:made|cooked) (?:with|in) oil\.?$/i);
+      else item.name = title;
+    }
+  }
 }
 
 function repeatedComponent(input, deps, refs, records) {
@@ -716,7 +760,8 @@ function finalize(data, context) {
   if (input.mode === "fast" && !input.hint && !input.barcode && !input.componentGrams &&
       (input.selection ?? "all") === "all" && ["en", undefined].includes(input.language) &&
       ["mixed", "components"].includes(data.basis) && data.ingredients.length <= 12) {
-    for (const item of data.ingredients) keepPreparation(item, data.ingredients);
+    const photo = input.image && !input.description && !data.batch ? input : undefined;
+    for (const item of data.ingredients) keepPreparation(item, data.ingredients, photo);
   }
   // For a complete decomposition use one full-precision sum, never a partial
   // database total. A missing nutrient retains its own independent estimate.

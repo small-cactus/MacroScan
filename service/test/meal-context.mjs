@@ -513,3 +513,71 @@ test("A preparation in the note can rule out a plain food for both this scan and
   const otherLang = await scan("Almonds", "honey glazed", {basis:"mixed"}, {language:"it"});
   assert.equal(otherLang.ingredients[0].name, "Almonds");
 });
+
+test("A photo's preparation stays on its own side, including a repeat, without assuming added fat", async () => {
+  async function scan(name, description, extra = {}, changes = {}, others = []) {
+    let calls = 0;
+    const {food} = await analyze({mode:"fast", image, language:"en", includeEditClues:true, ...extra}, "", async () => {
+      calls++;
+      return completed({found:true, looksEaten:false, name:"Dinner", serving:"1 plate", summary:"",
+        basis:"components", totalGrams:160 + others.reduce((sum, row) => sum + row.grams, 0),
+        calories:250, proteins:6, carbohydrates:43, fats:6, fiber:1, sodium:380,
+        uncertainty:21, references:[], ingredients:[
+          {name, description, grams:160, kcal:250, p:6, c:43, f:6, id:null}, ...others,
+        ], ...changes});
+    });
+    assert.equal(calls, 1);
+    return food;
+  }
+  for (const [color, kcal, fat, id] of [["white",242,5,2708404],["brown",226,5.5,2708410]]) {
+    const title = "Oil-cooked " + color + " rice";
+    const name = "Cooked " + color + " rice";
+    const food = await scan(name, "1 bowl, cooked with oil", {homeDefaults:["noButter"]});
+    assert.equal(food.ingredients[0].name, title);
+    assert.equal(food.ingredients[0].description, "1 bowl");
+    assert.equal(food.calories.amount, kcal);
+    assert.equal(food.fats.amount, fat);
+    assert.equal(food.details.sources[0].url, "https://fdc.nal.usda.gov/food-details/" + id + "/nutrients");
+    for (const mode of ["fast", "accurate", "search"]) {
+      const repeat = await analyze({mode, description:title, componentGrams:160}, "", assert.fail);
+      assert.equal(repeat.food.calories.amount, kcal);
+      assert.equal(repeat.food.fats.amount, fat);
+    }
+    const component = {name:title, grams:160};
+    assert.equal(await previewEdit({...draft, component}, "", assert.fail), draft.prior.mealCalories + kcal);
+    component.remove = true;
+    assert.equal(await previewEdit({...draft, component}, "", assert.fail), draft.prior.mealCalories - kcal);
+    const stew = {name:"House stew", description:"", grams:190, kcal:228, p:22, c:28, f:6, id:null};
+    const dinner = await scan(name, "Cooked with oil", {}, {calories:478, proteins:28, carbohydrates:71, fats:12, fiber:8, sodium:850}, [stew]);
+    assert.equal(dinner.calories.amount, kcal + 228);
+    assert.equal(Math.round(dinner.ingredients[0].unitNutrition.calories.amount), kcal);
+    assert.equal(dinner.ingredients[1].name, "House stew");
+    const plain = color === "white" ? 208 : 197;
+    for (const note of ["possible oil", "no oil", "shine", "cooked without oil", "cooked with oil, separately",
+        "unclear, cooked with oil", "vegetables cooked with oil", "not cooked with oil", "cooked with oil?"]) {
+      assert.equal((await scan(name, note)).calories.amount, plain, note);
+    }
+    for (const extra of [{homeDefaults:["noOil"]}, {language:"it"}, {selection:"include"}]) {
+      assert.equal((await scan(name, "made with oil", extra)).ingredients[0].name, name);
+    }
+    const oil = {name:"Olive oil", grams:5, id:null, description:"", kcal:44, p:0, c:0, f:5};
+    for (const [rice, note] of [[name,"Cooked with oil"],[title,""],[title,"1 bowl"]]) {
+      const rows = await scan(rice, note, {}, {}, [oil]);
+      assert.equal(rows.ingredients[0].name, name);
+      assert.equal(rows.calories.amount, plain + 44);
+    }
+    const label = await scan(name, "Made with oil", {}, {basis:"label"});
+    assert.equal(label.ingredients[0].name, name);
+    assert.equal(label.calories.amount, 250);
+  }
+  for (const [name, note] of [
+    ["Cooked white rice", "Cooked with 5 g oil"], ["Raw carrots", "Tossed with olive oil"],
+    ["Grilled chicken breast", "Brushed with barbecue sauce"], ["Scrambled eggs", "With cheddar cheese"],
+  ]) {
+    const food = await scan(name, note);
+    assert.equal(food.calories.amount, 250);
+    assert.equal(food.ingredients[0].description, note);
+    assert.equal(repeatStaple(food.ingredients[0].name), undefined);
+    assert.equal(food.details.sources.length, 0);
+  }
+});

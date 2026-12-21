@@ -1,7 +1,7 @@
 import served from "./as-served.json" with { type: "json" };
 import foods from "./sr.json" with { type: "json" };
 import index from "./terms.json" with { type: "json" };
-import { validContext } from "./meal-context.mjs";
+import { riceInOil, validContext } from "./meal-context.mjs";
 import { estimate } from "./estimator.mjs";
 import { defaultProfile } from "./profile.mjs";
 import { portionTool, scalePortions } from "./portions.mjs";
@@ -51,10 +51,11 @@ function lookup(name) {
   return choices ? choices.slice() : lookupSR(name);
 }
 
-// Fast can adopt an exact title automatically during postprocessing. Keep
-// that path on the existing index until automatic substitutions are tested.
+// Fast can automatically adopt an exact title. Limit the supplemental
+// FNDDS index to explicitly supported preparations with an exact ID.
 function lookupSR(name) {
   const origLower = name.toLowerCase().trim().replace(/\bsoy milk\b/g, "soymilk");
+  if (riceInOil(origLower)) return asServed.get(origLower).slice();
   let normalized = origLower
     .replace(/^(?:milk powder|powdered milk)$/, "milk dry")
     .replace(/^([12])\s*(?:%|percent) milk$/, "milk fluid $1 milkfat")

@@ -1,9 +1,11 @@
 // The full ingredient weight and the fraction removed are independent.
 // Match a whole, separately listed food before applying its USDA rate.
 // A serving of butter chicken doesn't tell us how much butter it contains.
+import served from "./as-served.json" with { type: "json" };
 import foods from "./sr.json" with { type: "json" };
 
-const rows = new Map(foods.map(f => [f[0], f]));
+// A repeat or edit must use the same per-gram rate as the photo.
+const rows = new Map([...served.records, ...foods].map(f => [f[0], f]));
 export function foodRecord(id) {
   return rows.get(id);
 }
