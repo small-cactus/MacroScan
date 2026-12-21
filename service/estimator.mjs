@@ -884,7 +884,7 @@ function finalize(data, context) {
     delete item.c;
     delete item.f;
   }
-  Object.assign(data, journalCopy(data));
+  Object.assign(data, journalCopy(data, sourceRows && input));
   const result = deps.formatResult(data, refs, input.mode, model);
   rememberSides(result.food, scaled, data, context, sourceRows);
   // Wikipedia search is a reading shortcut, not evidence used in the estimate.

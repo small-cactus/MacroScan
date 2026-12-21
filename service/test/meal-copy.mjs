@@ -72,3 +72,47 @@ test("Text bounds are stable for long, messy and multilingual model output", () 
     }
   }
 });
+
+test("Name a plate separately from an identically named entrée that can be repeated", () => {
+  const photo = { image: "/9j/YQ==", includeEditClues: true, language: "en" };
+  const eggs = { name: "Scrambled eggs", grams: 100, description: "About 2 eggs" };
+  const broccoli = { name: "Cooked broccoli", grams: 90, description: "Florets" };
+  const meal = {
+    name: eggs.name, serving: "1 plate (213 g)", basis: "mixed",
+    ingredients: [eggs, broccoli, { name: "Bacon", grams: 18 }, { name: "Butter", grams: 5 }],
+  };
+  const before = journalCopy(meal);
+  assert.deepEqual(journalCopy(meal, photo), { ...before, name: "Scrambled egg plate" });
+  const chicken = { name: "Roast chicken", grams: 85 };
+  const potatoes = { name: "Boiled potatoes", grams: 150 };
+  const plate = { ...meal, name: chicken.name, ingredients: [potatoes, chicken], serving: "One plate" };
+  assert.equal(journalCopy(plate, photo).name, "Roast chicken plate");
+  for (const side of [
+    { ...broccoli, description: "Folded into eggs" }, { ...broccoli, grams: 18 },
+    { ...broccoli, grams: null }, eggs, { name: "Cooking oil", grams: 60 },
+    { name: "Cheese sauce", grams: 80 }, { name: "Rice flour", grams: 130 },
+  ]) {
+    assert.equal(journalCopy({ ...meal, ingredients: [eggs, side] }, photo).name, eggs.name);
+  }
+  for (const override of [
+    { image: "" }, { includeEditClues: false }, { language: "fr" }, { selection: "exclude" },
+    { hint: "just eggs" }, { description: "add pepper" }, { barcode: "123456789012" },
+  ]) assert.deepEqual(journalCopy(meal, { ...photo, ...override }), before);
+  for (const changes of [
+    { serving: "1 bowl" }, { serving: "2 plates" }, { batch: "3|one|two|three" },
+    { name: "Breakfast" }, { basis: "label" }, { ingredients: [eggs] },
+  ]) {
+    const variant = { ...meal, ...changes };
+    assert.deepEqual(journalCopy(variant, photo), journalCopy(variant));
+  }
+});
+
+test("A plural entrée keeps its own title when a singular modifier names the plate", () => {
+  const photo = { image: "/9j/YQ==", language: "en", includeEditClues: true };
+  const plate = journalCopy({
+    name: "Chicken wings", serving: "1 plate", basis: "components",
+    ingredients: [{ name: "Chicken wings", grams: 150 }, { name: "Fries", grams: 100 }],
+  }, photo);
+  assert.equal(plate.name, "Chicken wing plate");
+  assert.equal(plate.ingredients[0].name, "Chicken wings");
+});
