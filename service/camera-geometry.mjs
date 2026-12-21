@@ -147,6 +147,26 @@ function surfaceSpans(points, grid, box, projected, count) {
       spans.some((v, i) => Math.abs(v - projected[i]) > Math.max(needsBorder ? 5 : 4, tolerance * projected[i]))) return spans;
 }
 
+// In inverse depth a plane is linear. Its median over the requested
+// rectangle is the depth of its center ray. The sampled cell centers can
+// be almost half a cell to one side, especially on a small tilted face.
+function alignedDepth(points, grid, box, low, high, median) {
+  if (high - low < 15 || new Set(points.map((p) => p[2])).size < 4) return median;
+  const fit = fitInverseDepth(points);
+  if (!fit) return median;
+  const { columns: w, rows: h, fx, fy } = grid;
+  const [a, b, c] = fit;
+  const cx = ((box.left + box.right - 100) * w) / (200 * fx);
+  const cy = ((box.top + box.bottom - 100) * h) / (200 * fy);
+  const at = (x, y) => 1 / (a * x + b * y + c);
+  const z = Math.round(at(cx, cy));
+  if (!bounded(z, low, high) || Math.abs(z - median) > 40 ||
+      !points.every(([x, y, d]) => Math.abs(at(x, y) - d) <= 5)) return median;
+  // Bound the effect of a short ramp that happens to resemble a plane.
+  const limit = Math.min(15, Math.floor(median * 0.04));
+  return Math.min(median + limit, Math.max(median - limit, z));
+}
+
 function regionScale(grid, box) {
   const { columns: w, rows: h, fx, fy, zMM } = grid;
   const { left, top, right, bottom } = box;
@@ -175,9 +195,10 @@ function regionScale(grid, box) {
   // Even rows on a slope straddle the centre. Taking only the farther
   // reading enlarges the region. Avoid interpolating across a depth step.
   const gap = upper - lower;
-  const median = gap <= Math.min(30, lower * 0.08) && 2 * gap <= high - low
+  const middle = gap <= Math.min(30, lower * 0.08) && 2 * gap <= high - low
     ? Math.round((lower + upper) / 2)
     : upper;
+  const median = count === points.length ? alignedDepth(points, grid, box, low, high, middle) : middle;
   const projected = (z) => [
     Math.round((w * (right - left) * z) / (100 * fx)),
     Math.round((h * (bottom - top) * z) / (100 * fy)),

@@ -195,3 +195,56 @@ test("the midpoint avoids foreground steps, large gaps, missing samples and chan
   assert.deepEqual(scan(rows(0, 360, 405, 455)).depthP10MedianP90MM, [360, 405, 455]);
   assert.equal(scan(rows(0, 0, 405, 455)), undefined);
 });
+
+test("a tilted region tracks the requested center when a small shift keeps the same grid cells", () => {
+  for (const mode of ["accurate", "search"]) {
+    for (const portrait of [false, true]) {
+      for (const sign of [-1, 1]) {
+        const [columns, rows] = portrait ? [12, 16] : [16, 12];
+        const zMM = Array.from({ length: 192 }, (_, i) => {
+          const axis = portrait ? i % columns : Math.floor(i / columns);
+          return 5 * Math.round(420 / (1 + sign * 0.86 * (axis - 5.5) / 14) / 5);
+        });
+        const camera = read({ columns, rows, fx: 14, fy: 14, zMM }, mode);
+        for (const delta of [-4, 0, 4]) {
+          const offset = delta * sign;
+          const box = { left: 25, top: 25, right: 75, bottom: 75 };
+          for (const edge of portrait ? ["left", "right"] : ["top", "bottom"]) box[edge] += offset;
+          const scale = camera.measure(box);
+          const expected = 420 / (1 + 0.86 * 12 * delta / 1400);
+          const [near, z, far] = scale.depthP10MedianP90MM;
+          assert.deepEqual([near, far], [365, 495]);
+          assert.ok(Math.abs(z - expected) <= 1);
+          const xy = [Math.round(8 * z / 14), Math.round(6 * z / 14)];
+          assert.deepEqual(scale.frameWidthHeightAtMedianMM, portrait ? xy.reverse() : xy);
+          assert.ok(scale.surfaceSpansMM);
+        }
+      }
+    }
+  }
+});
+
+test("the center ray needs continuous depth, full support and at least two axes", () => {
+  const box = { left: 25, right: 75, top: 29, bottom: 79 };
+  const readRows = (values, region = box) => {
+    const zMM = Array.from({ length: 192 }, (_, i) => values[Math.floor(i / 16) - 3] ?? 420);
+    return read({ columns: 16, rows: 12, fx: 14, fy: 14, zMM }).measure(region);
+  };
+  const middle = (values, region) => readRows(values, region).depthP10MedianP90MM[1];
+  assert.equal(middle([470, 455, 420, 420, 395, 380]), 420); // seam
+  assert.equal(middle([470, 450, 430, 410, 395, 0]), 430); // missing row
+  assert.equal(middle([440, 440, 420, 420, 400, 400]), 420); // steps
+  assert.equal(middle([470, 450, 430, 410, 395, 380], { ...box, right: 31 }), 420); // one column
+});
+
+test("quantization and steep tilts cannot move the regional depth beyond 15 mm or 4 percent", () => {
+  for (const distance of [280, 420]) {
+    const zMM = Array.from({ length: 192 }, (_, i) =>
+      5 * Math.round(distance / (1 + 1.22 * (Math.floor(i / 16) - 5.5) / 14) / 5));
+    const depth = { columns: 16, rows: 12, fx: 14, fy: 14, zMM };
+    const result = read(depth).measure({ left: 25, right: 75, top: 29, bottom: 79 });
+    const middle = zMM[5 * 16], next = zMM[6 * 16];
+    const before = middle - next > Math.min(30, next * 0.08) ? middle : Math.round((middle + next) / 2);
+    assert.equal(result.depthP10MedianP90MM[1], before - Math.min(15, Math.floor(before * 0.04)));
+  }
+});
