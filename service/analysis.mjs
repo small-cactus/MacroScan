@@ -27,12 +27,23 @@ const words = (s) =>
 const stopWords = new Set(["fresh", "organic", "unsweetened", "medium", "large", "small", "of", "and", "with", "in", "on", "the", "a", "plain"]);
 const prepFallback =
   /\b(?:seared|pan-seared|pan-fried|sauteed|sautéed|stir-fried|roasted|grilled|baked|broiled|steamed|boiled|poached|braised|smoked|shredded|grated|diced|sliced|chopped|minced|crumbled|cubed|mashed|whipped|skinless|boneless|cooked|prepared|whole|mixed|toasted|lightly|seasoned)\b/g;
+const byproduct = /\b(?:rendered fat|drippings?|liquid from|cooking liquid|separable fat(?: only)?|clarified butter|ghee)\b/;
+const processedForm = /\b(?:nuggets?|deli|rolls?|luncheon|meatless|prepackaged|crumbs?|with added solution|breaded|jerky|bars?|spread|brined)\b/;
 const cookedDefault =
-  /\b(?:rice|pasta|spaghetti|noodles?|quinoa|couscous|oats?|oatmeal|barley|farro|bulgur|beans?|lentils?|chickpeas?|peas?|chicken|turkey|beef|pork|lamb|veal|duck|fish|salmon|tuna|cod|tilapia|shrimp|scallops?|lobster|crab|sausages?|bacon|ham|eggs?|potato(?:es)?|yams?|edamame|brussels|asparagus|eggplant|squash|mushrooms?|bok choy)\b/;
+  /\b(?:rice|pasta|spaghetti|noodles?|quinoa|couscous|oats?|oatmeal|barley|farro|bulgur|beans?|lentils?|chickpeas?|peas?|chicken|turkey|beef|pork|lamb|veal|duck|steaks?|fish|salmon|tuna|cod|tilapia|trout|grouper|shrimp|scallops?|lobster|crab|sausages?|bacon|ham|eggs?|potato(?:es)?|yams?|edamame|brussels|asparagus|eggplant|squash|mushrooms?|bok choy)\b/;
 
 function lookup(name) {
-  const origLower = name.toLowerCase().trim();
+  const origLower = name.toLowerCase().trim().replace(/\bsoy milk\b/g, "soymilk");
   let normalized = origLower
+    .replace(/^(?:milk powder|powdered milk)$/, "milk dry")
+    .replace(/^([12])\s*(?:%|percent) milk$/, "milk fluid $1 milkfat")
+    .replace(/^(?:low[- ]?fat milk|milk low[- ]?fat)$/, "milk lowfat fluid milkfat")
+    .replace(/^(?:skimmed|nonfat|fat[- ]?free) milk$/, "milk nonfat fluid")
+    .replace(/^(?:uncooked|dried) pasta$/, "dry pasta")
+    .replace(/^dry ((?:white |brown )?rice)$/, "raw $1")
+    .replace(/^bread ?crumbs?$/, "bread crumbs dry")
+    .replace(/^(?:plain |black |hot )?(coffee|tea)$/, "$1 brewed")
+    .replace(/^white sugar$/, "granulated sugar")
     .replace(/\btoast\b/g, "bread toasted")
     .replace(/\bburger\b/g, "hamburger")
     .replace(/\begg whites?\b/g, "egg white")
@@ -65,6 +76,12 @@ function lookup(name) {
   if (/\bpotato(es)?\b/.test(normalized)) normalized = normalized.replace(/\broasted\b/g, "baked");
   if (/\begg white\b/.test(normalized)) normalized = normalized.replace(/\b(?:scrambled|fried)\b/g, "cooked");
   const candidates = [normalized];
+  // A common fruit group has no single USDA entry. Offer actual fruits
+  // instead of letting the stem "berry" match only processed snacks.
+  if (/^(?:(?:fresh|raw) )?(?:mixed )?berries$/.test(normalized)) {
+    return ["strawberries", "blueberries", "raspberries", "blackberries"]
+      .map((fruit) => findMatches(fruit + " raw")[0]).filter(Boolean);
+  }
   if (/\bplain\b/.test(normalized)) candidates.push(normalized.replace(/\bplain\b/g, " ").replace(/\s+/g, " ").trim());
   if (/\broasted\b/.test(normalized)) candidates.push(normalized.replace(/\broasted\b/g, "baked"));
   const stripped = normalized.replace(prepFallback, " ").replace(/\s+/g, " ").trim();
@@ -89,6 +106,12 @@ function lookupIntent(name) {
     tokens: new Set(words(name).filter((word) => !stopWords.has(word))),
     raw: /\b(?:raw|uncooked|dry|dried|dehydrated|powder)\b/.test(name),
     dried: /\b(?:dried|dehydrated|powder|flakes|freeze-dried)\b/.test(name),
+    byproduct: byproduct.test(name) || /\b(?:fat|grease|liquid|clarified)\b/.test(name),
+    processed: processedForm.test(name) || /\b(?:sliced|cold cuts|burger|hamburger|breadcrumbs?)\b/.test(name),
+    drink: /^(?:(?:black|plain|hot|brewed) )?(?:coffee|tea)$/.test(name),
+    staple: name.match(/^(?:plain |fresh |organic )?(milk|cheese|bread|beans|bacon)$/)?.[1],
+    name,
+    cured: /\b(?:cured|ham|bacon|salami|sausage)\b/.test(name),
     cooked: cookedDefault.test(name) ||
       /\b(?:cooked|roasted|baked|broiled|grilled|boiled|steamed|fried|scrambled|poached|braised|sauteed|sautéed|seared|stir-fried|toasted)\b/.test(name),
     fried: /\b(?:fried|breaded|battered|crispy|tempura)\b/.test(name),
@@ -132,6 +155,7 @@ function catalogFeatures(row) {
   const features = {
     base, raw, cooked, skin, ground,
     head: words(parts[0]),
+    plain: parts.length === 2 ? parts[1] : null,
     detail: parts[1] ? words(parts[1]) : [],
     complexity: Math.min(18, parts.length * 1.2),
     incomplete: row.slice(2, 6).some((v) => v == null),
@@ -139,6 +163,16 @@ function catalogFeatures(row) {
     restaurant: /^(?:fast foods|restaurant|mcdonald|burger king|wendy|kfc|taco bell|subway|popeyes|arby|little caesars|domino|pizza hut|papa john|denny|olive garden|applebee|chili|cracker barrel|t\.g\.i\.)/.test(title),
     leaf: /\b(?:leaves|leaf|tops)\b/.test(title),
     dried: /\b(?:dried|dehydrated|freeze-dried|powder|flakes)\b/.test(title),
+    dryHeat: /\bdry[ -](?:heat|roast(?:ed)?)\b/.test(title),
+    byproduct: byproduct.test(title),
+    processed: processedForm.test(title.split(" (includes")[0]),
+    brewed: /\b(?:coffee|tea), (?:black, )?brewed, prepared with (?:tap|distilled) water$/.test(title),
+    // For generic terms, keep ordinary preparations in the four choices.
+    // A common word buried in a different product is a poor reference.
+    staple: /^(?:milk, (?:whole, \d|(?:reduced fat|lowfat|nonfat), fluid, \d)|cheese, (?:cheddar|swiss|mozzarella|monterey)|bread, (?:white|whole-wheat), commercially prepared|beans, [^,]+, mature seeds, cooked|pork, cured, bacon, cooked)\b/.test(title)
+      ? (parts[0] === "pork" ? "bacon" : parts[0]) : null,
+    restaurantDish: title.startsWith("restaurant,") ? parts[2] : null,
+    cured: /\bcured\b/.test(title),
     fried: /\b(?:fried|breaded|battered)\b/.test(title),
     light: /\b(?:fat[- ]?free|nonfat|reduced[- ]?fat|low[- ]?fat|light|lite|imitation|substitute|diet|less sodium|low sodium)\b/.test(title),
     sweet: /\b(?:sweetened|in heavy syrup|in light syrup|candied|frosted|chocolate)\b/.test(title),
@@ -162,6 +196,8 @@ function scoreRow(f, q) {
   if (!q.leaf && f.leaf) score -= 90;
   if (!q.skin) score += f.skin;
   if (!q.dried && f.dried) score -= 80;
+  if (q.staple && q.staple === f.staple) score += 65;
+  if (q.drink && f.brewed) score += 40;
   if (!q.fried && f.fried) score -= 35;
   if (!q.light && f.light) score -= 45;
   if (!q.sweet && f.sweet) score -= 35;
@@ -185,6 +221,19 @@ function scoreRow(f, q) {
   if (q.tofu && f.firm) score += 8;
   score -= f.complexity;
   if (f.incomplete) score -= 20;
+  return score;
+}
+
+// A short name can be ambiguous. Improve the first suggestion without
+// discarding plausible alternatives that the image may disambiguate.
+function preparationScore(f, q, score) {
+  if (!q.byproduct && f.byproduct) score -= 95;
+  if (!q.processed && f.processed) score -= 60;
+  if (!q.cured && f.cured) score -= 35;
+  if (!f.restaurant && q.name === f.plain) score += 12;
+  if (!q.restaurant && f.restaurantDish === q.name) score += 80;
+  // Dry heat is cooking. It is not a raw weight or a dehydrated food.
+  if (!q.raw && q.cooked && f.dryHeat) score += 28;
   return score;
 }
 
@@ -214,6 +263,12 @@ function findMatches(name, origLower = name.toLowerCase()) {
     scores[position] = score;
     best[position] = row;
   }
+  let first = 0;
+  for (let i = 0; i < best.length; i++) {
+    scores[i] = preparationScore(catalogFeatures(best[i]), intent, scores[i]);
+    if (scores[i] > scores[first]) first = i;
+  }
+  if (first) best.unshift(...best.splice(first, 1));
   return best;
 }
 function validTiles(tiles, image, mode) {

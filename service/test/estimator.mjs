@@ -1218,3 +1218,23 @@ test("Repeated USDA lookups preserve tie order and never carry over a previous p
     assert.deepEqual(lookup(query).map((row) => row[0]), ids, query);
   }
 });
+
+test("USDA evidence separates ordinary servings from concentrates, byproducts and processed variants", async () => {
+  const { lookup } = await import("../analysis.mjs");
+  for (const [term, expected] of [
+    ["milk", /^milk, (?:whole|.*fluid)/i], ["2% milk", /fluid, 2% milkfat/i],
+    ["1 percent milk", /fluid, 1% milkfat/i], ["low fat milk", /^milk, lowfat, fluid/i],
+    ["nonfat milk", /^milk, nonfat, fluid/i], ["milk powder", /^milk, dry/i], ["soy milk", /^soymilk/i],
+    ["butter", /^butter, (?:salted|without salt)/i], ["clarified butter", /ghee/i],
+    ["coffee", /coffee, brewed/i], ["black coffee", /coffee, brewed/i], ["tea", /tea, black, brewed/i],
+    ["bread", /^bread, (?:white|whole-wheat), commercially prepared/i], ["breadcrumbs", /^bread, crumbs/i],
+    ["bacon", /^pork, cured, bacon, cooked/i], ["bacon fat", /rendered fat/i], ["meatless bacon", /meatless/i],
+    ["roasted chicken breast", /breast, meat only, cooked, roasted/i], ["chicken breast roll", /breast, roll/i],
+    ["fried rice", /, fried rice,/i], ["dry brown rice", /brown, .*raw/i], ["uncooked pasta", /pasta, dry/i],
+    ["salmon", /salmon, .*cooked, dry heat/i], ["raw salmon", /salmon, .*raw/i],
+    ["dry roasted almonds", /dry roasted/i], ["dried apricots", /dried/i], ["white sugar", /granulated/i],
+  ]) assert.match(lookup(term)[0][1], expected, term);
+  assert.ok(lookup("milk").every(row => /^milk, /i.test(row[1]) && !/dry|powder/i.test(row[1])));
+  assert.equal(lookup("berries").filter(row => /berries, raw/i.test(row[1])).length, 4);
+  assert.ok(lookup("beans").every(row => !/liquid from/i.test(row[1])));
+});
