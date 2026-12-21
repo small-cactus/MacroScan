@@ -393,3 +393,37 @@ test("A side keeps the same weighed USDA unit when the rest of the plate has no 
     assert.ok(food.ingredients.every(row => row.unitNutrition === undefined));
   }
 });
+
+test("Home cooking evidence overrides generic visual cues in every photo stage, including depth", async () => {
+  for (const mode of ["fast", "accurate", "search"]) {
+    for (const homeDefaults of [undefined, ["noOil"], ["noButter", "noDressing"], ["noDressing"], ["blackCoffee"]]) {
+      for (const portionGrams of [undefined, 250]) {
+        const steps = [];
+        await analyze({ mode, image, homeDefaults, portionGrams }, "", async (_, opts) => {
+          const body = JSON.parse(opts.body);
+          const guide = body.instructions;
+          const fat = homeDefaults?.some(x => x === "noOil" || x === "noButter");
+          assert.equal(guide.includes("roasting, char, moisture or natural sheen"), !!fat);
+          assert.equal(guide.includes("another assumed fat"), !!fat);
+          assert.equal(guide.includes("Tossed or wet leaves"), !!homeDefaults?.includes("noDressing"));
+          if (homeDefaults) {
+            assert.match(guide, /clear visible additions, labels and prior edits override defaults/);
+            assert.match(guide, /restaurant, takeout, packaged items or another person's cooking/);
+            assert.match(guide, /Keep intrinsic fats/);
+          } else assert.doesNotMatch(guide, /Preparation defaults/);
+          if (body.tool_choice === "required") {
+            steps.push("plan");
+            return Response.json({ status: "completed", output: [{
+              type: "function_call", name: "investigate", call_id: "a",
+              arguments: JSON.stringify({ foods: ["sweet potato"], question: "local usda only", view: null }),
+            }] });
+          }
+          steps.push(body.text.format.name);
+          return completed({ scene: "unclear", found: false, ingredients: [] });
+        });
+        const check = mode === "search" && portionGrams ? "portion_check" : "macro_check";
+        assert.deepEqual(steps.sort(), mode === "fast" ? ["meal"] : ["plan", check, "meal"].sort());
+      }
+    }
+  }
+});

@@ -20,11 +20,16 @@ export function validDefaults(values) {
 
 export function homeGuidance(values) {
   if (!validDefaults(values) || !values?.length) return "";
-  return "Preparation defaults for this person: " + values.map(key => defaults[key]).join(", ") +
-    ". Use for home cooking and ordinary unbranded food unless there is evidence someone else made it. " +
-    "Explicit ingredients or corrections for this meal, clear visible additions, labels and prior edits override defaults. " +
-    "Never apply them to a restaurant, takeout, packaged items or another person's cooking. " +
-    "When applicable, omit excluded ingredients AND their calories, including in database matches. Browning alone is not evidence of oil. Keep intrinsic fats. Do not suggest removing an ingredient already excluded. Never send personal defaults to search.";
+  const fat = values.includes("noOil") || values.includes("noButter");
+  return [
+    "Preparation defaults for this person: " + values.map(key => defaults[key]).join(", ") + ".",
+    "Use for home cooking and ordinary unbranded food. Explicit ingredients or corrections for this meal, clear visible additions, labels and prior edits override defaults.",
+    "Never apply them to a restaurant, takeout, packaged items or another person's cooking.",
+    "Where applicable, defaults override generic visual guesses. Omit excluded ingredients AND their calories, including in database matches. Keep intrinsic fats.",
+    fat && "Browning alone is not evidence of oil. Neither are roasting, char, moisture or natural sheen. Never substitute another assumed fat.",
+    values.includes("noDressing") && "Tossed or wet leaves alone do not imply dressing.",
+    "Do not suggest removing an ingredient already excluded. Never send personal defaults to search.",
+  ].filter(Boolean).join(" ");
 }
 
 // A generic cooked record can include the very fat the user excludes.
