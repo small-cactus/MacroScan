@@ -1764,6 +1764,22 @@ final class ScanChecks: XCTestCase {
     fresh.setAnalysisEnabled(true)
   }
 
+  func testJournalReopenThenResetWaitsForEveryQueuedPhotoSnapshot() throws {
+    let (original, _, photo) = try setupJournal()
+    var meal = bowl()
+    meal.imageUri = try XCTUnwrap(photo.jpegData(compressionQuality: 0.87)).base64EncodedString()
+    original.repeatMeal(meal)
+    let reopened = JournalStore()
+    XCTAssertEqual(reopened.entries.first?.scanId, original.entries.first?.scanId)
+    XCTAssertEqual(reopened.entries.first?.imageUri?.count, meal.imageUri?.count)
+
+    // A reset must drain writes queued by a different owner of this file.
+    original.repeatMeal(meal)
+    original.repeatMeal(meal)
+    try reopened.resetApp()
+    XCTAssertTrue(JournalStore().entries.isEmpty)
+  }
+
   func testResetDuringPhotoUpload() async throws {
     let (journal, plan, photo) = try setupJournal()
     journal.saveProfile(name: "Test")

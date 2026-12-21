@@ -20,7 +20,9 @@ final class JournalStore: ObservableObject {
     @Published var hasEverScanned: Bool = false
     @Published var usage: UsageCounts?
     private let reminders = MealReminders()
-    private let diskQueue = DispatchQueue(label: "journal.persistence", qos: .utility)
+    // Every store uses the same journal file. An old instance can still have
+    // a snapshot in flight when a new one loads or resets that file.
+    private static let diskQueue = DispatchQueue(label: "journal.persistence", qos: .utility)
     @Published var firstMealOfferID: String?
     private var usageRevision = 0
     private static let preferenceKey = "ms_home_preparation"
@@ -103,6 +105,9 @@ final class JournalStore: ObservableObject {
     }()
 
     init() {
+        // Serialize with earlier saves before either migration or the first read.
+        // Disk jobs own immutable snapshots and never wait on the main actor.
+        Self.diskQueue.sync {}
         migrateFromReactNativeIfNeeded()
         loadState()
         defaults.removeObject(forKey: "ms_intro_until")
@@ -1056,7 +1061,7 @@ final class JournalStore: ObservableObject {
         let legacy = legacyStorageURL
         // Drain queued atomic writes before deleting. Also clear the original
         // AsyncStorage copy so a migrated installation retains no old meals.
-        try diskQueue.sync {
+        try Self.diskQueue.sync {
             for item in [legacy, url] {
                 do { try FileManager.default.removeItem(at: item) }
                 catch CocoaError.fileNoSuchFile { continue }
@@ -1202,7 +1207,7 @@ final class JournalStore: ObservableObject {
     private func saveJournalToDisk() {
         let snapshot = entries
         let url = journalFileURL
-        diskQueue.async {
+        Self.diskQueue.async {
             if let data = try? JSONEncoder().encode(snapshot) {
                 try? data.write(to: url, options: .atomic)
             }
