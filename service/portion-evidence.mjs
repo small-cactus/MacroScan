@@ -257,6 +257,16 @@ export async function macroCheck(image, model, grams, request, highDetail = fals
 
 // Estimate mass from the image before exposing the depth prediction. In
 // testing, including it in the prompt made the two totals nearly identical.
+// The estimate for a whole plate is independent of its parts. Allow
+// gram-rounding, never turn only the accounted-for items into a full meal.
+export function completeMass(food) {
+  if (food.totalGrams === undefined) return true;
+  if (!Number.isFinite(food.totalGrams) || food.totalGrams <= 0 || food.totalGrams > 10000) return false;
+  if (!food.ingredients.every(({ grams }) => Number.isFinite(grams) && grams > 0 && grams <= 10000)) return false;
+  const listed = food.ingredients.reduce((g, item) => g + item.grams, 0);
+  return Math.abs(listed - food.totalGrams) <= Math.max(3, (food.ingredients.length + 1) / 2, Math.min(10, food.totalGrams * 0.02));
+}
+
 // Use one bounded adjustment on complete, unmeasured portions only.
 export function reconcileMass(food, measured) {
   if (
@@ -271,6 +281,7 @@ export function reconcileMass(food, measured) {
     !Array.isArray(food.ingredients) ||
     !food.ingredients.length ||
     !food.ingredients.every((item) => Number.isFinite(item?.grams) && item.grams > 0 && item.grams <= 10000) ||
+    !completeMass(food) ||
     typeof food.serving !== "string"
   )
     return food;
@@ -308,6 +319,7 @@ export function reconcileMass(food, measured) {
   const { index } = weights[0];
   const serving = food.serving.slice(0, index) + adjusted + food.serving.slice(index + weights[0][1].length);
   const result = { ...food, ingredients, serving };
+  if (food.totalGrams !== undefined) result.totalGrams = adjusted;
   for (const k of metrics) {
     const unit = k === "calories" || k === "sodium" ? 1 : 10;
     result[k] = Math.round((food[k] * adjusted * unit) / mass) / unit;

@@ -21,6 +21,7 @@ import {
   planPhoto,
   compactPortionRequest,
   reconcileMass,
+  completeMass,
   expandPortionResult,
   portionCheck,
   macroCheck,
@@ -474,6 +475,79 @@ function rememberSides(food, scaled, data, { input, records, deps }) {
   }
 }
 
+// A database match on one side of a plate does not validate the remaining
+// recipes. Replacing the whole meal requires a complete serving, including
+// plausible *portion* values for every row that came from the model.
+function mixedPortions(data, portions, { records, input }) {
+  const ids = [];
+  const sum = [0, 0, 0, 0];
+  const target = [data.calories, data.proteins, data.carbohydrates, data.fats];
+  const unknown = [];
+  const keys = ["kcal", "p", "c", "f"];
+  const add = (values, factor) => {
+    for (const [i, value] of values.entries()) sum[i] += value * factor;
+  };
+  const valid = (numbers) => numbers.every(n => Number.isFinite(n) && n >= 0);
+  for (const [i, { id, grams }] of portions.entries()) {
+    if (!Number.isFinite(grams) || grams <= 0 || grams > 10000) return;
+    const row = records.get(id);
+    if (usablePreparation(row, input.homeDefaults) && row.length >= 6 && valid(row.slice(2, 6))) {
+      add(row.slice(2, 6), grams / 100);
+      ids.push(id);
+      continue;
+    }
+    const values = keys.map(k => data.ingredients[i][k]);
+    const [energy, p, c, f] = values;
+    if (!valid(values) || energy > grams * 9.5 + 3 || p + c + f > grams * 1.08 + 2) return;
+    if ((energy > 18 && p + c + f === 0) || (energy === 0 && (p + f > 1 || c > 6))) return;
+    add(values, 1);
+    unknown.push({ grams, values });
+  }
+  const [cal, p, c, f] = sum;
+  if (!valid(sum) || cal <= 0 || cal > 30000) return;
+  const discrepancy = Math.abs(cal - target[0]);
+  const macrosAgree = sum.slice(1).every((v, i) => Math.abs(v - target[i + 1]) <= 1.1);
+  const check = (p + c) * 4 + f * 9;
+  if (ids.length) {
+    // Only the calorie field contradicts both independent totals.
+    if (discrepancy > 15 && macrosAgree &&
+        Math.abs(target[0] - check) + 12 < Math.abs(cal - check) &&
+        unknown.some(({ values: [e, p, c, f] }) =>
+          Math.abs((p + c) * 4 + f * 9 - e) > Math.max(12, 0.25 * e))) return;
+    if (discrepancy > 8) {
+      for (const { grams, values } of unknown) {
+        // A zero may be a placeholder. A rate per 100 g sometimes sneaks into
+        // the portion column. Preserve the independent estimate when converting
+        // that single row explains both the energy and all three macro totals.
+        if (values[0] === 0 && grams >= 5 && target[0] > cal) return;
+        const adjust = grams / 100 - 1;
+        if (sum.every((v, j) => Math.abs(v + values[j] * adjust - target[j]) <= (j ? 0.3 : 2))) return;
+      }
+    }
+  } else {
+    // Without any database support, only repair an obvious skipped or
+    // repeated addend. Independent macro totals AND the row sums must agree.
+    if (!input.image || input.barcode || input.hint || input.description ||
+        (input.selection ?? "all") !== "all" || data.batch || !data.totalGrams ||
+        portions.length < 2 || !valid(target) || discrepancy < Math.max(24, 0.12 * cal) ||
+        4 * (data.fiber || 0) >= discrepancy) return;
+    if (!macrosAgree) return;
+    if (Math.abs(check - cal) > Math.max(12, 0.09 * cal) ||
+        Math.abs(check - target[0]) < Math.abs(check - cal) + 16) return;
+    if (target[0] !== 0 && !unknown.some(({ values }) => Math.abs(values[0] - discrepancy) <= 3)) return;
+    if (unknown.some(({ values: [e, p, c, f] }) =>
+        Math.abs((p + c) * 4 + f * 9 - e) > Math.max(12, 0.16 * e))) return;
+    data.calories = Math.round(cal);
+    return;
+  }
+  data.calories = Math.round(cal);
+  data.proteins = Math.round(p * 10) / 10;
+  data.carbohydrates = Math.round(c * 10) / 10;
+  data.fats = Math.round(f * 10) / 10;
+  data.references = [...new Set([...ids, ...data.references.filter((id) => id < 0)])];
+  return portions;
+}
+
 function finalize(data, context) {
   const { records, refs, trace, deps, input, model } = context;
   if (input.canClarify && data.found && data.calories === 0 && data.uncertainty >= 70 &&
@@ -499,7 +573,7 @@ function finalize(data, context) {
   }
   // For a complete decomposition use one full-precision sum, never a partial
   // database total. A missing nutrient retains its own independent estimate.
-  const canScale = data.basis === "components" && data.ingredients.length > 0 && data.ingredients.length <= 12;
+  const canScale = data.basis === "components" && data.ingredients.length > 0 && data.ingredients.length <= 12 && completeMass(data);
   let scaled;
   if (canScale) {
     const portions = data.ingredients.map(({ name, id, grams }) => {
@@ -532,57 +606,7 @@ function finalize(data, context) {
     } else {
       const beforeScale = trace.length;
       adjustKnownChanges(data, context);
-      // Hybrid partial-USDA grounding: when some (not all) ingredients have exact USDA matches
-      // and every unmatched ingredient provides finite per-item kcal/p/c/f, ground matched items
-      // to exact USDA values and sum with the model's per-item values for unmatched items.
-      if (trace.length === beforeScale && !input.hint) {
-        let cal = 0,
-          p = 0,
-          c = 0,
-          f = 0,
-          matched = 0,
-          valid = true;
-        const matchedIds = [];
-        for (let i = 0; i < data.ingredients.length; i++) {
-          const ing = data.ingredients[i];
-          const port = portions[i];
-          const row = records.get(port.id);
-          if (
-            usablePreparation(row, input.homeDefaults) &&
-            Number.isFinite(port.grams) &&
-            port.grams > 0 &&
-            port.grams <= 10000 &&
-            row.slice(2, 6).every((n) => Number.isFinite(n) && n >= 0)
-          ) {
-            cal += (row[2] * port.grams) / 100;
-            p += (row[3] * port.grams) / 100;
-            c += (row[4] * port.grams) / 100;
-            f += (row[5] * port.grams) / 100;
-            matched++;
-            matchedIds.push(port.id);
-          } else if (
-            ["kcal", "p", "c", "f"].every((k) => Number.isFinite(ing[k]) && ing[k] >= 0)
-          ) {
-            cal += ing.kcal;
-            p += ing.p;
-            c += ing.c;
-            f += ing.f;
-          } else {
-            valid = false;
-            break;
-          }
-        }
-        if (valid && matched > 0 && cal > 0 && cal <= 30000) {
-          // Retain the original indices. rememberSides checks each row against
-          // the same record and leaves unmatched recipes out of the shortcut.
-          scaled = portions;
-          data.calories = Math.round(cal);
-          data.proteins = Math.round(p * 10) / 10;
-          data.carbohydrates = Math.round(c * 10) / 10;
-          data.fats = Math.round(f * 10) / 10;
-          data.references = [...new Set([...matchedIds, ...data.references.filter((id) => id < 0)])];
-        }
-      }
+      if (trace.length === beforeScale && !input.hint) scaled = mixedPortions(data, portions, context);
     }
   }
   // Strip internal mass-budget and per-ingredient ledger fields before formatting wire response.

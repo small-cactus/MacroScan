@@ -1238,3 +1238,90 @@ test("USDA evidence separates ordinary servings from concentrates, byproducts an
   assert.equal(lookup("berries").filter(row => /berries, raw/i.test(row[1])).length, 4);
   assert.ok(lookup("beans").every(row => !/liquid from/i.test(row[1])));
 });
+
+test("A partial match cannot hide an unresolved main, missing mass, or a per-100 g rate", async () => {
+  const recipe = { name: "House compote", description: "", id: null, grams: 40, kcal: 50, p: 1.2, c: 8, f: 1.2 };
+  const first = { ...fruit, name: "Raw banana", description: "", id: 173944, grams: 100, kcal: 90, p: 1, c: 23, f: 0.3 };
+  const run = async (mode, item, totals = {}) => {
+    let calls = 0;
+    const { food } = await scan({ mode, image }, (body) => {
+      if (body.text?.format?.name === "macro_check") return result({ scene: "unclear" });
+      if (mode !== "fast" && !calls++) return investigate(["banana raw"], "one", "local usda only");
+      return result({
+        totalGrams: 140, calories: 139, proteins: 2.3, carbohydrates: 30.8, fats: 1.5,
+        ingredients: [{ ...first }, { ...recipe, ...item }], ...totals,
+      });
+    });
+    for (const row of food.ingredients) {
+      for (const key of ["kcal", "p", "c", "f"]) assert.equal(row[key], undefined);
+    }
+    assert.equal(food.totalGrams, undefined);
+    return nutrients.slice(0, 4).map(key => food[key]);
+  };
+  for (const mode of ["fast", "accurate", "search"]) {
+    const expected = [139, 2.3, 30.8, 1.5];
+    for (const bad of [
+      { kcal: 0, p: 0, c: 0, f: 0 },
+      { kcal: 125, p: 3, c: 20, f: 3 },
+      { kcal: 550, f: 50 },
+      { kcal: 180 }, { kcal: 0 }, { p: 51 }, { f: 40 },
+      { kcal: 65, grams: null }, { kcal: 70, grams: 10 },
+      { kcal: 61, p: 0, c: 0, f: 0 }, { c: null },
+    ]) assert.deepEqual(await run(mode, bad), expected);
+    // Honest rounding and a calorie-free part still permit exact arithmetic.
+    assert.deepEqual(await run(mode, {}, { totalGrams: 141, calories: 164 }), expected);
+    assert.deepEqual(await run(mode, { name: "Ice", kcal: 0, p: 0, c: 0, f: 0 }, { calories: 90 }),
+      [89, 1.1, 22.8, 0.3]);
+    for (const basis of ["group", "mixed", "label"]) {
+      assert.deepEqual(await run(mode, {}, { calories: 160, basis }), [160, 2.3, 30.8, 1.5]);
+    }
+    // A list with only one weighed part may be an incomplete decomposition,
+    // even if that one part has an exact database match.
+    assert.deepEqual(await run(mode, {}, { ingredients: [first] }), expected);
+  }
+});
+
+test("A whole-meal photo needs independent agreement before repairing a skipped or repeated addend", async () => {
+  const dish = {
+    name: "House special", totalGrams: 270, calories: 180, proteins: 25, carbohydrates: 35, fats: 10,
+    ingredients: [
+      { name: "Curry", grams: 120, kcal: 180, p: 20, c: 7, f: 8, id: null, description: "" },
+      { name: "Vegetable pilaf", grams: 150, kcal: 150, p: 5, c: 28, f: 2, id: null, description: "" },
+    ],
+  };
+  const run = async (changes = {}, input = {}) => {
+    const answer = await scan({ mode: "fast", image, ...input }, () => result({ ...dish, ...changes }));
+    assert.equal(answer.food.fiber, 2);
+    assert.equal(answer.food.sodium, 1);
+    assert.equal(answer.food.sources.length, 0);
+    assert.equal(answer.food.ingredients[0].kcal, undefined);
+    return answer.food.calories;
+  };
+  for (const calories of [0, 150, 180, 480, 510]) assert.equal(await run({ calories }), 330);
+  for (const calories of [270, 325, 333, 400]) assert.equal(await run({ calories }), calories);
+  for (const changes of [
+    { basis: "label" }, { basis: "group" }, { basis: "mixed" }, { batch: "4|1 bowl|2 bowls|3 bowls" },
+    { totalGrams: 165 }, { totalGrams: undefined }, { proteins: 8 }, { fats: 21 },
+    { ingredients: [{ ...dish.ingredients[0], kcal: 0 }, dish.ingredients[1]] },
+  ]) assert.equal(await run(changes), 180);
+  for (const input of [{ hint: "Half of the side" }, { selection: "include" }, { description: "Half of the plate" }]) {
+    assert.equal(await run({}, input), 180);
+  }
+});
+
+test("Depth reconciliation updates the entire mass budget and declines an incomplete budget", async () => {
+  const { reconcileMass } = await import("../portion-evidence.mjs");
+  const plate = { ...meal, totalGrams: 200, serving: "1 plate (200 g)", calories: 300, ingredients: [
+    { ...fruit, description: "", grams: 100, kcal: 100, p: 1, c: 23, f: 0.3 },
+    { name: "House tart", grams: 100, kcal: 200, p: 5, c: 27, f: 8, id: null, description: "" },
+  ] };
+  const result = reconcileMass(plate, 250);
+  assert.equal(plate.totalGrams, 200);
+  assert.equal(result.totalGrams, 230);
+  assert.equal(result.ingredients.reduce((sum, q) => sum + q.grams, 0), result.totalGrams);
+  assert.equal(result.ingredients[1].kcal, 230);
+  for (const totalGrams of [0, 150, 500, NaN, null, -1, 12000]) {
+    const mismatch = { ...plate, totalGrams };
+    assert.equal(reconcileMass(mismatch, 250), mismatch);
+  }
+});
