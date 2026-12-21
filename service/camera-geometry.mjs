@@ -147,10 +147,69 @@ function surfaceSpans(points, grid, box, projected, count) {
       spans.some((v, i) => Math.abs(v - projected[i]) > Math.max(needsBorder ? 5 : 4, tolerance * projected[i]))) return spans;
 }
 
+// Approximate the distribution of depth across a box when it isn't all on
+// one plane. A cell on the cut edge can cover half as much area as its
+// neighbor. Use only the complete patch of measured centers inside the box.
+function footprintDepth(grid, box, low, high, middle) {
+  const { columns: w, rows: h, zMM } = grid;
+  const left = box.left * w / 100, right = box.right * w / 100;
+  const top = box.top * h / 100, bottom = box.bottom * h / 100;
+  if ([left, right, top, bottom].every(Number.isInteger)) return middle;
+  const firstX = Math.ceil(left - 0.5), lastX = Math.ceil(right - 0.5) - 1;
+  const firstY = Math.ceil(top - 0.5), lastY = Math.ceil(bottom - 0.5) - 1;
+  if (firstX >= lastX || firstY >= lastY) return middle;
+
+  // Reconstruct reciprocal depth relative to the center of this cell.
+  // Flatten peaks and turnarounds. Don't interpolate over a large jump.
+  function slope(before, z, after) {
+    const a = before ? 1 - z / before : 0, b = after ? z / after - 1 : 0;
+    if (Math.max(Math.abs(a), Math.abs(b)) > 0.12) return 0;
+    if (!before || !after) return a + b;
+    return a * b > 0 ? (a + b) / 2 : 0;
+  }
+  const cells = [];
+  for (let y = firstY; y <= lastY; y++) {
+    const y0 = y === firstY ? top : y, y1 = y === lastY ? bottom : y + 1;
+    for (let x = firstX; x <= lastX; x++) {
+      const x0 = x === firstX ? left : x, x1 = x === lastX ? right : x + 1;
+      const i = y * w + x, z = zMM[i];
+      const sx = slope(x > firstX && zMM[i - 1], z, x < lastX && zMM[i + 1]);
+      const sy = slope(y > firstY && zMM[i - w], z, y < lastY && zMM[i + w]);
+      const center = 1 + ((x0 + x1 - 1) / 2 - x) * sx + ((y0 + y1 - 1) / 2 - y) * sy;
+      const dx = Math.abs(sx) * (x1 - x0), dy = Math.abs(sy) * (y1 - y0);
+      cells.push([z, center, (x1 - x0) * (y1 - y0), Math.max(dx, dy), Math.min(dx, dy)]);
+    }
+  }
+
+  // At a trial depth the line across each cell cuts off a triangle or
+  // trapezoid. Sum the near area and bisect to the nearest millimeter.
+  // If the two sides tie, keep the existing estimate.
+  const half = (right - left) * (bottom - top) / 2, cap = Math.min(8, Math.floor(0.02 * middle));
+  let near = Math.max(low, middle - cap), far = Math.min(high, middle + cap);
+  while (near < far) {
+    const cut = Math.floor((near + far) / 2);
+    let area = 0;
+    for (const [z, center, weight, a, b] of cells) {
+      const d = center - z / (cut + 0.5);
+      const tail = (a + b) / 2 - Math.abs(d);
+      if (tail <= 0) area += d > 0 ? weight : 0;
+      else if (tail >= b) area += weight * (0.5 + d / a);
+      else {
+        const fraction = tail * tail / (2 * a * b);
+        area += weight * (d < 0 ? fraction : 1 - fraction);
+      }
+    }
+    if (Math.abs(area - half) < 1e-8) return middle;
+    if (area > half) far = cut;
+    else near = cut + 1;
+  }
+  return near;
+}
+
 // In inverse depth a plane is linear. Its median over the requested
 // rectangle is the depth of its center ray. The sampled cell centers can
 // be almost half a cell to one side, especially on a small tilted face.
-function alignedDepth(points, grid, box, low, high, median) {
+function alignedDepth(points, grid, box, low, high, median, allowFootprint) {
   if (high - low < 15 || new Set(points.map((p) => p[2])).size < 4) return median;
   const fit = fitInverseDepth(points);
   if (!fit) return median;
@@ -161,7 +220,9 @@ function alignedDepth(points, grid, box, low, high, median) {
   const at = (x, y) => 1 / (a * x + b * y + c);
   const z = Math.round(at(cx, cy));
   if (!bounded(z, low, high) || Math.abs(z - median) > 40 ||
-      !points.every(([x, y, d]) => Math.abs(at(x, y) - d) <= 5)) return median;
+      !points.every(([x, y, d]) => Math.abs(at(x, y) - d) <= 5)) {
+    return allowFootprint ? footprintDepth(grid, box, low, high, median) : median;
+  }
   // Bound the effect of a short ramp that happens to resemble a plane.
   const limit = Math.min(15, Math.floor(median * 0.04));
   return Math.min(median + limit, Math.max(median - limit, z));
@@ -195,10 +256,13 @@ function regionScale(grid, box) {
   // Even rows on a slope straddle the centre. Taking only the farther
   // reading enlarges the region. Avoid interpolating across a depth step.
   const gap = upper - lower;
-  const middle = gap <= Math.min(30, lower * 0.08) && 2 * gap <= high - low
-    ? Math.round((lower + upper) / 2)
-    : upper;
-  const median = count === points.length ? alignedDepth(points, grid, box, low, high, middle) : middle;
+  const continuous = gap <= Math.min(30, lower * 0.08) && 2 * gap <= high - low;
+  const middle = continuous ? Math.round((lower + upper) / 2) : upper;
+  // Two surfaces with a few noisy readings on each can have a small
+  // central gap. Avoid weighting the sides of a larger break elsewhere.
+  const breakLimit = Math.max(15, (high - low) / 2);
+  const unbroken = continuous && samples.every((z, i) => !i || z - samples[i - 1] <= breakLimit);
+  const median = count === points.length ? alignedDepth(points, grid, box, low, high, middle, unbroken) : middle;
   const projected = (z) => [
     Math.round((w * (right - left) * z) / (100 * fx)),
     Math.round((h * (bottom - top) * z) / (100 * fy)),

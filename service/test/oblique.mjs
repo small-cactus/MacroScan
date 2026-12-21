@@ -248,3 +248,52 @@ test("quantization and steep tilts cannot move the regional depth beyond 15 mm o
     assert.equal(result.depthP10MedianP90MM[1], before - Math.min(15, Math.floor(before * 0.04)));
   }
 });
+
+const curvedGrid = () => ({
+  columns: 16, rows: 12, fx: 13, fy: 13,
+  zMM: Array.from({ length: 192 }, (_, i) => {
+    const x = i % 16 + 0.5, y = Math.floor(i / 16) + 0.5;
+    return Math.round((395 + 3 * (y - 6.3) ** 2 + 4 * x + 2 * y) / 5) * 5;
+  }),
+});
+
+test("curved food follows the fraction of the edge cells inside each box", () => {
+  // The same shallow curve sampled densely, before the phone rounds or
+  // compresses it. Sliding the box can change the median between grid rows.
+  for (let top = 7; top <= 12; top++) {
+    const samples = [];
+    for (let i = 0; i < 121; i++) {
+      for (let j = 0; j < 121; j++) {
+        const x = (23 + 36 * (i + 0.5) / 121) * 0.16;
+        const y = (top + 36 * (j + 0.5) / 121) * 0.12;
+        samples.push(395 + 3 * (y - 6.3) ** 2 + 4 * x + 2 * y);
+      }
+    }
+    const dense = samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)];
+    for (const mode of ["accurate", "search"]) {
+      const grid = curvedGrid(), box = { left: 23, top, right: 59, bottom: top + 36 };
+      const scale = read(grid, mode).measure(box);
+      const depth = scale.depthP10MedianP90MM[1];
+      assert.ok(Math.abs(depth - dense) < 1.25);
+      // The separate flat-face test must keep its original inputs and decisions.
+      assert.deepEqual(scale.surfaceSpansMM, [[204, 188], [203, 187], [202, 185]][top - 7]);
+      const portrait = {
+        ...grid, columns: 12, rows: 16,
+        zMM: grid.zMM.map((_, i) => grid.zMM[(11 - i % 12) * 16 + Math.floor(i / 12)]),
+      };
+      const rotated = read(portrait, mode).measure({ left: 64 - top, top: 23, right: 100 - top, bottom: 59 });
+      assert.deepEqual(rotated.depthP10MedianP90MM, scale.depthP10MedianP90MM);
+      assert.deepEqual(rotated.frameWidthHeightAtMedianMM, [...scale.frameWidthHeightAtMedianMM].reverse());
+    }
+  }
+});
+
+test("edge weights use only a complete patch and respect gaps between objects", () => {
+  const grid = curvedGrid(), box = { left: 23, right: 59, top: 9, bottom: 45 };
+  const check = (map) => read({ ...grid, zMM: grid.zMM.map(map) }).measure(box).depthP10MedianP90MM;
+  assert.deepEqual(check(z => z), [440, 456, 495]);
+  assert.deepEqual(check((z, i) => i % 16 < 4 || i % 16 >= 9 || i < 16 || i >= 80 ? 900 : z), [440, 456, 495]);
+  assert.deepEqual(check((z, i) => i === 20 ? 0 : z), [435, 460, 495]);
+  assert.deepEqual(check((z, i) => i % 16 >= 8 ? z + 130 : z), [440, 468, 605]);
+  assert.equal(read(grid, "fast"), undefined);
+});
