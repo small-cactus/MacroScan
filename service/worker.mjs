@@ -207,15 +207,10 @@ async function handler(request, env, ctx) {
   return runScan(request, env, ctx, account, now, product, input);
 }
 
-// Only the authenticated request handler resolves the StoreKit product.
-export async function runScan(request, env, ctx, account, now, product, data, verifiedDownload = null) {
-  // A beta scan never touches the tester's real free counter or a subscription.
-  const refund = isInternalDownload(verifiedDownload, now, env.INTERNAL_BUILD) ? async () => {} :
-    await reserve(env.DB, account, now, product, data.mode, data.selection);
-  if (!refund) return fail("upgrade", 402);
+async function executeScan(request, env, ctx, profile, data, refund = async () => {}) {
   const includeDepthDebug = Boolean(env.INTERNAL_BUILD) && request.headers.get("X-Scan-Debug") === "1";
   const run = (progress, signal) =>
-    analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(account.profile), env.IMAGES, progress, signal, includeDepthDebug);
+    analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(profile), env.IMAGES, progress, signal, includeDepthDebug);
   const titles = request.headers.get("X-Scan-Title") === "1";
   if ((titles || data.mode !== "fast") && request.headers.get("Accept") === "application/x-ndjson")
     return streamScan(run, refund, ctx, titles, request.headers.get("X-Scan-Labels") === "1");
@@ -229,6 +224,42 @@ export async function runScan(request, env, ctx, account, now, product, data, ve
   } finally {
     if (!ok) await refund();
   }
+}
+
+// Only the authenticated request handler resolves the StoreKit product.
+export async function runScan(request, env, ctx, account, now, product, data, verifiedDownload = null) {
+  // A beta scan never touches the tester's real free counter or a subscription.
+  const refund = isInternalDownload(verifiedDownload, now, env.INTERNAL_BUILD) ? async () => {} :
+    await reserve(env.DB, account, now, product, data.mode, data.selection);
+  if (!refund) return fail("upgrade", 402);
+  return executeScan(request, env, ctx, account.profile, data, refund);
+}
+
+// Internal-only handler exposed exclusively through a private Service Binding
+// entrypoint (never mounted on default.fetch) for Cloudflare Access-gated evals.
+export async function handleEvalRequest(request, env, ctx) {
+  const path = new URL(request.url).pathname;
+  if (request.method === "GET" && path === "/health")
+    return json({
+      database: !!(await env.DB.prepare("SELECT 1 FROM scan_profiles LIMIT 0").all()).success,
+      configured: !!env.OPENAI_API_KEY,
+      eval: true,
+    });
+  if (request.method !== "POST" || path !== "/scan") return fail("not_found", 404);
+  const length = Number(request.headers.get("content-length"));
+  if (!length || length > 365e4) return fail("size", 413);
+  let data;
+  try {
+    data = await request.json();
+  } catch {
+    return fail("invalid_json", 400);
+  }
+  if (!data || typeof data !== "object") return fail("invalid_input", 400);
+  const { testFlightAppTransaction: _tf, transaction: _tx, ...input } = data;
+  if (!validate(input)) return fail("invalid_input", 400);
+  if (!env.OPENAI_API_KEY) return fail("unavailable", 503);
+  const row = await env.DB.prepare("SELECT profile FROM scan_profiles ORDER BY revision DESC LIMIT 1").first();
+  return executeScan(request, env, ctx, row?.profile, input);
 }
 export default {
   async fetch(...args) {
