@@ -249,6 +249,27 @@ test("A known change keeps the prior nutrition of an unchanged dish with an unkn
   assert.equal(food.sodium.amount,535);
   assert.equal(food.details.sources.length,2);
   assert.ok(tools.includes("scale_portions"));
+  // Mixed recipes need the same rate as their suggestion and draft when
+  // the returned ingredient list confirms exactly that single change.
+  for (const [name, hint, weight, calories] of [
+    ["Cooking oil", "I used only half the oil", 5, 476],
+    ["Salted butter", "I used half the butter", 5, 484],
+    ["Mayonnaise", "I skipped the mayo", 0, 452],
+    ["Ranch dressing", "I had it without ranch", 0, 477],
+    ["Ranch dressing", "I used half the ranch", 5, 498], // round 21.5 kcal removed
+  ]) {
+    const before = [...rows.slice(0, 2), [name, 10]];
+    const list = weight ? [...rows.slice(0, 2), [name, weight]] : rows.slice(0, 2);
+    const {food} = await edit({hint, before, list});
+    assert.equal(food.calories.amount, calories, hint);
+    assert.equal(food.details.sources.length, 1);
+    assert.equal(food.ingredients[0].grams, 190);
+    assert.equal(food.ingredients[1].grams, 160);
+    assert.equal(food.fiber.amount, 6);
+    assert.equal(food.sodium.amount, 535);
+    const wrong = await edit({hint, before, list: [...rows.slice(0, 2), [name, 8]]});
+    assert.equal(wrong.food.calories.amount, 730);
+  }
   for (const options of [
     { basis:"mixed" }, {basis:"label"}, {hint:"The label says 730 kcal"},
     { hint:"Actually it was fried" }, {list:rows.slice(0,2)},

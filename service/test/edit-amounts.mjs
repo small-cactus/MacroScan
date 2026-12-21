@@ -1,0 +1,79 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { editSuggestions } from "../edit-suggestions.mjs";
+import { previewEdit } from "../edit-preview.mjs";
+
+const prior = {
+  language: "en", name: "Rice and salmon", serving: "1 plate", mealCalories: 580,
+  ingredients: ["Salmon", "Steamed white rice", "Olive oil", "Ranch dressing"],
+  ingredientGrams: [110, 165, 10, 40],
+};
+const options = (text, target, calorieDelta) => ({ text, target, calorieDelta });
+const ask = async (meal, ...edits) => editSuggestions(meal, "", {model: "fixture"}, async () =>
+  Response.json({status: "completed", output: [{content: [{type: "output_text", text: JSON.stringify({edits})}]}]}));
+const draft = (meal, note) => ({
+  prior: meal, note, image: "/9j/YQ==", selection: "all", portion: 1, suggestions: [], nutrients: {},
+});
+
+test("Half an ingredient is half of its listed amount in both a suggestion and a typed edit", async () => {
+  const oil = options("I used half the oil", "Cooking oil", -90);
+  const ranch = options("I used half the ranch", "Dip", -155);
+  const set = await ask(prior, oil, ranch);
+  assert.deepEqual(set, [{text: oil.text, calorieDelta: -44}, {text: ranch.text, calorieDelta: -86}]);
+  for (const edit of set) {
+    for (const image of [undefined, "/9j/YQ=="]) {
+      assert.equal(await previewEdit({ ...draft(prior, edit.text), image }, "", assert.fail),
+        prior.mealCalories + edit.calorieDelta);
+    }
+  }
+  const both = set.map(s => ({...s, selected: true}));
+  assert.equal(await previewEdit({ ...draft(prior, oil.text), suggestions: both }, "", assert.fail), 450);
+});
+
+test("No invented removal, contradictory sign, negligible change or duplicate reduction", async () => {
+  const tiny = { ...prior, ingredientGrams: [110, 165, 3, 40] };
+  const oil = options("I used half the oil", "Oil", -60);
+  const other = options("My salmon was breaded", "Salmon", 110);
+  assert.deepEqual(await ask(tiny, oil, other), [{text:other.text, calorieDelta:110}]);
+  assert.deepEqual(await ask(prior, oil, options("I skipped the olive oil", "Olive oil", -75)),
+    [{text: oil.text, calorieDelta: -44}]);
+  assert.deepEqual(await ask(prior, options("I skipped the butter","Butter",-70),
+    options("I added honey","Honey",-70)), []);
+  assert.deepEqual(await ask(prior, options("I didn't use the oil","Oil",45)), []);
+  assert.deepEqual(await ask(prior, options("I used half the oil","Oil",40)), []);
+  const excluded = {...prior, ingredients: ["Chicken", "Rice"], ingredientGrams: [120,170],
+    homeDefaults: ["noOil","noDressing"], editClues: ["Could be oil", "Dressing"]};
+  assert.deepEqual(await ask(excluded, oil, options("I skipped the dressing","Dressing",-70)), []);
+});
+
+test("A measured reduction requires a unique standalone ingredient, never a compound food or a partial word", async () => {
+  const butter = options("I used half the butter", "Butter", -90);
+  for (const name of ["Peanut butter", "Almond butter", "Butternut squash", "Butter chicken"]) {
+    assert.deepEqual(await ask({...prior, ingredients:["Toast",name], ingredientGrams:[70,30]}, butter), []);
+  }
+  const meal = { ...prior, ingredients: ["Bread", "Mayonnaise"], ingredientGrams: [70, 14] };
+  const half = options("I used half the mayo", "Mayo", -95);
+  assert.deepEqual(await ask(meal, half), [{text: half.text, calorieDelta: -48}]);
+  const nonEnglish = { ...meal, language: "es" };
+  assert.deepEqual(await ask(nonEnglish, options("Usé la mitad de la mayonesa", "Mayonesa", -44)),
+    [{text: "Usé la mitad de la mayonesa", calorieDelta: -44}]);
+  const sandwich = options("I left the outer crust","Crust",-82);
+  assert.deepEqual(await ask(prior, sandwich), [{text:sandwich.text, calorieDelta:-82}]);
+  for (const change of [
+    { selection:"exclude" }, { portion:0.5 }, { prior:nonEnglish },
+    { prior:{...meal,ingredientGrams:[70,null]} },
+    { prior:{...meal,ingredients:["Mayonnaise", "Mayo"]} },
+    { prior:{...meal,ingredients:["Ham with mayo","Bread"]} },
+    { note:"I used half the mayo and added cheese" },
+    { note:"I only ate half the mayo" },
+    { suggestions:[{text:"I added cheese", calorieDelta:70, selected:true}] },
+  ]) {
+    let calls=0;
+    const result=await previewEdit({...draft(meal,half.text),...change},"",async()=>{
+      calls++;
+      return new Response(null, {status:429});
+    });
+    assert.equal(result,null);
+    assert.ok(calls > 0);
+  }
+});

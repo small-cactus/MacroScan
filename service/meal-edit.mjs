@@ -3,8 +3,8 @@
 export function editScope(note) {
   const s = note.trim().toLowerCase().replaceAll("’", "'");
   // "I used only a cup" and "I only ate a cup" change different things.
-  if (/^(?:i )?(?:used|left) .*\b(?:only|just)\b/.test(s) &&
-      /(?:cups?|tbsps?|tsps?|tablespoons?|teaspoons?)\b/.test(s)) return "quantity";
+  if (/^(?:i )?(?:used|left) (?:only|just) /.test(s) ||
+      /^(?:i )?(?:used|left) .* (?:only|just)[.!]?$/.test(s)) return "quantity";
   if (/\b(?:only|just) (?:the )?(?:change|mistake|difference|part i didn't|thing i didn't)\b/.test(s)) return "context";
   if (
     /\b(?:only|just) (?:left|skipped|added|changed|used|removed|forgot|didn't|did not|replace|remove|add|change|no|without)\b/.test(

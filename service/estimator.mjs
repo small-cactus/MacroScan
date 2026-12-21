@@ -1,5 +1,6 @@
 import { fixComponent, homeGuidance, mealQuestion, questionPrompt, usablePreparation } from "./meal-context.mjs";
 import { correctionRules, editScope, priorComponent } from "./meal-edit.mjs";
+import { listedReduction } from "./ingredient-reduction.mjs";
 import { defaultProfile } from "./profile.mjs";
 import { readMealStream } from "./meal-stream.mjs";
 import {
@@ -463,13 +464,27 @@ function adjustKnownChanges(data, { input, deps, trace, records, refs }) {
   // preparation change or explicit total needs the estimator's actual answer.
   if (/\b(?:label|kcal|calories?|macros?|cooked|fried|sauteed|roasted|raw|grilled|baked)\b/i.test(input.hint)) return;
   if (/\b(?:another|more|extra|double|twice|second)\b/i.test(input.hint) && !active.some(([, n]) => n > 0)) return;
+  const cut = active.length === 1 && listedReduction(input.hint, {
+    language: input.language ?? "en",
+    ingredients: original.map(item => item.name),
+    ingredientGrams: original.map(item => item.grams),
+  });
+  if (cut?.unsupported) return;
   const used = [];
   for (const [name, change] of active) {
     const match = repeatStaple(name);
-    if (!match) return;
-    const row = deps.lookup(match[0]).find(r => r[0] === match[1]);
+    let row;
+    if (cut?.row) {
+      // Preserve the original plate only when the returned edit agrees with
+      // both the named ingredient and its requested change in grams.
+      if (original[cut.index].name.trim().toLowerCase() !== name || Math.abs(cut.removed + change) > 0.01) return;
+      row = cut.row;
+    } else if (match) row = deps.lookup(match[0]).find(r => r[0] === match[1]);
     if (!usablePreparation(row, input.homeDefaults) || !row.slice(2, 6).every(Number.isFinite)) return;
-    for (let i = 0; i < 4; i++) totals[i] += change * row[2 + i] / 100;
+    // The chip and live draft round the removed calories. Subtract that
+    // same number from the integer log, including exact half-calorie ties.
+    totals[0] += cut?.row ? -cut.calories : change * row[2] / 100;
+    for (let i = 1; i < 4; i++) totals[i] += change * row[2 + i] / 100;
     used.push(row);
   }
   if (totals[0] <= 0 || totals.some(x => x < -0.5 || x > 30000)) return;

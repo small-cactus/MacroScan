@@ -3,7 +3,7 @@
 import { componentAmount, editScope, matchIngredient, portionRatio } from "./meal-edit.mjs";
 import { homeGuidance, usablePreparation } from "./meal-context.mjs";
 import { editStaple, measuredStaple, repeatStaple } from "./estimator.mjs";
-import foods from "./sr.json" with { type: "json" };
+import { foodRecord, listedReduction } from "./ingredient-reduction.mjs";
 import { validEditSummary } from "./edit-suggestions.mjs";
 
 export function validPreview(data) {
@@ -91,7 +91,6 @@ async function previewIngredient({image, prior}, {ingredient, listed, removed}, 
 
 // Fast local USDA kcal/100g lookup for unambiguous everyday ingredients.
 // Never match compound dishes ("fried rice", "chicken fried steak", "cheese pizza").
-const byId = new Map(foods.map(f => [f[0], f]));
 const exactAliases = new Map([
   ["white rice", 168878], ["brown rice", 169704],
   ["sour cream", 171257], ["guacamole", 171705], ["cheddar cheese", 173414], ["shredded cheddar cheese", 173414],
@@ -106,7 +105,7 @@ const exactAliases = new Map([
 function kcalPer100g(name, defaults, repeat = false) {
   const match = repeat ? repeatStaple(name) : editStaple(name);
   const key = name.toLowerCase().trim().replace(/\s+/g, " ");
-  const row = byId.get(match?.[1] ?? (repeat ? undefined : exactAliases.get(key)));
+  const row = foodRecord(match?.[1] ?? (repeat ? undefined : exactAliases.get(key)));
   if (usablePreparation(row, defaults)) return row[2];
 }
 
@@ -129,7 +128,7 @@ async function previewServing(data, base, scope, key, fetcher, signal) {
   const volume = exclusive && target?.volume;
   if (volume && prior.language === "en") {
     const match = measuredStaple(target);
-    const row = match && byId.get(match.pair[1]);
+    const row = match && foodRecord(match.pair[1]);
     if (usablePreparation(row, prior.homeDefaults)) {
       const kcal = Math.round(match.grams * row[2] / 100);
       if (kcal > 0 && kcal <= 30000) return kcal;
@@ -266,6 +265,10 @@ export async function previewEdit(data, key, fetcher, signal) {
     return total > 0 && total <= 30000 ? total : null;
   }
   const scope = editScope(note);
+  const cut = listedReduction(note, prior);
+  if (cut?.calories != null && portion === 1 && selection === "all" && !suggestions.some(s => s.selected)) {
+    return cut.calories < base ? base - cut.calories : null;
+  }
   if (scope === "exclusive" || (data.servings && scope === "quantity")) return previewServing(data,base,scope,key,fetcher,signal);
   const edit = ingredientEdit(data);
   if (edit) return previewIngredient(data, edit, key, fetcher, signal);
@@ -318,7 +321,7 @@ export async function previewEdit(data, key, fetcher, signal) {
   // the direction. Don't let weak visual evidence override that correction.
   const removal = /^(?:(?:there was )?no|without|remove|i skipped|i did not eat|i didn't eat) (?:the )?([a-z]+(?: [a-z]+){0,4})[.!]?$/i.exec(note.trim());
   const words = removal?.[1].toLowerCase().split(" ").filter(w => !["of","the","slice","a"].includes(w));
-  const removed = words?.length && !words.includes("and") && ingredients.find(item =>
+  const removed = !cut?.unsupported && words?.length && !words.includes("and") && ingredients.find(item =>
     words.every(w => item.name.toLowerCase().split(/[^a-z]+/).includes(w)));
   if (removed) {
     const removedDensity = Number.isFinite(removed.grams) && removed.grams > 0 && kcalPer100g(removed.name, prior.homeDefaults);

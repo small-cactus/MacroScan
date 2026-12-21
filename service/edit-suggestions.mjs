@@ -1,4 +1,5 @@
 import { homeGuidance, validDefaults } from "./meal-context.mjs";
+import { listedReduction } from "./ingredient-reduction.mjs";
 import { mealLanguage } from "./naming.mjs";
 
 const shortText = (s, max) => typeof s === "string" && s.length <= max && !/[\u0000-\u001f]/.test(s);
@@ -64,6 +65,7 @@ export async function editSuggestions(data, key, route, fetcher, signal) {
   if (!Array.isArray(edits)) return [];
   // Keep labels paired with their estimates even when an earlier candidate is rejected.
   const seen = new Set();
+  const reduced = new Set();
   const questions = [];
   let removable = mealCalories;
   // Minimum meaningful calorie impact so users never see trivial -5 cal noise.
@@ -83,10 +85,18 @@ export async function editSuggestions(data, key, route, fetcher, signal) {
       /\bmy (?:spread|dollop|filling|topping|dark pieces|garnish)\b/i.test(q) ||
       /\b(?:half|(?:one |a |three )?quarters?)(?: of)?(?: (?:the |my )?(?:meal|dish|portion|plate|bowl|serving|it))?$/i.test(q)
     )) continue;
-    const delta = edit.calorieDelta;
+    let delta = edit.calorieDelta;
     if (preview) {
-      if (!Number.isInteger(delta) || !delta || Math.abs(delta) < minDelta || delta <= -removable || delta > Math.max(300, mealCalories)) continue;
+      if (!Number.isInteger(delta) || !delta) continue;
+      const cut = listedReduction(q, data);
+      if (cut) {
+        if (delta > 0 || cut.unsupported || reduced.has(cut.index)) continue;
+        if (cut.calories != null) delta = -cut.calories;
+      }
+      if (language === "en" && delta < 0 && /^I added\b/i.test(q) && !/\b(?:instead|rather)\b/i.test(q)) continue;
+      if (Math.abs(delta) < minDelta || delta <= -removable || delta > Math.max(300, mealCalories)) continue;
       if (language === "en" && delta > 0 && /^I (?:left|skipped|didn.t eat|didn.t use)\b/i.test(q)) continue;
+      if (cut) reduced.add(cut.index);
       removable += Math.min(0, delta);
     }
     seen.add(target);
