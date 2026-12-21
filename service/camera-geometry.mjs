@@ -17,6 +17,84 @@ function validDepth(grid) {
   );
 }
 
+// A plane intersects the camera ray z * [x, y, 1] at 1/z = a*x + b*y + c.
+// Fit in ray coordinates so a slanted plane stays planar under perspective.
+function fitInverseDepth(points) {
+  let mx = 0, my = 0, mz = 0;
+  for (const [x, y, z] of points) {
+    mx += x;
+    my += y;
+    mz += 1 / z;
+  }
+  mx /= points.length;
+  my /= points.length;
+  mz /= points.length;
+  let xx = 0, xy = 0, yy = 0, xz = 0, yz = 0;
+  for (const [x, y, z] of points) {
+    const dx = x - mx, dy = y - my, dz = 1 / z - mz;
+    xx += dx * dx;
+    xy += dx * dy;
+    yy += dy * dy;
+    xz += dx * dz;
+    yz += dy * dz;
+  }
+  const det = xx * yy - xy * xy;
+  if (det < 1e-8) return;
+  const a = (xz * yy - yz * xy) / det, b = (yz * xx - xz * xy) / det;
+  return [a, b, mz - a * mx - b * my];
+}
+
+function surfaceSpans(points, grid, box, projected) {
+  const { columns: w, rows: h, fx, fy } = grid;
+  const { left, right, top, bottom } = box;
+  const width = (w * (right - left)) / (100 * fx), height = (h * (bottom - top)) / (100 * fy);
+  if (points.length < 16 || width * fx < 3.7 || height * fy < 3.7) return;
+  const cx = ((left + right - 100) * w) / (200 * fx), cy = ((top + bottom - 100) * h) / (200 * fy);
+
+  // A few bad depth cells are common. Never "find" a surface by throwing out
+  // a significant part of the box. The noise floor allows for the 5 mm grid.
+  let support = points;
+  for (const tolerance of [0.043, 0.026, 0.018]) {
+    const fit = fitInverseDepth(support);
+    if (!fit) return;
+    const [a, b, c] = fit;
+    support = points.filter(([x, y, z]) => Math.abs((a * x + b * y + c) * z - 1) <= Math.max(6.5 / z, tolerance));
+    if (support.length < 14 || support.length < 0.87 * points.length) return;
+  }
+  const fit = fitInverseDepth(support);
+  if (!fit) return;
+  const [a, b, c] = fit;
+  const center = a * cx + b * cy + c;
+  const slope = Math.hypot(a, b) / c;
+  if (!(slope > 0.16 && slope < 1.83 && 1 / center > 170 && 1 / center < 1100)) return;
+
+  // Require support near each corner and reject curved rims, piles and bowls
+  // whose outer cells have a systematic offset from the fitted plane.
+  const corners = [false, false, false, false];
+  let noise = 0, curvature = 0, weights = 0;
+  for (const [x, y, z] of support) {
+    const dx = (x - cx) / width, dy = (y - cy) / height;
+    const residual = ((a * x + b * y + c) * z - 1) / Math.max(0.01, 3.75 / z);
+    const weight = dx * dx + dy * dy;
+    noise += residual * residual;
+    curvature += weight * residual;
+    weights += weight;
+    if (Math.abs(dx) > 0.17 && Math.abs(dy) > 0.17) corners[(dx > 0 ? 1 : 0) + (dy > 0 ? 2 : 0)] = true;
+  }
+  if (noise > support.length || corners.includes(false) || Math.abs(curvature) > 0.22 * weights) return;
+
+  // Intersect both endpoint rays with the same plane, then measure in 3D.
+  function span(dx, dy) {
+    const shift = a * dx + b * dy;
+    const u = 1 / (center + shift), v = 1 / (center - shift);
+    if (!bounded(u, 150, 1200) || !bounded(v, 150, 1200) || Math.max(u, v) >= 2.35 * Math.min(u, v)) return;
+    return Math.round(Math.hypot((cx + dx) * u - (cx - dx) * v, (cy + dy) * u - (cy - dy) * v, u - v));
+  }
+  const spans = [span(width / 2, 0), span(0, height / 2)];
+  if (spans.every((v) => bounded(v, 25, 740)) &&
+      spans.some((v, i) => Math.abs(v - projected[i]) > Math.max(4, 0.04 * projected[i]))) return spans;
+}
+
 function regionScale(grid, box) {
   const { columns: w, rows: h, fx, fy, zMM } = grid;
   const { left, top, right, bottom } = box;
@@ -26,7 +104,7 @@ function regionScale(grid, box) {
     bottom <= top
   )
     return;
-  const samples = [];
+  const points = [];
   let count = 0;
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
@@ -34,13 +112,14 @@ function regionScale(grid, box) {
         v = ((y + 0.5) * 100) / h;
       if (u < left || u >= right || v < top || v >= bottom) continue;
       count++;
-      if (zMM[y * w + x]) samples.push(zMM[y * w + x]);
+      const z = zMM[y * w + x];
+      if (z) points.push([(x + 0.5 - w / 2) / fx, (y + 0.5 - h / 2) / fy, z]);
     }
-  if (samples.length < 4 || samples.length < 0.7 * count) return;
-  samples.sort((a, b) => a - b);
+  if (points.length < 4 || points.length < 0.7 * count) return;
+  const samples = points.map((p) => p[2]).sort((a, b) => a - b);
   const q = (p) => samples[Math.floor(samples.length * p)],
     median = q(0.5);
-  return {
+  const scale = {
     regionPercent: [left, top, right, bottom],
     depthP10MedianP90MM: [q(0.1), median, q(0.9)],
     frameWidthHeightAtMedianMM: [
@@ -48,6 +127,12 @@ function regionScale(grid, box) {
       Math.round((h * (bottom - top) * median) / (100 * fy)),
     ],
   };
+  const spans = surfaceSpans(points, grid, box, scale.frameWidthHeightAtMedianMM);
+  if (spans) {
+    scale.surfaceSpansMM = spans;
+    scale.surfaceNote = "Approximate width and height along a sloping flat face, including gaps. Use only if the box matches that face. Never infer thickness or grams from these spans alone.";
+  }
+  return scale;
 }
 
 // A saved portrait may encode ordering only. Never treat ranks as metric
