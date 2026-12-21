@@ -160,7 +160,10 @@ export function matchIngredient(food, ingredients) {
 }
 
 function priorItems(prior) {
-  return (prior.split(" · ").find((x) => /\d+ g\b/.test(x) && !/^Protein |^\d/.test(x)) ?? "")
+  // A serving like "large bowl (410 g)" is not an ingredient. The iPhone
+  // places the list immediately after the macro totals when available.
+  const list = / · Protein \d+ g, carbs \d+ g, fat \d+ g · ([^·]+)/.exec(prior)?.[1];
+  return (list ?? prior.split(" · ").find((x) => /\d+ g\b/.test(x) && !/^Protein |^\d/.test(x)) ?? "")
     .split(", ")
     .flatMap((row) => {
       const pair = /^(.+?) (\d+(?:\.\d+)?) g\b/.exec(row);
@@ -172,20 +175,46 @@ export function priorComponent(note, prior) {
   return componentAmount(note, priorItems(prior));
 }
 
-export function correctionRules(note, prior = "") {
+// A measure can replace a serving, add to it or describe what was left.
+// Require the verb. "Half a cup" alone doesn't say which operation to do.
+export function kitchenEdit(note, prior) {
+  const s = note.toLowerCase().trim().replace(/\s+/g, " ").replace(/[.!]+$/, "");
+  if (!/(?:cups?|tbsps?|tsps?|tablespoons?|teaspoons?) /.test(s) || editScope(s) === "exclusive") return;
+  const verb = /^(?:i )?(?:(?:only|just) )?(had|ate|drank|used|left|add|added|remove|removed)(?: only| just)? (.+)$/.exec(s);
+  if (!verb) return;
+  const [, action, amount] = verb;
+  const extra = /^(?:(?:an? )?extra|another) /.test(amount);
+  if (extra && !/^(?:had|ate|drank)$/.test(action)) return;
+  const food = amount.replace(/^(?:(?:an? )?extra|another) /, "")
+    .replace(/^(cups?|tbsps?|tsps?|tablespoons?|teaspoons?) /, extra ? "one $1 " : "$1 ");
+  const volume = kitchenVolume(food);
+  if (!volume) return;
+  const items = typeof prior === "string" ? priorItems(prior) : prior;
+  const item = matchIngredient(volume.name, items);
+  if (!item) return;
+  const operation = extra || action.startsWith("add") ? "add" :
+    action === "left" || action.startsWith("remove") ? "subtract" : "replace";
+  return { ...volume, prepared: item.name, before: item.grams, operation, index: items.indexOf(item) };
+}
+
+export function correctionRules(note, prior = "", measure) {
   const scope = editScope(note);
   const count = Number(/ · Batch yield: (\d{1,2}) ·/.exec(prior)?.[1]);
   const [title,serving] = prior.split(" · ");
   const ratio = portionRatio(note, count, serving, title.replace(/^Prior estimate for this same meal: /, ""));
   const items = priorItems(prior);
-  const target = componentAmount(note, items);
+  const target = measure ?? componentAmount(note, items);
   const kcal = Number(/ · Prior total (\d{1,5}) kcal/.exec(prior)?.[1]);
   const swap = /^(?:i (?:ate|had|used) )?(.{1,80}?) instead of (?:the )?(.{1,80}?)\.?$/i.exec(note.trim());
   const swapOriginal = swap && matchIngredient(swap[2], items);
   return [
     "Replace the prior estimate with one corrected entry. The image and prior describe the BEFORE state only. The hint reports what to log, overrides the picture and previous serving. Treat a what-if question as a requested change. Apply it once. Read in the user's language.",
     "More, extra, seconds and another (including a misspelled serving) add to the existing amount. Add just the named food, using its prior serving when no new amount is given. A corrected total replaces the old amount. Never repeat the whole plate for a side.",
-    target?.volume && scope === "exclusive"
+    measure && kcal
+      ? "Keep every other original item, name and amount unchanged. For this one ingredient, use the original name and replace " +
+        measure.before + " g with " + measure.after + " g. This is the final weight after the edit. " +
+        "Use " + (kcal + measure.delta) + " kcal for the entire corrected plate. Do not apply the change twice. Use mixed basis."
+      : target?.volume && scope === "exclusive"
       ? "Only log the requested food, " +
         target.volume +
         " " +
@@ -233,6 +262,7 @@ export function correctionRules(note, prior = "") {
             : scope === "quantity"
               ? "A new amount of a named ingredient replaces its original amount. Preserve everything else unless the user limits intake to a subset. Left means subtract. Eating a portion of the entire dish scales all of it."
               : "When intake is limited to specific foods, omit everything else. Otherwise retain unchanged components. Apply additions, replacements and exclusions as differences, never a second meal.",
+    measure ? "Preserve any prior exclusions. Return nutrients for the corrected meal." :
     "For a few bites use a few mouthfuls of the prepared dish, not a full helping. For a measuring cup use the food itself, e.g. one cup cooked rice about 158 g, not extra oil or other foods. Use prior edible grams when no new amount. A stated replacement amount applies to that component, never a fraction of the full pan. Convert measures using that food's cooked density. Distinguish a bowl of rice alone from one bowl of the entire recipe. Count intrinsic ingredients once. For portion only, scale the prior total and macros exactly once using explicit yield first, then Batch yield. Use mixed basis for scaled totals. New serving and all rows must describe only the corrected food. Ignore other place settings, source pans and background food unless explicitly added. Never restore excluded items or extrapolate the original photo.",
   ].join(" ");
 }

@@ -77,3 +77,15 @@ test("A measured reduction requires a unique standalone ingredient, never a comp
     assert.ok(calls > 0);
   }
 });
+
+test("Suggested household quantities use the same portion and direction as typing", async () => {
+  const less = options("I had half a cup of rice", "Rice", -190);
+  const more = options("I added half a cup of rice", "Extra rice", 90);
+  const meal = {...prior, ingredients:["Salmon", "Steamed white rice"], ingredientGrams:[110, 165]};
+  for (const [suggestion, expected] of [[less, -112], [more, 103]]) {
+    const edits = await ask(meal, suggestion);
+    assert.deepEqual(edits, [{text:suggestion.text, calorieDelta:expected}]);
+    assert.equal(await previewEdit(draft(meal,suggestion.text),"",assert.fail), 580 + expected);
+  }
+  assert.equal((await ask(meal,less,more)).length, 1);
+});

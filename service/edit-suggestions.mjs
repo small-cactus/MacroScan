@@ -1,5 +1,6 @@
 import { homeGuidance, validDefaults } from "./meal-context.mjs";
 import { listedReduction } from "./ingredient-reduction.mjs";
+import { measureChange } from "./estimator.mjs";
 import { mealLanguage } from "./naming.mjs";
 
 const shortText = (s, max) => typeof s === "string" && s.length <= max && !/[\u0000-\u001f]/.test(s);
@@ -93,10 +94,17 @@ export async function editSuggestions(data, key, route, fetcher, signal) {
         if (delta > 0 || cut.unsupported || reduced.has(cut.index)) continue;
         if (cut.calories != null) delta = -cut.calories;
       }
+      const measure = language === "en" && measureChange(q,
+        data.ingredients.map((name, i) => ({ name, grams: data.ingredientGrams?.[i] })), mealCalories, data.homeDefaults);
+      if (measure) {
+        if (reduced.has(measure.index)) continue;
+        delta = measure.delta;
+      }
       if (language === "en" && delta < 0 && /^I added\b/i.test(q) && !/\b(?:instead|rather)\b/i.test(q)) continue;
       if (Math.abs(delta) < minDelta || delta <= -removable || delta > Math.max(300, mealCalories)) continue;
       if (language === "en" && delta > 0 && /^I (?:left|skipped|didn.t eat|didn.t use)\b/i.test(q)) continue;
       if (cut) reduced.add(cut.index);
+      if (measure) reduced.add(measure.index);
       removable += Math.min(0, delta);
     }
     seen.add(target);

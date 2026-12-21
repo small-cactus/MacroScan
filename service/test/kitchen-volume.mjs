@@ -122,3 +122,64 @@ test("A household measure never drops another selected edit, a mask or a second 
     assert.ok(called);
   }
 });
+
+test("The same half cup can replace rice, add seconds, or be leftovers without changing the entrée", async () => {
+  const prior = {
+    name: "Stew and rice", language: "en", serving: "Large bowl (460 g)", mealCalories: 700,
+    ingredients: ["Homemade stew", "Steamed white rice"], ingredientGrams: [260, 200],
+  };
+  const description = "Prior estimate for this same meal: Stew and rice · Large bowl (460 g) · " +
+    "Prior total 700 kcal · Protein 40 g, carbs 90 g, fat 20 g · Homemade stew 260 g, Steamed white rice 200 g";
+  for (const [note, grams, total] of [
+    ["I had half a cup of rice", 79, 543], ["I used only ½ cup of rice", 79, 543],
+    ["I added ½ cup of rice", 279, 803], ["I had an extra half a cup of rice", 279, 803],
+    ["I had another cup of the rice", 358, 905], ["Remove half a cup of rice", 121, 597],
+    ["I left only half a cup of rice", 121, 597],
+  ]) {
+    for (const image of [undefined, "/9j/YQ=="]) {
+      const draft = { prior, note, image, portion: 1, suggestions: [], selection: "all", nutrients: {} };
+      assert.equal(await previewEdit(draft, "", assert.fail), total, note);
+      for (const [received, basis, expected] of [[grams, "mixed", total], [grams, "components", total],
+        [grams + 10, "mixed", 880], [grams + 10, "components", 880], [grams, "label", 880]]) {
+        const result = await analyze({ description, hint: note, mode: "fast", language: "en", image }, "", async (_, opts) => {
+          const { instructions } = JSON.parse(opts.body);
+          assert.ok(instructions.includes("replace 200 g with " + grams + " g"));
+          assert.ok(instructions.includes("Use " + total + " kcal"));
+          const data = {
+            found: true, looksEaten: false, name: prior.name, serving: "1 dish", summary: "",
+            ingredients: prior.ingredients.map((name, i) => ({name, grams: i ? received : 260, id: null, description: ""})),
+            basis, calories: 880, proteins: 48, carbohydrates: 100, fats: 33, fiber: 7, sodium: 411,
+            uncertainty: 22, references: [],
+          };
+          return Response.json({status:"completed", output:[{content:[{type:"output_text",text:JSON.stringify(data)}]}]});
+        });
+        assert.equal(result.food.calories.amount, expected, note + " " + basis);
+        assert.equal(result.food.ingredients[0].grams, 260);
+        assert.equal(result.food.sodium.amount, 411);
+        assert.equal(result.food.fiber.amount, 7);
+      }
+    }
+  }
+});
+
+test("Measured changes preserve ambiguous food, preparation, locale and selection for the full editor", async () => {
+  const { draft } = inputs("Steamed white rice", "I had a cup of rice");
+  for (const change of [
+    {note: "I used one cup of dry rice"}, {note: "I had a cup of rice and a spoonful of curry"},
+    {note: "I had one cup of rice instead of potatoes"}, {note: "I didn't have a cup of rice"},
+    {note: "I left 10 cups of rice"}, {note: "I had half a bowl of rice"}, {note: "I added 1/0 cup of rice"},
+    {prior: {...draft.prior, ingredients: ["Coconut rice", "Shrimp"]}},
+    {prior: {...draft.prior, ingredients: ["White rice", "Brown rice"]}},
+    {prior: {...draft.prior, ingredientGrams: [null, 400]}}, {prior: {...draft.prior, language:"ja"}},
+    {selection:"include"}, {selection:"exclude"}, {portion: 0.5},
+    {suggestions:[{text:"I added cheese", selected:true, calorieDelta:70}]},
+  ]) {
+    let sent = false;
+    const calories = await previewEdit({...draft, ...change}, "", async () => {
+      sent = true;
+      return new Response(null, {status: 429});
+    });
+    assert.ok(sent, change.note);
+    assert.equal(calories, null);
+  }
+});

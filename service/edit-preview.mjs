@@ -2,7 +2,7 @@
 // reservation, history write, or cache of a person's drafts.
 import { componentAmount, editScope, matchIngredient, portionRatio } from "./meal-edit.mjs";
 import { homeGuidance, usablePreparation } from "./meal-context.mjs";
-import { editStaple, measuredStaple, repeatStaple } from "./estimator.mjs";
+import { editStaple, measureChange, measuredStaple, repeatStaple } from "./estimator.mjs";
 import { foodRecord, listedReduction } from "./ingredient-reduction.mjs";
 import { validEditSummary } from "./edit-suggestions.mjs";
 
@@ -265,6 +265,10 @@ export async function previewEdit(data, key, fetcher, signal) {
     return total > 0 && total <= 30000 ? total : null;
   }
   const scope = editScope(note);
+  if (prior.language === "en" && portion === 1 && selection === "all" && !suggestions.some(s => s.selected)) {
+    const measure = measureChange(note, ingredients, base, prior.homeDefaults);
+    if (measure) return base + measure.delta;
+  }
   const cut = listedReduction(note, prior);
   if (cut?.calories != null && portion === 1 && selection === "all" && !suggestions.some(s => s.selected)) {
     return cut.calories < base ? base - cut.calories : null;
