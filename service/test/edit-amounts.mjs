@@ -248,3 +248,73 @@ test("Don't apply a dairy rate to a composite, ambiguous drink, new addition or 
     assert.equal(calls,1);
   }
 });
+
+test("Editing a measured side keeps the rest of a described Swift photo intact", async () => {
+  const prefix = "Prior estimate for this same meal: Chicken and rice · 1 bowl · Prior total 570 kcal · " +
+    "Protein 47 g, carbs 63 g, fat 15 g · Grilled chicken breast 125.0 g Thick, charred slices, Cooked white rice 180.0 g";
+  const meal = { ...prior, name: "Chicken and rice", mealCalories: 570,
+    ingredients: ["Grilled chicken breast", "Cooked white rice"], ingredientGrams: [125,180] };
+  for (const [hint, grams, kcal] of [
+    ["I had half the rice", 90, 453],
+    ["I left 30g of rice", 150, 531],
+    ["I had another 30g of rice", 210, 609],
+    ["I had 30g of rice", 30, 375],
+    ["I had half a cup of rice", 79, 439],
+  ]) {
+    assert.equal(await previewEdit(draft(meal, hint), "", assert.fail), kcal, hint);
+    for (const [before, after, chicken, change, expected, id = null] of [
+      ["", "", 125, 0, kcal], ["Cooked", "Steamed white rice", 125, 0, kcal],
+      ["Boiled", "", 125, 0, kcal], ["Stir-fried", "Cooked", 125, 0, 450],
+      ["Steamed", "Boiled brown rice", 125, 0, 450], ["Raw", "", 125, 0, 450],
+      ["Cooked with butter", "", 125, 0, 450], ["Cooked", "Made with oil", 125, 0, 450],
+      ["Cooked", "Cooked", 127, 0, 450], ["Cooked", "", 125, -4, 450],
+      ["Cooked", "", 125, 0, 450, 168917], ["Cooked, Sauce", "", 125, 0, 450],
+    ]) {
+      const description = (prefix + " " + before).trim() + " · Chicken over rice";
+      const data = {
+        found: true, looksEaten: false, name: meal.name, serving: "1 bowl", summary: "",
+        ingredients: [{ name: meal.ingredients[1], grams: grams + change, id, description: after },
+          { name: meal.ingredients[0], grams: chicken, id: null, description: "Grilled" }],
+        basis: "mixed", calories: 450, proteins: 43, carbohydrates: 42, fats: 15, fiber: 7, sodium: 411,
+        uncertainty: 22, references: [],
+      };
+      const { food } = await analyze({ mode: "fast", image: "/9j/YQ==", language: "en", hint, description }, "",
+        async () => Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify(data) }] }] }));
+      assert.equal(food.calories.amount, expected, [hint, before, after, chicken, change, id].join("/"));
+      assert.equal(food.ingredients.find(i => i.name === meal.ingredients[0]).grams, chicken);
+      if (expected === kcal) {
+        assert.equal(food.proteins.amount, Math.round((47 + (grams - 180) * 0.0269) * 10) / 10);
+        assert.equal(food.fiber.amount, 7);
+        assert.equal(food.sodium.amount, 411);
+      }
+    }
+  }
+});
+
+test("A portion correction on a photographed side checks how it was prepared", async () => {
+  for (const [name, description, kcal, conflict] of [
+    ["Avocado", "Diced, fresh", 468, "Guacamole"],
+    ["Banana", "Sliced", 482, "Dried"],
+    ["Whole milk", "A splash", 488, "Fat-free"],
+    ["Grilled chicken breast", "Cooked", 470, "Fried"],
+    ["Hard-boiled egg", "One large egg", 469, "Scrambled with butter"],
+    ["Steamed brown rice", "Boiled brown rice", 475, "Cooked white rice"],
+  ]) {
+    const hint = "I ate 30g of " + name;
+    for (const [note, returned, expected] of [[description, "", kcal], [description, description, kcal],
+      [conflict, "", 404], [description, conflict, 404]]) {
+      const before = "Prior estimate for this same meal: Breakfast · 1 plate · Prior total 500 kcal · " +
+        "Protein 30 g, carbs 50 g, fat 20 g · Toast 100.0 g Two slices, " + name + " 50.0 g " + note;
+      const reply = {
+        found: true, looksEaten: false, name: "Breakfast", serving: "1 plate", summary: "",
+        ingredients: [{ name: "Toast", grams: 100, id: null, description: "Two slices" },
+          { name, grams: 30, id: null, description: returned }],
+        basis: "components", calories: 404, proteins: 23, carbohydrates: 42, fats: 16, fiber: 2, sodium: 400,
+        uncertainty: 22, references: [],
+      };
+      const { food } = await analyze({ mode: "fast", image: "/9j/YQ==", language: "en", hint, description: before }, "",
+        async () => Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify(reply) }] }] }));
+      assert.equal(food.calories.amount, expected, [hint, note, returned].join("/"));
+    }
+  }
+});

@@ -286,7 +286,7 @@ export function portionPrior(prior, { allowNotes = false } = {}) {
         /\d\s*(?:g|grams?|kg|oz|lbs?|ml|cups?|tbsp|tsp)\b/i.test(note))) return;
     const grams = Number(part[2]);
     if (!(grams > 0 && grams <= 10000)) return;
-    original.push({ name: part[1], grams });
+    original.push({ name: part[1], grams, description: note ?? "" });
   }
   return { original, totals: facts.slice(1, 5).map(Number) };
 }

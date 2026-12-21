@@ -563,13 +563,40 @@ function scaleVerifiedShare(data, input) {
   return true;
 }
 
+// A note on an untouched food does not change the weight of a side.
+// Only accept a description of the side itself if it confirms its known
+// preparation or gives a count or cut. "Stir-fried" can change plain rice.
+function samePreparation(item, row) {
+  if (item.description != null && typeof item.description !== "string") return false;
+  const note = item.description?.trim().toLowerCase().replace(/\.$/, "") ?? "";
+  if (!note || note === item.name.toLowerCase()) return true;
+  const food = row[1].toLowerCase();
+  if (/\braw\b/.test(food))
+    return note.split(/[, ]+/).every(word => /^(?:raw|fresh|whole|sliced|peeled|diced|cubed|chopped|chunks?|pieces?|segments?|wedges?|halved)$/.test(word));
+  if (/\bcooked\b/.test(food) && note === "cooked") return true;
+  if (row[0] === 168878 || row[0] === 169704) {
+    const rice = /^(?:steamed|boiled|cooked)(?: (?:long[- ]grain )?(?:(white|brown) )?rice)?$/.exec(note);
+    return !!rice && (!rice[1] || food.includes(rice[1]));
+  }
+  if (/^egg,/.test(food))
+    return /^(?:(?:about|estimated) )?(?:[1-9]|one|two|three|four|five|six)(?: large)? eggs?$/.test(note);
+  if (/^milk,/.test(food)) return /^(?:(?:a|small|estimated) )?splash$/.test(note);
+  return false;
+}
+
 // A meal can include an unknown entrée and a precisely known change. Keep
 // the prior macros for unchanged foods, even when that entrée has no match.
 function adjustKnownChanges(data, { input, deps, trace, records, refs }, measure) {
   if (data.basis !== "components" && !(measure && data.basis === "mixed")) return;
-  const prior = priorAmounts(input);
+  const prior = priorAmounts(input, { allowNotes: !!measure && !measure.replacement });
   if (!prior || prior.original.length < 2) return;
   const { totals, original } = prior;
+  const described = measure && original.some(item => item.description);
+  if (described) {
+    const side = original[measure.index];
+    if (!side || side.name !== measure.name || side.grams !== measure.before || data.references.length ||
+        !samePreparation(side, measure.row)) return;
+  }
   const changes = new Map();
   for (const [sign, items] of [[-1, original], [1, data.ingredients]]) {
     const seen = new Set();
@@ -596,7 +623,7 @@ function adjustKnownChanges(data, { input, deps, trace, records, refs }, measure
     const key = measure.name.trim().toLowerCase();
     if (active.length !== 1 || active[0][0] !== key) return;
     const received = data.ingredients.find(item => item.name.trim().toLowerCase() === key);
-    if (!received) return;
+    if (!received || (described && (received.id != null || !samePreparation(received, measure.row)))) return;
     // The model may echo a fractional serving to the nearest gram. Only
     // accept an actual rounding of this side, never a different quantity.
     const grams = received.grams;
