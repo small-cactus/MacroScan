@@ -7,6 +7,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from depth_units import units_per_mm
+
 
 def summary(x):
     return [np.mean(x), np.std(x), *np.percentile(x, [5, 20, 50, 80, 95])]
@@ -42,7 +44,7 @@ def extract(k):
         cv2.resize(
             cv2.medianBlur(measured, 5), (160, 120), interpolation=cv2.INTER_NEAREST
         ).astype(float)
-        / 10
+        / units_per_mm(measured)
     )
     rel = shrink(relative)
     y, x = np.mgrid[-60:60, -80:80]

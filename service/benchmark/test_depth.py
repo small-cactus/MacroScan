@@ -9,9 +9,36 @@ import numpy as np
 
 import evaluate as ev
 import fit_camera
+from depth_units import camera_samples, units_per_mm
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_fixed_rig_units(self):
+        mm = np.full((480, 640), 410, dtype=np.uint16)
+        mm[:, :100] = 0
+        mm[180:300, 260:380] = 345
+        expected = mm[4::8, 4::8].astype(np.float32)
+        for frame in (mm, mm * 10):
+            actual = camera_samples(frame)
+            self.assertEqual(actual.dtype, np.float32)
+            np.testing.assert_array_equal(actual, expected)
+        # Submillimetre precision on standard frames must survive sampling.
+        self.assertAlmostEqual(camera_samples(mm * 10 + 2)[0, 40], 410.2, places=4)
+        for invalid in [None, mm.T, mm.astype(np.uint8)]:
+            with self.assertRaises(ValueError):
+                camera_samples(invalid)
+
+    def test_missing_or_mixed_rig_depth_keeps_published_units(self):
+        frame = np.zeros((480, 640), dtype=np.uint16)
+        self.assertEqual(units_per_mm(frame), 10)
+        frame[:50] = 405
+        self.assertEqual(units_per_mm(frame), 10)
+        frame[:330] = 405
+        frame[330:] = 4100
+        self.assertEqual(units_per_mm(frame), 10)
+        frame[:] = 120
+        self.assertEqual(units_per_mm(frame), 10)
+
     def test_camera_calibration(self):
         train = fit_camera.calibration()
         self.assertEqual(len(train), 1366)

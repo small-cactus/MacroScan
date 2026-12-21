@@ -10,6 +10,8 @@ import numpy as np
 from sklearn.linear_model import Ridge
 from sklearn.model_selection import KFold
 
+from depth_units import camera_samples
+
 
 # Use the actual phone geometry implementation. The camera rig has an
 # effective focal length of about 465 px at 640x480 (Nutrition5k, section 4.4).
@@ -45,9 +47,9 @@ while let key = readLine() {
             if not (k.startswith("dish_") and k[5:].isdigit()):
                 raise ValueError("Invalid public fixture ID")
             depth = cv2.imread(f"depth/{k}.png", cv2.IMREAD_UNCHANGED)
-            if depth.shape != (480, 640) or depth.dtype != np.uint16:
+            if depth is None or depth.shape != (480, 640) or depth.dtype != np.uint16:
                 raise ValueError(k)
-            (depth[4::8, 4::8].astype("float32") / 10).tofile(work / k)
+            camera_samples(depth).tofile(work / k)
         output = subprocess.run(
             [work / "sample"],
             cwd=work,

@@ -4,6 +4,8 @@ This is a local research tool. It never calls a scan service or uses a key. Run 
 
 The fixed [Nutrition5k](https://github.com/google-research-datasets/Nutrition5k) split uses 549 training plates, 60 development plates and 156 dishes from the official RGB test partition. The IDs in split.json are a subset of Nutrition5k, Thames et al., Google Research, CVPR 2021, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The experiment converts RGB frames to JPEG at quality 80 and retains the raw sensor depth separately. Capture timestamps are separated by at least 120 seconds. This reduces the risk of incremental plates appearing in different splits. A cafeteria rig and its plating patterns are a limited test of handheld scanning.
 
+The fixed rig normally encodes ten units per millimetre. A few public files store the same table distance directly in millimetres. `depth_units.py` recognizes those frames using the depth image alone. Regenerate cached depth features and samples when comparing with older runs. The conversion applies only to this public rig. The iPhone reads calibrated depth from AVFoundation.
+
 ## Reproduce on Apple silicon
 
 Use Xcode, macOS 14 or later and Python 3.11 with numpy, scipy, scikit-learn, opencv-python and Pillow. The tests do not need the dataset. From this directory run the following in an isolated shell.

@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 from scipy.linalg import solve
 
+from depth_units import camera_samples
 from fit_portion import geometry
 from fixtures import fetch, photo
 
@@ -79,7 +80,7 @@ if __name__ == "__main__":
             z = cv2.imread(f"depth/{k}.png", cv2.IMREAD_UNCHANGED)
             if z is None or z.shape != (480, 640) or z.dtype != np.uint16:
                 raise ValueError(k)
-            (z[4::8, 4::8].astype("float32") / 10).tofile(f"features/{k}.raw")
+            camera_samples(z).tofile(f"features/{k}.raw")
             print(k)
         sys.exit(0)
     if sys.argv[1:]:
