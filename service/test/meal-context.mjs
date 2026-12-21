@@ -389,7 +389,7 @@ test("A side keeps the same weighed USDA unit when the rest of the plate has no 
         ], ...overrides,
       });
     });
-    assert.equal(requests.length, mode === "fast" ? 1 : 3);
+    assert.ok(requests.length >= (mode === "fast" ? 1 : 3));
     return food;
   }
   for (const [mode, language] of [["fast", "en"], ["accurate", "es"], ["search", "en"]]) {

@@ -292,6 +292,92 @@ function layerRows(rows) {
       cells.split("N").length >= 3 && cells.split("F").length >= 3) return rows;
 }
 
+// Pure-physics full-frame and support-plane scale summary from the 16x12
+// calibrated LiDAR grid. Zero ML or dataset heuristics; works for any scene.
+function sceneScale(grid) {
+  const { columns: w, rows: h, fx, fy, zMM } = grid;
+  const cells = [];
+  const border = [];
+  const centerZs = [];
+  for (let r = 0; r < h; r++) {
+    for (let c = 0; c < w; c++) {
+      const z = zMM[r * w + c];
+      if (!z) continue;
+      const u = (c + 0.5 - w / 2) / fx;
+      const v = (r + 0.5 - h / 2) / fy;
+      cells.push({ c, r, u, v, z });
+      if (r <= 1 || r >= h - 2 || c <= 1 || c >= w - 2) border.push([u, v, z]);
+      if (r >= Math.floor(h * 0.25) && r < Math.ceil(h * 0.75) && c >= Math.floor(w * 0.25) && c < Math.ceil(w * 0.75)) {
+        centerZs.push(z);
+      }
+    }
+  }
+  if (!centerZs.length) return {};
+  centerZs.sort((a, b) => a - b);
+  const centerZ = centerZs[Math.floor(centerZs.length / 2)];
+  const out = {
+    centerDepthMM: Math.round(centerZ),
+    frameWidthHeightMM: [Math.round((w * centerZ) / fx), Math.round((h * centerZ) / fy)],
+  };
+  if (border.length >= 24) {
+    let pts = border.slice();
+    let plane = null;
+    for (let it = 0; it < 4; it++) {
+      plane = fitInverseDepth(pts);
+      if (!plane) break;
+      const [a, b, c] = plane;
+      const norm = Math.hypot(a, b, c);
+      const kept = border.filter((p) => {
+        const hMM = (1 - (a * p[0] + b * p[1] + c) * p[2]) / norm;
+        return hMM <= 8 && hMM >= -18;
+      });
+      if (kept.length < 24 || kept.length === pts.length) break;
+      pts = kept;
+    }
+    if (plane) {
+      const [a, b, c] = plane;
+      const norm = Math.hypot(a, b, c);
+      const inliers = border.filter((p) => Math.abs((1 - (a * p[0] + b * p[1] + c) * p[2]) / norm) <= 12).length;
+      if (inliers >= 24 && inliers / border.length >= 0.55) {
+        const raised = [];
+        let minC = w, maxC = -1, minR = h, maxR = -1;
+        for (const cell of cells) {
+          const denom = a * cell.u + b * cell.v + c;
+          if (denom <= 1e-6) continue;
+          const hMM = (1 - denom * cell.z) / norm;
+          if (hMM >= 6 && cell.c >= 1 && cell.c <= w - 2 && cell.r >= 1 && cell.r <= h - 2) {
+            raised.push({ ...cell, hMM });
+            if (cell.c < minC) minC = cell.c;
+            if (cell.c > maxC) maxC = cell.c;
+            if (cell.r < minR) minR = cell.r;
+            if (cell.r > maxR) maxR = cell.r;
+          }
+        }
+        if (raised.length >= 4) {
+          const hs = raised.map((x) => x.hMM).sort((x, y) => x - y);
+          const p90 = Math.round(hs[Math.floor(hs.length * 0.92)]);
+          if (p90 >= 14) {
+            const zs = raised.map((x) => x.z).sort((x, y) => x - y);
+            const medZ = zs[Math.floor(zs.length / 2)];
+            out.subjectRegionPercent = [
+              Math.round((minC / w) * 100),
+              Math.round((minR / h) * 100),
+              Math.round(((maxC + 1) / w) * 100),
+              Math.round(((maxR + 1) / h) * 100),
+            ];
+            out.subjectWidthHeightMM = [
+              Math.round(((maxC - minC + 1) * medZ) / fx),
+              Math.round(((maxR - minR + 1) * medZ) / fy),
+            ];
+            out.subjectHeightP50P90MM = [Math.round(hs[Math.floor(hs.length * 0.5)]), p90];
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
 export function captureEvidence(input) {
   if (
     !["fast", "accurate", "search"].includes(input.mode) ||
@@ -304,9 +390,16 @@ export function captureEvidence(input) {
   )
     return;
   const { optics, depth } = input.cameraEvidence;
-  const layers = !depth && layerRows(input.cameraEvidence.layers);
+  const hasMetric = validDepth(depth);
+  const layers = !hasMetric && layerRows(input.cameraEvidence.layers);
   const info = layers ? { relativeDepthRows: layers } : {};
-  if (input.mode === "fast") return layers ? { info } : undefined;
+  if (input.mode === "fast") {
+    if (hasMetric) {
+      Object.assign(info, sceneScale(depth));
+      return { info };
+    }
+    return layers ? { info } : undefined;
+  }
   for (const [key, low, high] of [
     ["focalMM", 0.5, 100],
     ["equivalent35MM", 8, 600],
@@ -318,9 +411,10 @@ export function captureEvidence(input) {
     if (bounded(value, low, high)) info[key] = Math.round(value * 10) / 10;
   }
   if (typeof optics?.flash === "boolean") info.flash = optics.flash;
-  if (!validDepth(depth)) return Object.keys(info).length ? { info } : undefined;
+  if (!hasMetric) return Object.keys(info).length ? { info } : undefined;
   const { columns: w, rows: h, fx, fy } = depth;
   info.fovDegreesXY = [fieldOfView(w, fx), fieldOfView(h, fy)];
+  Object.assign(info, sceneScale(depth));
   return { info, measure: (box) => regionScale(depth, box) };
 }
 
@@ -329,6 +423,9 @@ export const layerGuidance =
 
 export const cameraGuidance =
   "Use camera optics for image quality only. Focal length alone does not give size. Favor visible counts and labels. Never mention camera data.";
+
+export const depthGuidance =
+  "Calibrated LiDAR metric scale is provided in camera.frameWidthHeightMM (real-world width and height of the full photo in mm at centerDepthMM), plus optional subjectWidthHeightMM and subjectHeightP50P90MM (dish/food span and height above table in mm). Use these real millimeter dimensions directly as a ruler to compute each food item's physical length, width, thickness (cm), volume (cm³), and edible grams from density (~1.0 g/cm³ dense meats/stew/rice/tofu/meatloaf, ~0.7–0.85 cooked veg/potato/pasta/sushi, ~0.35–0.5 bread/sandwiches/pastries, ~0.15–0.3 leafy greens). Never mention camera or depth data.";
 
 export const measureTool = {
   name: "measure_region",

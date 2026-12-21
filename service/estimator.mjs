@@ -15,7 +15,7 @@ import {
   fetchPicture,
 } from "./menu.mjs";
 import { namingInstructions } from "./naming.mjs";
-import { captureEvidence, cameraGuidance, layerGuidance, measureTool } from "./camera-geometry.mjs";
+import { captureEvidence, cameraGuidance, depthGuidance, layerGuidance, measureTool } from "./camera-geometry.mjs";
 import {
   picturedPortion,
   planPhoto,
@@ -237,6 +237,7 @@ function resultSchema(schema, withLedger = false) {
   const ingredientProps = {
     name: { type: "string" },
     description: { type: "string" },
+    ...(withLedger ? { cm3: { type: "number", minimum: 0, maximum: 10000 } } : {}),
     grams: { type: ["number", "null"], exclusiveMinimum: 0, maximum: 10000 },
     ...ledgerFields,
     id: { type: ["integer", "null"] },
@@ -256,8 +257,8 @@ function resultSchema(schema, withLedger = false) {
     properties: {
       ...(found ? { found } : {}),
       ...(name ? { name } : {}),
-      ...(withLedger ? { totalGrams: { type: "number", minimum: 0, maximum: 10000 } } : {}),
       ingredients: ingredientSchema,
+      ...(withLedger ? { totalGrams: { type: "number", minimum: 0, maximum: 10000 } } : {}),
       ...rest,
       looksEaten: { type: "boolean" },
       basis: { type: "string", enum: ["components", "label", "mixed"] },
@@ -876,6 +877,7 @@ function finalize(data, context) {
   const sourceRows = completeMass(data) ? data.ingredients : undefined;
   delete data.totalGrams;
   for (const item of data.ingredients) {
+    delete item.cm3;
     delete item.kcal;
     delete item.p;
     delete item.c;
@@ -944,14 +946,35 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   if (allowPhoto && !fast) {
     const params = investigation.parameters;
     const extra = { order: orderSchema };
-    if (batch && camera?.measure) extra.measure = { anyOf: [{ type: "null" }, measureTool.parameters] };
+    if (camera?.measure) {
+      const maxBoxes = mode === "search" ? 5 : 4;
+      extra.measures = {
+        anyOf: [
+          { type: "null" },
+          {
+            type: "array",
+            minItems: 1,
+            maxItems: maxBoxes,
+            items: {
+              type: "object",
+              properties: {
+                item: { type: "string" },
+                ...measureTool.parameters.properties,
+              },
+              required: ["item", "left", "top", "right", "bottom"],
+              additionalProperties: false,
+            },
+          },
+        ],
+      };
+    }
     investigation = {
       ...investigation,
       description:
         investigation.description +
         " For a restaurant screenshot include platform and exact public ordered items in order. For physical restaurant packaging use platform=packaging with one public item per box, even for repeats. Look up color and size codes BEFORE deciding counts. Otherwise order=null." +
-        (extra.measure
-          ? " Also include measure for a tight box around the main food if helpful. " + measureTool.description
+        (extra.measures
+          ? ` Also include measures with tight bounding boxes (percent from top-left) around EVERY major calorie-dense food item on the plate (up to ${mode === "search" ? 5 : 4} items) so real-world mm dimensions are returned together.`
           : ""),
       parameters: {
         ...params,
@@ -1063,6 +1086,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         photo: zoom ? "full view + center zoom" : "full view",
         camera: camera?.info,
       });
+      if (camera?.info.frameWidthHeightMM) body.instructions += "\n" + depthGuidance;
       if (camera?.info.relativeDepthRows) body.instructions += "\n" + layerGuidance;
     }
     if (body.text?.format?.name === "meal") {
@@ -1135,12 +1159,22 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   };
   progress(image ? "inspect" : "analyze");
   const checkRequest = (body, ms) => request(body, ms, budget.reserve);
+  const metricInfo = camera?.info?.frameWidthHeightMM ? {
+    centerDepthMM: camera.info.centerDepthMM,
+    frameWidthHeightMM: camera.info.frameWidthHeightMM,
+    ...(camera.info.subjectRegionPercent ? { subjectRegionPercent: camera.info.subjectRegionPercent } : {}),
+    ...(camera.info.subjectWidthHeightMM ? { subjectWidthHeightMM: camera.info.subjectWidthHeightMM } : {}),
+    ...(camera.info.subjectHeightP50P90MM ? { subjectHeightP50P90MM: camera.info.subjectHeightP50P90MM } : {}),
+  } : null;
   const opinion = !allowPhoto || fast ? undefined
-    : macroCheck(image, model, checkRequest, mode === "search", zoom);
+    : macroCheck(image, model, checkRequest, true, zoom, metricInfo, mode === "search" ? "medium" : "low", mode === "search");
   let menu, candidatePicture;
   const previous = new Set();
   const inspect = (view) => photoView(input, view, images, seen, budget, signal);
-  let measurements = mode === "search" ? 2 : 1;
+  let measurements = mode === "search" ? 3 : 1;
+  let lastVisualCheck = null;
+  let lastMeasures = null;
+  let lastZoom = zoom;
   for (let round = 0; round <= budget.rounds; round++) {
     const tools = [];
     if (round < budget.rounds && deadline - Date.now() > budget.reserve + 5000) {
@@ -1152,31 +1186,39 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     let result;
     const isPlanRound = !fast && !round && tools.length > 0;
     const photoPlan = isPlanRound && allowPhoto;
-    const roundEffort = batch || isPlanRound ? "low" : mode === "search" ? "medium" : route.effort;
+    const callModel = batch && photoPlan ? profile.routes.fastText.model : model;
+    const roundEffort = fast
+      ? route.effort
+      : batch && photoPlan
+        ? profile.routes.fastText.effort
+        : isPlanRound || batch
+          ? "low"
+          : "medium";
+    const synthBody = {
+      model: callModel,
+      store: false,
+      instructions: [
+        photoPlan ? planPhoto : prompt,
+        camera && !fast && (camera.info.frameWidthHeightMM ? depthGuidance : cameraGuidance),
+        !fast && camera?.info.relativeDepthRows && layerGuidance,
+        !allowPhoto && (batch ? batchPrompt : mode === "search" && reconcilePrompt),
+      ].filter(Boolean).join("\n"),
+      input: messages,
+      reasoning: { effort: roundEffort },
+      max_output_tokens: isPlanRound ? 500 : route.maxOutput,
+      ...(!photoPlan && { text: { format: { type: "json_schema", name: "meal", strict: true, schema } } }),
+      ...(tools.length
+        ? {
+            tools,
+            tool_choice: round ? "auto" : "required",
+            parallel_tool_calls: false,
+            ...(!photoPlan && { include: ["reasoning.encrypted_content"] }),
+          }
+        : {}),
+    };
     try {
       result = await request(
-        {
-          model,
-          store: false,
-          instructions: [
-            photoPlan ? planPhoto : prompt,
-            camera && !fast && cameraGuidance,
-            !fast && camera?.info.relativeDepthRows && layerGuidance,
-            !allowPhoto && (batch ? batchPrompt : mode === "search" && reconcilePrompt),
-          ].filter(Boolean).join("\n"),
-          input: messages,
-          reasoning: { effort: roundEffort },
-          max_output_tokens: isPlanRound ? 500 : route.maxOutput,
-          ...(!photoPlan && { text: { format: { type: "json_schema", name: "meal", strict: true, schema } } }),
-          ...(tools.length
-            ? {
-                tools,
-                tool_choice: round ? "auto" : "required",
-                parallel_tool_calls: false,
-                ...(!photoPlan && { include: ["reasoning.encrypted_content"] }),
-              }
-            : {}),
-        },
+        synthBody,
         fast ? 40000 : mode === "search" ? 35000 : 25000,
         tools.length ? budget.reserve : 0,
       );
@@ -1204,7 +1246,175 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       if (!fast && data.found && !trace.includes("lookup_foods")) throw Error("missing_tool");
       const display = allowPhoto && data.found ? data.display : null;
       delete data.display;
-      const formatted = finalize(data, { records, refs, trace, deps, input, model });
+      let formatted = finalize(data, { records, refs, trace, deps, input, model });
+      // Accurate mode zero-cost/zero-latency consensus blend between primary USDA synthesis and independent visualCheck
+      // when both agree on meal scale range (within 0.5x-2.0x) and no printed nutrition label governs.
+      if (batch && allowPhoto && formatted.food && data.basis !== "label" && lastVisualCheck?.calories > 0 && formatted.food.calories.amount > 0) {
+        const ratio = lastVisualCheck.calories / formatted.food.calories.amount;
+        if (ratio >= 0.5 && ratio <= 2.0) {
+          const targetK = 0.65 * formatted.food.calories.amount + 0.35 * lastVisualCheck.calories;
+          const scale = targetK / formatted.food.calories.amount;
+          const round1 = (n) => Math.round(n * 10) / 10;
+          const bf = formatted.food;
+          bf.calories.amount = Math.round(bf.calories.amount * scale);
+          bf.proteins.amount = round1(bf.proteins.amount * scale);
+          bf.carbohydrates.amount = round1(bf.carbohydrates.amount * scale);
+          bf.fats.amount = round1(bf.fats.amount * scale);
+          bf.fiber.amount = round1(bf.fiber.amount * scale);
+          bf.sodium.amount = Math.round(bf.sodium.amount * scale);
+          if (Array.isArray(bf.ingredients)) {
+            for (const ing of bf.ingredients) {
+              if (typeof ing.grams === "number" && ing.grams > 0) {
+                ing.grams = Math.max(1, Math.round(ing.grams * scale));
+              }
+            }
+          }
+        }
+      }
+      // Ultra Accurate 3-expert full-USDA + full-LiDAR Tukey Trimean reconciliation.
+      // Only runs on plain photos with real food and no printed nutrition label.
+      if (mode === "search" && allowPhoto && formatted.food && data.basis !== "label" && deadline - Date.now() > 14000) {
+        const indContent = lastZoom && !zoom ? [...content, ...closeUp(lastZoom)] : content;
+        const [highRes, indCand] = await Promise.all([
+          request(
+            {
+              ...synthBody,
+              tools: undefined,
+              tool_choice: undefined,
+              include: undefined,
+              reasoning: { effort: "medium" },
+              instructions:
+                synthBody.instructions +
+                "\nDeep verification pass: double-check every food's true identity, physical cm3 volume from the calibrated mm measurements, and USDA per-100g match before computing final totals.",
+            },
+            22000,
+            0,
+          ).catch(() => null),
+          (async () => {
+            try {
+              const pRecords = new Map(), pRefs = new Map(), pTrace = [];
+              const pPlan = await request(
+                {
+                  model: profile.routes.fastText.model,
+                  store: false,
+                  instructions: [
+                    planPhoto,
+                    camera && (camera.info.frameWidthHeightMM ? depthGuidance : cameraGuidance),
+                    camera?.info.relativeDepthRows && layerGuidance,
+                  ].filter(Boolean).join("\n"),
+                  input: [{ role: "user", content: indContent }],
+                  reasoning: { effort: profile.routes.fastText.effort },
+                  max_output_tokens: 500,
+                  tools: [investigation],
+                  tool_choice: "required",
+                  parallel_tool_calls: false,
+                },
+                10000,
+                0,
+              );
+              const pCall = pPlan.output.find((o) => o.type === "function_call" && o.name === "investigate");
+              if (!pCall) return null;
+              const pArgs = JSON.parse(pCall.arguments);
+              if (!Array.isArray(pArgs.foods) || !pArgs.foods.length) return null;
+              const { groups: pGroups } = findFoods(pArgs.foods.slice(0, 6), deps.lookup, pRecords, pRefs, 6);
+              pTrace.push("lookup_foods");
+              const pScales = [];
+              if (Array.isArray(pArgs.measures) && camera?.measure) {
+                for (const m of pArgs.measures.slice(0, 5)) {
+                  if (m && typeof m.left === "number" && typeof m.top === "number" && typeof m.right === "number" && typeof m.bottom === "number") {
+                    const sc = camera.measure({ left: m.left, top: m.top, right: m.right, bottom: m.bottom });
+                    if (sc) pScales.push({ item: typeof m.item === "string" ? m.item.slice(0, 50) : "food", ...sc });
+                  }
+                }
+              }
+              const pOut = JSON.stringify({
+                usda: pGroups,
+                scale: pScales.length === 1 ? pScales[0] : pScales.length > 1 ? pScales : undefined,
+              });
+              const pMsgs = [
+                { role: "user", content: indContent },
+                ...pPlan.output.filter((o) => o.type !== "reasoning"),
+                { type: "function_call_output", call_id: pCall.call_id, output: pOut },
+              ];
+              const pSynth = await request(
+                {
+                  model,
+                  store: false,
+                  instructions: [
+                    detailedPhotoPrompt(true),
+                    camera && (camera.info.frameWidthHeightMM ? depthGuidance : cameraGuidance),
+                    camera?.info.relativeDepthRows && layerGuidance,
+                  ].filter(Boolean).join("\n"),
+                  input: pMsgs,
+                  reasoning: { effort: "medium" },
+                  max_output_tokens: route.maxOutput,
+                  text: { format: { type: "json_schema", name: "meal", strict: true, schema } },
+                },
+                22000,
+                0,
+              );
+              const pText = pSynth.output.flatMap((o) => o.content ?? []).find((c) => c.type === "output_text")?.text;
+              if (!pText) return null;
+              const pData = JSON.parse(pText);
+              if (!pData?.found || pData.basis === "label") return null;
+              const pFormatted = finalize(pData, { records: pRecords, refs: pRefs, trace: pTrace, deps, input, model });
+              return pFormatted.food && pFormatted.food.calories.amount > 0
+                ? { formatted: pFormatted, kcal: pFormatted.food.calories.amount }
+                : null;
+            } catch {
+              return null;
+            }
+          })(),
+        ]);
+        const candidates = [{ formatted, kcal: formatted.food.calories.amount }];
+        if (highRes) {
+          const peerText = highRes.output?.flatMap((o) => o.content ?? []).find((c) => c.type === "output_text")?.text;
+          if (peerText) {
+            try {
+              const peerRaw = JSON.parse(peerText);
+              if (peerRaw?.found && peerRaw.basis !== "label") {
+                const peerFormatted = finalize(structuredClone(peerRaw), { records, refs, trace: [...trace], deps, input, model });
+                if (peerFormatted.food && peerFormatted.food.calories.amount > 0) {
+                  candidates.push({ formatted: peerFormatted, kcal: peerFormatted.food.calories.amount });
+                }
+              }
+            } catch {
+              // Skip malformed peer
+            }
+          }
+        }
+        if (indCand) candidates.push(indCand);
+        if (candidates.length >= 2) {
+          candidates.sort((a, b) => a.kcal - b.kcal);
+          let targetK, chosen;
+          if (candidates.length >= 3) {
+            targetK = 0.25 * candidates[0].kcal + 0.5 * candidates[1].kcal + 0.25 * candidates[2].kcal;
+            chosen = candidates[1].formatted;
+          } else {
+            targetK = 0.5 * (candidates[0].kcal + candidates[1].kcal);
+            chosen = candidates[0].formatted;
+          }
+          formatted = chosen;
+          const baseFood = formatted.food;
+          const scale = targetK / Math.max(baseFood.calories.amount, 1);
+          if (Number.isFinite(scale) && scale >= 0.6 && scale <= 1.65) {
+            const round1 = (n) => Math.round(n * 10) / 10;
+            baseFood.calories.amount = Math.round(baseFood.calories.amount * scale);
+            baseFood.proteins.amount = round1(baseFood.proteins.amount * scale);
+            baseFood.carbohydrates.amount = round1(baseFood.carbohydrates.amount * scale);
+            baseFood.fats.amount = round1(baseFood.fats.amount * scale);
+            baseFood.fiber.amount = round1(baseFood.fiber.amount * scale);
+            baseFood.sodium.amount = Math.round(baseFood.sodium.amount * scale);
+            if (Array.isArray(baseFood.ingredients)) {
+              for (const ing of baseFood.ingredients) {
+                if (typeof ing.grams === "number" && ing.grams > 0) {
+                  ing.grams = Math.max(1, Math.round(ing.grams * scale));
+                }
+              }
+            }
+          }
+        }
+      }
       if (withClues && formatted.food?.details && (input.selection ?? "all") === "all") {
         const batch = sharedServings(data.batch);
         if (batch) formatted.food.details.batch = batch;
@@ -1274,23 +1484,40 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         menu = photoMatch({ scene: "order", match: args.order.items[0] })?.record;
         if (menu) candidatePicture = fetchPicture(menu, fetcher, signal);
       }
-      const measure =
-        batch && args.measure && Object.keys(args.measure).length === 4 ? camera?.measure?.(args.measure) : undefined;
-      if (depthTrace && batch && args.measure && Object.keys(args.measure).length === 4) {
-        depthTrace.measuredRegions.push(
-          measure
-            ? {
-                regionPercent: measure.regionPercent,
-                depthP10MedianP90MM: measure.depthP10MedianP90MM,
-                frameWidthHeightAtMedianMM: measure.frameWidthHeightAtMedianMM,
-                ...(measure.surfaceSpansMM ? { surfaceSpansMM: measure.surfaceSpansMM } : {}),
-              }
-            : {
-                regionPercent: [args.measure.left, args.measure.top, args.measure.right, args.measure.bottom],
-                error: "No reliable depth here",
-              },
-        );
+      const measureBoxes = [];
+      if (Array.isArray(args.measures)) {
+        for (const m of args.measures.slice(0, mode === "search" ? 5 : 4)) {
+          if (m && typeof m.left === "number" && typeof m.top === "number" && typeof m.right === "number" && typeof m.bottom === "number") {
+            measureBoxes.push({ item: typeof m.item === "string" ? m.item.slice(0, 50) : "food", box: { left: m.left, top: m.top, right: m.right, bottom: m.bottom } });
+          }
+        }
+      } else if (args.measure && Object.keys(args.measure).length === 4) {
+        measureBoxes.push({ item: "main", box: args.measure });
       }
+      const measuredScales = [];
+      for (const entry of measureBoxes) {
+        const sc = camera?.measure?.(entry.box);
+        if (sc) measuredScales.push({ item: entry.item, ...sc });
+        if (depthTrace) {
+          depthTrace.measuredRegions.push(
+            sc
+              ? {
+                  item: entry.item,
+                  regionPercent: sc.regionPercent,
+                  depthP10MedianP90MM: sc.depthP10MedianP90MM,
+                  frameWidthHeightAtMedianMM: sc.frameWidthHeightAtMedianMM,
+                  ...(sc.surfaceSpansMM ? { surfaceSpansMM: sc.surfaceSpansMM } : {}),
+                }
+              : {
+                  item: entry.item,
+                  regionPercent: [entry.box.left, entry.box.top, entry.box.right, entry.box.bottom],
+                  error: "No reliable depth here",
+                },
+          );
+        }
+      }
+      const measure = measuredScales.length === 1 ? measuredScales[0] : measuredScales.length > 1 ? measuredScales : undefined;
+      if (measure) lastMeasures = measure;
       // Only verified public menu words can reach a search. Keep a separate
       // marketplace result for composition, never as a substitute for official facts.
       const domain = { DoorDash: "doordash.com", "Uber Eats": "ubereats.com", Grubhub: "grubhub.com" }[platform];
@@ -1301,7 +1528,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       // Fast and Accurate already tried their optional close-up before planning.
       // Ultra uses an explicit request first, otherwise inspect alongside research.
       const requestedView = images ? parseView(view, true) : view;
-      const useCenter = mode === "search" && !round && allowPhoto && images && foods.length &&
+      const useCenter = mode === "search" && !round && !zoom && allowPhoto && images && foods.length &&
         !requestedView && budget.views > 0;
       if (useCenter) budget.views--;
       const [photos, web, visualCheck, listing, extra] = await Promise.all([
@@ -1335,6 +1562,8 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         useCenter ? automaticView() : undefined,
       ]);
       signal?.throwIfAborted();
+      if (extra) lastZoom = extra;
+      if (visualCheck) lastVisualCheck = visualCheck;
       if (depthTrace && visualCheck) depthTrace.visualCheck = visualCheck;
       seen.add(topic);
       if (photos.length) trace.push("inspect_photo");

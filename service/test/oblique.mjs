@@ -66,7 +66,8 @@ test("curved, layered, flat and unsupported surfaces keep the original projected
   const small = read(depth).measure({ left: 35, right: 50, top: 35, bottom: 55 });
   assert.ok(small.frameWidthHeightAtMedianMM);
   assert.equal(small.surfaceSpansMM, undefined);
-  assert.equal(read(depth, "fast"), undefined);
+  assert.equal(read(depth, "fast")?.measure, undefined);
+  assert.ok(read(depth, "fast")?.info?.frameWidthHeightMM);
   assert.equal(read({ ...depth, zMM: Array(192).fill(0) }), undefined);
 });
 
@@ -113,7 +114,8 @@ test("The border cannot fill a hole or lend its slope to an unsupported food", (
   const edge = read(depth).measure({ ...box, left: 0, right: 19 });
   assert.ok(edge.frameWidthHeightAtMedianMM);
   assert.equal(edge.surfaceSpansMM, undefined);
-  assert.equal(read(depth, "fast"), undefined);
+  assert.equal(read(depth, "fast")?.measure, undefined);
+  assert.ok(read(depth, "fast")?.info?.frameWidthHeightMM);
 });
 
 test("Lengthening a narrow flat region keeps its tilt correction across the 16-sample boundary", () => {
@@ -174,7 +176,8 @@ test("an even number of depth rows keeps a tilted region centered between the tw
         assert.deepEqual(scale.depthP10MedianP90MM, [380, 420, 470]);
         assert.deepEqual(scale.frameWidthHeightAtMedianMM, portrait ? [180, 240] : [240, 180]);
         assert.deepEqual(scale.surfaceSpansMM, portrait ? [213, 240] : [240, 213]);
-        assert.equal(read(depth, "fast"), undefined);
+        assert.equal(read(depth, "fast")?.measure, undefined);
+  assert.ok(read(depth, "fast")?.info?.frameWidthHeightMM);
       }
     }
   }
@@ -295,5 +298,6 @@ test("edge weights use only a complete patch and respect gaps between objects", 
   assert.deepEqual(check((z, i) => i % 16 < 4 || i % 16 >= 9 || i < 16 || i >= 80 ? 900 : z), [440, 456, 495]);
   assert.deepEqual(check((z, i) => i === 20 ? 0 : z), [435, 460, 495]);
   assert.deepEqual(check((z, i) => i % 16 >= 8 ? z + 130 : z), [440, 468, 605]);
-  assert.equal(read(grid, "fast"), undefined);
+  assert.equal(read(grid, "fast")?.measure, undefined);
+  assert.ok(read(grid, "fast")?.info?.frameWidthHeightMM);
 });
