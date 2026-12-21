@@ -98,3 +98,76 @@ test("Ambiguous or mismatched evidence leaves the independent result intact", as
     assert.equal(food.calories.amount,332);
   }
 });
+
+test("A corrected count or extra pieces update the pictured portion once in the preview and Fast edit", async () => {
+  const prior = { name: "Chicken nuggets", serving: "8 nuggets (128 g)", language: "en", mealCalories: 400,
+    ingredients: ["Chicken nuggets"], ingredientGrams: [128] };
+  const description = "Prior estimate for this same meal: Chicken nuggets · 8 nuggets (128 g) · Batch yield: 2" +
+    " · Prior total 400 kcal · Protein 24 g, carbs 28 g, fat 21 g · Chicken nuggets 128 g";
+  for (const [note, n] of [
+    ["There were 12 nuggets, not eight.", 12], ["It was a 12 count", 12],
+    ["Actually, it was a twelve-count, not an 8-ct.", 12], ["12 not 8", 12],
+    ["I had twelve nuggets instead of 8 nuggets", 12], ["You missed 4 nuggets!", 12],
+    ["I ate four more nuggets", 12], ["I had another nugget", 9], ["Three extra nuggets", 11],
+    ["Add 4 nuggets", 12], ["I actually ate 13 nuggets", 13], ["Make it six nuggets", 6],
+    ["I had 12 nuggets in total", 12], ["Actually, five nuggets", 5],
+  ]) {
+    assert.equal(await previewEdit({ ...draft, prior, servings: 2, note }, "", assert.fail), n * 50, note);
+    assert.ok(correctionRules(note, description).includes(n + " nuggets, " + n * 16 + " g and " + n * 50 + " kcal total."), note);
+    const { food } = await analyze({ ...entry, description, hint: note }, "", simulated(ingredients(n / 8, prior),
+      { name: prior.name, serving: n + " nuggets", totalGrams: n * 16 }));
+    assert.equal(food.calories.amount, n * 50);
+    assert.equal(food.proteins.amount, n * 3);
+    assert.equal(food.carbohydrates.amount, n * 3.5);
+    assert.equal(food.ingredients[0].grams, n * 16);
+  }
+  assert.equal(pieceShare("I left eleven dumplings", "20 dumplings", "Dumplings", ["Pork dumplings"]), 9/20);
+  assert.equal(pieceShare("I had 2 more slices", "4 slices", "Pizza", ["Pizza"]), 1.5);
+});
+
+test("A count increase needs an unambiguous unit and original serving, with no competing evidence", async () => {
+  for (const note of ["12", "I ate 12", "I only ate 12 nuggets", "12 pieces", "12 instead of 7",
+    "12 nuggets not 8 wings", "8 not 12", "I left 12 nuggets", "2 boxes", "I ate 12 more grams",
+    "I might have had 4 more nuggets", "I had an extra 4 fries", "Add 1 order of nuggets",
+    "12 nuggets and fries instead of 8", "Add 4 nuggets without ketchup", "They had 4 more nuggets",
+    "I had another sandwich", "0 nuggets not 8", "It was a 36-count", "Add 33 nuggets"]) {
+    assert.equal(pieceShare(note, "8 nuggets", "Chicken nuggets", ["Chicken nuggets"]), undefined, note);
+  }
+  assert.equal(pieceShare("Add four nuggets", "8 nuggets", "Nuggets", ["Nuggets", "Sauce"]), undefined);
+  assert.equal(pieceShare("12 ct", "8 nuggets", "Nuggets with fries", ["Nuggets"]), undefined);
+  assert.equal(pieceShare("Add two nuggets", "40 nuggets", "Nuggets", ["Nuggets"]), undefined);
+  const description = "Prior estimate for this same meal: Chicken nuggets · 8 nuggets (128 g)" +
+    " · Prior total 400 kcal · Protein 24 g, carbs 28 g, fat 21 g · Chicken nuggets 128 g";
+  const original = { name: "Chicken nuggets", grams: 192, id: null, description: "" };
+  for (const [patch, fields = {}, row = {}] of [
+    [{ language: "es" }], [{ selection: "include" }], [{}, { basis: "label" }], [{}, { totalGrams: 128 }],
+    [{}, {}, { grams: 180 }], [{}, {}, { name: "Chicken wings" }], [{}, {}, { id: 12345 }],
+  ]) {
+    const { food } = await analyze({ ...entry, description, hint: "I had four more nuggets", ...patch }, "",
+      simulated([{ ...original, ...row }], fields));
+    assert.equal(food.calories.amount, 332);
+  }
+});
+
+test("Swift ingredient notes preserve an unchanged recipe for a verified share only", async () => {
+  const line = "Family stew 360.0 g Thick, tomato-based broth, Spinach 120.0 g Wilted leaves";
+  const rewrite = (note) => description.replace("Family stew 360 g, Spinach 120 g", note);
+  for (const [text, total] of [
+    [line, 432],
+    ["Family stew 360.0 g, spinach 120.0 g", 432],
+    [line + ", Sauce", 332],
+    [line + ", with sauce", 332],
+    [line + ", served with 1 oz of cheese", 332],
+    [line + " plus 25 g of butter", 332],
+    [line.replace("Wilted leaves", "With sauce"), 332],
+    [line.replace("Thick, tomato-based broth", "Thick, Tomato-based broth"), 332],
+    [line.replace("360.0", "0.0"), 332],
+    [line.replace("120.0 g", "unknown"), 332],
+  ]) {
+    const { food } = await analyze({ ...entry, description: rewrite(text), hint: "I ate half" }, "", simulated());
+    assert.equal(food.calories.amount, total, text);
+  }
+  const nuggets = "Prior estimate for this same meal: Nuggets · 8 nuggets (128 g) · Prior total 400 kcal" +
+    " · Protein 24 g, carbs 28 g, fat 21 g · Nuggets 128.0 g Golden, crispy coating · Lunch";
+  assert.ok(correctionRules("It was a 12-count", nuggets).includes("12 nuggets, 192 g and 600 kcal total."));
+});

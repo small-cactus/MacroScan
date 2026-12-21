@@ -117,9 +117,48 @@ export function wholeShare(note) {
   }
 }
 
+const largerCounts = [
+  "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+];
+function pieceNumber(token) {
+  const i = largerCounts.indexOf(token);
+  const value = i < 0 ? number(token) : i + 11;
+  return Number.isInteger(value) && value > 0 && value <= 40 ? value : NaN;
+}
+
+// A corrected count replaces the pictured number. "Four more" adds four.
+// Accept a second number only when it clearly identifies the old count.
+function updatedCount(s, count, single, plural) {
+  const unit = word => word === single || word === plural;
+  const addition = /^(?:(?:i )?(?:ate|had) |there (?:was|were) )?([a-z0-9]+) (?:more|extra) ([a-z]+)$/.exec(s)
+    ?? /^(?:add|you missed|you forgot) ([a-z0-9]+) (?:more |extra )?([a-z]+)$/.exec(s);
+  if (addition && unit(addition[2])) return count + pieceNumber(addition[1]);
+  const another = /^(?:(?:i )?(?:ate|had) |add )?another ([a-z]+)$/.exec(s);
+  if (another?.[1] === single) return count + 1;
+
+  const parts = s.split(/,? (?:not|instead of) /);
+  if (parts.length > 2) return;
+  if (parts.length === 2) {
+    const old = /^(?:an? )?([a-z0-9]+)(?:[ -](?:count|ct))?(?: ([a-z]+))?$/.exec(parts[1]);
+    if (!old || pieceNumber(old[1]) !== count || (old[2] && !unit(old[2]))) return;
+  }
+  const claim = parts[0].replace(/^actually,? /, "");
+  const lead = /^(there were|there was|make it|it was|i actually (?:ate|had)|i (?:ate|had)) /.exec(claim)?.[0] ?? "";
+  const amount = claim.slice(lead.length);
+  const correction = /^(?:an? )?([a-z0-9]+)([ -](?:count|ct))?(?: ([a-z]+))?( (?:in )?total)?$/.exec(amount);
+  if (!correction) return;
+  const [, value, pack, noun, total] = correction;
+  if (noun && !unit(noun)) return;
+  // "I ate 5" does not specify the unit. "5 nuggets" alone may be
+  // a subset of the serving. An increase needs an explicit correction.
+  const explicit = claim !== parts[0] || total || (lead && !/^i (?:ate|had) /.test(lead));
+  if (parts.length === 1 && !pack && !(explicit && noun)) return;
+  return pieceNumber(value);
+}
+
 // A plate with six nuggets and a side is not six equal pieces. Only use
 // the photographed count on a single named food with a matching unit.
-export function pieceShare(note, serving, name, ingredients) {
+function countedPortion(note, serving, name, ingredients) {
   if (ingredients?.length !== 1 || !name || !serving) return;
   const before = /^(\d{1,2}) (?:small |medium |large |chicken )?([a-z]+)(?: \((?:about )?[\d,.]+ ?g(?: edible)?\))?$/i.exec(serving.trim());
   if (!before || +before[1] < 2 || +before[1] > 40) return;
@@ -127,16 +166,26 @@ export function pieceShare(note, serving, name, ingredients) {
   if (!/^(?:cookies|crackers|dumplings|eggs|figs|meatballs|nuggets|pancakes|patties|pieces|rolls|sandwiches|slices|squares|tacos|tenders|tostadas|wedges|wings)$/.test(plural)) return;
   const single = plural === "patties" ? "patty" : plural.replace(/ches$/, "ch").replace(/s$/, "");
   const names = [name, ingredients[0]];
-  if (names.some(n => /[+,&/]|\b(?:and|or|plus|with|side|assorted|combo|variety|mixed|dip|dipping)\b/i.test(n))) return;
+  if (names.some(n => /[+,&/]|\b(?:and|or|plus|with|side|assorted|combo|variety|mixed|dip|dipping|platter|sampler|assortment)\b/i.test(n))) return;
   if (!/^(?:pieces|slices|wedges|squares|patties)$/.test(plural) &&
       !names.some(n => [single, plural].includes(n.toLowerCase().trim().split(/[ -]/).at(-1)))) return;
   const s = note.trim().toLowerCase().replace(/[.!]+$/, "").replace(/\s+/g, " ");
-  const match = /^(?:i )?(?:only |just )?(?:(ate|had|left|finished) )?(?:only |just )?([a-z0-9]+) (?:(?:out of |of )(?:the )?([a-z0-9]+) )?([a-z]+|of them)$/.exec(s);
-  if (!match || ![single, plural, "of them"].includes(match[4])) return;
-  const count = +before[1], part = number(match[2]);
-  if (match[3] && number(match[3]) !== count) return;
-  if (!Number.isInteger(part) || part <= 0 || part >= count) return;
-  return (match[1] === "left" ? count - part : part) / count;
+  const count = +before[1];
+  let total = updatedCount(s, count, single, plural);
+  if (total === undefined) {
+    const match = /^(?:i )?(?:only |just )?(?:(ate|had|left|finished) )?(?:only |just )?([a-z0-9]+) (?:(?:out of |of )(?:the )?([a-z0-9]+) )?([a-z]+|of them)$/.exec(s);
+    if (!match || ![single, plural, "of them"].includes(match[4])) return;
+    const part = pieceNumber(match[2]);
+    if (match[3] && pieceNumber(match[3]) !== count) return;
+    if (!(part < count)) return;
+    total = match[1] === "left" ? count - part : part;
+  }
+  if (!(total > 0 && total <= 40 && total <= count * 4) || total === count) return;
+  return { ratio: total / count, total, unit: total === 1 ? single : plural };
+}
+
+export function pieceShare(note, serving, name, ingredients) {
+  return countedPortion(note, serving, name, ingredients)?.ratio;
 }
 
 // Binary fractions can land just below a half calorie, e.g. 25 × 0.58.
@@ -204,6 +253,42 @@ export function matchIngredient(food, ingredients) {
   if (!q.length) return;
   const candidates = ingredients.filter((item) => q.every((w) => words(item.name).includes(w)));
   if (candidates.length === 1 && Number.isFinite(candidates[0].grams) && candidates[0].grams > 0) return candidates[0];
+}
+
+// The journal writes "Name 125.0 g Description, Name 50.0 g ...". A
+// whole-portion edit can retain that exact recipe when every scaled row
+// agrees. Never discard an unweighed row or guess which of two weights applies.
+export function portionPrior(prior, { allowNotes = false } = {}) {
+  if (!prior?.startsWith("Prior estimate for this same meal: ") || prior.length >= 798) return;
+  const facts = / · Prior total (\d+) kcal · Protein (\d+) g, carbs (\d+) g, fat (\d+) g · ([^·]+)/.exec(prior);
+  if (!facts) return;
+  // MealIngredient.presentation uppercases the first character of every
+  // name. A lowercase continuation such as "Thick, udon-style noodles"
+  // is possible only inside a note. Unknown or missing rows still fail.
+  const rows = [];
+  for (const text of facts[5].trim().split(", ")) {
+    if (allowNotes && rows.length && /^\p{Ll}/u.test(text) && !/\d g\b/.test(text)) {
+      rows[rows.length - 1] += ", " + text;
+    } else {
+      rows.push(text);
+    }
+  }
+  if (rows.length > 12) return;
+  const original = [];
+  for (const row of rows) {
+    const part = /^([^,]+?) (\d+(?:\.\d+)?) g(?: (.+))?$/.exec(row);
+    if (!part) return;
+    const note = part[3];
+    // An appended side ("with sauce") or another amount may describe a
+    // second food. Reuse only the descriptive form emitted by the iPhone.
+    if (note && (!allowNotes || !part[2].includes(".") || /^\p{Ll}|,(?! \p{Ll})/u.test(note) ||
+        /(?:^|, )(?:(?:with(?:out)?|plus|add(?:ed)?|minus|including)\b|[+&/])|^(?:and|or)\b/i.test(note) ||
+        /\d\s*(?:g|grams?|kg|oz|lbs?|ml|cups?|tbsp|tsp)\b/i.test(note))) return;
+    const grams = Number(part[2]);
+    if (!(grams > 0 && grams <= 10000)) return;
+    original.push({ name: part[1], grams });
+  }
+  return { original, totals: facts.slice(1, 5).map(Number) };
 }
 
 export function priorItems(prior) {
@@ -311,13 +396,14 @@ export function correctionRules(note, prior = "", measure) {
   const [title,serving] = prior.split(" · ");
   const items = priorItems(prior);
   const dish = title.replace(/^Prior estimate for this same meal: /, "");
-  const single = / · Protein \d+ g, carbs \d+ g, fat \d+ g · [^,·]+ \d+(?:\.\d+)? g(?: · |$)/.test(prior);
-  const pieces = single && prior.length < 798 ? pieceShare(note, serving, dish, items.map(i => i.name)) : undefined;
-  const ratio = pieces ?? portionRatio(note, count, serving, dish);
-  const target = measure ?? (pieces === undefined ? componentAmount(note, items) : undefined);
   const kcal = Number(/ · Prior total (\d{1,5}) kcal/.exec(prior)?.[1]);
+  const rows = portionPrior(prior, { allowNotes: true })?.original;
+  const pieces = rows?.length === 1 ? countedPortion(note, serving, dish, [rows[0].name]) : undefined;
+  const finalGrams = pieces && Number((rows[0].grams * pieces.ratio).toFixed(2));
+  const ratio = pieces?.ratio ?? portionRatio(note, count, serving, dish);
+  const target = measure ?? (pieces === undefined ? componentAmount(note, items) : undefined);
   const swap = /^(?:i (?:ate|had|used) )?(.{1,80}?) instead of (?:the )?(.{1,80}?)\.?$/i.exec(note.trim());
-  const swapOriginal = swap && matchIngredient(swap[2], items);
+  const swapOriginal = !pieces && swap && matchIngredient(swap[2], items);
   return [
     "Replace the prior estimate with one corrected entry. The image and prior describe the BEFORE state only. The hint reports what to log, overrides the picture and previous serving. Treat a what-if question as a requested change. Apply it once. Read in the user's language.",
     "More, extra, seconds and another (including a misspelled serving) add to the existing amount. Add just the named food, using its prior serving when no new amount is given. A corrected total replaces the old amount. Never repeat the whole plate for a side.",
@@ -329,6 +415,10 @@ export function correctionRules(note, prior = "", measure) {
       ? "Keep EVERY OTHER original food and amount unchanged. For " + JSON.stringify(measure.name) + ", keep the original name and replace " +
         measure.before + " g with " + measure.after + " g. This is the final weight after the edit. " +
         "Use " + (kcal + measure.delta) + " kcal for the entire corrected plate. Do not apply the change twice. Use mixed basis."
+      : pieces && kcal && finalGrams > 0 && finalGrams <= 10000 && roundedShare(kcal, ratio) <= 30000
+      ? "Correct the count once. The final serving is " + pieces.total + " " + pieces.unit + ", " +
+        finalGrams + " g and " + roundedShare(kcal, ratio) +
+        " kcal total. Keep the same ingredient name, preparation and amount per piece. Update the serving count, ignoring batch yield."
       : target?.volume && scope === "exclusive"
       ? "Only log the requested food, " +
         target.volume +
@@ -366,7 +456,7 @@ export function correctionRules(note, prior = "", measure) {
             " g " +
             swap[1].trim() +
             " (e.g. cooked cauliflower rice ~25 kcal/100g vs white rice ~130 kcal/100g; plain Greek yogurt ~70 kcal/100g vs sour cream ~198 kcal/100g). Use mixed basis."
-        : Number.isFinite(ratio) && ratio > 0 && ratio <= 4 && kcal
+        : !pieces && Number.isFinite(ratio) && ratio > 0 && ratio <= 4 && kcal
           ? "Whole-dish portion. Use " +
             ratio.toFixed(6) +
             " of each prior amount and " +

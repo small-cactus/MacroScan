@@ -1,5 +1,5 @@
 import { fixComponent, homeGuidance, mealQuestion, questionPrompt, riceInOil, usablePreparation } from "./meal-context.mjs";
-import { correctionRules, editScope, kitchenEdit, pieceShare, priorComponent, priorItems, roundedShare, sideEdit, wholeShare } from "./meal-edit.mjs";
+import { correctionRules, editScope, kitchenEdit, pieceShare, portionPrior, priorComponent, priorItems, roundedShare, sideEdit, wholeShare } from "./meal-edit.mjs";
 import { foodRecord, listedReduction, milkChange, plainMilk } from "./ingredient-reduction.mjs";
 import { defaultProfile } from "./profile.mjs";
 import { readMealStream } from "./meal-stream.mjs";
@@ -519,23 +519,15 @@ function instructions(profile, input, directions) {
 }
 
 // Only accept a complete, untruncated prior from the journal.
-function priorAmounts(input) {
-  const prior = input.description;
+function priorAmounts(input, options) {
   if (input.mode !== "fast" || !input.hint || input.barcode || input.componentGrams ||
-      (input.selection ?? "all") !== "all" ||
-      !prior?.startsWith("Prior estimate for this same meal: ") || prior.length >= 798) return;
-  const facts = / · Prior total (\d+) kcal · Protein (\d+) g, carbs (\d+) g, fat (\d+) g · ([^·]+)/.exec(prior);
-  if (!facts) return;
-  const totals = facts.slice(1, 5).map(Number);
+      (input.selection ?? "all") !== "all") return;
+  const prior = portionPrior(input.description, options);
+  if (!prior) return;
+  const { totals } = prior;
   const energy = 4 * (totals[1] + totals[2]) + 9 * totals[3];
   if (totals[0] <= 0 || Math.abs(energy - totals[0]) > Math.max(30, totals[0] * 0.2)) return;
-  // A comma in a note, an unknown weight or a truncated list is ambiguous.
-  const original = facts[5].trim().split(", ").map(item => {
-    const part = /^([^,]+) (\d+(?:\.\d+)?) g$/.exec(item);
-    return part && { name: part[1], grams: Number(part[2]) };
-  });
-  if (!original.length || original.length > 12 || original.some(item => !item || !(item.grams > 0 && item.grams <= 10000))) return;
-  return { totals, original };
+  return prior;
 }
 
 // The saved portion should match the editor even if the model re-estimates
@@ -544,13 +536,18 @@ function priorAmounts(input) {
 function scaleVerifiedShare(data, input) {
   if (!input.hint || !["mixed", "components"].includes(data.basis) ||
       !["en", undefined].includes(input.language) || !completeMass(data)) return false;
-  const prior = priorAmounts(input);
+  const prior = priorAmounts(input, { allowNotes: true });
   if (!prior || prior.original.length !== data.ingredients.length) return false;
   const { original, totals } = prior;
   const [title, serving] = input.description.split(" · ");
   const ratio = wholeShare(input.hint) ?? pieceShare(input.hint, serving,
     title.replace(/^Prior estimate for this same meal: /, ""), original.map(i => i.name));
-  if (!(ratio > 0 && ratio < 1) || totals.some(v => !Number.isFinite(v) || v > 30000) ||
+  // The only accepted increase is a corrected count of the same food.
+  // Keep independent evidence for a newly identified package or menu entry.
+  if (!(ratio > 0 && ratio !== 1 && ratio <= 4) ||
+      (ratio > 1 && (original.length !== 1 || original[0].grams * ratio > 10000 ||
+        data.references.length || data.ingredients[0]?.id != null || data.ingredients[0]?.grams > 10000)) ||
+      totals.some(v => !Number.isFinite(v) || v > 30000 || v * ratio > 30000) ||
       roundedShare(totals[0], ratio) < 1) return false;
   const remaining = new Map(original.map(item => [item.name.trim().toLowerCase(), item.grams * ratio]));
   if (remaining.size !== original.length) return false;
