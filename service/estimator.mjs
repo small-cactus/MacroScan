@@ -917,6 +917,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     depthToolOffered: Boolean(!fast && camera?.measure),
     measuredRegions: [],
     visualCheck: null,
+    usage: [],
   } : null;
   const budget = { ...limits[mode], views: mode === "accurate" ? 1 : 4 };
   const viewer = !fast && image && (images || input.tiles?.length) ? imageTool(!!images) : null;
@@ -1083,6 +1084,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     // Skip mandatory tool rounds, independent cross-checks and web research.
     const report = body.text?.format?.name === "meal" && body.tool_choice !== "required" && progress.title;
     if (report) body.stream = true;
+    const callStart = Date.now();
     const response = await fetcher("https://api.openai.com/v1/responses", {
       method: "POST",
       redirect: "manual",
@@ -1095,6 +1097,18 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       ? await readMealStream(response, report, progress.label)
       : await response.json();
     if (value.status !== "completed" || !Array.isArray(value.output)) throw Error("incomplete");
+    if (depthTrace && value.usage) {
+      depthTrace.usage.push({
+        model: value.model || body.model,
+        effort: body.reasoning?.effort || "none",
+        format: body.text?.format?.name || (body.tools?.[0]?.name ?? "tool"),
+        inputTokens: value.usage.input_tokens ?? 0,
+        cachedTokens: value.usage.input_tokens_details?.cached_tokens ?? 0,
+        outputTokens: value.usage.output_tokens ?? 0,
+        reasoningTokens: value.usage.output_tokens_details?.reasoning_tokens ?? 0,
+        ms: Date.now() - callStart,
+      });
+    }
     return value;
   };
   const researchRequest = (body, timeout, packaging = false) => {
