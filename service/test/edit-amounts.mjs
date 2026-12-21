@@ -57,6 +57,64 @@ test("A fraction of one prepared food changes only that food in chips, the edito
   }
 });
 
+test("A weighed side can replace, increase or reduce a meal without a model preview", async () => {
+  const meal = { ...prior, name: "Chicken and rice", mealCalories: 570,
+    ingredients: ["Grilled chicken breast", "Cooked white rice"], ingredientGrams: [125, 180] };
+  for (const [note, expected] of [
+    ["I had 30g of the rice", 375], ["The rice weighed 30 grams, the rest was right.", 375],
+    ["I ate another 30g of rice", 609], ["I added 30 g of the rice", 609],
+    ["I ate 30g more of my rice", 609], ["Add 0.03 kg cooked white rice", 609],
+    ["I left 30 grams of rice", 531], ["Remove 30 g rice", 531],
+    ["I had an extra 2 oz of rice", 644], ["I left ½ ounce of rice", 552],
+    ["I ate 1 1/2 ounces of rice", 391], ["I used .25 lb of rice", 483],
+    ["I only ate 30g of rice", 39],
+  ]) {
+    for (const image of [undefined, "/9j/YQ=="]) {
+      assert.equal(await previewEdit({ ...draft(meal, note), image }, "", assert.fail), expected, note);
+    }
+  }
+  const items = meal.ingredients.map((name, i) => ({ name, grams: meal.ingredientGrams[i] }));
+  for (const note of [
+    "I only ate 30g of rice", "I left 180g of rice", "I left 190g of rice", "I added 30 g",
+    "I added 30 grams of rice and skipped the chicken", "I had 30 g of rice instead of chicken",
+    "I had ½ fl oz of rice", "I left an extra 0.1 kg of rice", "I added 30g of rice to the pot",
+    "I added 3/0 oz rice", "I had 0 oz rice", "I added 12 kg of rice", "I used 3 oz of grilled",
+    "I added 5 oz of raw rice", "I had 4 oz of the chicken skin", "I had 20 grams of protein",
+  ]) assert.equal(measureChange(note, items, 570), undefined, note);
+  assert.equal(measureChange("Add 15 g of rice", [...items, { name: "Brown rice", grams: 20 }], 570), undefined);
+  assert.equal(measureChange("Add 15 g of rice", [{ name: "Soup", grams: 300 }, { name: "Rice", grams: 50 }], 570), undefined);
+});
+
+test("Use the verified weight difference once even when the returned meal total drifts", async () => {
+  const description = "Prior estimate for this same meal: Chicken and rice · 1 bowl · Prior total 570 kcal · " +
+    "Protein 47 g, carbs 63 g, fat 15 g · Grilled chicken breast 125 g, Cooked white rice 180 g";
+  for (const [hint, target, total] of [
+    ["I had another 30g of rice", 210, 609], ["I left 30g of rice", 150, 531], ["I had 30g of rice", 30, 375],
+  ]) {
+    for (const [basis, grams, chicken, expected] of [
+      ["components", target, 125, total], ["mixed", target, 125, total], ["mixed", target + 12, 125, 450],
+      ["mixed", target, 140, 450], ["label", target, 125, 450],
+    ]) {
+      const result = await analyze({ description, hint, mode: "fast", language: "en", image: "/9j/YQ==" },
+        "", async (_, opts) => {
+          const { instructions } = JSON.parse(opts.body);
+          assert.ok(instructions.includes("replace 180 g with " + target + " g"));
+          assert.ok(instructions.includes("Use " + total + " kcal"));
+          const data = {
+            found: true, looksEaten: false, name: "Chicken and rice", serving: "1 bowl", summary: "",
+            ingredients: [{ name: "Grilled chicken breast", grams: chicken, id: null, description: "" },
+              { name: "Cooked white rice", grams, id: null, description: "" }],
+            basis, calories: 450, proteins: 43, carbohydrates: 42, fats: 15, fiber: 7, sodium: 411,
+            uncertainty: 22, references: [],
+          };
+          return Response.json({status:"completed", output:[{content:[{type:"output_text",text:JSON.stringify(data)}]}]});
+        });
+      assert.equal(result.food.calories.amount, expected, hint);
+      if (expected === total) assert.equal(result.food.proteins.amount, Math.round((47 + (target - 180) * 0.0269) * 10) / 10);
+    }
+  }
+});
+
 test("Side fractions need one unambiguous, separate, measured ingredient", () => {
   const items = [{ name: "Curry", grams: 200 }, { name: "Steamed brown rice", grams: 150 }];
   const note = "I ate half the rice";

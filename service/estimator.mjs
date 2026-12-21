@@ -1,5 +1,5 @@
 import { fixComponent, homeGuidance, mealQuestion, questionPrompt, usablePreparation } from "./meal-context.mjs";
-import { correctionRules, editScope, kitchenEdit, pieceShare, priorComponent, priorItems, roundedShare, sideShare, wholeShare } from "./meal-edit.mjs";
+import { correctionRules, editScope, kitchenEdit, pieceShare, priorComponent, priorItems, roundedShare, sideEdit, wholeShare } from "./meal-edit.mjs";
 import { foodRecord, listedReduction, milkChange, plainMilk } from "./ingredient-reduction.mjs";
 import { defaultProfile } from "./profile.mjs";
 import { readMealStream } from "./meal-stream.mjs";
@@ -347,13 +347,13 @@ export function measureChange(note, prior, calories, defaults) {
   const items = typeof prior === "string" ? priorItems(prior) : prior;
   const swap = /\bmilk\b/i.test(note) && milkChange(note, items, calories);
   if (swap) return swap;
-  const target = kitchenEdit(note, items) ?? sideShare(note, items);
+  const target = kitchenEdit(note, items) ?? sideEdit(note, items);
   if (!target) return;
   if (target.ratio && listedReduction(note, {
     language: "en", ingredients: items.map(i => i.name), ingredientGrams: items.map(i => i.grams),
   })) return; // A topping already has its own removal and rounding rules.
   const measure = target.volume && measuredStaple(target);
-  const pair = target.ratio ? repeatStaple(target.prepared) : measure?.pair;
+  const pair = target.volume ? measure?.pair : repeatStaple(target.prepared);
   if (!pair) return;
   // Don't revalue an existing ingredient with an assumed preparation.
   if (/^(?:rice|quinoa|spinach|yogurt|eggs?)$/i.test(target.prepared.trim())) return;
@@ -362,7 +362,7 @@ export function measureChange(note, prior, calories, defaults) {
   const { before, operation, index, prepared: name } = target;
   // Round only the final amount. An eighth of a tablespoon of oil can
   // otherwise change by 0.01 g depending on whether it is added or left.
-  const grams = target.ratio ? before * target.ratio : measure.unitGrams * target.volume;
+  const grams = target.grams ?? (target.ratio ? before * target.ratio : measure.unitGrams * target.volume);
   const after = +(operation === "add" ? before + grams : operation === "subtract" ? before - grams : grams).toFixed(2);
   if (!(before <= 10000 && after > 0 && after <= 10000) || before * row[2] / 100 > calories + 1) return;
   const delta = Math.round(calories + (after - before) * row[2] / 100) - calories;

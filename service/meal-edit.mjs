@@ -230,16 +230,45 @@ function foodFraction(text) {
   return { fraction, food: amount[2] };
 }
 
+function weightInGrams(count, unit) {
+  const gramsPerPound = 453.59237;
+  const factor = unit === "kg" ? 1000 : unit.startsWith("g") ? 1 : unit.startsWith("o") ? gramsPerPound / 16 : gramsPerPound;
+  return kitchenCount(count.replace(/^\./, "0.")) * factor;
+}
+
+// A scale reading describes a final amount. An extra helping or a
+// leftover is a difference, even when it uses exactly the same units.
+function sideWeight(text) {
+  const normalized = text.replace(
+    /^(?:the |my )?([a-z -]{2,50}?) (?:was|weighed) (\d[\d./ ]* ?[a-z]+)(?:,? the rest was right)?$/,
+    "$2 of $1",
+  );
+  const parts = /^(?:(?:i )?(?:only |just )?(ate|had|used|left|add|added|remove|removed)(?: only| just)? )?(.+)$/.exec(normalized);
+  if (!parts) return;
+  const [, verb, amount] = parts;
+  const match = /^(another |(?:an )?extra )?([\d./¼½¾⅓⅔ ]{1,14}?)\s*(kg|g|grams?|oz|ounces?|lbs?|pounds?) (more (?:of )?|extra |of extra |of )?(.+)$/.exec(amount);
+  if (!match) return;
+  const [, prefix, n, unit, suffix, food] = match;
+  const grams = weightInGrams(n, unit);
+  if (!(grams >= 0.01 && grams <= 10000)) return;
+  const extra = suffix && suffix !== "of ";
+  const subtract = verb === "left" || verb?.startsWith("remove");
+  if ((prefix && extra) || (subtract && (prefix || extra))) return;
+  const operation = subtract ? "subtract" : prefix || extra || verb?.startsWith("add") ? "add" : "replace";
+  return { grams, operation, food };
+}
+
 // "I left a third of the rice" keeps the other dishes. "I only ate a
 // third of the rice" excludes them and belongs to the single-food path.
-export function sideShare(note, items) {
+export function sideEdit(note, items) {
   if (items.length < 2) return;
   const s = note.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.!]+$/, "");
+  if (editScope(s) === "exclusive") return;
   const verb = /^(?:i )?(?:only |just )?(ate|had|used|left|drank)(?: only| just)? (.+)$/.exec(s);
-  if (!verb || editScope(s) === "exclusive") return;
-  const part = foodFraction(verb[2]);
-  if (!part || !(part.fraction > 0 && part.fraction < 1)) return;
-  const requested = part.food.replace(/^(?:my|the) /, "").replaceAll("-", " ");
+  const part = verb && foodFraction(verb[2]);
+  const weight = sideWeight(s);
+  if (!weight && !(part?.fraction > 0 && part.fraction < 1)) return;
+  const requested = (weight ?? part).food.replace(/^(?:my|the) /, "").replaceAll("-", " ");
   if (!/^[a-z]+(?: [a-z]+){0,5}$/.test(requested)) return;
   const item = matchIngredient(requested, items);
   if (!item) return;
@@ -249,8 +278,10 @@ export function sideShare(note, items) {
   if (!(" " + name).endsWith(" " + requested) &&
       !(requested === "chicken" && /\bchicken (?:breast|thigh meat)$/.test(name))) return;
   if (/^(?:skin|peel|meat|breast|thigh|fat|milk|oil|butter)$/.test(requested)) return;
+  const side = { prepared: item.name, before: item.grams, index: items.indexOf(item) };
+  if (weight) return { ...side, grams: weight.grams, operation: weight.operation };
   const ratio = verb[1] === "left" ? 1 - part.fraction : part.fraction;
-  return { prepared: item.name, before: item.grams, index: items.indexOf(item), ratio };
+  return { ...side, ratio };
 }
 
 // A measure can replace a serving, add to it or describe what was left.
@@ -295,7 +326,7 @@ export function correctionRules(note, prior = "", measure) {
         measure.replacement + ". Keep every other amount unchanged. The new meal total is " +
         (kcal + measure.delta) + " kcal. Use mixed basis. Never add a second drink."
       : measure && kcal
-      ? "Keep every other original item, name and amount unchanged. For this one ingredient, use the original name and replace " +
+      ? "Keep EVERY OTHER original food and amount unchanged. For " + JSON.stringify(measure.name) + ", keep the original name and replace " +
         measure.before + " g with " + measure.after + " g. This is the final weight after the edit. " +
         "Use " + (kcal + measure.delta) + " kcal for the entire corrected plate. Do not apply the change twice. Use mixed basis."
       : target?.volume && scope === "exclusive"
@@ -378,7 +409,7 @@ export function componentAmount(note, ingredients) {
     factor = 1;
   if (measured) {
     const [, n, unit, item] = measured;
-    grams = number(n) * (unit === "kg" ? 1000 : unit.startsWith("g") ? 1 : unit.startsWith("o") ? 28.3495 : 453.592);
+    grams = weightInGrams(n, unit);
     food = item;
   } else {
     const amount = foodFraction(food);
