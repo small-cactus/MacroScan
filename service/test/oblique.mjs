@@ -69,3 +69,49 @@ test("curved, layered, flat and unsupported surfaces keep the original projected
   assert.equal(read(depth, "fast"), undefined);
   assert.equal(read({ ...depth, zMM: Array(192).fill(0) }), undefined);
 });
+
+test("Small oblique measurements use a consistent border in either orientation", () => {
+  for (const portrait of [false, true]) {
+    const box = portrait
+      ? { left: 25, right: 50, top: 37, bottom: 56 }
+      : { left: 37, right: 56, top: 25, bottom: 50 };
+    for (const ax of [-0.35, 0.35]) {
+      for (const ay of [-0.79, 0.79]) {
+        const { depth, expected } = plate({ portrait, ax, ay });
+        const scale = read(depth).measure(box);
+        assert.deepEqual(scale, read(depth, "search").measure(box));
+        assert.deepEqual(scale.regionPercent, [box.left, box.top, box.right, box.bottom]);
+        for (const [axis, mm] of expected(box).entries()) {
+          assert.ok(Math.abs(scale.surfaceSpansMM[axis] / mm - 1) < 0.03);
+        }
+        assert.match(scale.surfaceNote, /including gaps/);
+        assert.doesNotMatch(JSON.stringify(scale), /zMM|columns|serial|focal|location/);
+      }
+    }
+  }
+});
+
+test("The border cannot fill a hole or lend its slope to an unsupported food", () => {
+  const box = { left: 37, right: 56, top: 25, bottom: 50 };
+  const inside = (u, v) => u >= 37 && u < 56 && v >= 25 && v < 50;
+  const options = [
+    (u, v, i) => i === 4 * 16 + 7 ? NaN : 0, // one missing central sample
+    (u, v) => u > 30 && u < 37 ? NaN : 0, // left border missing
+    (u, v) => inside(u, v) ? -20 : 0, // raised above the underlying plane
+    (u, v) => inside(u, v) ? (u - 47) * 2 : 0, // a different slope
+    (u, v, i) => i === 4 * 16 + 5 ? -55 : 0, // a depth seam just outside
+    (u, v, i) => i === 4 * 16 + 7 ? 35 : 0, // a dip within the patch
+  ];
+  for (const noise of options) {
+    const { depth } = plate({ noise });
+    const scale = read(depth).measure(box);
+    assert.ok(scale.frameWidthHeightAtMedianMM);
+    assert.equal(scale.surfaceSpansMM, undefined);
+    assert.equal(scale.surfaceNote, undefined);
+  }
+  const { depth } = plate();
+  const edge = read(depth).measure({ ...box, left: 0, right: 19 });
+  assert.ok(edge.frameWidthHeightAtMedianMM);
+  assert.equal(edge.surfaceSpansMM, undefined);
+  assert.equal(read(depth, "fast"), undefined);
+});

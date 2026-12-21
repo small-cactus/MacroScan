@@ -44,11 +44,59 @@ function fitInverseDepth(points) {
   return [a, b, mz - a * mx - b * my];
 }
 
-function surfaceSpans(points, grid, box, projected) {
+// A small patch by itself can fit the side of a bowl or a single depth step.
+// Estimate its plane and a one-cell border independently. Only pool samples
+// when they agree in orientation, distance and every measured depth.
+function supportedPatch(points, grid, box) {
+  if (points.length < 9 ||
+      new Set(points.map(([x]) => x)).size < 3 ||
+      new Set(points.map(([, y]) => y)).size < 3) return;
+  const { columns: w, rows: h, fx, fy, zMM } = grid;
+  const left = box.left * w / 100, right = box.right * w / 100;
+  const top = box.top * h / 100, bottom = box.bottom * h / 100;
+  const border = [], sides = [0, 0, 0, 0];
+  for (let y = 0; y < h; y++) {
+    const v = y + 0.5;
+    if (v < top - 1 || v >= bottom + 1) continue;
+    for (let x = 0; x < w; x++) {
+      const u = x + 0.5;
+      if (u < left - 1 || u >= right + 1 || (u >= left && u < right && v >= top && v < bottom)) continue;
+      const z = zMM[y * w + x];
+      if (!z) continue;
+      border.push([(u - w / 2) / fx, (v - h / 2) / fy, z]);
+      if (u < left) sides[0]++;
+      if (u >= right) sides[1]++;
+      if (v < top) sides[2]++;
+      if (v >= bottom) sides[3]++;
+    }
+  }
+  if (border.length < 12 || sides.some((count) => count < 2)) return;
+  const inner = fitInverseDepth(points), outer = fitInverseDepth(border);
+  if (!inner || !outer) return;
+  const [a, b, c] = outer;
+  const dot = a * inner[0] + b * inner[1] + c * inner[2];
+  if (dot < Math.cos(4 * Math.PI / 180) * Math.hypot(...inner) * Math.hypot(...outer)) return;
+
+  const cx = (left + right - w) / (2 * fx), cy = (top + bottom - h) / (2 * fy);
+  const atCenter = ([x, y, z]) => 1 / (x * cx + y * cy + z);
+  const miss = ([x, y, z]) => Math.abs(z - 1 / (a * x + b * y + c));
+  // The phone rounds to 5 mm. Reject offsets and seams instead of dropping outliers.
+  if (!(Math.abs(atCenter(inner) - atCenter(outer)) <= 3.75) ||
+      !points.every((p) => miss(p) <= 5.5) || !border.every((p) => miss(p) <= 7)) return;
+  return points.concat(border);
+}
+
+function surfaceSpans(points, grid, box, projected, count) {
   const { columns: w, rows: h, fx, fy } = grid;
   const { left, right, top, bottom } = box;
   const width = (w * (right - left)) / (100 * fx), height = (h * (bottom - top)) / (100 * fy);
-  if (points.length < 16 || width * fx < 3.7 || height * fy < 3.7) return;
+  const small = points.length < 16;
+  if (Math.min(width * fx, height * fy) < (small ? 2.65 : 3.7)) return;
+  if (small) {
+    if (points.length !== count) return;
+    points = supportedPatch(points, grid, box);
+    if (!points) return;
+  }
   const cx = ((left + right - 100) * w) / (200 * fx), cy = ((top + bottom - 100) * h) / (200 * fy);
 
   // A few bad depth cells are common. Never "find" a surface by throwing out
@@ -91,8 +139,9 @@ function surfaceSpans(points, grid, box, projected) {
     return Math.round(Math.hypot((cx + dx) * u - (cx - dx) * v, (cy + dy) * u - (cy - dy) * v, u - v));
   }
   const spans = [span(width / 2, 0), span(0, height / 2)];
+  const tolerance = small ? 0.065 : 0.04;
   if (spans.every((v) => bounded(v, 25, 740)) &&
-      spans.some((v, i) => Math.abs(v - projected[i]) > Math.max(4, 0.04 * projected[i]))) return spans;
+      spans.some((v, i) => Math.abs(v - projected[i]) > Math.max(small ? 5 : 4, tolerance * projected[i]))) return spans;
 }
 
 function regionScale(grid, box) {
@@ -127,7 +176,7 @@ function regionScale(grid, box) {
       Math.round((h * (bottom - top) * median) / (100 * fy)),
     ],
   };
-  const spans = surfaceSpans(points, grid, box, scale.frameWidthHeightAtMedianMM);
+  const spans = surfaceSpans(points, grid, box, scale.frameWidthHeightAtMedianMM, count);
   if (spans) {
     scale.surfaceSpansMM = spans;
     scale.surfaceNote = "Approximate width and height along a sloping flat face, including gaps. Use only if the box matches that face. Never infer thickness or grams from these spans alone.";
