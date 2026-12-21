@@ -1,7 +1,7 @@
 import { captureEvidence } from "../camera-geometry.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyze } from "../analysis.mjs";
+import { analyze, packaged } from "../analysis.mjs";
 import { staples } from "../estimator.mjs";
 import { estimate, limits } from "../estimator.mjs";
 import { photoView, parseView, imageTool } from "../image-tools.mjs";
@@ -295,6 +295,69 @@ test("Production modules use the checked schema, USDA, product units and both to
   assert.equal(res.food.sodium.amount, 100);
   assert.equal(res.food.fiber.amount, 2);
 });
+
+test("Volume-based barcode nutrition never replaces label or portion totals with gram arithmetic", async () => {
+  for (const mode of ["fast", "accurate", "search"]) {
+    for (const basis of ["components", "label"]) {
+      let calls = 0, lookups = 0;
+      const res = await analyze({ mode, image, barcode: "0123456789012", language: "fr" }, "", async (url, options) => {
+        if (url.startsWith("https://world.openfoodfacts.org/")) {
+          lookups++;
+          const fields = new URL(url).searchParams.get("fields").split(",");
+          assert.ok(fields.includes("serving_quantity_unit") && fields.includes("product_quantity_unit"));
+          assert.ok(!fields.includes("product_quantity"));
+          return Response.json({ product: {
+            product_name: "Condensed milk", serving_size: "2 Tbsp (30 mL)", serving_quantity_unit: "ml",
+            product_quantity_unit: "g", nutriments: { "energy-kcal_100g": 433, proteins_100g: 10, sodium_100g: 0.15 },
+          } });
+        }
+        const body = JSON.parse(options.body);
+        calls++;
+        if (calls === 1) {
+          const { product } = JSON.parse(body.input[0].content[0].text);
+          assert.deepEqual(product.per100ml, [433, 10, null, null, null, 150]);
+          assert.equal(product.per100g, undefined);
+          assert.match(body.instructions, /per100ml/);
+          if (mode !== "fast") return investigate(["condensed milk"]);
+        }
+        if (calls === 2) return web();
+        return result({ name: "Lait concentré", serving: "30 ml", calories: 130, proteins: 3, sodium: 45,
+          basis, ingredients: [{ name: "Lait concentré", id: 0, grams: 39, description: "" }], references: [0] });
+      });
+      assert.equal(res.food.calories.amount, 130);
+      assert.equal(res.food.proteins.amount, 3);
+      assert.equal(res.food.sodium.amount, 45);
+      assert.equal(res.food.ingredients[0].grams, 39);
+      assert.equal(res.food.details.sources.length, 1);
+      assert.ok(!res.tools.includes("scale_portions"));
+      assert.equal(lookups, 1);
+      assert.equal(calls, mode === "fast" ? 1 : 3);
+    }
+  }
+});
+
+test("Barcode nutrition follows the serving unit before container units and keeps missing values unknown", async () => {
+  for (const [fields, volume] of [
+    [{ serving_quantity_unit: "mL" }, true],
+    [{ serving_size: "1 bottle (250 mL)" }, true],
+    [{ serving_size: "33 cl" }, true],
+    [{ serving_size: "8 fl oz" }, true],
+    [{ product_quantity_unit: "ml" }, true],
+    [{ serving_size: "1/2 cup (90 g)", product_quantity_unit: "ml" }, false],
+    [{ serving_size: "2 tbsp (32 g)", serving_quantity_unit: "g", product_quantity_unit: "ml" }, false],
+    [{ serving_size: "1 serving (127 g)", product_quantity_unit: "g" }, false],
+    [{ serving_size: "1 oz" }, false],
+    [{}, false],
+  ]) {
+    const product = await packaged("0123456789012", async () => Response.json({
+      product: { product_name: "Example", ...fields,
+        nutriments: { "energy-kcal_100g": 0, proteins_100g: 0, fat_100g: -1, sodium_100g: 0.025 } },
+    }));
+    assert.deepEqual(product[volume ? "per100ml" : "per100g"], [0, 0, null, null, null, 25]);
+    assert.equal(product[volume ? "per100g" : "per100ml"], undefined);
+  }
+});
+
 test("A stalled optional follow-up reserves a final synthesis without tools", async () => {
   let count = 0;
   const answer = await scan({ mode: "search", description: "banana" }, (body) => {

@@ -864,7 +864,9 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   if (barcode) progress("barcode");
   const product = barcode ? await deps.packaged(barcode, fetcher) : null;
   if (product) {
-    records.set(0, [0, product.name, ...product.per100g]);
+    // The portion tool and final component pass both scale using edible grams.
+    // A liquid rate remains available as evidence, never as a grams record.
+    if (product.per100g) records.set(0, [0, product.name, ...product.per100g]);
     refs.set(0, {
       title: "Open Food Facts · " + product.name,
       url: "https://world.openfoodfacts.org/product/" + barcode,
@@ -924,6 +926,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   }
   const naming = [
     namingInstructions(input, allowPhoto),
+    product?.per100ml && "Product 0 is per100ml in the same nutrient order. Scale by pictured milliliters, never grams. Keep ingredient weights in grams. Do not call scale_portions for this product. Prefer the visible label.",
     allowPhoto && menuPrompt,
     allowPhoto && packagePrompt,
     allowPhoto && (!input.region || input.region === "US") && usPackageGuide,

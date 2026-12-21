@@ -345,11 +345,21 @@ function formatResult(data, refs, mode, model) {
   };
   return { food, details, model, _scanType: mode === "search" ? "search" : "regular" };
 }
+// Open Food Facts uses the _100g suffix for both mass and volume. A serving
+// of ice cream can be in grams even when the carton is sold by volume.
+function usesVolume(product, serving) {
+  const unit = String(product.serving_quantity_unit ?? "").trim().toLowerCase();
+  if (unit === "ml" || unit === "g") return unit === "ml";
+  if (/\d\s*(?:k?g|grams?)\b/i.test(serving)) return false;
+  if (/\d\s*(?:[mcd]?l|millilit(?:er|re)s?|fl\.?\s*oz)\b/i.test(serving)) return true;
+  return String(product.product_quantity_unit ?? "").trim().toLowerCase() === "ml";
+}
+
 async function packaged(barcode, fetcher) {
   const url =
     "https://world.openfoodfacts.org/api/v2/product/" +
     barcode +
-    ".json?fields=product_name,brands,nutriments,serving_size";
+    ".json?fields=product_name,brands,nutriments,serving_size,serving_quantity_unit,product_quantity_unit";
   try {
     const response = await fetcher(url, {
       redirect: "manual",
@@ -360,14 +370,16 @@ async function packaged(barcode, fetcher) {
     const { product } = await response.json();
     if (!product?.nutriments || !product.product_name) return;
     const n = product.nutriments;
+    const serving = typeof product.serving_size === "string" ? product.serving_size.trim().slice(0, 120) : undefined;
+    const rate = usesVolume(product, serving) ? "per100ml" : "per100g";
     return {
       id: 0,
       brand: typeof product.brands === "string" ? product.brands.slice(0, 64) : undefined,
       name: String(product.product_name).slice(0, 125),
-      serving: product.serving_size,
-      per100g: ["energy-kcal", "proteins", "carbohydrates", "fat", "fiber", "sodium"].map((k) => {
+      serving,
+      [rate]: ["energy-kcal", "proteins", "carbohydrates", "fat", "fiber", "sodium"].map((k) => {
         const v = n[k + "_100g"];
-        return Number.isFinite(v) ? v * (k === "sodium" ? 1e3 : 1) : null;
+        return Number.isFinite(v) && v >= 0 ? v * (k === "sodium" ? 1e3 : 1) : null;
       }),
     };
   } catch {
