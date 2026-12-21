@@ -47,11 +47,7 @@ export function riceInOil(key) {
 export function usablePreparation(row, values) {
   if (!row) return false;
   if (!values?.length || row[0] <= 0) return true;
-  // These two FNDDS recipes explicitly use oil. One says "fat added",
-  // the other says "made with oil". Neither assumes butter.
-  if (oilRiceIDs.has(row[0])) return !values.includes("noOil");
-  // These two FNDDS recipes explicitly use oil. One says "fat added",
-  // the other says "made with oil". Neither assumes butter.
+  // Both survey recipes contain oil. Neither assumes butter.
   if (oilRiceIDs.has(row[0])) return !values.includes("noOil");
   const name = row[1];
   if (values.includes("noOil") || values.includes("noButter")) {

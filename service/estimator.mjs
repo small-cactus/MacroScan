@@ -303,6 +303,8 @@ export function repeatStaple(name) {
 const householdWeights = new Map([
   [168878, { cup: 158 }], // cooked long-grain white rice
   [169704, { cup: 202 }], // cooked long-grain brown rice
+  [2708404, { cup: 163 }], // white rice cooked with oil
+  [2708410, { cup: 196 }], // brown rice cooked with oil
   [168917, { cup: 185 }], // cooked quinoa
   [168411, { cup: 155 }], // prepared edamame
   [168462, { cup: 30 }], // raw spinach
@@ -332,6 +334,7 @@ export function measuredStaple(target) {
   // ("milk" in yogurt, "butter" in peanut butter) is a different food.
   if (!/\b(?:rice|quinoa|edamame|spinach|blueberries|raspberries|blackberries|grapes|yogurt|eggs?|oil|honey|butter)\b/.test(target.name) &&
       !(plainMilk(target.prepared) && /\bmilk\b/.test(target.name))) return;
+  if (riceInOil(pair[0]) && !/\brice$/.test(target.name)) return;
   if (id === 172470 && !/\bpeanut butter\b/.test(target.name)) return;
   const unit = target.unit.startsWith("cup") ? "cup" : /^t(?:b|able)/.test(target.unit) ? "tbsp" : "tsp";
   const unitGrams = householdWeights.get(id)?.[unit];
@@ -582,13 +585,30 @@ function adjustKnownChanges(data, { input, deps, trace, records, refs }, measure
     }
   }
   const active = [...changes].filter(([, n]) => n !== 0);
+  // Repeating a known serving is a confirmation. All other rows must
+  // match as well, even if the model recomputes a different total.
+  if (!active.length && measure && !measure.replacement && measure.before === measure.after)
+    active.push([measure.name.trim().toLowerCase(), 0]);
   if (!active.length || active.length === changes.size) return;
+  let roundedSide;
   if (measure?.replacement) {
     if (active.length !== 2 || measure.original === measure.row ||
         changes.get(measure.name.trim().toLowerCase()) !== -measure.before ||
         !active.some(([name, value]) => plainMilk(name)?.[1] === measure.row[0] && value === measure.after)) return;
-  } else if (measure && (active.length !== 1 || active[0][0] !== measure.name.trim().toLowerCase() ||
-      Math.abs(active[0][1] - (measure.after - measure.before)) > 0.001)) return;
+  } else if (measure) {
+    const key = measure.name.trim().toLowerCase();
+    if (active.length !== 1 || active[0][0] !== key) return;
+    const received = data.ingredients.find(item => item.name.trim().toLowerCase() === key);
+    if (!received) return;
+    // The model may echo a fractional serving to the nearest gram. Only
+    // accept an actual rounding of this side, never a different quantity.
+    const grams = received.grams;
+    if (grams !== measure.after &&
+        (Math.abs(grams - measure.after) > measure.after * 0.1 ||
+         (grams !== Math.round(measure.after) && grams !== +measure.after.toFixed(1)))) return;
+    active[0][1] = measure.after - measure.before;
+    roundedSide = received;
+  }
   // Never turn a partial rewrite into confident arithmetic. A new label,
   // preparation change or explicit total needs the estimator's actual answer.
   if (!measure && /\b(?:label|kcal|calories?|macros?|cooked|fried|sauteed|roasted|raw|grilled|baked)\b/i.test(input.hint)) return;
@@ -622,11 +642,11 @@ function adjustKnownChanges(data, { input, deps, trace, records, refs }, measure
   if (!trace.includes("lookup_foods")) trace.push("lookup_foods");
   for (const row of used) findFoods([row[1]], () => [row], records, refs);
   data.references = [...new Set([...data.references, ...used.map(row => row[0])])];
+  if (roundedSide) roundedSide.grams = measure.after;
   // The prior carries no fiber or sodium totals. Retain their independent estimates.
   [data.calories, data.proteins, data.carbohydrates, data.fats] =
     totals.map((n, idx) => idx ? Math.max(0, Math.round(n * 10) / 10) : Math.round(n));
   trace.push("scale_portions");
-  return true;
 }
 
 // Preserve a repeatable unit when the portion already has a trustworthy food
@@ -770,10 +790,12 @@ function finalize(data, context) {
   const measure = measuredCorrection(input);
   const verifiedShare = scaleVerifiedShare(data, input);
   if (verifiedShare) trace.push("scale_portions");
-  // Even if every row now has a USDA match, a verified single edit takes
-  // precedence. Repricing unrelated ingredients would change the draft.
-  const verifiedEdit = !verifiedShare && measure && completeMass(data) && adjustKnownChanges(data, context, measure);
-  if (!verifiedShare && !verifiedEdit && canScale) {
+  // Verify a change to one measured side against the original plate.
+  // When the rows disagree, keep the model's independent result. Repricing
+  // every ingredient would silently change even the untouched foods.
+  if (!verifiedShare && measure && data.ingredients.length > 1 && completeMass(data)) {
+    adjustKnownChanges(data, context, measure);
+  } else if (!verifiedShare && canScale) {
     const portions = data.ingredients.map(({ name, id, grams }) => {
       if (id === null && input.mode === "fast" && !input.barcode) {
         const match = editStaple(name);

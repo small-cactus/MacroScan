@@ -229,3 +229,90 @@ test("Saved dairy substitutions require identical quantities and an unchanged re
     }
   }
 });
+
+test("Cups of rice cooked with oil use their prepared weight and leave other photographed foods intact", async () => {
+  for (const [color, grams, kcal] of [["white",163,151], ["brown",196,141]]) {
+    const title = "Oil-cooked " + color + " rice";
+    for (const note of ["I only ate half a cup of rice", "I only had ½ cup of " + color + " rice"]) {
+      const {draft, entry} = inputs(title, note);
+      const amount = Math.round(grams * kcal / 200);
+      assert.equal(await previewEdit(draft, "", assert.fail), amount);
+      const {food} = await analyze(entry, "", assert.fail);
+      assert.equal(food.ingredients.length, 1);
+      assert.equal(food.ingredients[0].grams, grams / 2);
+      assert.equal(food.ingredients[0].name, title);
+      assert.equal(food.calories.amount, amount);
+    }
+    for (const [note, change] of [
+      ["I had half a cup of rice", grams / 2 - 820],
+      ["I had another cup of rice", grams],
+      ["I left half a cup of rice", -grams / 2],
+    ]) {
+      const {draft} = inputs(title, note);
+      assert.equal(await previewEdit(draft, "", assert.fail), Math.round(1900 + change * kcal / 100));
+    }
+    // A request for oil alone must not turn into a serving of the rice.
+    for (const note of ["I only had a cup of oil", "I added a cup of oil", "I only ate a cup of white"]) {
+      const {draft, entry} = inputs(title, note);
+      let calls = 0;
+      const offline = async () => { calls++; return new Response(null, {status:429}); };
+      assert.equal(await previewEdit(draft, "", offline), null);
+      assert.ok(calls > 0);
+      calls = 0;
+      await analyze(entry, "", offline).catch(() => {});
+      assert.ok(calls > 0);
+    }
+  }
+});
+
+test("Only a rounding of the changed side can adopt the kitchen measure and the live preview", async () => {
+  const {entry, draft} = inputs("Oil-cooked white rice", "I had a quarter cup of rice", "Grilled chicken breast");
+  const target = 40.75; // one fourth of 163 g
+  const total = Math.round(1900 + (target - 820) * 1.51);
+  assert.equal(await previewEdit(draft, "", assert.fail), total);
+  for (const [rice, chicken, useMeasure] of [
+    [target, 400, true], [41, 400, true], [40.8, 400, true],
+    [40, 400, false], [40.9, 400, false], [41, 399, false],
+  ]) {
+    const {food} = await analyze(entry, "", async () => {
+      const data = {
+        found:true, looksEaten:false, name:"Chicken and rice", serving:"1 plate", summary:"",
+        ingredients:[{name:"Grilled chicken breast", grams:chicken, id:null, description:""},
+          {name:"Oil-cooked white rice", grams:rice, id:null, description:""}],
+        basis:"components", calories:840, proteins:89, carbohydrates:24, fats:40,
+        fiber:7, sodium:411, uncertainty:22, references:[],
+      };
+      return Response.json({status:"completed",output:[{content:[{type:"output_text", text:JSON.stringify(data)}]}]});
+    });
+    assert.equal(food.ingredients[1].grams, useMeasure ? target : rice);
+    assert.equal(food.calories.amount, useMeasure ? total : 840);
+    assert.equal(food.sodium.amount, 411);
+    assert.equal(food.fiber.amount, 7);
+  }
+});
+
+test("Confirming the serving already on the plate preserves its original totals", async () => {
+  const description = "Prior estimate for this same meal: Dinner · 1 plate · Prior total 700 kcal · " +
+    "Protein 45 g, carbs 78 g, fat 21 g · Oil-cooked white rice 163 g, Grilled chicken breast 125 g";
+  for (const [hint, expected] of [
+    ["I had a cup of rice", 700], ["I had 163g of rice", 700],
+    ["I had 162 g of rice", 840], // the response does not reflect the change
+  ]) {
+    const entry = {description, hint, image: "/9j/YQ==", language: "en", mode: "fast"};
+    const {food} = await analyze(entry, "", async () => {
+      const data = {
+        found: true, looksEaten: false, name: "Dinner", serving: "1 plate", summary: "",
+        ingredients: [
+          {name: "Grilled chicken breast", grams: 125, id: null, description: ""},
+          {name: "Oil-cooked white rice", grams: 163, id: null, description: ""},
+        ],
+        basis: "components", calories: 840, proteins: 89, carbohydrates: 24, fats: 40,
+        fiber: 7, sodium: 411, uncertainty: 22, references: [],
+      };
+      return Response.json({status: "completed", output: [{content: [{type: "output_text", text: JSON.stringify(data)}]}]});
+    });
+    assert.equal(food.calories.amount, expected, hint);
+    assert.equal(food.sodium.amount, 411);
+    assert.equal(food.fiber.amount, 7);
+  }
+});

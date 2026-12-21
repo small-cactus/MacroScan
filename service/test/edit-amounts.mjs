@@ -93,6 +93,7 @@ test("Use the verified weight difference once even when the returned meal total 
   ]) {
     for (const [basis, grams, chicken, expected] of [
       ["components", target, 125, total], ["mixed", target, 125, total], ["mixed", target + 12, 125, 450],
+      ["components", target + 12, 125, 450], ["components", target, 140, 450],
       ["mixed", target, 140, 450], ["label", target, 125, 450],
     ]) {
       const result = await analyze({ description, hint, mode: "fast", language: "en", image: "/9j/YQ==" },
