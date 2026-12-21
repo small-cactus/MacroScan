@@ -581,3 +581,68 @@ test("A photo's preparation stays on its own side, including a repeat, without a
     assert.equal(food.details.sources.length, 0);
   }
 });
+
+test("A photo can keep a known side through a count, cut or matching preparation", async () => {
+  async function plate(mode, changes = {}, options = {}) {
+    return (await analyze({ mode, image, language: "en", includeEditClues: true, ...options }, "", async (_, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.tool_choice === "required") return Response.json({ status: "completed", output: [{
+        type: "function_call", name: "investigate", call_id: "a",
+        arguments: JSON.stringify({ foods: ["white rice"], question: "local usda only", view: null }),
+      }] });
+      if (body.text.format.name !== "meal") return completed({ found: false, scene: "unclear", ingredients: [] });
+      return completed({
+        found: true, looksEaten: false, name: "Dinner", serving: "1 plate", summary: "",
+        ingredients: [
+          { name: "White rice", description: "Cooked long-grain rice", grams: 160, id: null },
+          { name: "Stew", description: "Family recipe", grams: 210, id: null },
+        ],
+        basis: "mixed", calories: 560, proteins: 32, carbohydrates: 81, fats: 15, fiber: 9, sodium: 900,
+        uncertainty: 23, references: [], ...changes,
+      });
+    })).food;
+  }
+  for (const mode of ["fast", "accurate", "search"]) {
+    const result = await plate(mode);
+    const [rice, stew] = result.ingredients;
+    assert.equal(rice.description, "Cooked long-grain rice");
+    assert.equal(rice.unitGrams, 160);
+    assert.equal(rice.unitNutrition.calories.amount, 208);
+    assert.equal(stew.unitNutrition, undefined);
+    delete rice.unitNutrition;
+    delete rice.unitGrams;
+    assert.deepEqual(result, await plate(mode, {}, { includeEditClues: false }));
+  }
+  for (const [changes, options] of [
+    [{ basis: "label" }], [{ batch: "4|1 bowl|2 bowls|3 bowls" }], [{ serving: "3 plates" }],
+    [{ carbohydrates: 22 }], [{ calories: 180 }], [{ totalGrams: 500 }],
+    [{}, { language: "pt" }], [{}, { description: "my meal" }], [{}, { selection: "include" }],
+  ]) {
+    const food = await plate("fast", changes, options);
+    assert.equal(food.ingredients[0].unitNutrition, undefined, JSON.stringify([changes,options]));
+  }
+
+  const extra = { name: "Stew", description: "", grams: 150, id: null };
+  const rice = { name: "White rice", description: "Cooked", grams: 100, id: null };
+  const fruit = { name: "Banana", description: "Sliced, raw", grams: 100, id: null };
+  const egg = { name: "Scrambled eggs", description: "Two eggs", grams: 100, id: null };
+  const matching = await plate("fast", { ingredients: [fruit, egg, extra] });
+  assert.equal(matching.ingredients[0].unitNutrition.calories.amount, 89);
+  assert.equal(matching.ingredients[1].unitGrams, 100);
+  for (const ingredients of [[rice, fruit, extra], [extra, fruit, rice]]) {
+    const food = await plate("fast", { ingredients, carbohydrates: 38 });
+    assert.ok(food.ingredients.every(row => !row.unitNutrition));
+  }
+  const conflict = await plate("accurate", { ingredients: [{ ...rice, id: 169704 }, extra] });
+  assert.equal(conflict.ingredients[0].unitNutrition, undefined);
+  const missing = await plate("fast", { ingredients: [rice, { ...extra, grams: null }] });
+  assert.equal(missing.ingredients[0].unitNutrition, undefined);
+  for (const [name, description] of [
+    ["White rice", "Cooked brown rice"], ["White rice", "Cooked with dressing"],
+    ["Apple with skin", "Peeled"], ["Cucumber with peel", "Peeled, sliced"],
+    ["Scrambled eggs", "Two eggs with cream"], ["Banana", "Sliced, in syrup"],
+  ]) {
+    const food = await plate("fast", { ingredients: [{ ...rice, name, description }, extra] });
+    assert.equal(food.ingredients[0].unitNutrition, undefined, name+description);
+  }
+});

@@ -571,8 +571,10 @@ function samePreparation(item, row) {
   const note = item.description?.trim().toLowerCase().replace(/\.$/, "") ?? "";
   if (!note || note === item.name.toLowerCase()) return true;
   const food = row[1].toLowerCase();
-  if (/\braw\b/.test(food))
+  if (/\braw\b/.test(food)) {
+    if (/\bpeeled\b/.test(note) && /\bwith (?:skin|peel)\b/.test(food)) return false;
     return note.split(/[, ]+/).every(word => /^(?:raw|fresh|whole|sliced|peeled|diced|cubed|chopped|chunks?|pieces?|segments?|wedges?|halved)$/.test(word));
+  }
   if (/\bcooked\b/.test(food) && note === "cooked") return true;
   if (row[0] === 168878 || row[0] === 169704) {
     const rice = /^(?:steamed|boiled|cooked)(?: (?:long[- ]grain )?(?:(white|brown) )?rice)?$/.exec(note);
@@ -676,35 +678,54 @@ function adjustKnownChanges(data, { input, deps, trace, records, refs }, measure
 // Preserve a repeatable unit when the portion already has a trustworthy food
 // record. Never distribute the meal total by weight or assign its remainder
 // to an unknown recipe. This metadata never changes the displayed estimate.
-function rememberSides(food, scaled, data, { input, records, deps }) {
+function rememberSides(food, scaled, data, { input, records, deps }, sourceRows) {
   if (!(input.includeEditClues || input.canClarify) || input.barcode || input.componentGrams ||
       data.basis === "label" || food.ingredients.length < 2 || food.ingredients.length > 12 ||
       sharedServings(data.batch) || /^(?:[2-9]|[1-9]\d+) (?:servings|portions|bowls|plates)\b/i.test(data.serving)) return;
   const resolved = scaled?.length === food.ingredients.length;
   const keys = ["calories", "proteins", "carbohydrates", "fats", "fiber", "sodium"];
+  const describedPhoto = input.image && !input.hint && !input.description &&
+    (input.selection ?? "all") === "all" && !data.batch && ["components", "mixed"].includes(data.basis) &&
+    sourceRows?.length === food.ingredients.length &&
+    sourceRows.every(item => Number.isFinite(item.grams) && item.grams > 0);
+  const pending = [];
+  const fits = (key, amount) => amount <= food[key].amount + (key === "calories" || key === "sodium" ? 1 : 0.1);
   for (const [i, item] of food.ingredients.entries()) {
     const grams = item.grams;
     if (!Number.isFinite(grams) || grams <= 0 || grams > 3000) continue;
-    let row;
+    let row, fromNote = false;
     if (resolved && scaled[i].grams === grams) {
       row = records.get(scaled[i].id);
     } else {
       // Mirror the standalone repeat path for plain sides only. "Rice"
       // described as fried, dressed or flavored must not become plain rice.
-      if (item.description || !["en", undefined].includes(input.language)) continue;
+      if (!["en", undefined].includes(input.language)) continue;
+      // A cut, count or matching preparation can identify the same staple.
+      // Keep the note for the UI. If the phone asks for this side again it
+      // can use the saved unit without sending its name or weight.
+      fromNote = !!item.description;
+      if (fromNote && (!describedPhoto || sourceRows[i].id != null || sourceRows[i].grams !== grams)) continue;
       const match = repeatStaple(item.name);
       if (!match) continue;
       row = deps.lookup(match[0]).find(r => r[0] === match[1]);
+      if (fromNote && (!row || repeatStaple(sourceRows[i].name)?.[1] !== match[1] ||
+          !samePreparation(sourceRows[i], row) || !samePreparation(item, row))) continue;
     }
     if (!usablePreparation(row, input.homeDefaults) || row[0] <= 0 || row.slice(2).some(n => !Number.isFinite(n) || n < 0)) continue;
     const unit = { name: item.name };
     const valid = keys.every((key, j) => {
       const amount = +(grams * row[j + 2] / 100).toFixed(4);
-      if (amount > food[key].amount + (key === "calories" || key === "sodium" ? 1 : 0.1)) return false;
+      if (!fits(key, amount)) return false;
       unit[key] = { amount, marginOfErrorPercent: data.uncertainty };
       return true;
     });
-    if (!valid) continue;
+    if (valid) pending.push({ item, grams, unit, fromNote });
+  }
+  // Two apparent matches can each fit but jointly exceed the plate. Never
+  // let the order of the ingredients decide which new match wins.
+  const together = keys.every(key => fits(key, pending.reduce((s, p) => s + p.unit[key].amount, 0)));
+  for (const { item, grams, unit, fromNote } of pending) {
+    if (fromNote && !together) continue;
     item.unitGrams = grams;
     item.unitNutrition = unit;
   }
@@ -853,6 +874,9 @@ function finalize(data, context) {
     }
   }
   // Strip internal mass-budget and per-ingredient ledger fields before formatting wire response.
+  // Journal formatting strips IDs and shortens notes. Check the original
+  // rows as well so a conflict cannot disappear during presentation.
+  const sourceRows = completeMass(data) ? data.ingredients : undefined;
   delete data.totalGrams;
   for (const item of data.ingredients) {
     delete item.kcal;
@@ -862,7 +886,7 @@ function finalize(data, context) {
   }
   Object.assign(data, journalCopy(data));
   const result = deps.formatResult(data, refs, input.mode, model);
-  rememberSides(result.food, scaled, data, context);
+  rememberSides(result.food, scaled, data, context, sourceRows);
   // Wikipedia search is a reading shortcut, not evidence used in the estimate.
   delete result.food.details?.wikipediaLink;
   for (const item of result.food.ingredients ?? []) delete item.wikipediaLink;
