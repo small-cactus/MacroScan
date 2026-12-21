@@ -183,6 +183,10 @@ async function serve(req, res) {
     return reply({error:"upgrade"},402);
   }
   if (scenario === "reject") return reply({ error: "busy" }, 429);
+  if (scenario === "Brown rice instead" && !resumed.has(scenario)) {
+    resumed.add(scenario);
+    return reply({ error: "busy" }, 429);
+  }
   if (scenario === "nofood") return reply({ food: null });
   if (scenario === "slow" || scenario === "wait for edit") await sleep(data.hint === "wait for edit" ? 6500 : 750);
   if (scenario === "half portion" && !data.description?.includes("340 g"))
@@ -209,6 +213,11 @@ async function serve(req, res) {
       data.description?.includes("Prior total 546 kcal") && data.image) {
     result.food.name = "Salmon with brown rice";
     result.food.calories.amount = 240;
+  }
+  if (scenario === "Brown rice instead" && data.image && data.description?.includes("Prior total 546 kcal")) {
+    resumed.delete(scenario);
+    result.food.name = "Brown rice bowl";
+    result.food.calories.amount = 559;
   }
   if (scenario === "bad nutrients") result.food.calories.amount = -10;
   if (scenario === "huge") result.food.calories.amount = 1e100;

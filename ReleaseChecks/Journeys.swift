@@ -837,11 +837,51 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(field.waitForExistence(timeout: 4))
     field.tap()
     field.typeText("reject")
-    tap(app.buttons["Apply"])
-    tap(app.alerts.buttons["OK"])
+    let keyboard = app.keyboards.firstMatch
+    let hadKeyboard = keyboard.exists
+    let apply = app.buttons["Apply"]
+    let before = apply.frame
+    tap(apply)
+    let error = app.staticTexts["correction.retryMessage"]
+    XCTAssertTrue(error.waitForExistence(timeout: 5))
+    XCTAssertTrue(error.label.contains("busy"))
+    XCTAssertFalse(app.alerts.firstMatch.exists)
     XCTAssertEqual(field.value as? String, "reject")
+    if hadKeyboard { XCTAssertTrue(keyboard.exists) }
+    let retry = app.buttons["Try again"]
+    XCTAssertTrue(retry.isHittable && field.isHittable)
+    XCTAssertEqual(retry.frame.midY, before.midY, accuracy: 4)
+    capture("Edit retry in place")
+    tap(app.buttons["correction.clear"])
+    XCTAssertFalse(error.exists)
+    XCTAssertTrue(apply.exists && !apply.isEnabled)
     tap(app.buttons["Cancel"])
     XCTAssertTrue(button(app, containing: "Salmon bowl, 546").waitForExistence(timeout: 6))
+    tap(app.buttons["Not now"])
+  }
+
+  func testInlineEditRetriesTheSameNoteAfterBusy() {
+    let app = captureMeal(dark: true, large: true)
+    tap(app.buttons["Fix estimate"])
+    let note = app.textFields["correction.note"]
+    tap(note)
+    note.typeText("Brown rice instead")
+    let keyboard = app.keyboards.firstMatch
+    let hadKeyboard = keyboard.exists
+    tap(app.buttons["Apply"])
+    let retry = app.buttons["Try again"]
+    XCTAssertTrue(retry.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.alerts.firstMatch.exists)
+    XCTAssertEqual(note.value as? String, "Brown rice instead")
+    XCTAssertTrue(note.isHittable && retry.isHittable)
+    XCTAssertLessThanOrEqual(note.frame.maxY, retry.frame.minY)
+    if hadKeyboard {
+      XCTAssertTrue(keyboard.exists)
+      XCTAssertLessThanOrEqual(retry.frame.maxY, keyboard.frame.minY + 1)
+    }
+    capture("Retry with larger type")
+    tap(retry)
+    XCTAssertTrue(button(app, containing: "Brown rice bowl, 559").waitForExistence(timeout: 7))
     tap(app.buttons["Not now"])
   }
 

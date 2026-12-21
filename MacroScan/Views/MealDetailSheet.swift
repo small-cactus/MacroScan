@@ -903,9 +903,11 @@ struct CorrectionEditor: View {
     }
 
     @State private var clarification: String?
+    @State private var retryMessage: String?
 
     private func interpret() {
         clarification = nil
+        retryMessage = nil
         guard practicePortion == nil, selectedChanges.isEmpty, !note.isEmpty else {
             intent = .estimate
             return
@@ -914,12 +916,17 @@ struct CorrectionEditor: View {
     }
 
     @ViewBuilder private var matchedServing: some View {
-        if let item = shownIntent.match {
+        if let retryMessage {
+            Text(verbatim: retryMessage)
+                .font(.subheadline.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("correction.retryMessage")
+        } else if let item = shownIntent.match, clarification == nil {
             ServingMatchRow(options: [item], selected: item) { _ in
                 intent = .estimate
                 noteFocused = true
             }
-        } else if case let .clarify(options) = shownIntent, !options.isEmpty {
+        } else if case let .clarify(options) = shownIntent, !options.isEmpty, clarification == nil {
             ServingMatchRow(options: options, selected: nil, showQuestion: true) { item in
                 if let item { intent = .reuse(item) }
             }
@@ -989,7 +996,7 @@ struct CorrectionEditor: View {
     }
 
     private var lookup: CalorieDraft? {
-        guard phase == .active, updating == nil else { return nil }
+        guard phase == .active, updating == nil, retryMessage == nil, editError == nil else { return nil }
         return draft
     }
 
@@ -1043,7 +1050,7 @@ struct CorrectionEditor: View {
                     if !editing || typeSize < .xxLarge { serving.disabled(updating != nil) }
                     if practicePortion == nil {
                         VStack(alignment: .leading, spacing: editing ? 4 : 10) {
-                            if editing || intent != .estimate || clarification != nil {
+                            if editing || intent != .estimate || clarification != nil || retryMessage != nil {
                                 HStack {
                                     matchedServing.disabled(updating != nil)
                                     if editing {
@@ -1117,6 +1124,8 @@ struct CorrectionEditor: View {
                         if updating != nil {
                             ProgressView().tint(MacroPalette.actionInk)
                             Text("Updating…")
+                        } else if retryMessage != nil {
+                            Label("Try again", systemImage: "arrow.clockwise")
                         } else {
                             Label("Apply", systemImage: "checkmark")
                         }
@@ -1199,9 +1208,17 @@ struct CorrectionEditor: View {
             if let error {
                 updating = nil
                 if let question {
+                    retryMessage = nil
                     clarification = question
                     keepNoteLayout = false
                     noteFocused = true
+                    UIAccessibility.post(notification: .announcement, argument: question)
+                } else if keepNoteLayout || retryMessage != nil {
+                    // A system alert tears down the keyboard and moves the
+                    // sheet twice. Keep the draft and the retry in place.
+                    retryMessage = error
+                    keepNoteLayout = false
+                    UIAccessibility.post(notification: .announcement, argument: error)
                 } else {
                     editError = error
                 }
