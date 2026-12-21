@@ -330,6 +330,27 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Not now"])
   }
 
+  func testTypedConversationalRepeatAddsOnlyTheSecondHelping() {
+    let app = launch("typemeal", history: true)
+    let field = app.textFields["typed.note"]
+    tap(field)
+    field.typeText("I went back for a second helping of rice")
+    let match = app.buttons["context.match"]
+    XCTAssertTrue(match.waitForExistence(timeout: 4))
+    XCTAssertTrue(match.label.contains("White rice") && match.label.contains("160"))
+    capture("Second helping request")
+    tap(app.buttons["Log again"])
+    XCTAssertTrue(button(app, containing: "White rice, 208").waitForExistence(timeout: 7))
+    capture("Second helping preview")
+    tap(button(app, containing: "Add to Today"))
+    XCTAssertTrue(button(app, containing: "White rice, Protein").waitForExistence(timeout: 6))
+    XCTAssertTrue(button(app, containing: "Salmon bowl, Protein").exists)
+    let total = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "754", "calories logged")).firstMatch
+    XCTAssertTrue(total.waitForExistence(timeout: 6))
+    capture("Second helping logged")
+  }
+
   func testServingChoicesWithLargerTypeAndKeyboard() {
     let app = launch("typemeal", dark: true, large: true, history: true)
     let field = app.textFields["typed.note"]

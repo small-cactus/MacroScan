@@ -106,6 +106,45 @@ final class ScanChecks: XCTestCase {
     XCTAssertEqual(MealIntent.resolve("another taco", entries: [tacos]).match?.known?.calories?.amount, 182)
   }
 
+  func testConversationalRequestsKeepTheSavedServing() throws {
+    let meal = bowl()
+    for (input, grams) in [("I went back for a second helping of rice", 160),
+                           ("I ended up having another serving of rice", 160),
+                           ("Could you please log one more serving of rice for me?", 160),
+                           ("Can you add the same portion of rice as before?", 160),
+                           ("I actually got another 2 servings of white rice", 320),
+                           ("I just went back for three more portions of rice", 480),
+                           ("I also had another half portion of rice", 80)] {
+      let side = try XCTUnwrap(MealIntent.resolve(input, entries: [meal]).match, input)
+      XCTAssertEqual(side.name, "White rice", input)
+      XCTAssertEqual(side.grams, Double(grams), input)
+      XCTAssertFalse(side.removing, input)
+      XCTAssertEqual(MealIntent.resolve(input, entries: [], editing: meal).match, side, input)
+    }
+    for input in ["I had half a serving of that rice", "half as much rice as last time"] {
+      XCTAssertEqual(MealIntent.resolve(input, entries: [meal]).match?.grams, 80, input)
+      // In the editor the same words may mean a reduction, never an extra serving.
+      XCTAssertNotEqual(MealIntent.resolve(input, entries: [], editing: meal).match?.removing, false, input)
+    }
+  }
+
+  func testConversationalRequestsLeaveOtherQuantitiesAndDinersAlone() {
+    let meal = bowl()
+    for input in ["Can you log another serving of rice and a coffee?",
+                  "I went back for another 2 cups of rice", "I had half a cup of that rice",
+                  "I ended up getting a smaller serving of rice", "I did not have another serving of rice",
+                  "My friend went back for another serving of rice", "I ordered another serving of rice for my friend",
+                  "I got another 2 servings of rice to share", "Could you add another serving of rice without oil?"] {
+      XCTAssertNil(MealIntent.resolve(input, entries: [meal]).match, input)
+      XCTAssertNil(MealIntent.resolve(input, entries: [], editing: meal).match, input)
+    }
+    for input in ["again", "a little more", "that thing", "the one from before", "what I usually eat"] {
+      XCTAssertTrue(MealIntent.resolve(input, entries: [meal]).needsAnswer, input)
+    }
+    XCTAssertTrue(MealIntent.resolve("I went back for another serving of rice",
+                                     entries: [bowl("stale", days: -1)]).needsAnswer)
+  }
+
   func testLatestAndUsualUseDifferentEvidence() throws {
     let a = bowl("recent", name: "Salmon bowl")
     let b = bowl("usual", name: "Salmon bowl").portioned(scale: 0.5, label: "Half")

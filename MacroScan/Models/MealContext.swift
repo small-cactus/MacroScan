@@ -393,6 +393,38 @@ enum MealIntent: Equatable {
         return (-0.001...21_600.0).contains(now.timeIntervalSince(date))
     }
 
+    // Normalize the request around the food, never the food itself. Only
+    // remove complete, anchored phrases. An unrecognized amount or a second
+    // clause must survive so it can fall through to a normal estimate.
+    private static func repeatRequest(_ input: String, editing: Bool) -> String {
+        let action = #"(?:got|had|ate|drank|took|finished|want|ordered|made|have|added|went back for|ended up (?:having|eating|getting))"#
+        let command = #"(?:log|add|count|record|put down)"#
+        let polite = #"(?:can|could|would) you (?:(?:please )?"# + command + #"|mind (?:adding|logging|counting|recording))"#
+        let lead = #"^(?:(?:actually|please|then|also) )?(?:i |we )?(?:(?:just|also|then|actually) )?(?:"# + action +
+                   "|" + command + #"|give me|i'd like|i'll have|can i get|"# + polite + ") "
+        var text = input.replacingOccurrences(of: lead, with: "", options: .regularExpression)
+        text = text.replacingOccurrences(
+            of: #"(?: to (?:my |this |that |the )?(?:dish|meal|bowl|plate)| to (?:this|that)| from (?:this|that) (?:dish|meal|bowl|plate)| for me| please){1,3}$"#,
+            with: "", options: .regularExpression)
+        if text == "what i usually eat" || text == "what i normally eat" { return "my usual" }
+        if text.hasPrefix("another ") {
+            text = text.replacingOccurrences(of: #"^another (two|three|2|3) (?=(?:portions|helpings|servings|bowls|plates|slices|pieces|scoops)\b)"#,
+                                             with: "$1 more ", options: .regularExpression)
+        }
+        // A new log may refer to a fraction of the previous serving.
+        // In an edit “I had half” means reduce, never add half again.
+        if !editing && text.hasPrefix("half ") {
+            if let m = text.wholeMatch(of: #/half as much (.+) as (?:last time|before)/#) {
+                return "another half serving of " + m.1 + " as last time"
+            }
+            text = text.replacingOccurrences(of: #"^half (?:a (?:portion|serving|helping) )?of (?:that|the same|the previous) "#,
+                                             with: "another half serving of that ", options: .regularExpression)
+        }
+        return text.replacingOccurrences(
+            of: #"(?: (?:from|as|like) (?:my |the )?(?:last|previous) (?:meal|dish|bowl|plate)| (?:that |as )?i (?:just )?(?:had|ate|got)(?: earlier)?| same as last time)$"#,
+            with: " as last time", options: .regularExpression)
+    }
+
     // Only complete follow-ups qualify. New measures, exclusions, swaps and
     // multiple clauses belong to the estimator, not a partial history match.
     static func resolve(_ text: String, entries: [MealEntry], editing: MealEntry? = nil,
@@ -412,23 +444,22 @@ enum MealIntent: Equatable {
         if let reduction {
             s = "another serving of " + reduction.name
         } else {
-            s = s.replacingOccurrences(of: #" (?:keep (?:the rest|everything else) the same|same (?:amount|size)|nothing else changed|leave the rest alone)$"#,
+            s = s.replacingOccurrences(of: #" (?:keep (?:the rest|everything else) the same|same (?:amount|size|portion)|nothing else changed|leave the rest alone)$"#,
                                        with: "", options: .regularExpression)
                 .replacingOccurrences(of: #"^please "#, with: "", options: .regularExpression)
                 .replacingOccurrences(of: #"\bwhole (serving|portion|helping)\b"#, with: "$1", options: .regularExpression)
+            s = repeatRequest(s, editing: editing != nil)
+            if s == "a bit more" || s == "a little more" { return .clarify([]) }
+            if ["that thing", "the same thing", "the one from before", "again"].contains(s) {
+                return .clarify(editing == nil ? recent(entries) : [])
+            }
         }
-        s = s.replacingOccurrences(of: #"^(?:(?:i |we )?(?:just |also |then )?(?:got|had|ate|drank|took|finished|want|ordered|made|have|added|add|log|give me) |(?:i'd like|can i get|can you add) )"#,
-                                   with: "", options: .regularExpression)
-        s = s.replacingOccurrences(of: #"(?: to (?:my |this |the )?(?:dish|meal|bowl|plate)| please)$"#,
-                                   with: "", options: .regularExpression)
-        s = s.replacingOccurrences(of: #"(?: (?:from|as|like) (?:my |the )?(?:last|previous) (?:meal|dish|bowl|plate)| (?:that )?i (?:just )?(?:had|ate|got))$"#,
-                                   with: " as last time", options: .regularExpression)
         let priorDay = s.hasSuffix(" yesterday") || s == "same as yesterday"
         let usual = s.hasPrefix("my usual") || s.hasPrefix("the usual") || s == "usual" || s.hasSuffix(" as usual")
         let namedPast = priorDay || s.hasSuffix(" as last time") || s.hasSuffix(" as before") || s.hasSuffix(" again") || s.hasSuffix(" as usual")
         let vague = ["it", "this", "that", "those", "one of those", "the other one", "the same", "same", "that stuff", "same thing"]
         let isVague = vague.contains(s)
-        let start = #"^(?:(?:one|1|two|2|three|3|half|a|an) (?:more|extra|additional|second)|another half|another|an? second|refill|seconds|second helping|(?:some )?more(?: of)?|same amount|the same amount|same|the same|repeat|my usual|the usual|usual|extra serving|one additional|plus another|otro|otra|もう一杯|もう一皿|한 그릇 더)(?: |$)"#
+        let start = #"^(?:(?:one|1|two|2|three|3|half|a|an) (?:more|extra|additional|second)|another half|another|an? second|(?:a )?refill|seconds|second helping|(?:some )?more(?: of)?|(?:the )?same (?:amount|portion|serving|helping)|same|the same|repeat|my usual|the usual|usual|extra serving|one additional|plus another|otro|otra|もう一杯|もう一皿|한 그릇 더)(?: |$)"#
         s = normalizedRepeat(s)
         let prefix = s.range(of: start, options: .regularExpression)
         guard prefix != nil || namedPast || isVague else { return .estimate }

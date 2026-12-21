@@ -114,6 +114,9 @@ inject(source, '        loadState()', <<~'SWIFT')
                 }
             }
             if ProcessInfo.processInfo.environment["CHECK_MEAL_HISTORY"] == "yes" {
+                // A second helping becomes the second logged meal. Keep StoreKit's
+                // review sheet from covering the two rows this journey verifies.
+                ReviewTiming.markRequested()
                 remember(CookingHabit.signals(in: "I never cook with oil"))
                 entries = [MealEntry(scanId: "meal", date: MealEntry.isoString(), productName: "Salmon bowl",
                   nutrients: FoodNutrients(name: "Salmon bowl", calories: .init(amount: 546),
