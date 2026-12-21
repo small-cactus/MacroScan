@@ -293,6 +293,47 @@ final class ScanChecks: XCTestCase {
     XCTAssertEqual(journal.entries.last?.calories, meal.calories)
   }
 
+  func testPortionedSidesKeepTheirNutritionAfterRelaunchAndReediting() async throws {
+    let (journal, plan, _) = try await setupUnlimitedJournal()
+    let description = "160 g rice white long grain cooked, 70 g avocado raw all"
+    journal.enqueueMeal(ScanInput(description: description, preview: false), subscription: plan)
+    try await waitUntil { journal.pendingJobs.isEmpty }
+    let meal = try XCTUnwrap(journal.entries.first)
+    let request = "I got one more servicing of rice"
+    var last = meal
+    for scale in [0.25, 0.75, 0.5] {
+      let part = last.portioned(scale: scale, label: "Smaller portion")
+      let restored = try JSONDecoder().decode(MealEntry.self, from: JSONEncoder().encode(part))
+      let next = try XCTUnwrap(MealIntent.resolve(request, entries: [restored]).match)
+      XCTAssertEqual(next.grams, 160 * scale)
+      XCTAssertEqual(next.known?.calories?.amount, 208 * scale)
+      XCTAssertEqual(next.known?.ingredients?.first?.grams, 160 * scale)
+      XCTAssertNil(CalorieDraft.Component(next))
+      XCTAssertTrue(next.matches(restored))
+      XCTAssertFalse(next.matches(last))
+      let split = try XCTUnwrap(MealIntent.resolve("I split the rice with a friend", entries: [], editing: restored).match)
+      XCTAssertEqual(split.grams, 80 * scale)
+      XCTAssertEqual(split.known?.calories?.amount, 104 * scale)
+      let reduced = try XCTUnwrap(restored.nutrients.adding(try XCTUnwrap(split.known), reference: split))
+      XCTAssertEqual(reduced.ingredients?.first?.grams, 80 * scale)
+      XCTAssertEqual(reduced.ingredients?.last?.grams, 70 * scale)
+      for changed in ["name", "mass"] {
+        var stale = restored
+        if changed == "name" { stale.nutrients.ingredients?[0].name = "Fried rice" }
+        else { stale.nutrients.ingredients?[0].grams = 155 }
+        XCTAssertNil(MealReference.side(stale, index: 0)?.known)
+        XCTAssertFalse(next.matches(stale))
+      }
+      last = restored
+    }
+    journal.entries = [last]
+    journal.enqueueMeal(ScanInput(description: request, preview: false), subscription: plan)
+    try await waitUntil { journal.pendingJobs.isEmpty }
+    XCTAssertNil(journal.firstFailedJob)
+    XCTAssertEqual(journal.entries.first?.calories, 104)
+    XCTAssertEqual(journal.entries.last?.calories, last.calories)
+  }
+
   func testPartsOfCompoundNamesAreNotIndependentPortions() throws {
     for (combined, requested) in [
       ("Whole milk yogurt", "milk"), ("Avocado toast", "avocado"),

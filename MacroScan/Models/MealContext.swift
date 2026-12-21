@@ -265,12 +265,28 @@ struct MealReference: Equatable, Identifiable {
                              household: units == 1 ? amount(food.details?.servingSize) : nil)
     }
 
+    // The portion editor strips per-row units so old counts cannot reappear.
+    // Recover only the nutrient density from its unrounded original. Checking
+    // both identity and projected mass also covers portions saved by older apps.
+    private static func portionUnit(_ row: MealIngredient, index: Int, in meal: MealEntry) -> MealIngredient {
+        guard row.unitNutrition == nil, let portion = meal.portion, (0..<1).contains(portion.scale),
+              let original = portion.original.ingredients, original.indices.contains(index),
+              original[index].name == row.name, let amount = row.presentation.grams,
+              let full = original[index].presentation.grams, abs(full * portion.scale - amount) < 0.0001,
+              let weight = original[index].unitGrams, weight.isFinite, weight > 0,
+              let unit = original[index].unitNutrition, unit.isUsableEstimate else { return row }
+        var recovered = row
+        recovered.unitGrams = amount
+        recovered.unitNutrition = unit.multiplied(by: amount / weight)
+        return recovered
+    }
+
     // A split refers to the quantity currently shown, including seconds.
     // Never remove the only row or use an earlier unit as a cumulative weight.
     static func reduction(_ meal: MealEntry, index: Int, fraction: Double) -> MealReference? {
         guard let rows = meal.nutrients.ingredients, rows.count > 1, rows.indices.contains(index),
               fraction > 0, fraction <= 1 else { return nil }
-        let row = rows[index], item = row.presentation
+        let row = portionUnit(rows[index], index: index, in: meal), item = row.presentation
         guard let mass = item.grams, mass * fraction >= 0.01,
               !item.name.isEmpty, item.name.utf16.count <= 160 else { return nil }
         let grams = mass * fraction
@@ -292,8 +308,8 @@ struct MealReference: Equatable, Identifiable {
             guard items.indices.contains(index), items[index].name == rows[index].name else { return nil }
             return items[index].presentation.grams
         }
-        let mass = rows[index].unitGrams ?? stored ?? (originalGrams / batch)
-        let row = rows[index]
+        let row = portionUnit(rows[index], index: index, in: meal)
+        let mass = row.unitGrams ?? stored ?? (originalGrams / batch)
         let count = row.unitPieces ?? (batch == 1 ? MealIntent.itemCount(row.presentation.note) : nil)
         let split = byPiece && (count ?? 1) > 1
         let fraction = units / Double(split ? count ?? 1 : 1)
@@ -301,15 +317,15 @@ struct MealReference: Equatable, Identifiable {
         let title = rows[index].presentation.name
         guard !title.isEmpty, title.utf16.count <= 160 else { return nil }
         let single = rows.count == 1 && meal.nutrients.isUsableEstimate
-        var exact = rows[index].unitNutrition ?? (single ? meal.repeatUnit ?? meal.nutrients : nil)
-        if exact != nil && rows[index].unitNutrition != nil {
+        var exact = row.unitNutrition ?? (single ? meal.repeatUnit ?? meal.nutrients : nil)
+        if row.unitNutrition != nil {
             // The persisted per-ingredient unit cannot own another ingredient
             // tree. Restore its one row when creating a standalone entry.
             exact?.name = title
             exact?.ingredients = [MealIngredient(name: title, grams: mass)]
             exact?.details = MealDetails(servingSize: mass.formatted() + " g")
         }
-        let known = exact?.multiplied(by: rows[index].unitNutrition == nil ? fraction / batch : fraction)
+        let known = exact?.multiplied(by: row.unitNutrition == nil ? fraction / batch : fraction)
         guard known?.isUsableEstimate != false else { return nil }
         return MealReference(sourceID: meal.scanId, index: index, name: title, grams: mass * fraction,
                              known: known, units: units,
