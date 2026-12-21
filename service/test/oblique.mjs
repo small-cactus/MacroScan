@@ -158,3 +158,40 @@ test("Long strips still need three rows, a complete interior and an independent 
     assert.equal(read(depth).measure(b).surfaceSpansMM, undefined);
   }
 });
+
+test("an even number of depth rows keeps a tilted region centered between the two middle rays", () => {
+  const box = { left: 25, top: 25, right: 75, bottom: 75 };
+  for (const mode of ["accurate", "search"]) {
+    for (const portrait of [false, true]) {
+      for (const sign of [-1, 1]) {
+        const [columns, rows] = portrait ? [12, 16] : [16, 12];
+        const zMM = Array.from({ length: 192 }, (_, i) => {
+          const row = portrait ? i % columns : Math.floor(i / columns);
+          return 5 * Math.round(420 / (1 + sign * 0.6 * (row - 5.5) / 14) / 5);
+        });
+        const depth = { columns, rows, fx: 14, fy: 14, zMM };
+        const scale = read(depth, mode).measure(box);
+        assert.deepEqual(scale.depthP10MedianP90MM, [380, 420, 470]);
+        assert.deepEqual(scale.frameWidthHeightAtMedianMM, portrait ? [180, 240] : [240, 180]);
+        assert.deepEqual(scale.surfaceSpansMM, portrait ? [213, 240] : [240, 213]);
+        assert.equal(read(depth, "fast"), undefined);
+      }
+    }
+  }
+});
+
+test("the midpoint avoids foreground steps, large gaps, missing samples and changes to odd medians", () => {
+  const box = { left: 25, top: 25, right: 50, bottom: 50 };
+  const scan = (values) => {
+    const depth = { columns: 16, rows: 12, fx: 12, fy: 12, zMM: Array(192).fill(400) };
+    values.forEach((z, i) => { depth.zMM[(3 + Math.floor(i / 4)) * 16 + 4 + i % 4] = z; });
+    return read(depth).measure(box);
+  };
+  const rows = (...groups) => groups.flatMap((n) => Array(3).fill(n));
+  assert.deepEqual(scan(rows(390, 390, 415, 415)).depthP10MedianP90MM, [390, 415, 415]);
+  assert.deepEqual(scan(rows(300, 390, 425, 500)).depthP10MedianP90MM, [300, 425, 500]);
+  assert.deepEqual(scan(rows(150, 200, 220, 260)).depthP10MedianP90MM, [150, 220, 260]);
+  assert.deepEqual(scan(rows(350, 385, 410, 435)).depthP10MedianP90MM, [350, 398, 435]);
+  assert.deepEqual(scan(rows(0, 360, 405, 455)).depthP10MedianP90MM, [360, 405, 455]);
+  assert.equal(scan(rows(0, 0, 405, 455)), undefined);
+});

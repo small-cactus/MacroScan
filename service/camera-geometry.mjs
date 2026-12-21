@@ -169,17 +169,27 @@ function regionScale(grid, box) {
     }
   if (points.length < 4 || points.length < 0.7 * count) return;
   const samples = points.map((p) => p[2]).sort((a, b) => a - b);
-  const q = (p) => samples[Math.floor(samples.length * p)],
-    median = q(0.5);
+  const q = (p) => samples[Math.floor(samples.length * p)];
+  const low = q(0.1), high = q(0.9), upper = q(0.5);
+  const lower = samples[Math.floor((samples.length - 1) / 2)];
+  // Even rows on a slope straddle the centre. Taking only the farther
+  // reading enlarges the region. Avoid interpolating across a depth step.
+  const gap = upper - lower;
+  const median = gap <= Math.min(30, lower * 0.08) && 2 * gap <= high - low
+    ? Math.round((lower + upper) / 2)
+    : upper;
+  const projected = (z) => [
+    Math.round((w * (right - left) * z) / (100 * fx)),
+    Math.round((h * (bottom - top) * z) / (100 * fy)),
+  ];
   const scale = {
     regionPercent: [left, top, right, bottom],
-    depthP10MedianP90MM: [q(0.1), median, q(0.9)],
-    frameWidthHeightAtMedianMM: [
-      Math.round((w * (right - left) * median) / (100 * fx)),
-      Math.round((h * (bottom - top) * median) / (100 * fy)),
-    ],
+    depthP10MedianP90MM: [low, median, high],
+    frameWidthHeightAtMedianMM: projected(median),
   };
-  const spans = surfaceSpans(points, grid, box, scale.frameWidthHeightAtMedianMM, count);
+  // Keep the existing plane qualification independent of the displayed median.
+  const reference = median === upper ? scale.frameWidthHeightAtMedianMM : projected(upper);
+  const spans = surfaceSpans(points, grid, box, reference, count);
   if (spans) {
     scale.surfaceSpansMM = spans;
     scale.surfaceNote = "Approximate width and height along a sloping flat face, including gaps. Use only if the box matches that face. Never infer thickness or grams from these spans alone.";
