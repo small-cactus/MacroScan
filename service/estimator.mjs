@@ -1,5 +1,5 @@
 import { fixComponent, homeGuidance, mealQuestion, questionPrompt, usablePreparation } from "./meal-context.mjs";
-import { correctionRules, editScope, kitchenEdit, pieceShare, priorComponent, priorItems, roundedShare, wholeShare } from "./meal-edit.mjs";
+import { correctionRules, editScope, kitchenEdit, pieceShare, priorComponent, priorItems, roundedShare, sideShare, wholeShare } from "./meal-edit.mjs";
 import { foodRecord, listedReduction, milkChange, plainMilk } from "./ingredient-reduction.mjs";
 import { defaultProfile } from "./profile.mjs";
 import { readMealStream } from "./meal-stream.mjs";
@@ -343,21 +343,26 @@ export function measuredStaple(target) {
 // Keep the rest of a photographed meal intact. Both editor paths use the
 // same household weight, prepared food and rounding as the confirmed result.
 export function measureChange(note, prior, calories, defaults) {
-  if (!Number.isInteger(calories) || calories <= 0 || !/(?:\bmilk|cups?|tbsps?|tsps?|tablespoons?|teaspoons?)\b/i.test(note)) return;
+  if (!Number.isInteger(calories) || calories <= 0) return;
   const items = typeof prior === "string" ? priorItems(prior) : prior;
-  const swap = milkChange(note, items, calories);
+  const swap = /\bmilk\b/i.test(note) && milkChange(note, items, calories);
   if (swap) return swap;
-  const target = kitchenEdit(note, items);
-  const measure = measuredStaple(target);
-  if (!measure) return;
+  const target = kitchenEdit(note, items) ?? sideShare(note, items);
+  if (!target) return;
+  if (target.ratio && listedReduction(note, {
+    language: "en", ingredients: items.map(i => i.name), ingredientGrams: items.map(i => i.grams),
+  })) return; // A topping already has its own removal and rounding rules.
+  const measure = target.volume && measuredStaple(target);
+  const pair = target.ratio ? repeatStaple(target.prepared) : measure?.pair;
+  if (!pair) return;
   // Don't revalue an existing ingredient with an assumed preparation.
   if (/^(?:rice|quinoa|spinach|yogurt|eggs?)$/i.test(target.prepared.trim())) return;
-  const row = foodRecord(measure.pair[1]);
+  const row = foodRecord(pair[1]);
   if (!usablePreparation(row, defaults)) return;
   const { before, operation, index, prepared: name } = target;
   // Round only the final amount. An eighth of a tablespoon of oil can
   // otherwise change by 0.01 g depending on whether it is added or left.
-  const grams = measure.unitGrams * target.volume;
+  const grams = target.ratio ? before * target.ratio : measure.unitGrams * target.volume;
   const after = +(operation === "add" ? before + grams : operation === "subtract" ? before - grams : grams).toFixed(2);
   if (!(before <= 10000 && after > 0 && after <= 10000) || before * row[2] / 100 > calories + 1) return;
   const delta = Math.round(calories + (after - before) * row[2] / 100) - calories;
@@ -577,6 +582,7 @@ function adjustKnownChanges(data, { input, deps, trace, records, refs }, measure
   [data.calories, data.proteins, data.carbohydrates, data.fats] =
     totals.map((n, idx) => idx ? Math.max(0, Math.round(n * 10) / 10) : Math.round(n));
   trace.push("scale_portions");
+  return true;
 }
 
 // Preserve a repeatable unit when the portion already has a trustworthy food
@@ -719,8 +725,10 @@ function finalize(data, context) {
   const measure = measuredCorrection(input);
   const verifiedShare = scaleVerifiedShare(data, input);
   if (verifiedShare) trace.push("scale_portions");
-  else if (measure && data.basis === "mixed" && completeMass(data)) adjustKnownChanges(data, context, measure);
-  if (!verifiedShare && canScale) {
+  // Even if every row now has a USDA match, a verified single edit takes
+  // precedence. Repricing unrelated ingredients would change the draft.
+  const verifiedEdit = !verifiedShare && measure && completeMass(data) && adjustKnownChanges(data, context, measure);
+  if (!verifiedShare && !verifiedEdit && canScale) {
     const portions = data.ingredients.map(({ name, id, grams }) => {
       if (id === null && input.mode === "fast" && !input.barcode) {
         const match = editStaple(name);
@@ -749,9 +757,8 @@ function finalize(data, context) {
       data.references = [...new Set([...ids, ...data.references.filter((id) => id < 0)])];
       trace.push("scale_portions");
     } else {
-      const beforeScale = trace.length;
-      adjustKnownChanges(data, context, measure);
-      if (trace.length === beforeScale && !input.hint) scaled = mixedPortions(data, portions, context);
+      if (!input.hint) scaled = mixedPortions(data, portions, context);
+      else if (!measure) adjustKnownChanges(data, context);
     }
   }
   // Strip internal mass-budget and per-ingredient ledger fields before formatting wire response.

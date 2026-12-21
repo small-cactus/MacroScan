@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { editSuggestions } from "../edit-suggestions.mjs";
 import { previewEdit } from "../edit-preview.mjs";
+import { analyze } from "../analysis.mjs";
+import { measureChange } from "../estimator.mjs";
 
 const prior = {
   language: "en", name: "Rice and salmon", serving: "1 plate", mealCalories: 580,
@@ -13,6 +15,62 @@ const ask = async (meal, ...edits) => editSuggestions(meal, "", {model: "fixture
   Response.json({status: "completed", output: [{content: [{type: "output_text", text: JSON.stringify({edits})}]}]}));
 const draft = (meal, note) => ({
   prior: meal, note, image: "/9j/YQ==", selection: "all", portion: 1, suggestions: [], nutrients: {},
+});
+
+test("A fraction of one prepared food changes only that food in chips, the editor and a verified save", async () => {
+  const meal = { ...prior, name: "Chicken and rice", mealCalories: 570,
+    ingredients: ["Grilled chicken breast", "Cooked white rice"], ingredientGrams: [125, 180] };
+  const description = "Prior estimate for this same meal: Chicken and rice · 1 bowl · Prior total 570 kcal · " +
+    "Protein 47 g, carbs 63 g, fat 15 g · Grilled chicken breast 125 g, Cooked white rice 180 g";
+  const rice = options("I left a third of the rice", "Rice", -180);
+  const same = options("I had half the rice", "Side", -80);
+  assert.deepEqual(await ask(meal, rice, same), [{ text: rice.text, calorieDelta: -78 }]);
+  for (const [note, expected] of [[rice.text, 492], ["I had two thirds of my rice", 492],
+    ["I ate ⅔ of the rice.", 492], ["I left 25% of the chicken", 523],
+    ["I had half the chicken breast", 476], ["I ate 1/2 my chicken", 476],
+    ["I only ate half the rice", 117]]) {
+    for (const image of [undefined, "/9j/YQ=="]) {
+      assert.equal(await previewEdit({ ...draft(meal, note), image }, "", assert.fail), expected, note);
+    }
+  }
+  for (const [basis, chicken, grams, total] of [
+    ["components", 125, 120, 492], ["mixed", 125, 120, 492], ["mixed", 105, 120, 480],
+    ["mixed", 125, 90, 480], ["label", 125, 120, 480],
+  ]) {
+    const response = await analyze({ description, hint: rice.text, mode: "fast", language: "en", image: "/9j/YQ==" },
+      "", async (_, opts) => {
+        const { instructions } = JSON.parse(opts.body);
+        assert.match(instructions, /replace 180 g with 120 g/);
+        assert.match(instructions, /Use 492 kcal/);
+        const data = {
+          found: true, looksEaten: false, name: meal.name, serving: "1 bowl", summary: "",
+          ingredients: meal.ingredients.map((name, i) => ({name, grams: i ? grams : chicken, id: null, description: ""})),
+          basis, calories: 480, proteins: 43, carbohydrates: 42, fats: 15, fiber: 7, sodium: 411,
+          uncertainty: 22, references: [],
+        };
+        return Response.json({status:"completed", output:[{content:[{type:"output_text",text:JSON.stringify(data)}]}]});
+      });
+    assert.equal(response.food.calories.amount, total, basis);
+    assert.equal(response.food.ingredients[0].grams, chicken);
+    assert.equal(response.food.sodium.amount, 411);
+    assert.equal(response.food.fiber.amount, 7);
+  }
+});
+
+test("Side fractions need one unambiguous, separate, measured ingredient", () => {
+  const items = [{ name: "Curry", grams: 200 }, { name: "Steamed brown rice", grams: 150 }];
+  const note = "I ate half the rice";
+  for (const text of ["I only ate half the rice", "I just ate half the rice", "I left half the rice and curry",
+    "I had a third of the brown", "I had 1/0 rice", "I left 3/2 of the rice", "I ate half my plate",
+    "I had half the rice with sauce", "I used half the rice instead of quinoa", "I ate half the rice only"]) {
+    assert.equal(measureChange(text, items, 540), undefined, text);
+  }
+  for (const rows of [[items[1]], [...items, {name:"White rice", grams:20}],
+    [items[0], { name: "Steamed rice", grams: null }], [items[0], { name: "Rice pudding", grams: 90 }],
+    [items[0], { name: "Fried rice", grams: 90 }]]) assert.equal(measureChange(note, rows, 540), undefined);
+  assert.equal(measureChange("I had half my milk", [items[0], { name:"Plain whole milk yogurt", grams:190 }], 540), undefined);
+  assert.equal(measureChange("I ate half the eggs", [items[0], { name:"Scrambled eggs", grams:110 }], 540, ["noOil"]), undefined);
+  assert.equal(measureChange(note, items, 70), undefined);
 });
 
 test("Half an ingredient is half of its listed amount in both a suggestion and a typed edit", async () => {

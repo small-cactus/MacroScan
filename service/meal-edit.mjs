@@ -222,6 +222,37 @@ export function priorComponent(note, prior) {
   return componentAmount(note, priorItems(prior));
 }
 
+function foodFraction(text) {
+  const amount = /^((?:one |a |three |two )?(?:half|quarters?|thirds?)|[¼½¾⅓⅔]|\d{1,2}\/\d{1,2}|\d{1,2}%) (?:of )?(.+)$/.exec(text);
+  if (!amount) return;
+  const raw = amount[1];
+  const fraction = raw.endsWith("%") ? parseInt(raw, 10) / 100 : number(raw);
+  return { fraction, food: amount[2] };
+}
+
+// "I left a third of the rice" keeps the other dishes. "I only ate a
+// third of the rice" excludes them and belongs to the single-food path.
+export function sideShare(note, items) {
+  if (items.length < 2) return;
+  const s = note.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.!]+$/, "");
+  const verb = /^(?:i )?(?:only |just )?(ate|had|used|left|drank)(?: only| just)? (.+)$/.exec(s);
+  if (!verb || editScope(s) === "exclusive") return;
+  const part = foodFraction(verb[2]);
+  if (!part || !(part.fraction > 0 && part.fraction < 1)) return;
+  const requested = part.food.replace(/^(?:my|the) /, "").replaceAll("-", " ");
+  if (!/^[a-z]+(?: [a-z]+){0,5}$/.test(requested)) return;
+  const item = matchIngredient(requested, items);
+  if (!item) return;
+  // Word overlap is not enough. A partial draft like "grilled" and a
+  // constituent like "milk" in "whole milk yogurt" are not the side.
+  const name = item.name.trim().toLowerCase().replaceAll("-", " ");
+  if (!(" " + name).endsWith(" " + requested) &&
+      !(requested === "chicken" && /\bchicken (?:breast|thigh meat)$/.test(name))) return;
+  if (/^(?:skin|peel|meat|breast|thigh|fat|milk|oil|butter)$/.test(requested)) return;
+  const ratio = verb[1] === "left" ? 1 - part.fraction : part.fraction;
+  return { prepared: item.name, before: item.grams, index: items.indexOf(item), ratio };
+}
+
 // A measure can replace a serving, add to it or describe what was left.
 // Require the verb. "Half a cup" alone doesn't say which operation to do.
 export function kitchenEdit(note, items) {
@@ -350,12 +381,11 @@ export function componentAmount(note, ingredients) {
     grams = number(n) * (unit === "kg" ? 1000 : unit.startsWith("g") ? 1 : unit.startsWith("o") ? 28.3495 : 453.592);
     food = item;
   } else {
-    const amount =
-      /^((?:one |a |three |two )?(?:half|quarters?|thirds?)|[¼½¾]|\d{1,2}\/\d{1,2}|\d{1,2}%) (?:of )?(.+)$/.exec(food);
+    const amount = foodFraction(food);
     if (amount) {
-      factor = amount[1].endsWith("%") ? parseInt(amount[1]) / 100 : number(amount[1]);
+      factor = amount.fraction;
       if (!(factor > 0 && factor <= 1)) return;
-      food = amount[2];
+      food = amount.food;
     } else if (verb === "left" || editScope(note) !== "exclusive") return;
   }
   food = food.replace(/^(?:my|the) /, "");
