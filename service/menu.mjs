@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { menuPortions } from "./menu-portions.mjs";
 import catalog from "./menu-data.json" with { type: "json" };
 
 // Public vocabulary only. No raw model string, restaurant address, order
@@ -244,7 +245,7 @@ export function resolveMenu(match) {
   const name = record?.name ?? specials.find((s) => key(s) === item);
   return { restaurant, name, record };
 }
-export function orderContext(order, refs, region) {
+export function orderContext(order, refs, region, foods) {
   if (
     !order ||
     !["DoorDash", "Uber Eats", "Grubhub", "menu", "packaging"].includes(order.platform) ||
@@ -270,11 +271,16 @@ export function orderContext(order, refs, region) {
           choices.add(option);
     } else if (record) choices.add(record);
   }
+  for (const serving of menuPortions(order, foods, region)) choices.add(serving);
   for (const record of choices) {
     if (!record || (region && region !== "US") || !record.kcal) continue;
     const { image, page, ...nutrition } = record;
-    const id = -(refs.size + 1);
-    refs.set(id, { url: page, title: record.brand + " · " + record.name });
+    const existing = record.portion && [...refs].find(([id, v]) => id < 0 && v.url === page);
+    const id = existing ? existing[0] : -(refs.size + 1);
+    if (!existing) {
+      const label = record.portion ? "US menu portions" : record.name;
+      refs.set(id, { url: page, title: record.brand + " · " + label });
+    }
     facts.push({ ...nutrition, id });
   }
   return { platform: order.platform, names, facts };

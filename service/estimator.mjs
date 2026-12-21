@@ -950,7 +950,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       }
       if (foods.length) trace.push("lookup_foods");
       if (foods.length && !subjects.length) subjects.push("standard edible food portions");
-      const order = allowPhoto ? orderContext(args.order, refs, input.region) : undefined;
+      const order = allowPhoto ? orderContext(args.order, refs, input.region, foods) : undefined;
       const orderItems = order?.names.length ? [...new Set(order.names)] : subjects;
       const platform = order?.platform;
       const topic = JSON.stringify([orderItems, question, platform]);
@@ -1024,8 +1024,9 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
             officialUSMenu: order?.facts.length
               ? {
                   perStandardItem: order.facts,
-                  units:
-                    "kcal, macros and fiber in g, sodium in mg. Use only exact standard versions; adjust size, quantities and customizations. Reference IDs if used.",
+                  units: order.facts.some((r) => r.portion)
+                    ? "kcal, macros and fiber in g, sodium in mg, per stated portion. Reference rates only. Prefer visible labels. Choose one size per box from counts or scale. Never sum alternatives. Adjust for actual amounts, split sides, extras, preparation and leftovers. Never assume every topping or a full portion of each. Missing nutrients are unknown. Cite IDs used."
+                    : "kcal, macros and fiber in g, sodium in mg. Use only exact standard versions; adjust size, quantities and customizations. Reference IDs if used.",
                 }
               : undefined,
             web,
