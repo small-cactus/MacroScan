@@ -522,6 +522,9 @@ function finalize(data, context) {
           }
         }
         if (valid && matched > 0 && cal > 0 && cal <= 30000) {
+          // Retain the original indices. rememberSides checks each row against
+          // the same record and leaves unmatched recipes out of the shortcut.
+          scaled = portions;
           data.calories = Math.round(cal);
           data.proteins = Math.round(p * 10) / 10;
           data.carbohydrates = Math.round(c * 10) / 10;

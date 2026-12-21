@@ -342,3 +342,54 @@ test("Precomputing a side cannot distribute a mixed meal total or guess a batch,
     assert.equal(food.ingredients[0].unitGrams,undefined);
   }
 });
+
+test("A side keeps the same weighed USDA unit when the rest of the plate has no database match", async () => {
+  async function dinner(mode, language, overrides = {}, options = {}) {
+    const requests = [];
+    const side = mode === "fast"
+      ? { name: "Steamed brown rice", description: "1 bowl", grams: 160, id: null }
+      : { name: language === "es" ? "Boniato asado" : "Roasted sweet potato", description: "4 wedges", grams: 160, id: 168483 };
+    const { food } = await analyze({ mode, language, image, includeEditClues: true, ...options }, "", async (_, opts) => {
+      const body = JSON.parse(opts.body);
+      requests.push(body.text?.format?.name ?? "plan");
+      if (body.tool_choice === "required") {
+        return Response.json({ status: "completed", output: [{
+          type: "function_call", name: "investigate", call_id: "ingredients",
+          arguments: JSON.stringify({ foods: ["roasted sweet potato"], question: "local usda only", view: null }),
+        }] });
+      }
+      if (body.text.format.name === "macro_check") return completed({ scene: "unclear" });
+      return completed({
+        found: true, looksEaten: false, name: "Dinner", serving: "1 plate (350 g)", summary: "",
+        basis: "components", totalGrams: 350, calories: 444, proteins: 26, carbohydrates: 65, fats: 10,
+        fiber: 9, sodium: 620, uncertainty: 25, references: [], ingredients: [
+          { ...side, kcal: 182, p: 3, c: 36, f: 4 },
+          { name: "House stew", description: "Family recipe", grams: 190, kcal: 262, p: 22, c: 29, f: 6, id: null },
+        ], ...overrides,
+      });
+    });
+    assert.equal(requests.length, mode === "fast" ? 1 : 3);
+    return food;
+  }
+  for (const [mode, language] of [["fast", "en"], ["accurate", "es"], ["search", "en"]]) {
+    const food = await dinner(mode, language);
+    const [side, recipe] = food.ingredients;
+    const calories = mode === "fast" ? 196.8 : 144;
+    assert.equal(food.calories.amount, Math.round(calories + 262));
+    assert.equal(side.unitGrams, 160);
+    assert.equal(side.unitNutrition.name, side.name);
+    assert.equal(side.unitNutrition.calories.amount, calories);
+    assert.equal(side.unitNutrition.calories.marginOfErrorPercent, 25);
+    assert.equal(recipe.unitNutrition, undefined);
+    for (const item of food.ingredients) {
+      for (const key of ["kcal", "p", "c", "f", "id"]) assert.equal(item[key], undefined);
+    }
+    delete side.unitNutrition;
+    delete side.unitGrams;
+    assert.deepEqual(food, await dinner(mode, language, {}, { includeEditClues: false }));
+  }
+  for (const changes of [{ basis: "label" }, { batch: "4|1 bowl|2 bowls|3 bowls" }, { fiber: 0 }, { sodium: 1 }]) {
+    const food = await dinner("accurate", "es", changes);
+    assert.ok(food.ingredients.every(row => row.unitNutrition === undefined));
+  }
+});
