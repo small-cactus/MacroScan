@@ -17,14 +17,11 @@ import {
 import { namingInstructions } from "./naming.mjs";
 import { captureEvidence, cameraGuidance, layerGuidance, measureTool } from "./camera-geometry.mjs";
 import {
-  cameraPortion,
   picturedPortion,
   planPhoto,
   compactPortionRequest,
-  reconcileMass,
   completeMass,
   expandPortionResult,
-  portionCheck,
   macroCheck,
   detailedPhotoPrompt,
 } from "./portion-evidence.mjs";
@@ -914,15 +911,11 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   const route = profile.routes[fast && !image && !barcode ? "fastText" : mode];
   const { model } = route;
   const camera = captureEvidence(input);
-  const measured = cameraPortion(input);
-  const checkPhoto = mode === "search" && measured !== undefined;
   const depthTrace = includeDepthDebug ? {
-    cameraGramsReceived: measured ?? null,
     fovDegreesXY: camera?.info?.fovDegreesXY ?? null,
     relativeDepthUsed: Boolean(camera?.info?.relativeDepthRows),
     depthToolOffered: Boolean(!fast && camera?.measure),
     measuredRegions: [],
-    reconcile: null,
     visualCheck: null,
   } : null;
   const budget = { ...limits[mode], views: mode === "accurate" ? 1 : 4 };
@@ -965,10 +958,6 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         required: [...Object.keys(params.properties), ...Object.keys(extra)],
       },
     };
-  }
-  if (checkPhoto) {
-    budget.perLookup = 1;
-    budget.web = 4;
   }
   const started = Date.now();
   const deadline = started + budget.ms;
@@ -1021,7 +1010,6 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         product,
         usda: seed,
         camera: camera?.info,
-        cameraGrams: mode === "search" ? measured : undefined,
         photo: image ? (zoom ? "full view + center zoom" : images ? "crop available" : input.tiles ? "quadrants available" : "full view") : undefined,
       }),
     },
@@ -1134,8 +1122,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   progress(image ? "inspect" : "analyze");
   const checkRequest = (body, ms) => request(body, ms, budget.reserve);
   const opinion = !allowPhoto || fast ? undefined
-    : checkPhoto ? portionCheck(image, model, true, checkRequest)
-    : macroCheck(image, model, measured, checkRequest, mode === "search", zoom);
+    : macroCheck(image, model, checkRequest, mode === "search", zoom);
   let menu, candidatePicture;
   const previous = new Set();
   const inspect = (view) => photoView(input, view, images, seen, budget, signal);
@@ -1198,22 +1185,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const text = result.output.flatMap((o) => o.content || []).find((c) => c.type === "output_text")?.text;
       if (!text) throw Error("no_result");
       const parsed = JSON.parse(text);
-      const preReconcile = compact ? expandPortionResult(parsed) : parsed;
-      const data = compact ? reconcileMass(preReconcile, measured) : parsed;
-      if (depthTrace && compact && measured !== undefined) {
-        const sumGrams = (m) => Array.isArray(m?.ingredients) && m.ingredients.every((i) => Number.isFinite(i?.grams))
-          ? Math.round(m.ingredients.reduce((s, i) => s + i.grams, 0))
-          : null;
-        const beforeG = sumGrams(preReconcile), afterG = sumGrams(data);
-        depthTrace.reconcile = {
-          applied: data !== preReconcile,
-          rgbGrams: beforeG,
-          cameraGrams: measured,
-          adjustedGrams: afterG,
-          rgbCalories: Number.isFinite(preReconcile?.calories) ? preReconcile.calories : null,
-          adjustedCalories: Number.isFinite(data?.calories) ? data.calories : null,
-        };
-      }
+      const data = compact ? expandPortionResult(parsed) : parsed;
       fixComponent(data, input);
       if (!fast && data.found && !trace.includes("lookup_foods")) throw Error("missing_tool");
       const display = allowPhoto && data.found ? data.display : null;
@@ -1353,7 +1325,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       seen.add(topic);
       if (photos.length) trace.push("inspect_photo");
       progress(photos.length ? "inspect" : web ? "compare" : "analyze");
-      if (visualCheck || measured || order?.facts.length) progress("compare");
+      if (visualCheck || order?.facts.length) progress("compare");
       output = [
         {
           type: "input_text",
@@ -1375,7 +1347,6 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
             web,
             webBudget: budget.web,
             visualCheck,
-            cameraGrams: mode === "accurate" ? measured : undefined,
           }),
         },
         ...(extra ? closeUp(extra) : photos),

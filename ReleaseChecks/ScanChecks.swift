@@ -1136,31 +1136,7 @@ final class ScanChecks: XCTestCase {
     }
   }
 
-  func testBundledCameraCalibrationAndFallbacks() throws {
-    let data = try XCTUnwrap(NSDataAsset(name: "CameraMass")?.data)
-    let model = try XCTUnwrap(CameraMassKernel.bundled)
-    XCTAssertNil(CameraMassKernel(data: Data()))
-    XCTAssertNil(CameraMassKernel(data: data.dropLast()))
-    XCTAssertNil(CameraMassKernel(data: Data(repeating: 0, count: data.count)))
-    // At the training mean every normalized channel is zero. The rounded
-    // reference prediction comes from the independent Python fit.
-    let mean = data.withUnsafeBytes { raw in
-      (0..<820).map { raw.loadUnaligned(fromByteOffset: 12 + 4 * $0, as: Float.self) }
-    }
-    XCTAssertEqual(model.refine(features: mean, baseline: 200), 230)
-    XCTAssertEqual(model.refine(features: mean, baseline: 60), 60)
-    XCTAssertEqual(model.refine(features: [], baseline: 200), 200)
-    for bad in [Float.nan, .infinity, 1e6] {
-      var features = mean
-      for i in 0..<52 { features[i] = bad }
-      XCTAssertEqual(model.refine(features: features, baseline: 200), 200)
-      features = mean
-      for i in 52..<820 { features[i] = bad }
-      XCTAssertEqual(model.refine(features: features, baseline: 200), 200)
-    }
-  }
-
-  func testDepthGateAndCalibration() throws {
+  func testDepthSurfaceStatsAndNilSafety() throws {
     let flat = [Float](repeating: 360, count: 80 * 60)
     func meter(_ z: [Float], span: Float = 1.35) -> PortionMeter {
       PortionMeter(distances: z, horizontalSpan: span)
@@ -1169,22 +1145,12 @@ final class ScanChecks: XCTestCase {
       let distance = hypot(Float(index % 80 - 40), Float(index / 80 - 30))
       return 360 - max(0, 40 - distance*3)
     }
-    let geometry = try XCTUnwrap(meter(mound).features())
-    XCTAssertEqual(geometry.count, 52)
-    let grams = try XCTUnwrap(PortionMeter.predict(geometry: geometry, appearance: MealMass.reference))
-    XCTAssertTrue((60...650).contains(grams))
-    XCTAssertTrue(grams.isMultiple(of: 10))
     XCTAssertNil(PortionMeter.from(nil))
-    XCTAssertNil(meter([]).features())
-    XCTAssertNil(meter(flat).features())
-    XCTAssertNil(meter(mound, span: .nan).features())
-    XCTAssertNil(meter(mound.map { $0 * 2 }).features())
-    XCTAssertNil(meter(mound.indices.map { $0 % 2 == 0 ? .nan : mound[$0] }).features())
-    XCTAssertNil(meter(mound.indices.map { mound[$0] + Float($0 % 80)*2 }).features())
-    XCTAssertNil(PortionMeter.predict(geometry: geometry, appearance: []))
-    XCTAssertNil(PortionMeter.predict(geometry: geometry, appearance: [1] + [Float](repeating: 0, count: 767)))
-    XCTAssertNil(PortionMeter.predict(geometry: geometry, appearance: [Float](repeating: .nan, count: 768)))
-    XCTAssertNil(meter(mound).estimate(jpeg: "broken"))
+    XCTAssertNil(NSDataAsset(name: "CameraMass"))
+    XCTAssertEqual(meter([]).surfaceStats().validCount, 0)
+    XCTAssertEqual(meter(flat).surfaceStats().reliefMM ?? -1, 0, accuracy: 0.01)
+    XCTAssertGreaterThan(meter(mound).surfaceStats().reliefMM ?? 0, 20)
+    XCTAssertEqual(meter(mound, span: .nan).surfaceStats().validCount, 0)
   }
 
   func testCameraDataToWorkerAndBack() async throws {

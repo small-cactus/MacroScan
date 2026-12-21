@@ -39,14 +39,6 @@ struct ScanAPIResponse: Decodable {
             let surfaceSpansMM: [Int]?
             let error: String?
         }
-        struct Reconcile: Decodable, Equatable, Sendable {
-            let applied: Bool
-            let rgbGrams: Double?
-            let cameraGrams: Int?
-            let adjustedGrams: Double?
-            let rgbCalories: Double?
-            let adjustedCalories: Double?
-        }
         struct VisualCheck: Decodable, Equatable, Sendable {
             let scene: String?
             let mainFood: String?
@@ -61,12 +53,10 @@ struct ScanAPIResponse: Decodable {
             let upper: Int?
             let uncertain: String?
         }
-        let cameraGramsReceived: Int?
         let fovDegreesXY: [Int]?
         let relativeDepthUsed: Bool?
         let depthToolOffered: Bool?
         let measuredRegions: [MeasuredRegion]?
-        let reconcile: Reconcile?
         let visualCheck: VisualCheck?
     }
     let menuPhoto: MenuPhoto?
@@ -356,7 +346,6 @@ actor MacroScanAPI {
     nonisolated static func buildScanPayload(
         base64Image: String?,
         tiles: [String]?,
-        portionGrams: Int? = nil,
         cameraEvidence: CameraSample.Evidence? = nil,
         reference: MealReference? = nil,
         homeDefaults: [String] = [],
@@ -383,11 +372,6 @@ actor MacroScanAPI {
             body["includeEditClues"] = true
         }
         if let tiles, tiles.count == 4 { body["tiles"] = tiles }
-        if let portionGrams, base64Image?.isEmpty == false, selection == "all",
-           hint == nil, description == nil, barcode == nil,
-           (60...650).contains(portionGrams), portionGrams.isMultiple(of: 10) {
-            body["portionGrams"] = portionGrams
-        }
         if let cameraEvidence, (mode != .fast || cameraEvidence.layers != nil), base64Image?.isEmpty == false,
            selection == "all", hint == nil, description == nil, barcode == nil,
            let data = try? JSONEncoder().encode(cameraEvidence),
@@ -425,7 +409,6 @@ actor MacroScanAPI {
     func scanMeal(
         base64Image: String?,
         tiles: [String]?,
-        portionGrams: Int? = nil,
         cameraEvidence: CameraSample.Evidence? = nil,
         reference: MealReference? = nil,
         homeDefaults: [String] = [],
@@ -443,7 +426,6 @@ actor MacroScanAPI {
         let body = Self.buildScanPayload(
             base64Image: base64Image,
             tiles: tiles,
-            portionGrams: portionGrams,
             cameraEvidence: cameraEvidence,
             reference: reference,
             homeDefaults: homeDefaults,

@@ -211,7 +211,6 @@ async function serve(req, res) {
     if (req.headers["x-scan-debug"] === "1") {
       const box = camera.measure ? camera.measure({ left: 22, top: 20, right: 78, bottom: 78 }) : null;
       result.depthDebug = {
-        cameraGramsReceived: data.portionGrams ?? null,
         fovDegreesXY: camera.info.fovDegreesXY ?? null,
         relativeDepthUsed: Boolean(camera.info.relativeDepthRows),
         depthToolOffered: Boolean(camera.measure),

@@ -656,32 +656,18 @@ final class JournalStore: ObservableObject {
         }
 
         let captureDebug = subscription.scanDebugEnabled
-        let portionGrams: Int?
-        let portionDiagnostics: PortionMeter.EstimateDiagnostics?
         let cameraEvidence: CameraSample.Evidence?
         if !detailed, let index = jobs.firstIndex(where: { $0.id == jobId }) {
             jobs[index].record(input.barcode != nil ? .barcode : preparedBase64 == nil ? .analyze : .inspect)
         }
-        if let measurement = input.measurement, let jpeg = preparedBase64, let photo = input.image,
+        if let measurement = input.measurement, preparedBase64 != nil, let photo = input.image,
            replacesId == nil, input.base64JPEG == nil, input.selection == "all",
            input.hint == nil, input.description == nil, input.barcode == nil {
             let aspect = Double(photo.size.width / max(1, photo.size.height))
-            if captureDebug {
-                let (diag, evidence) = await Task.detached(priority: .userInitiated) {
-                    (measurement.depth?.diagnose(jpeg: jpeg), measurement.scanEvidence(aspect: aspect, detailed: detailed))
-                }.value
-                portionDiagnostics = diag
-                portionGrams = diag?.grams
-                cameraEvidence = evidence
-            } else {
-                portionDiagnostics = nil
-                (portionGrams, cameraEvidence) = await Task.detached(priority: .userInitiated) {
-                    (measurement.depth?.estimate(jpeg: jpeg), measurement.scanEvidence(aspect: aspect, detailed: detailed))
-                }.value
-            }
+            cameraEvidence = await Task.detached(priority: .userInitiated) {
+                measurement.scanEvidence(aspect: aspect, detailed: detailed)
+            }.value
         } else {
-            portionDiagnostics = nil
-            portionGrams = nil
             cameraEvidence = nil
         }
         if Task.isCancelled { return }
@@ -709,8 +695,6 @@ final class JournalStore: ObservableObject {
                     input: input,
                     preparedBase64: preparedBase64,
                     tiles: tiles,
-                    portionGrams: portionGrams,
-                    portionDiagnostics: portionDiagnostics,
                     cameraEvidence: cameraEvidence,
                     homeDefaults: preferences,
                     transactionJWS: transaction,
@@ -728,7 +712,6 @@ final class JournalStore: ObservableObject {
             async let response = MacroScanAPI.shared.scanMeal(
                 base64Image: repeating ? nil : preparedBase64,
                 tiles: tiles,
-                portionGrams: portionGrams,
                 cameraEvidence: cameraEvidence,
                 reference: input.reference,
                 homeDefaults: preferences,

@@ -1,102 +1,11 @@
-import Accelerate
 import Foundation
 #if os(iOS)
   import UIKit
 #endif
 
-// Calibrated on public Nutrition5k plates. Both the signed byte centers and
-// the query stay on device. See service/benchmark/fit_camera.py.
-struct CameraMassKernel: Sendable {
-  static let bundled: CameraMassKernel? = {
-    #if os(iOS)
-      guard let asset = NSDataAsset(name: "CameraMass") else { return nil }
-      return CameraMassKernel(data: asset.data)
-    #else
-      return nil
-    #endif
-  }()
-
-  private static let depthCount = 52, visionCount = 768
-  private static let width = depthCount + visionCount
-  private let bias: Float
-  private let mean, scale, weights, centers: [Float]
-
-  init?(data: Data) {
-    guard data.count >= 12, data.prefix(4) == Data("MSK1".utf8) else { return nil }
-    let count = Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self) })
-    let header = 12 + (2 * Self.width + count) * 4
-    guard (1...4096).contains(count), data.count == header + count * Self.width else { return nil }
-    let values = data.withUnsafeBytes { raw in
-      stride(from: 8, to: header, by: 4).map { raw.loadUnaligned(fromByteOffset: $0, as: Float.self) }
-    }
-    guard values.allSatisfy(\.isFinite) else { return nil }
-    bias = values[0]
-    mean = Array(values[1...Self.width])
-    scale = Array(values[(1 + Self.width)...(2 * Self.width)])
-    weights = Array(values.suffix(count))
-    centers = data.dropFirst(header).map { Float(Int8(bitPattern: $0)) }
-  }
-
-  struct RefinementDiagnostics: Sendable, Equatable {
-    let grams: Int
-    let applied: Bool
-    let rawGrams: Double?
-    let depthMatch: Float
-    let visionMatch: Float
-    let skipReason: String?
-  }
-
-  func refine(features: [Float], baseline: Int) -> Int {
-    refineDetailed(features: features, baseline: baseline).grams
-  }
-
-  func refineDetailed(features: [Float], baseline: Int) -> RefinementDiagnostics {
-    guard features.count == Self.width, features.allSatisfy(\.isFinite) else {
-      return RefinementDiagnostics(grams: baseline, applied: false, rawGrams: nil,
-                                   depthMatch: 0, visionMatch: 0, skipReason: "Invalid feature vector")
-    }
-    let query = features.indices.map { i -> Float in
-      min(124, max(-124, ((features[i] - mean[i]) * scale[i]).rounded(.toNearestOrEven)))
-    }
-    // Give geometry and appearance separate bandwidths. A good visual match
-    // alone says little about portion size, and vice versa.
-    var root = Double(bias)
-    var depthMatch: Float = 0, visionMatch: Float = 0
-    centers.withUnsafeBufferPointer { centers in
-      query.withUnsafeBufferPointer { query in
-        for i in weights.indices {
-          let row = centers.baseAddress! + i * Self.width
-          func similarity(_ offset: Int, _ count: Int) -> Float {
-            var squared: Float = 0
-            vDSP_distancesq(row + offset, 1, query.baseAddress! + offset, 1, &squared, vDSP_Length(count))
-            return expf(-squared / Float(2 * 31 * 31 * count))
-          }
-          let depth = similarity(0, Self.depthCount)
-          let vision = similarity(Self.depthCount, Self.visionCount)
-          depthMatch = max(depthMatch, depth)
-          visionMatch = max(visionMatch, vision)
-          root += Double(weights[i]) * Double(depth + vision + depth * vision)
-        }
-      }
-    }
-    let grams = root * root
-    let skipReason: String? =
-      depthMatch < 0.70 ? String(format: "Depth match %.2f < 0.70", depthMatch) :
-      visionMatch < 0.50 ? String(format: "Vision match %.2f < 0.50", visionMatch) :
-      !(root > 0 && (60...650).contains(grams)) ? String(format: "Refined %.0fg outside 60–650g", grams) :
-      abs(grams - Double(baseline)) > max(60, Double(baseline) * 0.5) ? String(format: "Delta %.0fg exceeded cap", abs(grams - Double(baseline))) :
-      nil
-    if let skipReason {
-      return RefinementDiagnostics(grams: baseline, applied: false, rawGrams: root > 0 ? grams : nil,
-                                   depthMatch: depthMatch, visionMatch: visionMatch, skipReason: skipReason)
-    }
-    return RefinementDiagnostics(grams: Int((grams / 10).rounded()) * 10, applied: true, rawGrams: grams,
-                                 depthMatch: depthMatch, visionMatch: visionMatch, skipReason: nil)
-  }
-}
-
-// Millimetres on the camera Z axis. A short-lived 80 x 60 sample is enough
-// for the surface profile. Never persist or transmit the raw depth image.
+// Millimetres on the camera Z axis. A short-lived 80 x 60 sample holds
+// calibrated depth for building the aligned server measurement grid and
+// TestFlight visual inspection. Never persist or transmit the raw depth image.
 struct PortionMeter: Sendable {
   static let width = 80, height = 60
   let distances: [Float]
@@ -133,19 +42,16 @@ struct PortionMeter: Sendable {
     return Self(distances: filtered, horizontalSpan: horizontalSpan, verticalSpan: verticalSpan)
   }
 
-  struct GeometryDiagnostics: Sendable, Equatable {
-    let features: [Float]?
+  struct SurfaceStats: Sendable, Equatable {
     let validCount: Int
     let totalCount: Int
     let minMM: Float?
     let medianMM: Float?
     let maxMM: Float?
     let pitchMM: Float?
-    let tiltRatio: Float?
     let tiltDegrees: Double?
     let baseMM: Float?
     let reliefMM: Float?
-    let rejectionReason: String?
 
     var coveragePercent: Int {
       guard totalCount > 0 else { return 0 }
@@ -153,41 +59,19 @@ struct PortionMeter: Sendable {
     }
   }
 
-  struct EstimateDiagnostics: Sendable, Equatable {
-    let grams: Int?
-    let geometry: GeometryDiagnostics
-    let visionSimilarity: Float?
-    let linearRawGrams: Double?
-    let linearBaselineGrams: Int?
-    let kernel: CameraMassKernel.RefinementDiagnostics?
-    let rejectionReason: String?
-  }
-
-  func features() -> [Float]? {
-    analyzeGeometry().features
-  }
-
-  func analyzeGeometry() -> GeometryDiagnostics {
-    let w = Self.width
-    let h = Self.height
-    let total = w * h
-    func fail(_ reason: String, validCount: Int = 0, minMM: Float? = nil, medianMM: Float? = nil, maxMM: Float? = nil,
-              pitchMM: Float? = nil, tiltRatio: Float? = nil, tiltDegrees: Double? = nil,
-              baseMM: Float? = nil, reliefMM: Float? = nil) -> GeometryDiagnostics {
-      GeometryDiagnostics(features: nil, validCount: validCount, totalCount: total,
-                          minMM: minMM, medianMM: medianMM, maxMM: maxMM,
-                          pitchMM: pitchMM, tiltRatio: tiltRatio, tiltDegrees: tiltDegrees,
-                          baseMM: baseMM, reliefMM: reliefMM, rejectionReason: reason)
+  /// Pure physical summary of the calibrated depth map for visual inspection.
+  func surfaceStats() -> SurfaceStats {
+    let w = Self.width, h = Self.height, total = w * h
+    guard distances.count == total, horizontalSpan.isFinite, horizontalSpan > 0 else {
+      return SurfaceStats(validCount: 0, totalCount: total, minMM: nil, medianMM: nil,
+                          maxMM: nil, pitchMM: nil, tiltDegrees: nil, baseMM: nil, reliefMM: nil)
     }
-    guard distances.count == total, horizontalSpan.isFinite,
-      (0.8...1.9).contains(horizontalSpan)
-    else { return fail("Invalid depth frame or focal span") }
-    var edge = [[Float]](repeating: [], count: 4)
     var valid = [Float]()
+    var edge = [[Float]](repeating: [], count: 4)
     for y in 0..<h {
       for x in 0..<w {
         let z = distances[y * w + x]
-        guard z.isFinite, (150...750).contains(z) else { continue }
+        guard z.isFinite, (150...1500).contains(z) else { continue }
         valid.append(z)
         if x < 14 { edge[0].append(z) }
         if x >= w - 14 { edge[1].append(z) }
@@ -199,145 +83,42 @@ struct PortionMeter: Sendable {
     let minMM = sortedValid.first
     let medianMM = sortedValid.isEmpty ? nil : sortedValid[sortedValid.count / 2]
     let maxMM = sortedValid.last
-    guard valid.count > total * 7 / 10 else {
-      let pct = Int((Double(valid.count) / Double(total) * 100).rounded())
-      return fail("Valid depth coverage \(pct)% (< 70%)", validCount: valid.count, minMM: minMM, medianMM: medianMM, maxMM: maxMM)
-    }
-    guard edge.allSatisfy({ $0.count >= 150 }) else {
-      return fail("Edge border depth incomplete", validCount: valid.count, minMM: minMM, medianMM: medianMM, maxMM: maxMM)
-    }
-    // Fit tilt on the exposed support, away from the centre of the meal.
-    let support = edge.map { $0.sorted()[$0.count * 9 / 10] }
-    let dx = (support[1] - support[0]) / Float(w - 14)
-    let dy = (support[3] - support[2]) / Float(h - 8)
-    let pitch = sortedValid[sortedValid.count * 2 / 5] * horizontalSpan / Float(w)
-    let tilt = hypot(dx, dy)
-    let tiltRatio = pitch > 0 ? tilt / pitch : nil
-    let tiltDegrees = tiltRatio.map { atan(Double($0)) * 180 / .pi }
-    guard (5...8.5).contains(pitch) else {
-      return fail(String(format: "Camera distance out of range (pitch %.1f mm/px)", pitch),
-                  validCount: valid.count, minMM: minMM, medianMM: medianMM, maxMM: maxMM,
-                  pitchMM: pitch, tiltRatio: tiltRatio, tiltDegrees: tiltDegrees)
-    }
-    guard tilt < pitch * 0.16 else {
-      return fail(String(format: "Camera tilted %.1f° (limit ~9.1°)", tiltDegrees ?? 0),
-                  validCount: valid.count, minMM: minMM, medianMM: medianMM, maxMM: maxMM,
-                  pitchMM: pitch, tiltRatio: tiltRatio, tiltDegrees: tiltDegrees)
-    }
-    var zones = [[Float]](repeating: [], count: 3)
-    var counts = [Int](repeating: 0, count: 3)
-    for y in 0..<h {
-      for x in 0..<w {
-        let u = Float(x) - 39.5
-        let v = Float(y) - 29.5
-        let radius = hypot(u, v) * pitch
-        guard radius <= 140 else { continue }
-        let i = radius < 50 ? 0 : (radius < 95 ? 1 : 2)
-        counts[i] += 1
-        let z = distances[y * w + x]
-        if z.isFinite, (150...750).contains(z) { zones[i].append(z - dx * u - dy * v) }
+    let pitch = medianMM.map { $0 * horizontalSpan / Float(w) }
+    var tiltDegrees: Double? = nil
+    var baseMM: Float? = nil
+    var reliefMM: Float? = nil
+    if edge.allSatisfy({ $0.count >= 40 }), let pitch, pitch > 0 {
+      let support = edge.map { $0.sorted()[$0.count * 9 / 10] }
+      let dx = (support[1] - support[0]) / Float(w - 14)
+      let dy = (support[3] - support[2]) / Float(h - 8)
+      let tilt = hypot(dx, dy)
+      tiltDegrees = atan(Double(tilt / pitch)) * 180 / .pi
+      var center = [Float]()
+      for y in 0..<h {
+        for x in 0..<w {
+          let u = Float(x) - 39.5
+          let v = Float(y) - 29.5
+          guard hypot(u, v) * pitch <= 140 else { continue }
+          let z = distances[y * w + x]
+          if z.isFinite, (150...1500).contains(z) {
+            center.append(z - dx * u - dy * v)
+          }
+        }
+      }
+      if center.count >= 40 {
+        center.sort()
+        let base = center[center.count * 95 / 100]
+        baseMM = base
+        reliefMM = max(0, base - center[center.count / 50])
       }
     }
-    guard zones.indices.allSatisfy({ zones[$0].count * 10 >= counts[$0] * 7 }) else {
-      return fail("Center radial zones < 70% valid",
-                  validCount: valid.count, minMM: minMM, medianMM: medianMM, maxMM: maxMM,
-                  pitchMM: pitch, tiltRatio: tiltRatio, tiltDegrees: tiltDegrees)
-    }
-    let all = zones.flatMap { $0 }.sorted()
-    let plate = (zones[0] + zones[1]).sorted()
-    let base = plate[plate.count * 95 / 100]
-    let relief = base - all[all.count / 50]
-    guard (12...125).contains(relief) else {
-      return fail(String(format: "Food relief %.0f mm outside 12–125 mm", relief),
-                  validCount: valid.count, minMM: minMM, medianMM: medianMM, maxMM: maxMM,
-                  pitchMM: pitch, tiltRatio: tiltRatio, tiltDegrees: tiltDegrees,
-                  baseMM: base, reliefMM: relief)
-    }
-    guard base >= 250, base <= 540 else {
-      return fail(String(format: "Support distance %.0f mm outside 250–540 mm", base),
-                  validCount: valid.count, minMM: minMM, medianMM: medianMM, maxMM: maxMM,
-                  pitchMM: pitch, tiltRatio: tiltRatio, tiltDegrees: tiltDegrees,
-                  baseMM: base, reliefMM: relief)
-    }
-    var vector = [Float]()
-    for zone in zones + [all] {
-      let heights = zone.map { min(110, max(-10, base - $0)) }.sorted()
-      let n = heights.count
-      for q in [10, 25, 50, 75, 90, 95] { vector.append(heights[n * q / 100]) }
-      for cutoff: Float in [5, 15, 25, 35, 45, 60] {
-        vector.append(Float(heights.filter { $0 > cutoff }.count) / Float(n))
-      }
-      vector.append(heights.reduce(0, +) / Float(n))
-    }
-    return GeometryDiagnostics(features: vector, validCount: valid.count, totalCount: total,
-                               minMM: minMM, medianMM: medianMM, maxMM: maxMM,
-                               pitchMM: pitch, tiltRatio: tiltRatio, tiltDegrees: tiltDegrees,
-                               baseMM: base, reliefMM: relief, rejectionReason: nil)
-  }
-}
-
-extension PortionMeter {
-  // Linear estimate of sqrt(grams) fitted on the public benchmark training split.
-  // The model and the normalization are folded together, including the intercept.
-  static func predict(geometry: [Float], appearance: [Float],
-                      kernel: @autoclosure () -> CameraMassKernel? = .bundled) -> Int? {
-    predictDetailed(geometry: geometry, appearance: appearance, kernel: kernel()).grams
-  }
-
-  static func predictDetailed(geometry: [Float], appearance: [Float],
-                              geometryInfo: GeometryDiagnostics? = nil,
-                              kernel: @autoclosure () -> CameraMassKernel? = .bundled) -> EstimateDiagnostics {
-    let fallbackGeo = geometryInfo ?? GeometryDiagnostics(
-      features: geometry, validCount: 0, totalCount: width * height,
-      minMM: nil, medianMM: nil, maxMM: nil, pitchMM: nil,
-      tiltRatio: nil, tiltDegrees: nil, baseMM: nil, reliefMM: nil, rejectionReason: nil
-    )
-    guard geometry.count == 52, appearance.count == 768,
-      (0.98...1.02).contains(appearance.reduce(Float(0)) { $0 + $1 * $1 })
-    else {
-      return EstimateDiagnostics(grams: nil, geometry: fallbackGeo, visionSimilarity: nil,
-                                 linearRawGrams: nil, linearBaselineGrams: nil, kernel: nil,
-                                 rejectionReason: "Invalid geometry or Vision feature vector")
-    }
-    // Unit length alone is insufficient. Unsupported Vision backends can
-    // return the same unit vector for every picture (cosine ~0.33 here).
-    // Avoid extrapolation outside the training distribution.
-    let similarity = zip(appearance, MealMass.reference).reduce(Float(0)) { $0 + $1.0 * $1.1 }
-    guard similarity >= 0.55 else {
-      return EstimateDiagnostics(grams: nil, geometry: fallbackGeo, visionSimilarity: similarity,
-                                 linearRawGrams: nil, linearBaselineGrams: nil, kernel: nil,
-                                 rejectionReason: String(format: "Vision similarity %.2f < 0.55", similarity))
-    }
-    let weights = MealMass.coefficients
-    guard weights.count == 821 else {
-      return EstimateDiagnostics(grams: nil, geometry: fallbackGeo, visionSimilarity: similarity,
-                                 linearRawGrams: nil, linearBaselineGrams: nil, kernel: nil,
-                                 rejectionReason: "Missing mass coefficients")
-    }
-    let features = geometry + appearance
-    let value = zip(weights.dropFirst(), features).reduce(weights[0]) {
-      $0 + $1.0 * $1.1
-    }
-    let rawGrams = value.isFinite && value > 0 ? Double(value * value) : nil
-    guard value.isFinite, value > 0, (60...650).contains(value * value) else {
-      return EstimateDiagnostics(grams: nil, geometry: fallbackGeo, visionSimilarity: similarity,
-                                 linearRawGrams: rawGrams, linearBaselineGrams: nil, kernel: nil,
-                                 rejectionReason: rawGrams.map { String(format: "Predicted %.0fg outside 60–650g", $0) }
-                                   ?? "Non-positive linear prediction")
-    }
-    let baseline = Int((value * value / 10).rounded()) * 10
-    if let refined = kernel()?.refineDetailed(features: features, baseline: baseline) {
-      return EstimateDiagnostics(grams: refined.grams, geometry: fallbackGeo, visionSimilarity: similarity,
-                                 linearRawGrams: rawGrams, linearBaselineGrams: baseline, kernel: refined, rejectionReason: nil)
-    }
-    return EstimateDiagnostics(grams: baseline, geometry: fallbackGeo, visionSimilarity: similarity,
-                               linearRawGrams: rawGrams, linearBaselineGrams: baseline, kernel: nil, rejectionReason: nil)
+    return SurfaceStats(validCount: valid.count, totalCount: total, minMM: minMM, medianMM: medianMM,
+                        maxMM: maxMM, pitchMM: pitch, tiltDegrees: tiltDegrees, baseMM: baseMM, reliefMM: reliefMM)
   }
 }
 
 #if os(iOS)
   import AVFoundation
-  import Vision
 
   extension PortionMeter {
     struct HighResFrame: Sendable {
@@ -424,58 +205,6 @@ extension PortionMeter {
       }
       return Self(distances: distances, horizontalSpan: span,
                   verticalSpan: Float(reference.height) / calibration.intrinsicMatrix.columns.1.y)
-    }
-
-    // Weight estimation runs off the UI and capture queues. Vision feature
-    // prints stay on the phone.
-    func estimate(jpeg: String) -> Int? {
-      diagnose(jpeg: jpeg).grams
-    }
-
-    func diagnose(jpeg: String) -> EstimateDiagnostics {
-      let geometryInfo = analyzeGeometry()
-      guard #available(iOS 17, *) else {
-        return EstimateDiagnostics(grams: nil, geometry: geometryInfo, visionSimilarity: nil,
-                                   linearRawGrams: nil, linearBaselineGrams: nil, kernel: nil, rejectionReason: "Requires iOS 17+")
-      }
-      guard let geometry = geometryInfo.features else {
-        return EstimateDiagnostics(grams: nil, geometry: geometryInfo, visionSimilarity: nil,
-                                   linearRawGrams: nil, linearBaselineGrams: nil, kernel: nil,
-                                   rejectionReason: geometryInfo.rejectionReason ?? "Geometry gate failed")
-      }
-      guard let data = Data(base64Encoded: jpeg) else {
-        return EstimateDiagnostics(grams: nil, geometry: geometryInfo, visionSimilarity: nil,
-                                   linearRawGrams: nil, linearBaselineGrams: nil, kernel: nil, rejectionReason: "Could not decode JPEG")
-      }
-      let request = VNGenerateImageFeaturePrintRequest()
-      request.revision = VNGenerateImageFeaturePrintRequestRevision2
-      request.imageCropAndScaleOption = .scaleFill
-      #if targetEnvironment(simulator)
-        if let stages = try? request.supportedComputeStageDevices {
-          for (stage, devices) in stages {
-            if let cpu = devices.first(where: {
-              if case .cpu = $0 { return true }
-              return false
-            }) {
-              request.setComputeDevice(cpu, for: stage)
-            }
-          }
-        }
-      #endif
-      do {
-        try VNImageRequestHandler(data: data, options: [:]).perform([request])
-      } catch {
-        return EstimateDiagnostics(grams: nil, geometry: geometryInfo, visionSimilarity: nil,
-                                   linearRawGrams: nil, linearBaselineGrams: nil, kernel: nil, rejectionReason: "Vision feature print failed")
-      }
-      guard let obs = request.results?.first, obs.elementType == .float,
-        obs.elementCount == 768, obs.data.count == 768 * MemoryLayout<Float>.size
-      else {
-        return EstimateDiagnostics(grams: nil, geometry: geometryInfo, visionSimilarity: nil,
-                                   linearRawGrams: nil, linearBaselineGrams: nil, kernel: nil, rejectionReason: "Unexpected Vision output")
-      }
-      let values = obs.data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
-      return PortionMeter.predictDetailed(geometry: geometry, appearance: values, geometryInfo: geometryInfo)
     }
   }
 #endif

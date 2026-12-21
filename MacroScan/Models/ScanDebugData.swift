@@ -226,9 +226,7 @@ struct ScanDebugRecord: Identifiable, Equatable {
     let aspectDriftPercent: Double?
     let principalOffsetXPercent: Double?
     let principalOffsetYPercent: Double?
-    let portionDiagnostics: PortionMeter.EstimateDiagnostics?
-    let portionGramsSent: Int?
-    let portionOmitReason: String?
+    let surfaceStats: PortionMeter.SurfaceStats?
 
     // Sanitized wire payload JSON
     let redactedPayloadJSON: String
@@ -241,9 +239,6 @@ struct ScanDebugRecord: Identifiable, Equatable {
     }
 
     var shortDepthBadge: String {
-        if let grams = portionGramsSent {
-            return serverGridSent ? "Depth · \(grams)g" : "Mass · \(grams)g"
-        }
         if let grid = serverGrid {
             return serverGridSent ? "Depth \(grid.columns)×\(grid.rows)" : "Depth (local)"
         }
@@ -322,8 +317,6 @@ enum ScanDebugPayloadFormatter {
         input: ScanInput,
         preparedBase64: String?,
         tiles: [String]?,
-        portionGrams: Int?,
-        portionDiagnostics: PortionMeter.EstimateDiagnostics?,
         cameraEvidence: CameraSample.Evidence?,
         homeDefaults: [String],
         transactionJWS: String?,
@@ -335,7 +328,6 @@ enum ScanDebugPayloadFormatter {
         let payload = MacroScanAPI.buildScanPayload(
             base64Image: repeating ? nil : preparedBase64,
             tiles: tiles,
-            portionGrams: portionGrams,
             cameraEvidence: cameraEvidence,
             reference: input.reference,
             homeDefaults: homeDefaults,
@@ -417,19 +409,7 @@ enum ScanDebugPayloadFormatter {
 
         let optics = measurement?.rawOptics.hasAnyValue == true ? measurement?.rawOptics : nil
         let opticsSent = ((payload["cameraEvidence"] as? [String: Any])?["optics"] as? [String: Any])?.isEmpty == false
-
-        let portionGramsSent = payload["portionGrams"] as? Int
-        let portionOmitReason: String? = {
-            if portionGramsSent != nil { return nil }
-            if repeating { return "Skipped for saved portion repeat" }
-            if input.barcode != nil { return "Disabled for barcode scans" }
-            if input.selection != "all" { return "Disabled for Circle to Scan" }
-            if input.hint != nil { return "Disabled for meal edits" }
-            if input.description != nil { return "Disabled for text descriptions" }
-            if let reason = portionDiagnostics?.rejectionReason { return reason }
-            if measurement?.depth == nil { return measurement?.depthDiagnosticNote ?? "No absolute LiDAR/calibrated depth" }
-            return "Not eligible for on-device portion estimate"
-        }()
+        let surfaceStats = measurement?.depth?.surfaceStats()
 
         let depthStatusNote: String = {
             if let note = measurement?.depthDiagnosticNote, !note.isEmpty { return note }
@@ -503,9 +483,7 @@ enum ScanDebugPayloadFormatter {
             aspectDriftPercent: aspectDriftPercent,
             principalOffsetXPercent: principalX,
             principalOffsetYPercent: principalY,
-            portionDiagnostics: portionDiagnostics,
-            portionGramsSent: portionGramsSent,
-            portionOmitReason: portionOmitReason,
+            surfaceStats: surfaceStats,
             redactedPayloadJSON: json,
             outcome: ScanDebugRecord.Outcome(state: .scanning)
         )

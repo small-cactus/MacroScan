@@ -1,16 +1,12 @@
-Portion estimation
+Onboarding photography
 
-The model coefficients and reference vector were derived by MacroScan from a subset of Nutrition5k, published by Thames et al., Google Research, CVPR 2021. We sampled depth and image features and fitted a regression to estimate edible mass.
+The 48 meal thumbnails are from the Nutrition5k overhead RGB photographs by Quin Thames, Arjun Karpur, Wade Norris, Fangting Xia, Liviu Panait, Tobias Weyand and Jack Sim (Google Research, CVPR 2021). We cropped and resized the photos and adjusted tone, contrast and saturation. The originals are available under Creative Commons Attribution 4.0 International.
 
 Dataset and authors
 https://github.com/google-research-datasets/Nutrition5k
 
 Creative Commons Attribution 4.0 International
 https://creativecommons.org/licenses/by/4.0/
-
-Onboarding photography
-
-The 48 meal thumbnails are from the Nutrition5k overhead RGB photographs by Quin Thames, Arjun Karpur, Wade Norris, Fangting Xia, Liviu Panait, Tobias Weyand and Jack Sim. We cropped and resized the photos and adjusted tone, contrast and saturation. The originals are available under the license above.
 
 Dish IDs in display order
 dish_1562776465 dish_1559849537 dish_1560203400 dish_1565030391 dish_1566851704 dish_1558110436 dish_1558549806 dish_1561741090

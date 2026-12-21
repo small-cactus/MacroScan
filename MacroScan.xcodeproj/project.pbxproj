@@ -9,7 +9,6 @@
 /* Begin PBXBuildFile section */
 		04B85F0D877EF2352F7B3A89 /* MacroScanAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E6F8DBA8E521E38EC00AB9E /* MacroScanAPI.swift */; };
 		13CBB376221DD46080961281 /* JournalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC772D4C831BCD744BF8EDC4 /* JournalStore.swift */; };
-		1CE7BBF1E62493DD423D938A /* MealMass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36DCFF01220BF5DF10A32FC3 /* MealMass.swift */; };
 		5EC8AEF962C7E14E747A2EA1 /* PortionMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB6026993EEF053A4238484F /* PortionMeter.swift */; };
 		5EC8AEF962C7E14E747A2EA2 /* MealArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB6026993EEF053A42384850 /* MealArtwork.swift */; };
 		1013B9B0DA424061B444D1A1 /* Engagement.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE65AF1C267A4FDFAC834475 /* Engagement.swift */; };
@@ -57,7 +56,6 @@
 		B45D1E441AD3C8F658177118 /* SubscriptionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionManager.swift; sourceTree = "<group>"; };
 		C3396BC2648B74FC3BEB0DF4 /* CircleToScanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CircleToScanView.swift; sourceTree = "<group>"; };
 		CC772D4C831BCD744BF8EDC4 /* JournalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalStore.swift; sourceTree = "<group>"; };
-		36DCFF01220BF5DF10A32FC3 /* MealMass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealMass.swift; sourceTree = "<group>"; };
 		CB6026993EEF053A4238484F /* PortionMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortionMeter.swift; sourceTree = "<group>"; };
 		CB6026993EEF053A42384850 /* MealArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealArtwork.swift; sourceTree = "<group>"; };
 		BE65AF1C267A4FDFAC834475 /* Engagement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engagement.swift; sourceTree = "<group>"; };
@@ -78,7 +76,6 @@
 			isa = PBXGroup;
 			children = (
 				CC772D4C831BCD744BF8EDC4 /* JournalStore.swift */,
-				36DCFF01220BF5DF10A32FC3 /* MealMass.swift */,
 				CB6026993EEF053A4238484F /* PortionMeter.swift */,
 				CB6026993EEF053A42384850 /* MealArtwork.swift */,
 				BE65AF1C267A4FDFAC834475 /* Engagement.swift */,
@@ -284,7 +281,6 @@
 				43620A715963A2DAD1A823B4 /* HomeView.swift in Sources */,
 				DCD1216C46E6BA8986473AD1 /* InsightsView.swift in Sources */,
 				13CBB376221DD46080961281 /* JournalStore.swift in Sources */,
-				1CE7BBF1E62493DD423D938A /* MealMass.swift in Sources */,
 				5EC8AEF962C7E14E747A2EA1 /* PortionMeter.swift in Sources */,
 				5EC8AEF962C7E14E747A2EA2 /* MealArtwork.swift in Sources */,
 				1013B9B0DA424061B444D1A1 /* Engagement.swift in Sources */,

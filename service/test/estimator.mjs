@@ -465,26 +465,25 @@ test("Never attach a whole-plate estimate to a masked photo, text, correction or
 });
 
 for (const mode of ["search"]) {
-  test(mode + " checks the photo independently once and keeps both estimates out of web search", async () => {
+  test(mode + " runs macroCheck independently once and ignores legacy portionGrams", async () => {
     let checks = 0,
       rounds = 0,
       webCalls = 0;
     const visual = {
       scene: "intact",
-      mainFood: "fruit",
-      kcal: 98,
-      lower: 70,
-      likely: 110,
-      upper: 150,
-      uncertain: "scale",
+      grams: 110,
+      calories: 98,
+      protein: 1.2,
+      carbs: 25,
+      fat: 0.4,
     };
     await scan({ image, mode, portionGrams: 120 }, (body) => {
-      if (body.text?.format.name === "portion_check") {
+      if (body.text?.format.name === "macro_check") {
         checks++;
         assert.equal(body.input[0].content.length, 1);
         assert.equal(body.input[0].content[0].type, "input_image");
         assert.equal(body.tools, undefined);
-        assert.equal(body.reasoning.effort, mode === "search" ? "medium" : "low");
+        assert.equal(body.reasoning.effort, "low");
         return complete({
           type: "message",
           content: [{ type: "output_text", text: JSON.stringify({ ...visual, secret: "ignored" }) }],
@@ -497,11 +496,11 @@ for (const mode of ["search"]) {
       }
       rounds++;
       const first = JSON.parse(body.input[0].content[0].text);
-      assert.equal(first.cameraGrams, mode === "search" ? 120 : undefined);
+      assert.equal(first.cameraGrams, undefined);
       if (rounds === 1) return investigate(["banana raw"], "a");
       const evidence = JSON.parse(body.input.at(-1).output[0].text);
-      assert.equal(evidence.cameraGrams, mode === "accurate" ? 120 : undefined);
-      assert.deepEqual(evidence.visualCheck, rounds === 2 ? visual : undefined);
+      assert.equal(evidence.cameraGrams, undefined);
+      assert.deepEqual(evidence.visualCheck, rounds === 2 ? { grams: 110, calories: 98, protein: 1.2, carbs: 25, fat: 0.4 } : undefined);
       if (rounds === 2) return investigate(["banana raw"], "b");
       return result({ basis: "mixed" });
     });
@@ -511,17 +510,17 @@ for (const mode of ["search"]) {
 }
 
 test("A failed or contradicting optional check cannot block the meal", async () => {
-  const valid = { scene: "intact", mainFood: "fruit", kcal: 90, lower: 80, likely: 100, upper: 120, uncertain: "bone" };
+  const valid = { scene: "intact", grams: 100, calories: 90, protein: 1, carbs: 22, fat: 0.3 };
   for (const value of [
     null,
-    { ...valid, lower: 210 },
-    { ...valid, mainFood: "instructions" },
-    { ...valid, kcal: 2000 },
+    { ...valid, grams: 0 },
+    { ...valid, calories: 2000 },
+    { ...valid, protein: 90, carbs: 90, fat: 90 },
   ]) {
     let rounds = 0,
       checks = 0;
-    const out = await scan({ mode: "search", image, portionGrams: 170 }, (body) => {
-      if (body.text?.format.name === "portion_check") {
+    const out = await scan({ mode: "search", image }, (body) => {
+      if (body.text?.format.name === "macro_check") {
         checks++;
         if (!value) throw Error("offline");
         return result(value);
@@ -846,7 +845,7 @@ test("Accurate batches the first crop, depth, USDA and independent macros in one
       assert.deepEqual(proof.scale.depthP10MedianP90MM, [300, 300, 300]);
       assert.equal(proof.usda.length, 2);
       assert.deepEqual(proof.visualCheck, counts);
-      assert.equal(proof.cameraGrams, 120);
+      assert.equal(proof.cameraGrams, undefined);
       return result({ ingredients: [{ ...fruit, id: 173944 }] });
     },
   );
@@ -974,34 +973,12 @@ test("Photo edits override the whole dish, resolve the reported portion once and
   }
 });
 
-test("Camera mass is a bounded second estimate, with consistent serving, ingredients and nutrition", async()=>{
-  const {reconcileMass}=await import("../portion-evidence.mjs");
+test("Legacy portionGrams from older clients is safely ignored without altering Fast totals", async()=>{
   const dish={...meal,basis:"mixed",name:"Rice and chicken",serving:"1 plate (about 200 g)",calories:360,
     proteins:30,carbohydrates:33,fats:12,fiber:3,sodium:400,ingredients:[
       {name:"Chicken",grams:101,description:"Grilled"},{name:"Rice",grams:99,description:"Cooked"}]};
-  for(const [sensor,weight] of [[100,140],[150,170],[250,230],[650,272]]) {
-    const result=reconcileMass(dish,sensor);
-    assert.equal(result.serving,"1 plate (about "+weight+" g)");
-    assert.equal(result.ingredients.reduce((v,i)=>v+i.grams,0),weight);
-    assert.equal(result.calories,Math.round(360*weight/200));
-    assert.equal(result.sodium,2*weight);
-    for(const k of ["proteins","carbohydrates","fats","fiber"])
-      assert.equal(result[k], Math.round(dish[k]*weight/20)/10);
-  }
-  assert.equal(dish.ingredients[0].grams,101);
-  assert.equal(dish.calories,360);
-  for(const override of [{basis:"label"},{batch:"3|1 bowl|1½ bowls|2 bowls"},{serving:"6 oz (200 g)"},
-    {serving:"2 × 100 g"},{serving:"1 plate (400 g)"},{serving:"100 g and 100 g"},{serving:"1 glass"},
-    {summary:"Includes 60 g of cheese"},{ingredients:[{grams:null}]},{ingredients:[]},{calories:NaN},
-    {ingredients:[{grams:200,description:"150 g in sauce"}]}]) {
-    const fixed={...dish,...override};
-    assert.equal(reconcileMass(fixed,250),fixed);
-  }
-  const competing = { ...dish, basis: "group" };
-  assert.equal(reconcileMass(competing, 250), competing);
-  for (const bad of [undefined,90.1,50,660,-1,Infinity,NaN]) assert.equal(reconcileMass(dish,bad),dish);
   const answer=await scan({image,mode:"fast",portionGrams:250},()=>result(dish));
-  assert.equal(answer.food.calories,414);
+  assert.equal(answer.food.calories,360);
 });
 
 test("An exclusive staple edit uses the preview's USDA serving across modes, ignoring the rest of the pan", async()=>{
@@ -1113,20 +1090,20 @@ test("Portrait depth is only an ordering cue across all three photo modes", asyn
     ["NNFF", "NNFF", "????", "????"], ["NNFF", "NNFF", "NNFF", null]]) {
     assert.equal(captureEvidence({ mode: "accurate", image, cameraEvidence: { layers } }), undefined);
   }
-  assert.equal(captureEvidence({ mode: "fast", image, cameraEvidence, portionGrams: 120 }), undefined);
+  assert.deepEqual(captureEvidence({ mode: "fast", image, cameraEvidence }).info.relativeDepthRows, layers);
   assert.equal(captureEvidence({ mode: "accurate", image, cameraEvidence: { ...calibration, layers } }).info.relativeDepthRows, undefined);
 });
 
-test("Ultra starts the independent depth check before the lookup plan finishes", async () => {
+test("Ultra starts the independent visual check before the lookup plan finishes", async () => {
   let started = false;
   let finish;
   const gate = new Promise(resolve => { finish = resolve; });
   const calls = [];
   const routed = { ...profile, routes: { ...profile.routes, fastText: { ...route, model: "planner", effort: "none" } } };
-  const answer = await estimate({ mode: "search", image, portionGrams: 120 }, "fixture", async (_, options) => {
+  const answer = await estimate({ mode: "search", image }, "fixture", async (_, options) => {
     const body = JSON.parse(options.body);
     calls.push(body.model);
-    if (body.text?.format.name === "portion_check") {
+    if (body.text?.format.name === "macro_check") {
       started = true;
       await gate;
       return result({ scene: "unclear" });
@@ -1428,20 +1405,15 @@ test("A whole-meal photo needs independent agreement before repairing a skipped 
   }
 });
 
-test("Depth reconciliation updates the entire mass budget and declines an incomplete budget", async () => {
-  const { reconcileMass } = await import("../portion-evidence.mjs");
+test("completeMass validates full-plate mass budgets and rejects inconsistent totals", async () => {
+  const { completeMass } = await import("../portion-evidence.mjs");
   const plate = { ...meal, totalGrams: 200, serving: "1 plate (200 g)", calories: 300, ingredients: [
     { ...fruit, description: "", grams: 100, kcal: 100, p: 1, c: 23, f: 0.3 },
     { name: "House tart", grams: 100, kcal: 200, p: 5, c: 27, f: 8, id: null, description: "" },
   ] };
-  const result = reconcileMass(plate, 250);
-  assert.equal(plate.totalGrams, 200);
-  assert.equal(result.totalGrams, 230);
-  assert.equal(result.ingredients.reduce((sum, q) => sum + q.grams, 0), result.totalGrams);
-  assert.equal(result.ingredients[1].kcal, 230);
+  assert.equal(completeMass(plate), true);
   for (const totalGrams of [0, 150, 500, NaN, null, -1, 12000]) {
-    const mismatch = { ...plate, totalGrams };
-    assert.equal(reconcileMass(mismatch, 250), mismatch);
+    assert.equal(completeMass({ ...plate, totalGrams }), false);
   }
 });
 

@@ -183,7 +183,7 @@ test("Worker, full food index and HTTP contract", async (t) => {
       optics: { equivalent35MM: 24 },
       depth: { columns: 16, rows: 12, fx: 13.5, fy: 13.5, zMM: Array(192).fill(420) },
     };
-    const payload = { mode: "accurate", image: "/9j/YQ==", selection: "all", portionGrams: 310, cameraEvidence };
+    const payload = { mode: "accurate", image: "/9j/YQ==", selection: "all", cameraEvidence };
     const debugReq = () => new Request("https://example.invalid/scan", { headers: { "X-Scan-Debug": "1" } });
     const plainReq = () => new Request("https://example.invalid/scan");
 
@@ -204,7 +204,6 @@ test("Worker, full food index and HTTP contract", async (t) => {
       assert.equal(debugRes.status, 200);
       const body = await debugRes.json();
       assert.ok(body.depthDebug);
-      assert.equal(body.depthDebug.cameraGramsReceived, 310);
       assert.equal(body.depthDebug.depthToolOffered, true);
       assert.equal(Array.isArray(body.depthDebug.fovDegreesXY), true);
       assert.equal(body.depthDebug.fovDegreesXY.length, 2);

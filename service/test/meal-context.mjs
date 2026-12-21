@@ -442,8 +442,7 @@ test("Home cooking evidence overrides generic visual cues in every photo stage, 
           steps.push(body.text.format.name);
           return completed({ scene: "unclear", found: false, ingredients: [] });
         });
-        const check = mode === "search" && portionGrams ? "portion_check" : "macro_check";
-        assert.deepEqual(steps.sort(), mode === "fast" ? ["meal"] : ["plan", check, "meal"].sort());
+        assert.deepEqual(steps.sort(), mode === "fast" ? ["meal"] : ["plan", "macro_check", "meal"].sort());
       }
     }
   }

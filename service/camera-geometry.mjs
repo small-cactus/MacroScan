@@ -304,7 +304,7 @@ export function captureEvidence(input) {
   )
     return;
   const { optics, depth } = input.cameraEvidence;
-  const layers = !depth && input.portionGrams == null && layerRows(input.cameraEvidence.layers);
+  const layers = !depth && layerRows(input.cameraEvidence.layers);
   const info = layers ? { relativeDepthRows: layers } : {};
   if (input.mode === "fast") return layers ? { info } : undefined;
   for (const [key, low, high] of [

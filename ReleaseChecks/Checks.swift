@@ -1005,16 +1005,13 @@ final class Checks: XCTestCase {
       }
     }
     let meter = PortionMeter(distances: dist, horizontalSpan: 1.28, verticalSpan: 0.96)
-    let geo = meter.analyzeGeometry()
-    XCTAssertEqual(geo.features, meter.features())
-    XCTAssertNotNil(geo.features)
-    XCTAssertNil(geo.rejectionReason)
-    XCTAssertGreaterThan(geo.reliefMM ?? 0, 20)
+    let stats = meter.surfaceStats()
+    XCTAssertEqual(stats.validCount, 80 * 60)
+    XCTAssertGreaterThan(stats.reliefMM ?? 0, 20)
 
-    // Flat surface must fail geometry gate with a clear reason
+    // Flat surface reports zero food relief
     let flat = PortionMeter(distances: [Float](repeating: 400, count: 80 * 60), horizontalSpan: 1.28, verticalSpan: 0.96)
-    XCTAssertNil(flat.features())
-    XCTAssertNotNil(flat.analyzeGeometry().rejectionReason)
+    XCTAssertEqual(flat.surfaceStats().reliefMM ?? -1, 0, accuracy: 0.01)
 
     let metaPortrait: [String: Any] = [kCGImagePropertyOrientation as String: 6]
     let samplePortrait = CameraSample(metadata: metaPortrait, depth: meter)
@@ -1038,7 +1035,6 @@ final class Checks: XCTestCase {
       base64Image: String(repeating: "A", count: 4000),
       tiles: [String(repeating: "B", count: 500), String(repeating: "C", count: 500),
               String(repeating: "D", count: 500), String(repeating: "E", count: 500)],
-      portionGrams: 340,
       cameraEvidence: samplePortrait.evidence(aspect: 0.75),
       homeDefaults: ["noOil"],
       description: nil,
@@ -1056,7 +1052,7 @@ final class Checks: XCTestCase {
     XCTAssertFalse(formatted.contains("AAAAAAAAAAAA"))
     XCTAssertTrue(formatted.contains("redacted"))
     XCTAssertTrue(formatted.contains("1536×1152"))
-    XCTAssertTrue(formatted.contains("\"portionGrams\" : 340"))
+    XCTAssertFalse(formatted.contains("portionGrams"))
     XCTAssertTrue(formatted.contains("\"noOil\""))
 
     plan.setScanDebugMode(false)

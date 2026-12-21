@@ -683,7 +683,7 @@ struct ScanDebugSheet: View {
                     let r = min(grid.rows - 1, max(0, Int((norm.y * CGFloat(grid.rows)).rounded(.down))))
                     return (c, r, grid.zMM[r * grid.columns + c])
                 }
-                let baseMM = record.portionDiagnostics?.geometry.baseMM
+                let baseMM = record.surfaceStats?.baseMM
 
                 HStack(spacing: 10) {
                     Image(systemName: "scope")
@@ -922,7 +922,7 @@ struct ScanDebugSheet: View {
     }
 
     private func geometryMetricsCard(_ record: ScanDebugRecord) -> some View {
-        let geo = record.portionDiagnostics?.geometry
+        let geo = record.surfaceStats
         let depth = record.uprightDepth
         let grid = record.serverGrid
         let fov = grid?.fovDegreesXY
@@ -935,7 +935,7 @@ struct ScanDebugSheet: View {
         let reliefText = geo?.reliefMM.map { "\(Int($0.rounded())) mm" } ?? "–"
         let baseText = geo?.baseMM.map { "Base \(Int($0.rounded())) mm" } ?? "Support –"
         let tiltText = geo?.tiltDegrees.map { String(format: "%.1f°", $0) } ?? "–"
-        let tiltSub = geo?.tiltRatio.map { $0 < 0.16 ? "Level OK" : "Too steep" } ?? "Max ~9.1°"
+        let tiltSub = geo?.tiltDegrees != nil ? "3D oblique supported" : "No surface fit"
         let fovText = fov.map { "\($0.x)° × \($0.y)°" } ?? "–"
         let fovSub = grid.map { String(format: "fx %.1f · fy %.1f", $0.fx, $0.fy) } ?? "No server grid"
         let pitchText = geo?.pitchMM.map { String(format: "%.1f mm", $0) } ?? "–"
@@ -950,157 +950,40 @@ struct ScanDebugSheet: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                 metricTile(icon: "ruler", color: MacroPalette.carbs, title: "Distance", value: medianText, subtitle: rangeText)
                 metricTile(icon: "arrow.up.and.down", color: MacroPalette.protein, title: "Food Relief", value: reliefText, subtitle: baseText)
-                metricTile(icon: "angle", color: (geo?.tiltRatio ?? 0) < 0.16 ? MacroPalette.protein : MacroPalette.fat, title: "Camera Tilt", value: tiltText, subtitle: tiltSub)
+                metricTile(icon: "angle", color: MacroPalette.carbs, title: "Camera Tilt", value: tiltText, subtitle: tiltSub)
                 metricTile(icon: "camera.metering.center.weighted", color: MacroPalette.carbs, title: "Field of View", value: fovText, subtitle: fovSub)
-                metricTile(icon: "square.grid.3x3", color: .primary, title: "Pixel Pitch", value: pitchText, subtitle: "Valid 5.0–8.5 mm")
+                metricTile(icon: "square.grid.3x3", color: .primary, title: "Pixel Pitch", value: pitchText, subtitle: "At median depth")
                 metricTile(icon: "checkmark.seal", color: MacroPalette.protein, title: "Depth Coverage", value: covText, subtitle: covSub)
             }
         }
     }
 
     private func depthModelResultsCard(_ record: ScanDebugRecord) -> some View {
-        let diag = record.portionDiagnostics
         let server = record.outcome.depthDebug
-        let finalGrams = record.outcome.ingredientGramsTotal
 
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: "Depth Model Results")
                         .roundedFont(16, weight: .bold)
-                    Text(verbatim: "On-device mass model & server depth measurements")
+                    Text(verbatim: "Server 3D LiDAR measurements & visual portion check")
                         .font(.system(size: 12, weight: .medium, design: .rounded))
                         .foregroundStyle(MacroPalette.caption)
                 }
                 Spacer(minLength: 8)
-                if let sent = record.portionGramsSent {
-                    statusBadge("\(sent) g", tint: MacroPalette.protein)
-                } else if let regions = server?.measuredRegions, !regions.isEmpty {
+                if let regions = server?.measuredRegions, !regions.isEmpty {
                     statusBadge("\(regions.count) \(regions.count == 1 ? "box" : "boxes")", tint: MacroPalette.carbs)
+                } else if server?.depthToolOffered == true {
+                    statusBadge("3D ready", tint: MacroPalette.protein)
                 } else {
-                    statusBadge("No mass hint", tint: MacroPalette.caption)
+                    statusBadge("RGB only", tint: MacroPalette.caption)
                 }
             }
 
-            // 1. On-Device Depth + Vision Mass Model (MealMass linear + CameraMassKernel RBF)
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Label("On-Device Mass Model", systemImage: "cpu")
-                        .roundedFont(13.5, weight: .bold)
-                    Spacer()
-                    Text(verbatim: "PortionMeter + Kernel")
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                }
-
-                if diag?.linearBaselineGrams != nil || record.portionGramsSent != nil || finalGrams != nil {
-                    HStack(spacing: 8) {
-                        miniStat(
-                            "Linear",
-                            value: diag?.linearRawGrams.map { "\(Int($0.rounded()))g" }
-                                ?? diag?.linearBaselineGrams.map { "\($0)g" }
-                                ?? "–",
-                            color: .primary
-                        )
-                        miniStat(
-                            "Kernel",
-                            value: diag?.kernel?.rawGrams.map { "\(Int($0.rounded()))g" }
-                                ?? diag?.grams.map { "\($0)g" }
-                                ?? "–",
-                            color: diag?.kernel?.applied == true ? MacroPalette.carbs : .primary
-                        )
-                        miniStat(
-                            "Sent Hint",
-                            value: record.portionGramsSent.map { "\($0)g" } ?? "–",
-                            color: record.portionGramsSent != nil ? MacroPalette.protein : MacroPalette.caption
-                        )
-                        miniStat(
-                            "Final AI",
-                            value: finalGrams.map { "\(Int($0.rounded()))g" } ?? "–",
-                            color: MacroPalette.flame
-                        )
-                    }
-                }
-
-                if let diag {
-                    VStack(spacing: 0) {
-                        pipelineRow(
-                            label: "Geometry (52 features)",
-                            value: diag.geometry.features != nil ? "Passed" : (diag.geometry.rejectionReason ?? "Failed"),
-                            ok: diag.geometry.features != nil
-                        )
-                        Divider()
-                        pipelineRow(
-                            label: "Vision Similarity",
-                            value: diag.visionSimilarity.map { String(format: "%.2f (min 0.55)", $0) } ?? "Skipped",
-                            ok: (diag.visionSimilarity ?? 0) >= 0.55
-                        )
-                        if let raw = diag.linearRawGrams, let rounded = diag.linearBaselineGrams {
-                            Divider()
-                            pipelineRow(
-                                label: "Linear Model (MealMass)",
-                                value: String(format: "%.0f g → %d g", raw, rounded),
-                                ok: true
-                            )
-                        }
-                        if let kernel = diag.kernel {
-                            Divider()
-                            pipelineRow(
-                                label: "RBF Kernel Refinement",
-                                value: kernel.applied
-                                    ? String(format: "%.0f g → %d g (d=%.2f, v=%.2f)", kernel.rawGrams ?? Double(kernel.grams), kernel.grams, kernel.depthMatch, kernel.visionMatch)
-                                    : "Kept \(kernel.grams) g (\(kernel.skipReason ?? "skipped"))",
-                                ok: kernel.applied
-                            )
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-
-                if let reason = record.portionOmitReason {
-                    HStack(spacing: 8) {
-                        Image(systemName: "minus.circle")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(MacroPalette.fat)
-                        Text(verbatim: reason)
-                            .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                            .foregroundStyle(MacroPalette.caption)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-
-            // 2. Fast Mode Depth Reconciliation (reconcileMass)
-            if let rec = server?.reconcile {
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Label("Fast Depth Reconciliation", systemImage: "slider.horizontal.3")
-                            .roundedFont(13.5, weight: .bold)
-                        Spacer()
-                        statusBadge(rec.applied ? "Applied" : "Unchanged", tint: rec.applied ? MacroPalette.protein : MacroPalette.caption)
-                    }
-                    HStack(spacing: 8) {
-                        miniStat("RGB Only", value: rec.rgbGrams.map { "\(Int($0.rounded()))g" } ?? "–")
-                        miniStat("Depth Model", value: rec.cameraGrams.map { "\($0)g" } ?? "–", color: MacroPalette.carbs)
-                        miniStat("Reconciled", value: rec.adjustedGrams.map { "\(Int($0.rounded()))g" } ?? "–", color: rec.applied ? MacroPalette.protein : .primary)
-                    }
-                    if rec.applied, let c0 = rec.rgbCalories, let c1 = rec.adjustedCalories {
-                        let delta = Int((c1 - c0).rounded())
-                        Text(verbatim: "Calories adjusted: \(Int(c0.rounded())) → \(Int(c1.rounded())) kcal (\(delta >= 0 ? "+" : "")\(delta))")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(MacroPalette.caption)
-                    }
-                }
-            }
-
-            // 3. Server measure_region 3D Geometry Results
+            // 1. Server measure_region 3D Geometry Results
             if let server {
                 let regions = server.measuredRegions ?? []
                 if !regions.isEmpty || server.depthToolOffered == true {
-                    Divider()
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Label("Server Depth Measurements", systemImage: "viewfinder")
@@ -1260,16 +1143,9 @@ struct ScanDebugSheet: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(MacroPalette.carbs)
                         let sumText = "\(Int(ingGrams.rounded())) g across \(outcome.ingredientCount) ingredients"
-                        if let hint = record.portionGramsSent {
-                            let delta = Int(ingGrams.rounded()) - hint
-                            Text(verbatim: "\(sumText)  (vs \(hint) g hint: \(delta >= 0 ? "+" : "")\(delta) g)")
-                                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                                .monospacedDigit()
-                        } else {
-                            Text(verbatim: sumText)
-                                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                                .monospacedDigit()
-                        }
+                        Text(verbatim: sumText)
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)

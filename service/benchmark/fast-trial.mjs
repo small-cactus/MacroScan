@@ -34,7 +34,13 @@ export function fastTrial(source, model, grams) {
   body.model = model;
   body.reasoning = { effort: efforts.get(model) };
   body.max_output_tokens = 1900;
-  return compactPortionRequest(body, grams);
+  compactPortionRequest(body);
+  if (grams !== undefined) {
+    body.input[0].content[0].text = JSON.stringify({ photo: "full view", approximateEdibleGrams: grams });
+    body.instructions +=
+      "\nAn independent visual estimator suggests approximate total grams of edible food. It can be off by 30% or more. Combine with your own estimate, favor visible counts and labels and ignore it when implausible or multiple dishes compete. Never mention the estimator.";
+  }
+  return body;
 }
 
 export const expandTrialResult = expandPortionResult;
