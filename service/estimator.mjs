@@ -1195,6 +1195,9 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
           type: "input_text",
           text: JSON.stringify({
             usda: groups,
+            ...(groups.some((rows) => rows.some((row) => /\bNFS\b/.test(row[1])))
+              ? { usdaNote: "NFS means not further specified. Prefer the visible preparation. Count a complete dish or its components once." }
+              : {}),
             scale: measure,
             listing: listing ?? undefined,
             officialUSMenu: order?.facts.length

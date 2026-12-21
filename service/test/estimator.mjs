@@ -1325,3 +1325,40 @@ test("Depth reconciliation updates the entire mass budget and declines an incomp
     assert.equal(reconcileMass(mismatch, 250), mismatch);
   }
 });
+
+for (const mode of ["accurate", "search"]) {
+  test(mode + " can choose a specific preparation and price the complete dish only once", async () => {
+    let planned = 0, answered = 0;
+    const { food } = await analyze({ mode, image }, "fixture", async (_, options) => {
+      const body = JSON.parse(options.body);
+      if (body.text?.format?.name === "macro_check") return result({ scene: "unclear" });
+      if (!planned++) return investigate(["cheeseburger", "fries"], "one", "local usda only");
+      const info = JSON.parse(body.input.at(-1).output[0].text);
+      assert.match(info.usdaNote, /not further specified/i);
+      assert.deepEqual(info.usda.map(rows => rows.map(row => row[0])), [[2706888], [2709456, 2709461, 2709462]]);
+      answered++;
+      return result({
+        name: "Cheeseburger & fries", serving: "250 g", totalGrams: 250,
+        ingredients: [
+          { name: "Cheeseburger", grams: 150, id: 2706888, description: "150 g" },
+          { name: "Fast food fries", grams: 100, id: 2709461, description: "100 g" },
+        ],
+        references: [2706888, 2709461],
+      });
+    });
+    assert.equal(answered, 1);
+    assert.equal(food.calories.amount, 756);
+    assert.deepEqual(food.details.sources.map(r => Number(r.url.split("/").at(-2))), [2706888, 2709461]);
+  });
+}
+
+test("Fast does not silently reprice a prepared item with the same title as a survey row", async () => {
+  let calls = 0;
+  const { food } = await analyze({ mode: "fast", image }, "fixture", async () => {
+    calls++;
+    return result({ name: "Coleslaw", calories: 112, totalGrams: 125, ingredients: [{ ...fruit, name: "Coleslaw" }] });
+  });
+  assert.equal(calls, 1);
+  assert.equal(food.calories.amount, 112);
+  assert.deepEqual(food.details.sources, []);
+});

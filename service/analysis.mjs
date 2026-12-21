@@ -1,3 +1,4 @@
+import served from "./as-served.json" with { type: "json" };
 import foods from "./sr.json" with { type: "json" };
 import index from "./terms.json" with { type: "json" };
 import { validContext } from "./meal-context.mjs";
@@ -32,7 +33,27 @@ const processedForm = /\b(?:nuggets?|deli|rolls?|luncheon|meatless|prepackaged|c
 const cookedDefault =
   /\b(?:rice|pasta|spaghetti|noodles?|quinoa|couscous|oats?|oatmeal|barley|farro|bulgur|beans?|lentils?|chickpeas?|peas?|chicken|turkey|beef|pork|lamb|veal|duck|steaks?|fish|salmon|tuna|cod|tilapia|trout|grouper|shrimp|scallops?|lobster|crab|sausages?|bacon|ham|eggs?|potato(?:es)?|yams?|edamame|brussels|asparagus|eggplant|squash|mushrooms?|bok choy)\b/;
 
+// Match the entire phrase before stemming. The word "cheeseburger" also
+// occurs in an uncooked pasta mix, and "coleslaw" in a bottle of dressing.
+// Keep modifiers and quantities intact for narrower lookups or a safe miss.
+const asServed = new Map();
+{
+  const records = new Map(served.records.map((row) => [row[0], row]));
+  for (const [phrases, ids] of served.queries) {
+    const choices = ids.map((id) => records.get(id));
+    for (const phrase of phrases) asServed.set(phrase, choices);
+  }
+}
+
 function lookup(name) {
+  const phrase = name.toLowerCase().trim();
+  const choices = asServed.get(phrase.replace(/\s+/g, " "));
+  return choices ? choices.slice() : lookupSR(name);
+}
+
+// Fast can adopt an exact title automatically during postprocessing. Keep
+// that path on the existing index until automatic substitutions are tested.
+function lookupSR(name) {
   const origLower = name.toLowerCase().trim().replace(/\bsoy milk\b/g, "soymilk");
   let normalized = origLower
     .replace(/^(?:milk powder|powdered milk)$/, "milk dry")
@@ -362,7 +383,11 @@ export function analyze(input, key, fetcher = fetch, profile = defaultProfile, i
     key,
     fetcher,
     config,
-    { validate, directions, lookup, packaged, portionTool, scalePortions, formatResult },
+    {
+      validate, directions,
+      lookup: input?.mode === "fast" ? lookupSR : lookup,
+      packaged, portionTool, scalePortions, formatResult,
+    },
     images,
     progress,
     signal,
