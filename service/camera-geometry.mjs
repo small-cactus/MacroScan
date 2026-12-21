@@ -90,9 +90,12 @@ function surfaceSpans(points, grid, box, projected, count) {
   const { columns: w, rows: h, fx, fy } = grid;
   const { left, right, top, bottom } = box;
   const width = (w * (right - left)) / (100 * fx), height = (h * (bottom - top)) / (100 * fy);
-  const small = points.length < 16;
-  if (Math.min(width * fx, height * fy) < (small ? 2.65 : 3.7)) return;
-  if (small) {
+  // A narrow face needs the independent border check even when its long
+  // side puts 16 or more samples inside. Extra length cannot replace width.
+  const shortSideCells = Math.min(width * fx, height * fy);
+  if (shortSideCells < 2.65) return;
+  const needsBorder = points.length < 16 || shortSideCells < 3.7;
+  if (needsBorder) {
     if (points.length !== count) return;
     points = supportedPatch(points, grid, box);
     if (!points) return;
@@ -139,9 +142,9 @@ function surfaceSpans(points, grid, box, projected, count) {
     return Math.round(Math.hypot((cx + dx) * u - (cx - dx) * v, (cy + dy) * u - (cy - dy) * v, u - v));
   }
   const spans = [span(width / 2, 0), span(0, height / 2)];
-  const tolerance = small ? 0.065 : 0.04;
+  const tolerance = needsBorder ? 0.065 : 0.04;
   if (spans.every((v) => bounded(v, 25, 740)) &&
-      spans.some((v, i) => Math.abs(v - projected[i]) > Math.max(small ? 5 : 4, tolerance * projected[i]))) return spans;
+      spans.some((v, i) => Math.abs(v - projected[i]) > Math.max(needsBorder ? 5 : 4, tolerance * projected[i]))) return spans;
 }
 
 function regionScale(grid, box) {

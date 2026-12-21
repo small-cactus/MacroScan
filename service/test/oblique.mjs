@@ -115,3 +115,46 @@ test("The border cannot fill a hole or lend its slope to an unsupported food", (
   assert.equal(edge.surfaceSpansMM, undefined);
   assert.equal(read(depth, "fast"), undefined);
 });
+
+test("Lengthening a narrow flat region keeps its tilt correction across the 16-sample boundary", () => {
+  for (const portrait of [false, true]) {
+    for (const sign of [-1, 1]) {
+      const { depth, expected } = plate({ portrait, ax: 0.46 * sign, ay: -0.77 * sign });
+      // Three rows. Extending the long side from five to six columns
+      // increases the sample count from 15 to 18 without changing the plane.
+      for (const end of [56, 63, 76]) {
+        const box = portrait
+          ? { left: 25, right: 50, top: 25, bottom: end }
+          : { left: 25, right: end, top: 25, bottom: 50 };
+        const result = read(depth).measure(box);
+        assert.deepEqual(result, read(depth, "search").measure(box));
+        for (const [axis, mm] of expected(box).entries()) {
+          assert.ok(Math.abs(result.surfaceSpansMM?.[axis] / mm - 1) < 0.03);
+        }
+      }
+    }
+  }
+});
+
+test("Long strips still need three rows, a complete interior and an independent matching border", () => {
+  const box = { left: 25, right: 75, top: 25, bottom: 50 };
+  const inside = (u, v) => u >= 25 && u < 75 && v >= 25 && v < 50;
+  const cases = [
+    (u, v, i) => i === 4 * 16 + 7 ? NaN : 0,
+    (u, v) => inside(u, v) ? -25 : 0,
+    (u, v) => v >= 16 && v < 25 ? NaN : 0,
+    (u, v) => inside(u, v) ? (v - 38) * 1.8 : 0,
+    (u, v, i) => i === 6 * 16 + 8 ? -40 : 0,
+  ];
+  for (const noise of cases) {
+    const { depth } = plate({ noise });
+    const result = read(depth).measure(box);
+    assert.ok(result.frameWidthHeightAtMedianMM);
+    assert.equal(result.surfaceSpansMM, undefined);
+    assert.equal(result.surfaceNote, undefined);
+  }
+  const { depth } = plate();
+  for (const b of [{ ...box, bottom: 42 }, { ...box, top: 0, bottom: 25 }]) {
+    assert.equal(read(depth).measure(b).surfaceSpansMM, undefined);
+  }
+});
