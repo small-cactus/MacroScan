@@ -63,10 +63,11 @@ export function parseView(args, canEdit) {
   return { ...(args.crop ?? fullBox), rotate, flip, zoom, preset };
 }
 
-async function renderView(jpeg, view, images) {
+async function renderView(jpeg, view, images, stopped) {
   const bytes = Buffer.from(jpeg, "base64");
   const source = () => new Response(bytes).body;
   const { width: w, height: h } = await images.info(source());
+  if (stopped()) return;
   if (![w, h].every((n) => Number.isInteger(n) && n > 0 && n <= 4096) || w * h > 12000000) return;
   const { left, top, right, bottom, rotate, flip, zoom, preset } = view;
   const trim = {
@@ -88,10 +89,11 @@ async function renderView(jpeg, view, images) {
   op = op.transform({ rotate, ...presets[preset] });
   if (factor !== 1) op = op.transform({ width, height, fit: "contain" });
   const result = await op.output({ format: "image/jpeg", quality: 90 });
+  if (stopped()) return;
   const response = result.response();
   if (!response.ok) return;
   const data = Buffer.from(await response.arrayBuffer());
-  if (data.length > 2100000 || data[0] !== 255 || data[1] !== 216) return;
+  if (stopped() || data.length > 2100000 || data[0] !== 255 || data[1] !== 216) return;
   // Some local bindings silently skip unsupported transforms.
   const actual = await images.info(new Response(data).body);
   if (
@@ -104,7 +106,30 @@ async function renderView(jpeg, view, images) {
   return data.toString("base64");
 }
 
-export async function photoView(input, view, images, seen, budget = { views: 1 }) {
+// Images operations already in flight cannot be recalled. Stop waiting and
+// skip any remaining steps (especially a new transform after a slow info).
+async function timedView(jpeg, view, images, ms, signal) {
+  signal?.throwIfAborted();
+  let timer, stop, finished = false;
+  const limit = new Promise((resolve) => {
+    stop = () => resolve(undefined);
+    timer = setTimeout(stop, ms);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+  try {
+    return await Promise.race([renderView(jpeg, view, images, () => finished || signal?.aborted), limit]);
+  } catch {
+    // Unavailable transforms must not discard the original meal estimate.
+    return;
+  } finally {
+    clearTimeout(timer);
+    finished = true;
+    signal?.removeEventListener("abort", stop);
+    signal?.throwIfAborted();
+  }
+}
+
+export async function photoView(input, view, images, seen, budget = { views: 1 }, signal) {
   if (!input.image || !view || budget.views <= 0) return [];
   const {
     left,
@@ -127,20 +152,8 @@ export async function photoView(input, view, images, seen, budget = { views: 1 }
   const image = (jpeg) => ({ type: "input_image", image_url: "data:image/jpeg;base64," + jpeg, detail: "high" });
   const label = (text) => ({ type: "input_text", text: "Same meal.jpg, never another serving. " + text });
   if (images) {
-    let timer;
-    try {
-      const data = await Promise.race([
-        renderView(input.image, edit, images),
-        new Promise((resolve) => {
-          timer = setTimeout(resolve, 3000);
-        }),
-      ]);
-      if (data) return [label(key), image(data)];
-    } catch {
-      // An unavailable transform must not discard the food estimate.
-    } finally {
-      clearTimeout(timer);
-    }
+    const data = await timedView(input.image, edit, images, 3000, signal);
+    if (data) return [label(key), image(data)];
   }
   const result = [];
   for (const [i, tile] of (input.tiles || []).slice(0, 4).entries()) {
@@ -157,19 +170,10 @@ export async function photoView(input, view, images, seen, budget = { views: 1 }
 }
 
 const zoomBox = { left: 15, top: 12, right: 85, bottom: 88, rotate: 0, flip: "none", zoom: 1, preset: "original" };
-export async function centerZoom(jpeg, images) {
+export async function centerZoom(jpeg, images, seen = new Set(), mode = "fast", signal) {
   if (!jpeg || !images) return;
-  let timer;
-  try {
-    return await Promise.race([
-      renderView(jpeg, zoomBox, images),
-      new Promise((resolve) => {
-        timer = setTimeout(resolve, 1500);
-      }),
-    ]);
-  } catch {
-    return;
-  } finally {
-    clearTimeout(timer);
-  }
+  const key = JSON.stringify(zoomBox);
+  if (seen.has(key)) return;
+  seen.add(key);
+  return timedView(jpeg, zoomBox, images, mode === "fast" ? 250 : mode === "accurate" ? 450 : 700, signal);
 }

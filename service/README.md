@@ -82,13 +82,15 @@ All modes can request `Accept: application/x-ndjson` on the same authenticated P
 
 Accurate and Ultra Accurate have a request-scoped `view_image` function. The virtual path `meal.jpg` always resolves to the current input, with the user's selection mask already applied. There is no file access, URL loader, image generation, or shell. The first `investigate` can include a close-up in parallel with research. Follow-up views require no new web request. The original stays in context. Edits never replace the saved photo.
 
+For unmasked photos without a correction, text or barcode, an available Images binding can supply one center detail of the same frame. Fast waits up to 250 ms and Accurate up to 450 ms before proceeding with the original alone. Ultra Accurate attempts the center only when the first investigation finds food without requesting a specific view. It runs alongside research with a 700 ms limit. A refused or late automatic crop is never retried. Count this attempt toward the transformation budget even when no image is returned.
+
 With a configured [Cloudflare Images binding](https://developers.cloudflare.com/images/optimization/binding/), use original percentages, then flip, rotate clockwise and zoom up to 3×. Presets adjust brightness, gamma, saturation, contrast and sharpening. Check colors and apparent size on the original. For example, to inspect a sideways nutrition panel, call `view_image` with these arguments.
 
 ```json
 {"path":"meal.jpg","crop":{"left":40,"top":10,"right":90,"bottom":80},"rotate":90,"flip":"none","zoom":2,"preset":"label"}
 ```
 
-Without the binding, the tool accepts only path and crop and returns overlapping phone quadrants. On a refused, stalled, malformed or wrong-size transformation, return clearly labeled original tiles if available. Charges can apply even if a transformed output is discarded. Cap view attempts at two for Accurate and four for Ultra Accurate, including inline edits. These caps do not establish monthly free-tier eligibility. Keep the binding disabled until the account's [transformation allowance](https://developers.cloudflare.com/images/pricing/) and real-device capture quality are verified.
+Without the binding, the tool accepts only path and crop and returns overlapping phone quadrants. On a refused, stalled, malformed or wrong-size transformation, return clearly labeled original tiles if available. Charges can apply even if a transformed output is discarded. Cap view attempts at one for Fast, two for Accurate and four for Ultra Accurate, including inline edits. These caps do not establish monthly free-tier eligibility. Keep the binding disabled until the account's [transformation allowance](https://developers.cloudflare.com/images/pricing/) and real-device capture quality are verified.
 
 Run the optional local pixel suite with Node 22 and sharp installed outside this checkout, using `NODE_PATH=/path/to/node_modules node service/benchmark/test-images.mjs`. It uses synthetic pixels. The adapter in benchmark/local-images.mjs is a reference renderer and never goes into the Worker. Verify the binding separately before deployment. Local emulation can ignore individual transform options.
 

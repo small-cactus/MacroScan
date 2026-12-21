@@ -1142,3 +1142,63 @@ test("Fast photo scan attaches an automatic center zoom when images binding is a
   );
   assert.equal(fallbackImages, 1);
 });
+
+test("A stalled automatic view gets one short wait, then the complete original in every mode", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [mode, ms] of [["fast", 250], ["accurate", 450], ["search", 700]]) {
+    let attempts = 0, transforms = 0, originals = 0;
+    const entered = Promise.withResolvers(), stalled = Promise.withResolvers();
+    const images = {
+      info() { attempts++; entered.resolve(); return stalled.promise; },
+      input() { transforms++; },
+    };
+    const scan = estimate({ mode, image }, "fixture", async (_, options) => {
+      const body = JSON.parse(options.body);
+      if (body.text?.format?.name === "macro_check") return result({ scene: "unclear" });
+      if (body.tool_choice === "required") return investigate(["banana"], "ab", "local usda only");
+      originals = JSON.stringify(body.input).split("data:image/jpeg;base64," + image).length - 1;
+      return result({ basis: "mixed" });
+    }, profile, deps, images);
+    await entered.promise;
+    t.mock.timers.tick(ms - 1);
+    await new Promise((done) => setImmediate(done));
+    assert.equal(originals, 0);
+    t.mock.timers.tick(1);
+    assert.equal((await scan).food.name, "Banana");
+    assert.equal(attempts, 1);
+    assert.equal(originals, 1);
+    stalled.resolve({ width: 1000, height: 1000 });
+    await new Promise((done) => setImmediate(done));
+    assert.equal(transforms, 0, "late metadata must not start another operation");
+  }
+});
+
+test("Canceling an inspection releases the scan without waiting for the image binding", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const explicit of [false, true]) {
+    const controller = new AbortController();
+    const images = { info: () => new Promise(() => {}) };
+    const pending = explicit
+      ? photoView({ image, tiles }, view, images, new Set(), { views: 1 }, controller.signal)
+      : estimate({ mode: "fast", image }, "fixture", assert.fail, profile, deps, images, undefined, controller.signal);
+    controller.abort();
+    await assert.rejects(pending, { name: "AbortError" });
+  }
+});
+
+test("Automatic crops skip corrections, masks, barcodes, text and empty Ultra investigations", async () => {
+  let attempts = 0;
+  const images = { info() { attempts++; throw Error("unavailable"); } };
+  for (const patch of [
+    { hint: "I ate half" }, { selection: "include" }, { selection: "exclude" }, { barcode: "123" },
+    { description: "soup" }, { mode: "search" },
+  ]) {
+    await estimate({ mode: "fast", image, ...patch }, "fixture", async (_, options) => {
+      const body = JSON.parse(options.body);
+      if (body.text?.format?.name === "macro_check") return result({ scene: "unclear" });
+      if (body.tool_choice === "required") return investigate([], "empty", "local usda only");
+      return result({ found: false });
+    }, profile, { ...deps, packaged: () => null }, images);
+  }
+  assert.equal(attempts, 0);
+});

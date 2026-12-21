@@ -552,6 +552,16 @@ function finalize(data, context) {
   return result;
 }
 
+function closeUp(zoom) {
+  return [
+    {
+      type: "input_text",
+      text: "Close-up zoom of the same meal (do NOT double count; use full image for plate scale and edge items, zoom for food identities, oil sheen, dressing, skin and mound depth):",
+    },
+    { type: "input_image", image_url: "data:image/jpeg;base64," + zoom, detail: "high" },
+  ];
+}
+
 export async function estimate(input, key, fetcher, profile, deps, images, progress = () => {}, signal) {
   if (!deps.validate(input)) throw Error("invalid_input");
   if (input.useSavedPortion) return { reused: true };
@@ -646,7 +656,8 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     seed.push(...findFoods([query], () => usable, records, refs).groups[0]);
   }
   if (seed.length) trace.push("lookup_foods");
-  const zoom = (compact || (batch && allowPhoto)) && images ? await centerZoom(image, images) : undefined;
+  const automaticView = () => centerZoom(image, images, seen, mode, signal);
+  const zoom = allowPhoto && (fast || batch) && images ? await automaticView() : undefined;
   const content = [
     {
       type: "input_text",
@@ -668,14 +679,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       image_url: "data:image/jpeg;base64," + image,
       detail: fast && (!input.selection || input.selection === "all") ? "auto" : "high",
     });
-  if (zoom)
-    content.push(
-      {
-        type: "input_text",
-        text: "Close-up zoom of the same meal (do NOT double count; use full image for plate scale and edge items, zoom for food identities, oil sheen, dressing, skin and mound depth):",
-      },
-      { type: "input_image", image_url: "data:image/jpeg;base64," + zoom, detail: "high" },
-    );
+  if (zoom) content.push(...closeUp(zoom));
   const messages = [{ role: "user", content }];
   const schema = resultSchema(profile.schema, allowPhoto);
   if (fast && !image && !barcode && !hint) schema.properties.ingredients.items.properties.grams.type = "number";
@@ -779,7 +783,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     : macroCheck(image, model, measured, checkRequest, mode === "search", zoom);
   let menu, candidatePicture;
   const previous = new Set();
-  const inspect = (view) => photoView(input, view, images, seen, budget);
+  const inspect = (view) => photoView(input, view, images, seen, budget, signal);
   let measurements = mode === "search" ? 2 : 1;
   for (let round = 0; round <= budget.rounds; round++) {
     const tools = [];
@@ -918,8 +922,14 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       if (market) seen.add("market");
       const skipWeb =
         question === "local usda only" && !order && !product && groups.some((g) => g.length > 0);
-      const [photos, web, visualCheck, listing] = await Promise.all([
-        inspect(images ? parseView(view, true) : view),
+      // Fast and Accurate already tried their optional close-up before planning.
+      // Ultra uses an explicit request first, otherwise inspect alongside research.
+      const requestedView = images ? parseView(view, true) : view;
+      const useCenter = mode === "search" && !round && allowPhoto && images && foods.length &&
+        !requestedView && budget.views > 0;
+      if (useCenter) budget.views--;
+      const [photos, web, visualCheck, listing, extra] = await Promise.all([
+        inspect(requestedView),
         skipWeb || seen.has(topic)
           ? null
           : publicResearch({
@@ -946,26 +956,13 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
               trace,
             })
           : null,
+        useCenter ? automaticView() : undefined,
       ]);
       signal?.throwIfAborted();
       seen.add(topic);
       if (photos.length) trace.push("inspect_photo");
       progress(photos.length ? "inspect" : web ? "compare" : "analyze");
       if (visualCheck || measured || order?.facts.length) progress("compare");
-      const autoPhotos =
-        !round && !photos.length && !zoom && allowPhoto && images
-          ? await centerZoom(image, images).then((z) =>
-              z
-                ? [
-                    {
-                      type: "input_text",
-                      text: "Close-up zoom of the same meal (do NOT double count; use full image for plate scale and edge items, zoom for food identities, oil sheen, dressing, skin and mound depth):",
-                    },
-                    { type: "input_image", image_url: "data:image/jpeg;base64," + z, detail: "high" },
-                  ]
-                : [],
-            )
-          : photos;
       output = [
         {
           type: "input_text",
@@ -986,7 +983,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
             cameraGrams: mode === "accurate" ? measured : undefined,
           }),
         },
-        ...autoPhotos,
+        ...(extra ? closeUp(extra) : photos),
       ];
     } else if (call.name === "measure_region") {
       measurements--;
