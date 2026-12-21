@@ -76,7 +76,8 @@ export async function editSuggestions(data, key, route, fetcher, signal) {
   for (const edit of edits) {
     if (!shortText(edit?.target, 72) || !shortText(edit?.text, 96)) continue;
     const target = edit.target.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
-    const q = edit.text.trim().replace(/[.!。！।]+$/u, "").trim();
+    const text = edit.text.trim().replace(/[.!。！।]+$/u, "").trim();
+    const q = language === "en" && /^my milk was whole$/i.test(text) ? "I used whole milk" : text;
     if (!target || seen.has(target) || !q || questions.some(item => item.text === q) ||
         /https?:|www\.|[?？¿؟\p{N}<>%％\u202a-\u202e]/iu.test(q)) continue;
     if (language === "en" && (

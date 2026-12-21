@@ -89,3 +89,45 @@ test("Suggested household quantities use the same portion and direction as typin
   }
   assert.equal((await ask(meal,less,more)).length, 1);
 });
+
+test("Milk changes use just the listed dairy, with no upsell to a full cup or a second drink", async () => {
+  const coffee = {
+    name:"Iced coffee", language:"en", mealCalories:50, serving:"1 glass",
+    ingredients:["Brewed coffee", "Whole milk"], ingredientGrams:[380,40],
+  };
+  const skim = options("I used skim milk", "Milk", -105);
+  const same = options("My coffee had whole milk", "Dairy", 65);
+  assert.deepEqual(await ask(coffee, skim, same), []);
+  for (const [note,k] of [["I used skim milk",39], ["My milk was skim",39], ["I used 2% milk",46],
+    ["I used 1% milk instead of whole milk",42], ["My coffee had whole milk",50]]) {
+    assert.equal(await previewEdit(draft(coffee,note),"",assert.fail),k);
+  }
+  const large = {...coffee, name:"Latte", mealCalories:225, ingredientGrams:[80,350]};
+  assert.deepEqual(await ask(large,skim), [{text:skim.text,calorieDelta:-94}]);
+  assert.equal(await previewEdit(draft(large,skim.text),"",assert.fail),131);
+  const changed = {...large, ingredients:["Espresso","Skim milk"], mealCalories:125};
+  assert.deepEqual(await ask(changed,options("My milk was whole","Milk",55)),[{text:"I used whole milk",calorieDelta:95}]);
+});
+
+test("Don't apply a dairy rate to a composite, ambiguous drink, new addition or selected prior change", async () => {
+  const meal = {...prior, name:"Cereal", ingredients:["Cereal","Whole milk"], ingredientGrams:[40,205]};
+  for (const change of [
+    {prior:{...meal, ingredients:["Cereal","Whole milk yogurt"]}},
+    {prior:{...meal, ingredients:["Latte","Coffee with whole milk"]}},
+    {prior:{...meal, ingredients:["Banana","Chocolate milk"]}},
+    {prior:{...meal, ingredients:["Almond milk","Whole milk"]}},
+    {prior:{...meal, ingredients:["2% milk","Whole milk"]}},
+    {prior:{...meal, ingredientGrams:[40,null]}}, {prior:{...meal, language:"es"}},
+    {note:"I used skim milk and a little sugar"}, {note:"I added skim milk"}, {note:"My latte had skim milk"},
+    {note:"I drank oat milk"}, {note:"I did not use skim milk"}, {selection:"exclude"}, {portion:0.5},
+    {suggestions:[{text:"I added sugar",calorieDelta:40,selected:true}]},
+  ]) {
+    let calls=0;
+    const est = await previewEdit({...draft(meal, "I used skim milk"),...change},"",async()=>{
+      calls++;
+      return new Response(null,{status:429});
+    });
+    assert.equal(est,null);
+    assert.equal(calls,1);
+  }
+});

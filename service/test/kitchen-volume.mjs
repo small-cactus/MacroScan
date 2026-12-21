@@ -183,3 +183,49 @@ test("Measured changes preserve ambiguous food, preparation, locale and selectio
     assert.equal(calories, null);
   }
 });
+
+test("Dairy measurements use the proper cup weight and the same preparation in an exclusive edit", async () => {
+  for (const [name, grams, calories] of [["Whole milk",244,149],["2% milk",244,122],["1% milk",244,102],["Skim milk",245,83]]) {
+    for (const query of ["milk", name.toLowerCase()]) {
+      const { draft, entry } = inputs(name, "I only had one cup of " + query);
+      const kcal = await previewEdit(draft, "", assert.fail);
+      const { food } = await analyze(entry, "", assert.fail);
+      assert.equal(food.ingredients.length,1);
+      assert.equal(food.ingredients[0].grams,grams);
+      assert.equal(food.calories.amount,calories);
+      assert.equal(kcal,calories);
+    }
+  }
+  for (const [listed, wanted] of [["2% milk","1% milk"], ["Almond milk","milk"], ["Whole milk yogurt","milk"]]) {
+    const {draft} = inputs(listed,"I only had a cup of "+wanted);
+    assert.equal(await previewEdit(draft,"",async()=>new Response(null,{status:429})), null);
+  }
+});
+
+test("Saved dairy substitutions require identical quantities and an unchanged remainder", async () => {
+  const description = "Prior estimate for this same meal: Breakfast · 1 plate · Prior total 500 kcal · " +
+    "Protein 24 g, carbs 56 g, fat 20 g · Whole milk 200 g, Granola 75 g, Berries 45 g";
+  const input = {description, image:"/9j/YQ==", mode:"fast", language:"en", hint:"I used skim milk"};
+  for (const [substitute,grams,berries,expected] of [
+    ["Skim milk",200,45,446], ["Skim milk",190,45,726], ["Soy milk",200,45,726], ["Skim milk",200,60,726]
+  ]) {
+    const {food} = await analyze(input, "", async (_,opts) => {
+      assert.match(JSON.parse(opts.body).instructions,/200 g of skim milk/);
+      const data = {
+        found:true,looksEaten:false,name:"Breakfast",serving:"1 plate",summary:"",
+        ingredients:[[substitute,grams],["Granola",75],["Berries",berries]]
+          .map(([name,grams])=>({name,grams,description:"",id:null})),
+        basis:"mixed", calories:726, proteins:44, carbohydrates:88, fats:22, fiber:5, sodium:126,
+        uncertainty:15,references:[],
+      };
+      return Response.json({status:"completed", output:[{content:[{type:"output_text",text:JSON.stringify(data)}]}]});
+    });
+    assert.equal(food.calories.amount,expected);
+    assert.equal(food.sodium.amount,126);
+    if (expected===446) {
+      assert.equal(food.fats.amount,13.7);
+      assert.equal(food.proteins.amount,24.4);
+      assert.ok(food.details.sources.length);
+    }
+  }
+});

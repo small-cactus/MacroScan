@@ -1,6 +1,6 @@
 import { fixComponent, homeGuidance, mealQuestion, questionPrompt, usablePreparation } from "./meal-context.mjs";
-import { correctionRules, editScope, kitchenEdit, priorComponent } from "./meal-edit.mjs";
-import { foodRecord, listedReduction } from "./ingredient-reduction.mjs";
+import { correctionRules, editScope, kitchenEdit, priorComponent, priorItems } from "./meal-edit.mjs";
+import { foodRecord, listedReduction, milkChange, plainMilk } from "./ingredient-reduction.mjs";
 import { defaultProfile } from "./profile.mjs";
 import { readMealStream } from "./meal-stream.mjs";
 import {
@@ -153,7 +153,7 @@ function weighed(input, deps, refs, records, matchedSide) {
   if (parts.length > 6) return;
   const ingredients = [];
   for (const part of parts) {
-    const match = part.match(/^(\d{1,4}(?:\.\d{1,2})?)\s*(?:g|grams?)\s+([a-z ,\-]+)$/i);
+    const match = part.match(/^(\d{1,4}(?:\.\d{1,2})?)\s*(?:g|grams?)\s+([a-z ,\-]+|[12]% milk)$/i);
     if (!match || +match[1] <= 0 || +match[1] > 3000) return;
     const pair = matchedSide ?? staple(match[2]);
     if (!pair) return;
@@ -294,7 +294,7 @@ export function repeatStaple(name) {
   const rice = /^(?:(?:plain|steamed|cooked|boiled) )?(?:(?:white|long[- ]grain white) )?rice$/.test(key)
     ? "cooked white rice" : /^(?:(?:plain|steamed|cooked|boiled) )?(?:long[- ]grain )?brown rice$/.test(key)
     ? "cooked brown rice" : key;
-  return savedNames.get(key) ?? freshSide(key) ?? editStaple(rice);
+  return savedNames.get(key) ?? freshSide(key) ?? plainMilk(key) ?? editStaple(rice);
 }
 
 // USDA FoodData Central SR Legacy 2018 food_portion.csv, grams per stated
@@ -311,6 +311,10 @@ const householdWeights = new Map([
   [173946, { cup: 144 }], // blackberries
   [174683, { cup: 151 }], // grapes
   [171284, { cup: 245 }], // plain whole-milk yogurt
+  [171265, { cup: 244, tbsp: 15 }], // whole milk
+  [171267, { cup: 244 }], // 2% milk
+  [170872, { cup: 244 }], // 1% milk
+  [171269, { cup: 245 }], // skim milk
   [172187, { cup: 220, tbsp: 13.7 }], // scrambled eggs
   [171413, { cup: 216, tbsp: 13.5, tsp: 4.5 }], // olive oil
   [169640, { cup: 339, tbsp: 21 }], // honey
@@ -323,9 +327,11 @@ export function measuredStaple(target) {
   const pair = repeatStaple(target.prepared);
   if (!pair) return;
   const [, id] = pair;
+  if (plainMilk(target.prepared) && target.name !== "milk" && plainMilk(target.name)?.[1] !== id) return;
   // A live draft like "a cup of brown" is incomplete. A constituent
   // ("milk" in yogurt, "butter" in peanut butter) is a different food.
-  if (!/\b(?:rice|quinoa|edamame|spinach|blueberries|raspberries|blackberries|grapes|yogurt|eggs?|oil|honey|butter)\b/.test(target.name)) return;
+  if (!/\b(?:rice|quinoa|edamame|spinach|blueberries|raspberries|blackberries|grapes|yogurt|eggs?|oil|honey|butter)\b/.test(target.name) &&
+      !(plainMilk(target.prepared) && /\bmilk\b/.test(target.name))) return;
   if (id === 172470 && !/\bpeanut butter\b/.test(target.name)) return;
   const unit = target.unit.startsWith("cup") ? "cup" : /^t(?:b|able)/.test(target.unit) ? "tbsp" : "tsp";
   const unitGrams = householdWeights.get(id)?.[unit];
@@ -337,9 +343,13 @@ export function measuredStaple(target) {
 // Keep the rest of a photographed meal intact. Both editor paths use the
 // same household weight, prepared food and rounding as the confirmed result.
 export function measureChange(note, prior, calories, defaults) {
-  const target = kitchenEdit(note, prior);
+  if (!Number.isInteger(calories) || calories <= 0 || !/(?:\bmilk|cups?|tbsps?|tsps?|tablespoons?|teaspoons?)\b/i.test(note)) return;
+  const items = typeof prior === "string" ? priorItems(prior) : prior;
+  const swap = milkChange(note, items, calories);
+  if (swap) return swap;
+  const target = kitchenEdit(note, items);
   const measure = measuredStaple(target);
-  if (!measure || !Number.isInteger(calories) || calories <= 0) return;
+  if (!measure) return;
   // Don't revalue an existing ingredient with an assumed preparation.
   if (/^(?:rice|quinoa|spinach|yogurt|eggs?)$/i.test(target.prepared.trim())) return;
   const row = foodRecord(measure.pair[1]);
@@ -488,7 +498,11 @@ function adjustKnownChanges(data, { input, deps, trace, records, refs }, measure
   }
   const active = [...changes].filter(([, n]) => n !== 0);
   if (!active.length || active.length === changes.size) return;
-  if (measure && (active.length !== 1 || active[0][0] !== measure.name.trim().toLowerCase() ||
+  if (measure?.replacement) {
+    if (active.length !== 2 || measure.original === measure.row ||
+        changes.get(measure.name.trim().toLowerCase()) !== -measure.before ||
+        !active.some(([name, value]) => plainMilk(name)?.[1] === measure.row[0] && value === measure.after)) return;
+  } else if (measure && (active.length !== 1 || active[0][0] !== measure.name.trim().toLowerCase() ||
       Math.abs(active[0][1] - (measure.after - measure.before)) > 0.001)) return;
   // Never turn a partial rewrite into confident arithmetic. A new label,
   // preparation change or explicit total needs the estimator's actual answer.
@@ -501,10 +515,11 @@ function adjustKnownChanges(data, { input, deps, trace, records, refs }, measure
   });
   if (cut?.unsupported) return;
   const used = [];
+  if (measure) totals[0] += measure.delta;
   for (const [name, change] of active) {
     const match = repeatStaple(name);
     let row;
-    if (measure) row = measure.row;
+    if (measure) row = measure.original && change < 0 ? measure.original : measure.row;
     else if (cut?.row) {
       // Preserve the original plate only when the returned edit agrees with
       // both the named ingredient and its requested change in grams.
@@ -514,7 +529,7 @@ function adjustKnownChanges(data, { input, deps, trace, records, refs }, measure
     if (!usablePreparation(row, input.homeDefaults) || !row.slice(2, 6).every(Number.isFinite)) return;
     // The chip and live draft round the removed calories. Subtract that
     // same number from the integer log, including exact half-calorie ties.
-    totals[0] += measure ? measure.delta : cut?.row ? -cut.calories : change * row[2] / 100;
+    if (!measure) totals[0] += cut?.row ? -cut.calories : change * row[2] / 100;
     for (let i = 1; i < 4; i++) totals[i] += change * row[2 + i] / 100;
     used.push(row);
   }

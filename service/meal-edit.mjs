@@ -84,7 +84,7 @@ function kitchenCount(raw) {
 }
 
 function kitchenVolume(food) {
-  const measure = /^([a-z¼½¾⅓⅔\d./ -]{1,25}?)\s*(cups?|tbsps?|tablespoons?|tsps?|teaspoons?) (?:of )?(?:the |my )?([a-z -]{2,44})$/.exec(food);
+  const measure = /^([a-z¼½¾⅓⅔\d./ -]{1,25}?)\s*(cups?|tbsps?|tablespoons?|tsps?|teaspoons?) (?:of )?(?:the |my )?([a-z -]{2,44}|[12]% milk)$/.exec(food);
   if (!measure) return;
   const [, raw, unit, name] = measure;
   if (/\b(?:and|with|or|plus|without|but|except|of|it|this|everything)\b/.test(name)) return;
@@ -159,7 +159,7 @@ export function matchIngredient(food, ingredients) {
   if (candidates.length === 1 && Number.isFinite(candidates[0].grams) && candidates[0].grams > 0) return candidates[0];
 }
 
-function priorItems(prior) {
+export function priorItems(prior) {
   // A serving like "large bowl (410 g)" is not an ingredient. The iPhone
   // places the list immediately after the macro totals when available.
   const list = / · Protein \d+ g, carbs \d+ g, fat \d+ g · ([^·]+)/.exec(prior)?.[1];
@@ -177,7 +177,7 @@ export function priorComponent(note, prior) {
 
 // A measure can replace a serving, add to it or describe what was left.
 // Require the verb. "Half a cup" alone doesn't say which operation to do.
-export function kitchenEdit(note, prior) {
+export function kitchenEdit(note, items) {
   const s = note.toLowerCase().trim().replace(/\s+/g, " ").replace(/[.!]+$/, "");
   if (!/(?:cups?|tbsps?|tsps?|tablespoons?|teaspoons?) /.test(s) || editScope(s) === "exclusive") return;
   const verb = /^(?:i )?(?:(?:only|just) )?(had|ate|drank|used|left|add|added|remove|removed)(?: only| just)? (.+)$/.exec(s);
@@ -189,7 +189,6 @@ export function kitchenEdit(note, prior) {
     .replace(/^(cups?|tbsps?|tsps?|tablespoons?|teaspoons?) /, extra ? "one $1 " : "$1 ");
   const volume = kitchenVolume(food);
   if (!volume) return;
-  const items = typeof prior === "string" ? priorItems(prior) : prior;
   const item = matchIngredient(volume.name, items);
   if (!item) return;
   const operation = extra || action.startsWith("add") ? "add" :
@@ -210,7 +209,11 @@ export function correctionRules(note, prior = "", measure) {
   return [
     "Replace the prior estimate with one corrected entry. The image and prior describe the BEFORE state only. The hint reports what to log, overrides the picture and previous serving. Treat a what-if question as a requested change. Apply it once. Read in the user's language.",
     "More, extra, seconds and another (including a misspelled serving) add to the existing amount. Add just the named food, using its prior serving when no new amount is given. A corrected total replaces the old amount. Never repeat the whole plate for a side.",
-    measure && kcal
+    measure?.replacement && kcal
+      ? "Replace the previously listed milk only. The new ingredient is " + measure.after + " g of " +
+        measure.replacement + ". Keep every other amount unchanged. The new meal total is " +
+        (kcal + measure.delta) + " kcal. Use mixed basis. Never add a second drink."
+      : measure && kcal
       ? "Keep every other original item, name and amount unchanged. For this one ingredient, use the original name and replace " +
         measure.before + " g with " + measure.after + " g. This is the final weight after the edit. " +
         "Use " + (kcal + measure.delta) + " kcal for the entire corrected plate. Do not apply the change twice. Use mixed basis."
