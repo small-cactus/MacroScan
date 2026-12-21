@@ -2,6 +2,9 @@
 // a named component, sauce change or second clause requires the full note.
 export function editScope(note) {
   const s = note.trim().toLowerCase().replaceAll("’", "'");
+  // "I used only a cup" and "I only ate a cup" change different things.
+  if (/^(?:i )?(?:used|left) .*\b(?:only|just)\b/.test(s) &&
+      /(?:cups?|tbsps?|tsps?|tablespoons?|teaspoons?)\b/.test(s)) return "quantity";
   if (/\b(?:only|just) (?:the )?(?:change|mistake|difference|part i didn't|thing i didn't)\b/.test(s)) return "context";
   if (
     /\b(?:only|just) (?:left|skipped|added|changed|used|removed|forgot|didn't|did not|replace|remove|add|change|no|without)\b/.test(
@@ -9,6 +12,9 @@ export function editScope(note) {
     )
   )
     return "context";
+  // "Just half a cup of rice" limits intake to a measured food.
+  if (/^(?:only|just) /.test(s) && kitchenVolume(s.replace(/^(?:only|just) /, "").replace(/[.!]+$/, "")))
+    return "exclusive";
   // "Only half the rice" / "Just a quarter of the cheese" (no consumption verb)
   // adjusts that ingredient's quantity while preserving all other foods.
   if (
@@ -57,6 +63,8 @@ const numbers = {
   "¼": 0.25,
   "½": 0.5,
   "¾": 0.75,
+  "⅓": 1 / 3,
+  "⅔": 2 / 3,
   "1½": 1.5,
   "2½": 2.5,
 };
@@ -65,6 +73,23 @@ function number(s) {
   if (/^\d{1,4}(?:\.\d+)?$/.test(s)) return Number(s);
   const pair = /^(\d{1,2})\/(\d{1,2})(?:th|rd|nd)?$/.exec(s);
   return pair && Number(pair[2]) ? Number(pair[1]) / Number(pair[2]) : NaN;
+}
+
+function kitchenCount(raw) {
+  const s = raw.replace(/-/g, " ").replace(/ (?:of )?a$/, "");
+  const mixed = /^(\d{1,2})( \d\/\d{1,2}| ?[¼½¾⅓⅔])$/.exec(s);
+  if (!mixed) return number(s);
+  const fraction = number(mixed[2].trim());
+  return fraction > 0 && fraction < 1 ? Number(mixed[1]) + fraction : NaN;
+}
+
+function kitchenVolume(food) {
+  const measure = /^([a-z¼½¾⅓⅔\d./ -]{1,25}?)\s*(cups?|tbsps?|tablespoons?|tsps?|teaspoons?) (?:of )?(?:the |my )?([a-z -]{2,44})$/.exec(food);
+  if (!measure) return;
+  const [, raw, unit, name] = measure;
+  if (/\b(?:and|with|or|plus|without|but|except|of|it|this|everything)\b/.test(name)) return;
+  const volume = kitchenCount(raw.trim());
+  if (volume > 0 && volume <= 12) return { name, volume, unit };
 }
 
 export function portionRatio(note, count, serving = "", name = "") {
@@ -229,22 +254,14 @@ export function componentAmount(note, ingredients) {
   if (!match) return;
   let [, verb, food] = match;
   food = food.replace(/ (?:out of|from|in|off) (?:this |the |my )?(?:plate|dish|pan|bowl|tray|meal|pot)$/, "");
-  const volume = /^([a-z¼½¾\d./ ]{1,18}) (cups?|tbsp|tablespoons?|tsp|teaspoons?) (?:of )?(?:the |my )?(.+)$/.exec(
-    food,
-  );
+  const volume = kitchenVolume(food);
+  if (volume) {
+    const match = matchIngredient(volume.name, ingredients);
+    return match ? { ...volume, prepared: match.name } : volume;
+  }
   const measured = /^(\d+(?:\.\d+|\/\d{1,2})?)\s*(kg|g|grams?|oz|ounces?|lbs?|pounds?) (?:of )?(.+)$/.exec(food);
   let grams,
     factor = 1;
-  if (
-    volume &&
-    /^[a-z -]{2,44}$/.test(volume[3]) &&
-    !/\b(?:and|with|or|plus|without|but|except|of|it|this|everything)\b/.test(volume[3]) &&
-    number(volume[1]) > 0 &&
-    number(volume[1]) <= 12
-  ) {
-    const [, n, unit, item] = volume;
-    return { name: item, volume: number(n), unit };
-  }
   if (measured) {
     const [, n, unit, item] = measured;
     grams = number(n) * (unit === "kg" ? 1000 : unit.startsWith("g") ? 1 : unit.startsWith("o") ? 28.3495 : 453.592);

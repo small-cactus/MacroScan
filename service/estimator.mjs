@@ -194,12 +194,19 @@ function singleStapleEdit(input, deps, refs, records) {
       !description.includes(" · Prior total ") || selection !== "all" || input.barcode ||
       editScope(hint) !== "exclusive") return;
   const target = priorComponent(hint, description);
-  if (!target?.before || !(target.after > 0 && target.after <= 3000)) return;
-  const pair = editStaple(target.name);
+  const measured = measuredStaple(target);
+  const grams = measured?.grams ?? target?.after;
+  if ((!measured && !target?.before) || !(grams > 0 && grams <= 3000)) return;
+  const pair = measured?.pair ?? editStaple(target.name);
   if (!pair) return;
-  const result = weighed({homeDefaults: input.homeDefaults, description: target.after + " g " + pair[0]}, deps, refs, records);
+  const result = weighed({homeDefaults: input.homeDefaults, description: grams + " g " + pair[0]}, deps, refs, records, pair);
   if (!result) return;
-  result.summary = "Only " + target.name.toLowerCase() + " is included. The estimate uses USDA values for that portion.";
+  if (measured) {
+    result.ingredients[0].name = result.name = target.prepared;
+    result.summary = "The estimate uses the USDA weight for that measure of " + target.prepared.toLowerCase() + ".";
+  } else {
+    result.summary = "Only " + target.name.toLowerCase() + " is included. The estimate uses USDA values for that portion.";
+  }
   return result;
 }
 
@@ -287,6 +294,43 @@ export function repeatStaple(name) {
     ? "cooked white rice" : /^(?:(?:plain|steamed|cooked|boiled) )?(?:long[- ]grain )?brown rice$/.test(key)
     ? "cooked brown rice" : key;
   return savedNames.get(key) ?? freshSide(key) ?? editStaple(rice);
+}
+
+// USDA FoodData Central SR Legacy 2018 food_portion.csv, grams per stated
+// US household measure. Use the same FDC ID for the weight and all nutrients.
+// Leave out foods that have several forms per cup (e.g. whole vs sliced).
+const householdWeights = new Map([
+  [168878, { cup: 158 }], // cooked long-grain white rice
+  [169704, { cup: 202 }], // cooked long-grain brown rice
+  [168917, { cup: 185 }], // cooked quinoa
+  [168411, { cup: 155 }], // prepared edamame
+  [168462, { cup: 30 }], // raw spinach
+  [171711, { cup: 148 }], // blueberries
+  [167755, { cup: 123 }], // raspberries
+  [173946, { cup: 144 }], // blackberries
+  [174683, { cup: 151 }], // grapes
+  [171284, { cup: 245 }], // plain whole-milk yogurt
+  [172187, { cup: 220, tbsp: 13.7 }], // scrambled eggs
+  [171413, { cup: 216, tbsp: 13.5, tsp: 4.5 }], // olive oil
+  [169640, { cup: 339, tbsp: 21 }], // honey
+  [173410, { cup: 227, tbsp: 14.2 }], // salted butter
+  [172470, { cup: 258, tbsp: 16 }], // smooth unsalted peanut butter, 32 g per 2 tbsp
+]);
+
+export function measuredStaple(target) {
+  if (!target?.volume || !target.prepared) return;
+  const pair = repeatStaple(target.prepared);
+  if (!pair) return;
+  const [, id] = pair;
+  // A live draft like "a cup of brown" is incomplete. A constituent
+  // ("milk" in yogurt, "butter" in peanut butter) is a different food.
+  if (!/\b(?:rice|quinoa|edamame|spinach|blueberries|raspberries|blackberries|grapes|yogurt|eggs?|oil|honey|butter)\b/.test(target.name)) return;
+  if (id === 172470 && !/\bpeanut butter\b/.test(target.name)) return;
+  const unit = target.unit.startsWith("cup") ? "cup" : /^t(?:b|able)/.test(target.unit) ? "tbsp" : "tsp";
+  const unitGrams = householdWeights.get(id)?.[unit];
+  if (!unitGrams) return;
+  const grams = +(target.volume * unitGrams).toFixed(2);
+  if (grams > 0 && grams <= 3000) return { pair, grams };
 }
 
 // A brief ingredient name may put the preparation in its note. The phone

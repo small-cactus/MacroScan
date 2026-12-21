@@ -183,8 +183,9 @@ test("Eating only an ingredient starts at zero. An amount edit leaves all other 
 });
 
 test("Volumes, multiple targets, unlisted foods and compound portions preserve their scope",async()=>{
-  assert.equal(await previewEdit({...pan,note:"I only had 1/2 cup of rice"},"offline",
-    servingReply(103,d=>assert.deepEqual(d,{name:"rice",volume:.5,unit:"cup"}))),103);
+  assert.equal(await previewEdit({...pan,note:"I only had 1/2 cup of rice"},"offline",assert.fail),103);
+  assert.equal(await previewEdit({...pan,note:"I only had 1/2 cup of soup"},"offline",
+    servingReply(76,d=>assert.deepEqual(d,{name:"soup",volume:.5,unit:"cup"}))),76);
   assert.equal(await previewEdit({...pan,note:"I only ate half the salmon"},"offline",
     servingReply(300,d=>assert.equal(d.food,"salmon"))),150);
   for(const note of ["I only had a cup of rice and 100g of chicken","I ate one plate without rice","only rice and chicken"]) {
