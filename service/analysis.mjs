@@ -82,101 +82,112 @@ function lookup(name) {
   }
   return [];
 }
-function scoreRow(row, origLower, queryTokens) {
-  const title = row[1].toLowerCase();
-  const segs = title.split(/,\s*/);
-  const headWords = words(segs[0] || "");
-  let s = 0;
-
-  const wantsRaw = /\b(?:raw|uncooked|dry|dried|dehydrated|powder)\b/.test(origLower);
-  const wantsDried = /\b(?:dried|dehydrated|powder|flakes|freeze-dried)\b/.test(origLower);
-  const wantsCooked =
-    /\b(?:cooked|roasted|baked|broiled|grilled|boiled|steamed|fried|scrambled|poached|braised|sauteed|sautéed|seared|stir-fried|toasted)\b/.test(origLower);
-  const wantsFried = /\b(?:fried|breaded|battered|crispy|tempura)\b/.test(origLower);
-  const wantsSkin = /\bskin\b/.test(origLower) && !/\bskinless\b/.test(origLower);
-  const wantsLight = /\b(?:light|lite|low[- ]?fat|reduced[- ]?fat|fat[- ]?free|nonfat|skim|diet|sugar[- ]?free)\b/.test(origLower);
-  const wantsBaby = /\b(?:baby|infant|toddler)\b/.test(origLower);
-  const wantsFast =
-    /\b(?:fast food|mcdonald|burger king|wendy|kfc|taco bell|subway|pizza hut|domino|popeyes|arby|chick-fil-a|restaurant|applebee|olive garden|chili|denny|cracker barrel)\b/.test(origLower);
-  const wantsLeaf = /\b(?:leaf|leaves|green|greens|top|tops)\b/.test(origLower);
-  const wantsCanned = /\b(?:canned|jarred|bottled)\b/.test(origLower);
-  const wantsFrozen = /\bfrozen\b/.test(origLower);
-  const wantsSweet = /\b(?:sweetened|syrup|candied|glazed|frosted|chocolate|honey|sugar)\b/.test(origLower);
-  const wantsDerived =
-    /\b(?:juice|drink|beverage|nectar|smoothie|soup|broth|stock|sauce|gravy|dressing|dip|spread|oil|fat|flour|meal|starch|bran|germ|powder|mix|chips?|crackers?|bread|cake|pie|cookie|muffin|cereal|links?|sausage|pork|beef|chicken|turkey)\b/.test(origLower);
-
-  if (!wantsBaby && /\b(?:babyfood|infant formula|toddler)\b/.test(title)) s -= 120;
-  if (
-    !wantsFast &&
-    /^(?:fast foods|restaurant|mcdonald|burger king|wendy|kfc|taco bell|subway|popeyes|arby|little caesars|domino|pizza hut|papa john|denny|olive garden|applebee|chili|cracker barrel|t\.g\.i\.)/.test(title)
-  )
-    s -= 80;
-  if (
-    !wantsLeaf &&
-    /\b(?:leaves|leaf|tops)\b/.test(title) &&
-    !/\b(?:lettuce|spinach|kale|greens|cabbage|arugula|chard|basil|mint|cilantro|parsley)\b/.test(origLower)
-  )
-    s -= 90;
-  if (!wantsSkin && /\bskin\b/.test(title) && !/\bwith skin\b/.test(title) && !/\bin skin\b/.test(title) && !/\bmeat and skin\b/.test(title))
-    s -= 95;
-  if (!wantsSkin && /\bmeat and skin\b/.test(title)) s -= 12;
-  if (/\bmeat only\b/.test(title) && !wantsSkin) s += 14;
-  if (!wantsDried && /\b(?:dried|dehydrated|freeze-dried|powder|flakes)\b/.test(title)) s -= 80;
-  if (!wantsFried && /\b(?:fried|breaded|battered)\b/.test(title)) s -= 35;
-  if (!wantsLight && /\b(?:fat[- ]?free|nonfat|reduced[- ]?fat|low[- ]?fat|light|lite|imitation|substitute|diet|less sodium|low sodium)\b/.test(title))
-    s -= 45;
-  if (!wantsSweet && /\b(?:sweetened|in heavy syrup|in light syrup|candied|frosted|chocolate)\b/.test(title)) s -= 35;
-  if (!wantsCanned && /\bcanned\b/.test(title)) s -= 18;
-  if (!wantsFrozen && /\bfrozen\b/.test(title)) s -= 22;
-  if (!wantsDerived && /\b(?:juice|soup|broth|flour|powder|starch|bran|germ|oil|separable fat|links?|sausage)\b/.test(title)) s -= 55;
-  if (
-    /\b(?:dressing|sauce|gravy|dip|mix)\b/.test(title) &&
-    !/\b(?:dressing|sauce|gravy|dip|vinaigrette|mix|mayo|ketchup|mustard|salsa|pesto|hummus|guacamole)\b/.test(origLower)
-  )
-    s -= 45;
-
-  const isRaw = /\b(?:raw|uncooked|dry|unprepared)\b/.test(title);
-  const isCooked =
-    /\b(?:cooked|roasted|baked|broiled|grilled|boiled|steamed|fried|scrambled|poached|braised|simmered|prepared|dry heat|moist heat|stewed)\b/.test(title);
-  if (wantsRaw) {
-    if (isRaw) s += 25;
-    if (isCooked && !isRaw) s -= 25;
-  } else if (wantsCooked || cookedDefault.test(origLower)) {
-    if (isCooked && !isRaw) s += 28;
-    if (isRaw && !isCooked) s -= 32;
-  } else if (isRaw) {
-    s += 8;
-  }
-
-  const qSet = new Set(queryTokens);
-  let headHits = 0,
-    headExtra = 0;
-  for (const hw of headWords) {
-    if (qSet.has(hw)) headHits++;
-    else headExtra++;
-  }
-  s += headHits * 20 - headExtra * 8;
-  if (segs[1]) {
-    for (const sw of words(segs[1])) if (qSet.has(sw)) s += 10;
-  }
-
-  if (/\ball commercial varieties\b/.test(title)) s += 15;
-  if (/\bflorida\b/.test(title) && !/\bflorida\b/.test(origLower)) s -= 15;
-  if (/\bcalifornia\b/.test(title) && /\bavocado\b/.test(origLower)) s += 8;
-  if (/\batlantic\b/.test(title) && /\bsalmon\b/.test(origLower)) s += 6;
-  if (/\bground\b/.test(origLower) && !/\b(?:70|75|80|85|90|93|95)%/.test(origLower)) {
-    if (/\b85%\s*lean\b/.test(title)) s += 12;
-    else if (/\b80%\s*lean\b/.test(title)) s += 8;
-    else if (/\b70%\s*lean\b/.test(title)) s -= 14;
-  }
-  if (/\bregular\b/.test(title)) s += 4;
-  if (/\bwithout salt\b/.test(title) && isCooked) s += 3;
-  if (/\bdrained\b/.test(title) && isCooked) s += 2;
-  if (/\bfirm\b/.test(title) && /\btofu\b/.test(origLower)) s += 8;
-  s -= Math.min(18, segs.length * 1.2);
-  if (row.slice(2, 6).some((v) => v == null)) s -= 20;
-  return s;
+// Compute preparation intent once per lookup. Never cache queries or scan data.
+// Only fixed USDA catalog rows can enter the lazy feature cache below.
+function lookupIntent(name) {
+  return {
+    tokens: new Set(words(name).filter((word) => !stopWords.has(word))),
+    raw: /\b(?:raw|uncooked|dry|dried|dehydrated|powder)\b/.test(name),
+    dried: /\b(?:dried|dehydrated|powder|flakes|freeze-dried)\b/.test(name),
+    cooked: cookedDefault.test(name) ||
+      /\b(?:cooked|roasted|baked|broiled|grilled|boiled|steamed|fried|scrambled|poached|braised|sauteed|sautéed|seared|stir-fried|toasted)\b/.test(name),
+    fried: /\b(?:fried|breaded|battered|crispy|tempura)\b/.test(name),
+    skin: /\bskin\b/.test(name) && !/\bskinless\b/.test(name),
+    light: /\b(?:light|lite|low[- ]?fat|reduced[- ]?fat|fat[- ]?free|nonfat|skim|diet|sugar[- ]?free)\b/.test(name),
+    baby: /\b(?:baby|infant|toddler)\b/.test(name),
+    restaurant: /\b(?:fast food|mcdonald|burger king|wendy|kfc|taco bell|subway|pizza hut|domino|popeyes|arby|chick-fil-a|restaurant|applebee|olive garden|chili|denny|cracker barrel)\b/.test(name),
+    leaf: /\b(?:leaf|leaves|green|greens|top|tops|lettuce|spinach|kale|cabbage|arugula|chard|basil|mint|cilantro|parsley)\b/.test(name),
+    canned: /\b(?:canned|jarred|bottled)\b/.test(name),
+    frozen: /\bfrozen\b/.test(name),
+    sweet: /\b(?:sweetened|syrup|candied|glazed|frosted|chocolate|honey|sugar)\b/.test(name),
+    derived: /\b(?:juice|drink|beverage|nectar|smoothie|soup|broth|stock|sauce|gravy|dressing|dip|spread|oil|fat|flour|meal|starch|bran|germ|powder|mix|chips?|crackers?|bread|cake|pie|cookie|muffin|cereal|links?|sausage|pork|beef|chicken|turkey)\b/.test(name),
+    sauce: /\b(?:dressing|sauce|gravy|dip|vinaigrette|mix|mayo|ketchup|mustard|salsa|pesto|hummus|guacamole)\b/.test(name),
+    florida: /\bflorida\b/.test(name),
+    avocado: /\bavocado\b/.test(name),
+    salmon: /\bsalmon\b/.test(name),
+    ground: /\bground\b/.test(name) && !/\b(?:70|75|80|85|90|93|95)%/.test(name),
+    tofu: /\btofu\b/.test(name),
+  };
 }
+
+const catalog = new WeakMap();
+function catalogFeatures(row) {
+  const cached = catalog.get(row);
+  if (cached) return cached;
+  const title = row[1].toLowerCase();
+  const parts = title.split(/,\s*/);
+  const raw = /\b(?:raw|uncooked|dry|unprepared)\b/.test(title);
+  const cooked = /\b(?:cooked|roasted|baked|broiled|grilled|boiled|steamed|fried|scrambled|poached|braised|simmered|prepared|dry heat|moist heat|stewed)\b/.test(title);
+  let base = 0, skin = 0, ground = 0;
+  if (/\ball commercial varieties\b/.test(title)) base += 15;
+  if (/\bregular\b/.test(title)) base += 4;
+  if (cooked && /\bwithout salt\b/.test(title)) base += 3;
+  if (cooked && /\bdrained\b/.test(title)) base += 2;
+  if (/\bskin\b/.test(title) && !/\b(?:with|in|meat and) skin\b/.test(title)) skin -= 95;
+  if (/\bmeat and skin\b/.test(title)) skin -= 12;
+  if (/\bmeat only\b/.test(title)) skin += 14;
+  if (/\b85%\s*lean\b/.test(title)) ground = 12;
+  else if (/\b80%\s*lean\b/.test(title)) ground = 8;
+  else if (/\b70%\s*lean\b/.test(title)) ground = -14;
+  const features = {
+    base, raw, cooked, skin, ground,
+    head: words(parts[0]),
+    detail: parts[1] ? words(parts[1]) : [],
+    complexity: Math.min(18, parts.length * 1.2),
+    incomplete: row.slice(2, 6).some((v) => v == null),
+    baby: /\b(?:babyfood|infant formula|toddler)\b/.test(title),
+    restaurant: /^(?:fast foods|restaurant|mcdonald|burger king|wendy|kfc|taco bell|subway|popeyes|arby|little caesars|domino|pizza hut|papa john|denny|olive garden|applebee|chili|cracker barrel|t\.g\.i\.)/.test(title),
+    leaf: /\b(?:leaves|leaf|tops)\b/.test(title),
+    dried: /\b(?:dried|dehydrated|freeze-dried|powder|flakes)\b/.test(title),
+    fried: /\b(?:fried|breaded|battered)\b/.test(title),
+    light: /\b(?:fat[- ]?free|nonfat|reduced[- ]?fat|low[- ]?fat|light|lite|imitation|substitute|diet|less sodium|low sodium)\b/.test(title),
+    sweet: /\b(?:sweetened|in heavy syrup|in light syrup|candied|frosted|chocolate)\b/.test(title),
+    canned: /\bcanned\b/.test(title),
+    frozen: /\bfrozen\b/.test(title),
+    derived: /\b(?:juice|soup|broth|flour|powder|starch|bran|germ|oil|separable fat|links?|sausage)\b/.test(title),
+    sauce: /\b(?:dressing|sauce|gravy|dip|mix)\b/.test(title),
+    florida: /\bflorida\b/.test(title),
+    california: /\bcalifornia\b/.test(title),
+    atlantic: /\batlantic\b/.test(title),
+    firm: /\bfirm\b/.test(title),
+  };
+  catalog.set(row, features);
+  return features;
+}
+
+function scoreRow(f, q) {
+  let score = f.base;
+  if (!q.baby && f.baby) score -= 120;
+  if (!q.restaurant && f.restaurant) score -= 80;
+  if (!q.leaf && f.leaf) score -= 90;
+  if (!q.skin) score += f.skin;
+  if (!q.dried && f.dried) score -= 80;
+  if (!q.fried && f.fried) score -= 35;
+  if (!q.light && f.light) score -= 45;
+  if (!q.sweet && f.sweet) score -= 35;
+  if (!q.canned && f.canned) score -= 18;
+  if (!q.frozen && f.frozen) score -= 22;
+  if (!q.derived && f.derived) score -= 55;
+  if (!q.sauce && f.sauce) score -= 45;
+  if (q.raw) {
+    if (f.raw) score += 25;
+    else if (f.cooked) score -= 25;
+  } else if (q.cooked) {
+    if (f.cooked && !f.raw) score += 28;
+    if (f.raw && !f.cooked) score -= 32;
+  } else if (f.raw) score += 8;
+  for (const word of f.head) score += q.tokens.has(word) ? 20 : -8;
+  for (const word of f.detail) if (q.tokens.has(word)) score += 10;
+  if (f.florida && !q.florida) score -= 15;
+  if (q.avocado && f.california) score += 8;
+  if (q.salmon && f.atlantic) score += 6;
+  if (q.ground) score += f.ground;
+  if (q.tofu && f.firm) score += 8;
+  score -= f.complexity;
+  if (f.incomplete) score -= 20;
+  return score;
+}
+
 function findMatches(name, origLower = name.toLowerCase()) {
   const query = [...new Set(words(name).filter((w) => !stopWords.has(w)).slice(0, 7))];
   if (!query.length) return [];
@@ -188,12 +199,22 @@ function findMatches(name, origLower = name.toLowerCase()) {
     if (other.every((set) => set.has(i))) candidates.push(foods[i]);
   }
   if (candidates.length <= 1) return candidates;
-  const origTokens = [...new Set(words(origLower).filter((w) => !stopWords.has(w)))];
-  return candidates
-    .map((row) => ({ row, score: scoreRow(row, origLower, origTokens) }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 4)
-    .map((x) => x.row);
+  // Keep just the four results the model can see. Preserve catalog order on ties.
+  const intent = lookupIntent(origLower);
+  const best = [], scores = [];
+  for (const row of candidates) {
+    const score = scoreRow(catalogFeatures(row), intent);
+    if (scores.length === 4 && score <= scores[3]) continue;
+    let position = Math.min(3, scores.length);
+    while (position > 0 && score > scores[position - 1]) {
+      scores[position] = scores[position - 1];
+      best[position] = best[position - 1];
+      position--;
+    }
+    scores[position] = score;
+    best[position] = row;
+  }
+  return best;
 }
 function validTiles(tiles, image, mode) {
   if (tiles === undefined) return true;

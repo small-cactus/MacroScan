@@ -1202,3 +1202,19 @@ test("Automatic crops skip corrections, masks, barcodes, text and empty Ultra in
   }
   assert.equal(attempts, 0);
 });
+
+test("Repeated USDA lookups preserve tie order and never carry over a previous preparation", async () => {
+  const { lookup } = await import("../analysis.mjs");
+  const cases = [
+    ["raw brown rice", [169703, 169706]],
+    ["brown rice", [169704, 168875, 173263, 167966]],
+    ["ground beef 80% lean", [171800, 171797, 171798, 171799]],
+    ["ground beef", [174035, 174032, 174033, 174034]],
+    ["grilled chicken breast", [171534, 171536]],
+    ["fried egg", [173423]],
+    ["no_matching_database_food", []],
+  ];
+  for (const [query, ids] of [...cases, ...cases.toReversed()]) {
+    assert.deepEqual(lookup(query).map((row) => row[0]), ids, query);
+  }
+});
