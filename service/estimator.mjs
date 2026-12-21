@@ -27,7 +27,7 @@ import {
   detailedPhotoPrompt,
 } from "./portion-evidence.mjs";
 import { journalCopy } from "./meal-copy.mjs";
-import { imageTool, parseView, photoView } from "./image-tools.mjs";
+import { imageTool, parseView, photoView, centerZoom } from "./image-tools.mjs";
 import { findFoods, publicResearch, researchTool } from "./evidence.mjs";
 
 // "search" is the existing quota, persistence and wire key for Ultra Accurate.
@@ -216,30 +216,41 @@ function seedQueries(text) {
     .slice(0, 4);
 }
 
-function resultSchema(schema) {
+function resultSchema(schema, withLedger = false) {
   // Emit ingredients (with edible grams) BEFORE calories and macros so every mode
   // commits to component weights first and streams ingredient labels earlier.
   const { found, name, ingredients, ...rest } = schema.properties;
+  const ledgerFields = withLedger
+    ? {
+        kcal: { type: "number", minimum: 0, maximum: 10000 },
+        p: { type: "number", minimum: 0, maximum: 1000 },
+        c: { type: "number", minimum: 0, maximum: 1000 },
+        f: { type: "number", minimum: 0, maximum: 1000 },
+      }
+    : {};
+  const ingredientProps = {
+    name: { type: "string" },
+    description: { type: "string" },
+    grams: { type: ["number", "null"], exclusiveMinimum: 0, maximum: 10000 },
+    ...ledgerFields,
+    id: { type: ["integer", "null"] },
+  };
   const ingredientSchema = {
     ...ingredients,
     items: {
       type: "object",
       additionalProperties: false,
-      required: ["name", "description", "grams", "id"],
-      properties: {
-        name: { type: "string" },
-        description: { type: "string" },
-        grams: { type: ["number", "null"], exclusiveMinimum: 0, maximum: 10000 },
-        id: { type: ["integer", "null"] },
-      },
+      required: Object.keys(ingredientProps),
+      properties: ingredientProps,
     },
   };
   return {
     ...schema,
-    required: [...schema.required, "looksEaten", "basis"],
+    required: [...schema.required, ...(withLedger ? ["totalGrams"] : []), "looksEaten", "basis"],
     properties: {
       ...(found ? { found } : {}),
       ...(name ? { name } : {}),
+      ...(withLedger ? { totalGrams: { type: "number", minimum: 0, maximum: 10000 } } : {}),
       ingredients: ingredientSchema,
       ...rest,
       looksEaten: { type: "boolean" },
@@ -468,8 +479,65 @@ function finalize(data, context) {
       data.references = [...new Set([...ids, ...data.references.filter((id) => id < 0)])];
       trace.push("scale_portions");
     } else {
+      const beforeScale = trace.length;
       adjustKnownChanges(data, context);
+      // Hybrid partial-USDA grounding: when some (not all) ingredients have exact USDA matches
+      // and every unmatched ingredient provides finite per-item kcal/p/c/f, ground matched items
+      // to exact USDA values and sum with the model's per-item values for unmatched items.
+      if (trace.length === beforeScale && !input.hint) {
+        let cal = 0,
+          p = 0,
+          c = 0,
+          f = 0,
+          matched = 0,
+          valid = true;
+        const matchedIds = [];
+        for (let i = 0; i < data.ingredients.length; i++) {
+          const ing = data.ingredients[i];
+          const port = portions[i];
+          const row = records.get(port.id);
+          if (
+            usablePreparation(row, input.homeDefaults) &&
+            Number.isFinite(port.grams) &&
+            port.grams > 0 &&
+            port.grams <= 10000 &&
+            row.slice(2, 6).every((n) => Number.isFinite(n) && n >= 0)
+          ) {
+            cal += (row[2] * port.grams) / 100;
+            p += (row[3] * port.grams) / 100;
+            c += (row[4] * port.grams) / 100;
+            f += (row[5] * port.grams) / 100;
+            matched++;
+            matchedIds.push(port.id);
+          } else if (
+            ["kcal", "p", "c", "f"].every((k) => Number.isFinite(ing[k]) && ing[k] >= 0)
+          ) {
+            cal += ing.kcal;
+            p += ing.p;
+            c += ing.c;
+            f += ing.f;
+          } else {
+            valid = false;
+            break;
+          }
+        }
+        if (valid && matched > 0 && cal > 0 && cal <= 30000) {
+          data.calories = Math.round(cal);
+          data.proteins = Math.round(p * 10) / 10;
+          data.carbohydrates = Math.round(c * 10) / 10;
+          data.fats = Math.round(f * 10) / 10;
+          data.references = [...new Set([...matchedIds, ...data.references.filter((id) => id < 0)])];
+        }
+      }
     }
+  }
+  // Strip internal mass-budget and per-ingredient ledger fields before formatting wire response.
+  delete data.totalGrams;
+  for (const item of data.ingredients) {
+    delete item.kcal;
+    delete item.p;
+    delete item.c;
+    delete item.f;
   }
   Object.assign(data, journalCopy(data));
   const result = deps.formatResult(data, refs, input.mode, model);
@@ -575,6 +643,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     seed.push(...findFoods([query], () => usable, records, refs).groups[0]);
   }
   if (seed.length) trace.push("lookup_foods");
+  const zoom = (compact || (batch && allowPhoto)) && images ? await centerZoom(image, images) : undefined;
   const content = [
     {
       type: "input_text",
@@ -586,7 +655,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         usda: seed,
         camera: camera?.info,
         cameraGrams: mode === "search" ? measured : undefined,
-        photo: image ? (images ? "crop available" : input.tiles ? "quadrants available" : "full view") : undefined,
+        photo: image ? (zoom ? "full view + center zoom" : images ? "crop available" : input.tiles ? "quadrants available" : "full view") : undefined,
       }),
     },
   ];
@@ -596,8 +665,16 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       image_url: "data:image/jpeg;base64," + image,
       detail: fast && (!input.selection || input.selection === "all") ? "auto" : "high",
     });
+  if (zoom)
+    content.push(
+      {
+        type: "input_text",
+        text: "Close-up zoom of the same meal (do NOT double count; use full image for plate scale and edge items, zoom for food identities, oil sheen, dressing, skin and mound depth):",
+      },
+      { type: "input_image", image_url: "data:image/jpeg;base64," + zoom, detail: "high" },
+    );
   const messages = [{ role: "user", content }];
-  const schema = resultSchema(profile.schema);
+  const schema = resultSchema(profile.schema, allowPhoto);
   if (fast && !image && !barcode && !hint) schema.properties.ingredients.items.properties.grams.type = "number";
   // Opt in only for clients that can use the clues. Keep the streamed title first.
   const withClues = !!image && input.includeEditClues === true;
@@ -631,7 +708,10 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     signal?.throwIfAborted();
     if (compact) {
       compactPortionRequest(body);
-      body.input[0].content[0].text = JSON.stringify({ photo: "full view", camera: camera?.info });
+      body.input[0].content[0].text = JSON.stringify({
+        photo: zoom ? "full view + center zoom" : "full view",
+        camera: camera?.info,
+      });
       if (camera?.info.relativeDepthRows) body.instructions += "\n" + layerGuidance;
     }
     if (body.text?.format?.name === "meal") {
@@ -693,7 +773,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   const checkRequest = (body, ms) => request(body, ms, budget.reserve);
   const opinion = !allowPhoto || fast ? undefined
     : checkPhoto ? portionCheck(image, model, true, checkRequest)
-    : macroCheck(image, model, measured, checkRequest, mode === "search");
+    : macroCheck(image, model, measured, checkRequest, mode === "search", zoom);
   let menu, candidatePicture;
   const previous = new Set();
   const inspect = (view) => photoView(input, view, images, seen, budget);
@@ -713,7 +793,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     try {
       result = await request(
         {
-          model: photoPlan ? profile.routes.fastText.model : model,
+          model,
           store: false,
           instructions: [
             photoPlan ? planPhoto : prompt,
@@ -722,7 +802,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
             !allowPhoto && (batch ? batchPrompt : mode === "search" && reconcilePrompt),
           ].filter(Boolean).join("\n"),
           input: messages,
-          reasoning: { effort: photoPlan ? profile.routes.fastText.effort : roundEffort },
+          reasoning: { effort: roundEffort },
           max_output_tokens: isPlanRound ? 500 : route.maxOutput,
           ...(!photoPlan && { text: { format: { type: "json_schema", name: "meal", strict: true, schema } } }),
           ...(tools.length
@@ -730,7 +810,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
                 tools,
                 tool_choice: round ? "auto" : "required",
                 parallel_tool_calls: false,
-                include: ["reasoning.encrypted_content"],
+                ...(!photoPlan && { include: ["reasoning.encrypted_content"] }),
               }
             : {}),
         },
@@ -869,6 +949,20 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       if (photos.length) trace.push("inspect_photo");
       progress(photos.length ? "inspect" : web ? "compare" : "analyze");
       if (visualCheck || measured || order?.facts.length) progress("compare");
+      const autoPhotos =
+        !round && !photos.length && !zoom && allowPhoto && images
+          ? await centerZoom(image, images).then((z) =>
+              z
+                ? [
+                    {
+                      type: "input_text",
+                      text: "Close-up zoom of the same meal (do NOT double count; use full image for plate scale and edge items, zoom for food identities, oil sheen, dressing, skin and mound depth):",
+                    },
+                    { type: "input_image", image_url: "data:image/jpeg;base64," + z, detail: "high" },
+                  ]
+                : [],
+            )
+          : photos;
       output = [
         {
           type: "input_text",
@@ -889,7 +983,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
             cameraGrams: mode === "accurate" ? measured : undefined,
           }),
         },
-        ...photos,
+        ...autoPhotos,
       ];
     } else if (call.name === "measure_region") {
       measurements--;
@@ -914,7 +1008,8 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         output = JSON.stringify({ error: "Use returned IDs and positive edible grams", ids: [...records.keys()] });
       }
     }
-    messages.push(...result.output, { type: "function_call_output", call_id: call.call_id, output });
+    const roundOutput = photoPlan ? result.output.filter((o) => o.type !== "reasoning") : result.output;
+    messages.push(...roundOutput, { type: "function_call_output", call_id: call.call_id, output });
   }
   throw Error("tool_limit");
 }

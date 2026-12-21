@@ -708,7 +708,7 @@ test("Accurate batches the first crop, depth, USDA and independent macros in one
           body.tools.map((t) => t.name),
           ["investigate"],
         );
-        assert.equal(body.reasoning.effort, profile.routes.fastText.effort);
+        assert.equal(body.reasoning.effort, "low");
         assert.ok(body.tools[0].parameters.properties.measure);
         return complete({
           type: "function_call",
@@ -761,7 +761,8 @@ test("Every photo stage selects the intended meal before searching or weighing a
         requests.push(body);
         if (body.tool_choice === "required") {
           assert.equal(body.text, undefined);
-          assert.equal(body.model, profile.routes.fastText.model);
+          assert.equal(body.model, profile.routes[mode].model);
+          assert.equal(body.reasoning.effort, "low");
           return investigate(["raw banana"]);
         }
         if (body.text?.format?.name !== "meal") return complete();
@@ -1013,7 +1014,7 @@ test("Ultra starts the independent depth check before the lookup plan finishes",
     }
     if (body.tool_choice === "required") {
       assert.ok(started);
-      assert.equal(body.reasoning.effort, "none");
+      assert.equal(body.reasoning.effort, "low");
       assert.equal(body.text, undefined);
       assert.match(body.instructions, /before naming or counting/);
       finish();
@@ -1023,7 +1024,7 @@ test("Ultra starts the independent depth check before the lookup plan finishes",
     assert.equal(body.input[0].content[1].image_url, "data:image/jpeg;base64," + image);
     return result({ basis: "mixed" });
   }, routed, deps);
-  assert.deepEqual(calls, ["fixture", "planner", "fixture"]);
+  assert.deepEqual(calls, ["fixture", "fixture", "fixture"]);
   assert.equal(answer.food.name, "Banana");
 });
 
@@ -1042,4 +1043,102 @@ test("Fast ignores whole-frame depth for competing dishes and keeps the logged s
     assert.equal(response.food.calories, 119);
     assert.equal(response.looksEaten, false);
   }
+});
+
+test("Ranked preparation-aware USDA lookup avoids raw/skin/leaves traps and handles cooking synonyms", async () => {
+  const { lookup } = await import("../analysis.mjs");
+  assert.match(lookup("roasted chicken thigh")[0][1], /thigh, meat only, cooked, roasted/i);
+  assert.match(lookup("brown rice")[0][1], /rice, brown.*cooked/i);
+  assert.match(lookup("raw brown rice")[0][1], /rice, brown.*raw/i);
+  assert.match(lookup("black beans")[0][1], /beans, black.*cooked/i);
+  assert.match(lookup("sweet potato")[0][1], /sweet potato.*cooked/i);
+  assert.doesNotMatch(lookup("sweet potato")[0][1], /leaves/i);
+  assert.match(lookup("avocado")[0][1], /all commercial varieties/i);
+  assert.match(lookup("ground beef")[0][1], /85% lean/i);
+  for (const q of [
+    "scrambled egg whites",
+    "seared salmon",
+    "roasted broccoli",
+    "sauteed spinach",
+    "shredded cheddar cheese",
+    "bok choy",
+    "vinaigrette",
+  ]) {
+    assert.ok(lookup(q).length > 0, `expected USDA match for "${q}"`);
+  }
+});
+
+test("Hybrid partial-USDA grounding applies exact USDA math to matched items and strips internal ledger fields", async () => {
+  let step = 0;
+  const res = await scan({ mode: "accurate", image }, (body) => {
+    if (body.text?.format?.name === "macro_check") return result({ scene: "unclear" });
+    if (!step++) return investigate(["banana raw"], "one", "local usda only");
+    assert.ok(body.text.format.schema.properties.totalGrams);
+    assert.ok(body.text.format.schema.properties.ingredients.items.properties.kcal);
+    return result({
+      totalGrams: 150,
+      basis: "components",
+      calories: 250,
+      proteins: 5,
+      carbohydrates: 40,
+      fats: 8,
+      ingredients: [
+        { name: "Banana", description: "", grams: 100, kcal: 120, p: 2, c: 30, f: 1, id: 173944 },
+        { name: "House glaze", description: "", grams: 50, kcal: 100, p: 1, c: 12, f: 5, id: null },
+      ],
+    });
+  });
+  // Exact USDA banana (100g -> 89 kcal, 1.1p, 22.8c, 0.3f) + model glaze (100 kcal, 1p, 12c, 5f)
+  assert.equal(res.food.calories, 189);
+  assert.equal(res.food.proteins, 2.1);
+  assert.equal(res.food.carbohydrates, 34.8);
+  assert.equal(res.food.fats, 5.3);
+  assert.equal(res.food.totalGrams, undefined);
+  assert.equal(res.food.ingredients[0].kcal, undefined);
+  assert.equal(res.food.ingredients[0].p, undefined);
+  assert.equal(res.food.sources.length, 1);
+  assert.ok(!res.tools.includes("scale_portions"));
+});
+
+test("Fast photo scan attaches an automatic center zoom when images binding is available and falls back safely", async () => {
+  let infos = 0;
+  const okImages = {
+    info() {
+      return ++infos % 2 ? { width: 1000, height: 1000 } : { width: 700, height: 760, format: "image/jpeg" };
+    },
+    input() { return this; },
+    transform() { return this; },
+    output() { return { response: () => new Response(new Uint8Array([255, 216, 255, 1])) }; },
+  };
+  let seenImages = 0;
+  const out = await estimate(
+    { mode: "fast", image },
+    "fixture",
+    async (_, options) => {
+      const body = JSON.parse(options.body);
+      seenImages = body.input[0].content.filter((c) => c.type === "input_image").length;
+      return result({});
+    },
+    profile,
+    deps,
+    okImages,
+  );
+  assert.equal(seenImages, 2);
+  assert.equal(out.food.name, "Banana");
+
+  const brokenImages = { info() { throw Error("boom"); } };
+  let fallbackImages = 0;
+  await estimate(
+    { mode: "fast", image },
+    "fixture",
+    async (_, options) => {
+      const body = JSON.parse(options.body);
+      fallbackImages = body.input[0].content.filter((c) => c.type === "input_image").length;
+      return result({});
+    },
+    profile,
+    deps,
+    brokenImages,
+  );
+  assert.equal(fallbackImages, 1);
 });

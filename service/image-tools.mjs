@@ -155,3 +155,21 @@ export async function photoView(input, view, images, seen, budget = { views: 1 }
   }
   return result;
 }
+
+const zoomBox = { left: 15, top: 12, right: 85, bottom: 88, rotate: 0, flip: "none", zoom: 1, preset: "original" };
+export async function centerZoom(jpeg, images) {
+  if (!jpeg || !images) return;
+  let timer;
+  try {
+    return await Promise.race([
+      renderView(jpeg, zoomBox, images),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 1500);
+      }),
+    ]);
+  } catch {
+    return;
+  } finally {
+    clearTimeout(timer);
+  }
+}
