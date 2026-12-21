@@ -200,7 +200,7 @@ async function handler(request, env, ctx) {
   if (!(await throttle("scans", 60, 6e4))) return fail("busy", 429);
   if (testFlightAppTransaction !== undefined) {
     const proof = await applePayload(testFlightAppTransaction, now);
-    if (!isInternalDownload(proof, now)) return fail("testflight_unavailable", 403);
+    if (!isInternalDownload(proof, now, env.INTERNAL_BUILD)) return fail("testflight_unavailable", 403);
     return runScan(request, env, ctx, account, now, null, input, proof);
   }
   const product = await entitlement(transaction, now);
@@ -210,7 +210,7 @@ async function handler(request, env, ctx) {
 // Only the authenticated request handler resolves the StoreKit product.
 export async function runScan(request, env, ctx, account, now, product, data, verifiedDownload = null) {
   // A beta scan never touches the tester's real free counter or a subscription.
-  const refund = isInternalDownload(verifiedDownload, now) ? async () => {} :
+  const refund = isInternalDownload(verifiedDownload, now, env.INTERNAL_BUILD) ? async () => {} :
     await reserve(env.DB, account, now, product, data.mode, data.selection);
   if (!refund) return fail("upgrade", 402);
   const run = (progress, signal) =>

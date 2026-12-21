@@ -71,7 +71,15 @@ private struct DeleteResponse: Decodable {
 actor MacroScanAPI {
     static let shared = MacroScanAPI()
 
-    private let endpoint = URL(string: "https://macroscan-service.antmannacho.workers.dev")!
+    // Only this internal archive uses the isolated scanner. The ordinary app
+    // and every other build stay on the shared service regardless of plan.
+    nonisolated static func scanEndpoint(build: String?) -> URL {
+        #if MACROSCAN_BETA_ACCESS
+        if build == "29" { return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")! }
+        #endif
+        return URL(string: "https://macroscan-service.antmannacho.workers.dev")!
+    }
+    private let endpoint = MacroScanAPI.scanEndpoint(build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
     private let keychainAccount = "macroscan.session.v1"
     private let keychainService = "com.smallcactus.MacroScan"
 
