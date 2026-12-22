@@ -2,8 +2,9 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// Visual, TestFlight-only inspector showing LiDAR, Apple Vision (Depth Anything V2 Core ML),
-/// and Apple Depth Pro 2 depth maps side-by-side, camera geometry, and every input going into a scan.
+/// Visual, TestFlight-only Spatial & Neural Telemetry Inspector showing ONLY the live signals
+/// powering MacroScan's 2026 pipeline: RGB-guided 3D LiDAR topography, on-device MacroNet-2026
+/// calorie-density saliency, 16×12 server depth grid, 3-signal reconciler fusion, and wire payload.
 struct ScanDebugSheet: View {
     let initialRecordID: String
 
@@ -13,62 +14,58 @@ struct ScanDebugSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum DebugTab: String, CaseIterable, Identifiable {
-        case depth = "Depth"
-        case inputs = "Inputs"
+        case spatial = "Spatial"
+        case pipeline = "Pipeline"
         case payload = "Payload"
         var id: String { rawValue }
     }
 
-    private enum ComparisonLayout: String, CaseIterable, Identifiable {
-        case overlay = "Overlay"
-        case split = "Split A|B"
-        case compareAll = "Compare All"
-        var id: String { rawValue }
-    }
-
-    private enum DepthLayerOption: String, CaseIterable, Identifiable {
-        case photo = "Photo"
+    private enum SpatialLayer: String, CaseIterable, Identifiable {
+        case topo = "3D Topo"
+        case macroNet = "MacroNet"
         case lidar = "LiDAR"
-        case vision = "Vision"
-        case depthPro2 = "Depth Pro 2"
-        case meter = "80×60"
-        case grid = "Server Grid"
+        case grid = "16×12 Grid"
         var id: String { rawValue }
 
-        var shortLabel: String {
+        var icon: String {
             switch self {
-            case .photo: return "Photo"
-            case .lidar: return "LiDAR"
-            case .vision: return "Vision"
-            case .depthPro2: return "Depth Pro 2"
-            case .meter: return "80×60"
-            case .grid: return "Grid"
+            case .topo: return "mountain.2.fill"
+            case .macroNet: return "brain.head.profile"
+            case .lidar: return "cube.transparent.fill"
+            case .grid: return "grid"
+            }
+        }
+
+        var accent: Color {
+            switch self {
+            case .topo: return Color(red: 0.22, green: 0.85, blue: 0.96)
+            case .macroNet: return Color(red: 0.98, green: 0.56, blue: 0.22)
+            case .lidar: return Color(red: 0.30, green: 0.78, blue: 0.54)
+            case .grid: return Color(red: 0.62, green: 0.52, blue: 0.98)
             }
         }
     }
 
+    private enum InspectMode: String, CaseIterable, Identifiable {
+        case overlay = "Overlay"
+        case split = "Split A|B"
+        var id: String { rawValue }
+    }
+
     @State private var activeRecordID: String
-    @State private var selectedTab: DebugTab = .depth
-    @State private var layoutMode: ComparisonLayout = .overlay
-    @State private var overlayLayer: DepthLayerOption = .lidar
-    @State private var splitLeftLayer: DepthLayerOption = .lidar
-    @State private var splitRightLayer: DepthLayerOption = .depthPro2
-    @State private var userCustomizedSplit: Bool = false
-    @State private var useSharedMetricScale: Bool = true
-    @State private var overlayOpacity: Double = 0.62
-    @State private var splitPosition: CGFloat = 0.50
-    @State private var showGridLines: Bool = true
-    @State private var showCellValues: Bool = true
-    @State private var showMeasuredBoxes: Bool = true
+    @State private var selectedTab: DebugTab = .spatial
+    @State private var activeLayer: SpatialLayer = .topo
+    @State private var inspectMode: InspectMode = .overlay
+    @State private var overlayOpacity: Double = 0.88
+    @State private var splitPosition: CGFloat = 0.52
+    @State private var showMeasuredBoxes = true
     @State private var probePoint: CGPoint? = nil
     @State private var copiedPayload = false
 
-    // On-device inference progress & local photo picker
-    @State private var runningVisionID: String? = nil
-    @State private var runningDepthPro2ID: String? = nil
+    @State private var computingVisualsForID: String? = nil
     @State private var pickedPhotoItem: PhotosPickerItem? = nil
     @State private var isLoadingPickedPhoto = false
-    @State private var pickPhotoError: String? = nil
+    @State private var errorBanner: String? = nil
     @State private var isExportingZip = false
     @State private var exportedZipURL: URL? = nil
 
@@ -77,8 +74,6 @@ struct ScanDebugSheet: View {
         _activeRecordID = State(initialValue: recordID)
     }
 
-    private var motion: AppMotion { AppMotion(reduceMotion) }
-
     private var record: ScanDebugRecord? {
         if !activeRecordID.isEmpty, let exact = journal.debugRecord(for: activeRecordID) {
             return exact
@@ -86,47 +81,34 @@ struct ScanDebugSheet: View {
         return journal.latestDebugRecord
     }
 
-    private func availableOverlayLayers(for record: ScanDebugRecord) -> [DepthLayerOption] {
-        var layers: [DepthLayerOption] = []
-        if record.hiResHeatmapImage != nil || record.depthHeatmapImage != nil {
-            layers.append(.lidar)
+    private func availableLayers(for rec: ScanDebugRecord) -> [SpatialLayer] {
+        var list: [SpatialLayer] = []
+        if rec.photoImage != nil {
+            list.append(.topo)
+            list.append(.macroNet)
         }
-        if record.photoImage != nil {
-            layers.append(.vision)
-            layers.append(.depthPro2)
+        if rec.activeDepthMap != nil {
+            list.append(.lidar)
         }
-        if record.hiResHeatmapImage != nil && record.depthHeatmapImage != nil {
-            layers.append(.meter)
+        if rec.serverGrid != nil {
+            list.append(.grid)
         }
-        if record.serverGrid != nil {
-            layers.append(.grid)
-        }
-        return layers
-    }
-
-    private func availableSplitLayers(for record: ScanDebugRecord) -> [DepthLayerOption] {
-        var layers: [DepthLayerOption] = []
-        if record.photoImage != nil { layers.append(.photo) }
-        if record.hiResHeatmapImage != nil || record.depthHeatmapImage != nil { layers.append(.lidar) }
-        if record.visionDepth != nil { layers.append(.vision) }
-        if record.depthPro2Depth != nil { layers.append(.depthPro2) }
-        if record.serverGrid != nil { layers.append(.grid) }
-        return layers
+        return list
     }
 
     var body: some View {
         NavigationStack {
             Group {
-                if let record {
+                if let rec = record {
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 16) {
-                            statusBanner(record)
+                            telemetryHeader(rec)
 
-                            if let pickPhotoError {
+                            if let errorBanner {
                                 HStack(spacing: 8) {
                                     Image(systemName: "exclamationmark.triangle.fill")
                                         .foregroundStyle(MacroPalette.fat)
-                                    Text(verbatim: pickPhotoError)
+                                    Text(verbatim: errorBanner)
                                         .font(.system(size: 12.5, weight: .medium, design: .rounded))
                                         .foregroundStyle(.primary)
                                     Spacer()
@@ -135,7 +117,7 @@ struct ScanDebugSheet: View {
                                 .macroCard(16)
                             }
 
-                            Picker("Debug Section", selection: $selectedTab) {
+                            Picker("Section", selection: $selectedTab) {
                                 ForEach(DebugTab.allCases) { tab in
                                     Text(verbatim: tab.rawValue).tag(tab)
                                 }
@@ -145,43 +127,36 @@ struct ScanDebugSheet: View {
                             .onChange(of: selectedTab) { _ in Haptics.tick() }
 
                             switch selectedTab {
-                            case .depth:
-                                depthTab(record)
-                            case .inputs:
-                                inputsTab(record)
+                            case .spatial:
+                                spatialTab(rec)
+                            case .pipeline:
+                                pipelineTab(rec)
                             case .payload:
-                                payloadTab(record)
+                                payloadTab(rec)
                             }
                         }
                         .padding(.horizontal, 18)
                         .padding(.top, 8)
-                        .padding(.bottom, 28)
+                        .padding(.bottom, 30)
                     }
                     .onAppear {
-                        configureInitialSelection(for: record)
+                        configureInitialLayer(for: rec)
                     }
                     .onChange(of: activeRecordID) { _ in
                         probePoint = nil
-                        userCustomizedSplit = false
-                        if let rec = self.record {
-                            configureInitialSelection(for: rec)
+                        if let current = self.record {
+                            configureInitialLayer(for: current)
                         }
                     }
-                    .onChange(of: record.visionDepth != nil) { _ in
-                        syncSplitDefaultsIfNeeded(for: record)
-                    }
-                    .onChange(of: record.depthPro2Depth != nil) { _ in
-                        syncSplitDefaultsIfNeeded(for: record)
-                    }
-                    .task(id: record.id) {
-                        await runDepthModelsIfNeeded(for: record, force: false)
+                    .task(id: rec.id) {
+                        await computeActiveVisualsIfNeeded(for: rec)
                     }
                 } else {
                     emptyState
                 }
             }
             .background(MacroCanvasBackground())
-            .navigationTitle("Scan Inspector")
+            .navigationTitle("Spatial Telemetry")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -204,8 +179,7 @@ struct ScanDebugSheet: View {
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "clock.arrow.circlepath")
-                                    Text(verbatim: "\(journal.debugOrder.count)")
-                                        .monospacedDigit()
+                                    Text(verbatim: "\(journal.debugOrder.count)").monospacedDigit()
                                 }
                                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                                 .padding(.horizontal, 10)
@@ -227,7 +201,7 @@ struct ScanDebugSheet: View {
                             .frame(width: 32, height: 32)
                             .macroSurface(in: Circle())
                         }
-                        .accessibilityLabel("Compare depth on library photo")
+                        .accessibilityLabel("Inspect library photo")
                         .accessibilityIdentifier("debug.depth.pick-photo")
                     }
                 }
@@ -268,34 +242,103 @@ struct ScanDebugSheet: View {
             }
             .onChange(of: pickedPhotoItem) { item in
                 guard let item else { return }
-                Task { await importPhotoForDepthComparison(item) }
+                Task { await importLocalPhoto(item) }
             }
             .sheet(isPresented: Binding(
                 get: { exportedZipURL != nil },
                 set: { if !$0 { exportedZipURL = nil } }
             )) {
                 if let url = exportedZipURL {
-                    DebugShareSheet(items: [url])
-                        .ignoresSafeArea()
+                    DebugShareSheet(items: [url]).ignoresSafeArea()
                 }
             }
         }
         .accessibilityIdentifier("debug.sheet")
     }
 
+    // MARK: - Actions & Visual Computation
+
+    private func configureInitialLayer(for rec: ScanDebugRecord) {
+        let layers = availableLayers(for: rec)
+        if !layers.contains(activeLayer), let first = layers.first {
+            activeLayer = first
+        }
+    }
+
+    private func computeActiveVisualsIfNeeded(for rec: ScanDebugRecord) async {
+        guard let photo = rec.photoImage else { return }
+        guard rec.saliency12 == nil || rec.realityOverlayImage == nil else { return }
+        let recID = rec.id
+        computingVisualsForID = recID
+        let depthMap = rec.activeDepthMap
+
+        let sal12: [Float]? = if let existing = rec.saliency12 {
+            existing
+        } else {
+            await PortionNeuralEstimator.shared.liveSaliencyMap(from: photo)
+        }
+
+        let (salImg, topoImg): (UIImage?, UIImage?) = await Task.detached(priority: .userInitiated) {
+            let sImg = sal12.flatMap { RealityPerceptionFrame.renderSaliencyOverlay(saliency12: $0) }
+            let tImg = RealityPerceptionFrame.renderStillTopoOverlay(
+                photo: photo,
+                uprightDepth: depthMap,
+                saliency12: sal12
+            )
+            return (sImg, tImg)
+        }.value
+
+        if computingVisualsForID == recID { computingVisualsForID = nil }
+        journal.updateDebugTelemetry(
+            for: recID,
+            saliency12: sal12,
+            saliencyHeatmap: salImg,
+            realityOverlay: topoImg
+        )
+    }
+
+    private func importLocalPhoto(_ item: PhotosPickerItem) async {
+        isLoadingPickedPhoto = true
+        errorBanner = nil
+        defer {
+            isLoadingPickedPhoto = false
+            pickedPhotoItem = nil
+        }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let mealPhoto = await MacroScanAPI.decodeMealPhoto(data, fromGallery: true, captureDebugRaw: true) else {
+                errorBanner = "Could not load selected photo."
+                return
+            }
+            let image = mealPhoto.image
+            let sample = mealPhoto.measurement
+            let prior = await PortionNeuralEstimator.shared.estimate(image: image, sample: sample)
+            let localRec = ScanDebugPayloadFormatter.buildLocalPhotoComparisonRecord(
+                photo: image,
+                measurement: sample,
+                neuralPrior: prior,
+                rawByteCount: data.count
+            )
+            if let raw = sample?.rawDebugCapture {
+                DebugCaptureStore.shared.save(raw, for: localRec.id)
+            }
+            journal.storeDebugRecord(localRec)
+            activeRecordID = localRec.id
+            Haptics.success()
+        } catch {
+            errorBanner = "Photo import failed: \(error.localizedDescription)"
+        }
+    }
+
     private func exportActiveRecord(_ rec: ScanDebugRecord) {
         guard !isExportingZip else { return }
         isExportingZip = true
-        pickPhotoError = nil
+        errorBanner = nil
         let meal = journal.entries.first { $0.scanId == rec.id }
         Task {
             let result: Result<URL, Error> = await Task.detached(priority: .userInitiated) {
                 do {
-                    return .success(try DebugScanExporter.buildExportZip(
-                        scanId: rec.id,
-                        meal: meal,
-                        debugRecord: rec
-                    ))
+                    return .success(try DebugScanExporter.buildExportZip(scanId: rec.id, meal: meal, debugRecord: rec))
                 } catch {
                     return .failure(error)
                 }
@@ -306,1992 +349,519 @@ struct ScanDebugSheet: View {
                 Haptics.success()
                 exportedZipURL = url
             case .failure(let err):
-                pickPhotoError = "Export failed: \(err.localizedDescription)"
+                errorBanner = "Export failed: \(err.localizedDescription)"
             }
         }
     }
 
-    private func configureInitialSelection(for record: ScanDebugRecord) {
-        if record.photoImage == nil && !record.hasAnyDepthVisual {
-            selectedTab = .inputs
-            return
-        }
-        let layers = availableOverlayLayers(for: record)
-        if !layers.contains(overlayLayer) {
-            overlayLayer = layers.first ?? .depthPro2
-        }
-        syncSplitDefaultsIfNeeded(for: record)
-    }
+    // MARK: - Top Telemetry Header
 
-    private func syncSplitDefaultsIfNeeded(for record: ScanDebugRecord) {
-        let splitLayers = availableSplitLayers(for: record)
-        guard !splitLayers.isEmpty else { return }
-        if !userCustomizedSplit {
-            if splitLayers.contains(.lidar) && splitLayers.contains(.depthPro2) {
-                splitLeftLayer = .lidar
-                splitRightLayer = .depthPro2
-                return
-            }
-            if splitLayers.contains(.vision) && splitLayers.contains(.depthPro2) {
-                splitLeftLayer = .vision
-                splitRightLayer = .depthPro2
-                return
-            }
-            if splitLayers.contains(.lidar) && splitLayers.contains(.vision) {
-                splitLeftLayer = .lidar
-                splitRightLayer = .vision
-                return
-            }
-        }
-        if !splitLayers.contains(splitLeftLayer) {
-            splitLeftLayer = splitLayers.contains(.lidar) ? .lidar : (splitLayers.contains(.vision) ? .vision : .photo)
-        }
-        if !splitLayers.contains(splitRightLayer) || splitRightLayer == splitLeftLayer {
-            if splitLayers.contains(.depthPro2), splitLeftLayer != .depthPro2 {
-                splitRightLayer = .depthPro2
-            } else if splitLayers.contains(.vision), splitLeftLayer != .vision {
-                splitRightLayer = .vision
-            } else if splitLayers.contains(.lidar), splitLeftLayer != .lidar {
-                splitRightLayer = .lidar
-            } else if let other = splitLayers.first(where: { $0 != splitLeftLayer }) {
-                splitRightLayer = other
-            }
-        }
-    }
-
-    // MARK: - On-Device Model Execution & Photo Import
-
-    private func runDepthModelsIfNeeded(for record: ScanDebugRecord, force: Bool) async {
-        guard let photo = record.photoImage else { return }
-        let recID = record.id
-        let optics = record.optics
-
-        if force {
-            journal.updateDebugDepthComparison(for: recID, clearErrors: true)
-        }
-
-        // 1. Run Apple Vision (Depth Anything V2 Metric Indoor Small) — pure RGB → mm, zero LiDAR input
-        let needVision = force || (record.visionDepth == nil && record.visionError == nil)
-        if needVision {
-            runningVisionID = recID
-            let result: Result<DepthComparisonMap, Error> = await Task.detached(priority: .userInitiated) {
-                do {
-                    return .success(try await DebugDepthEngine.shared.runVisionDepth(photo: photo))
-                } catch {
-                    return .failure(error)
-                }
-            }.value
-            if runningVisionID == recID { runningVisionID = nil }
-            guard !Task.isCancelled else { return }
-            switch result {
-            case .success(let map):
-                journal.updateDebugDepthComparison(for: recID, visionDepth: map)
-            case .failure(let err):
-                journal.updateDebugDepthComparison(for: recID, visionError: err.localizedDescription)
-            }
-        }
-
-        guard !Task.isCancelled else { return }
-
-        // 2. Run Apple Depth Pro 2 — pure RGB + photo EXIF focal length → mm, zero LiDAR input
-        let latestRec = journal.debugRecord(for: recID) ?? record
-        let needDP2 = force || (latestRec.depthPro2Depth == nil && latestRec.depthPro2Error == nil)
-        if needDP2 {
-            runningDepthPro2ID = recID
-            let result: Result<DepthComparisonMap, Error> = await Task.detached(priority: .userInitiated) {
-                do {
-                    return .success(try await DebugDepthEngine.shared.runDepthPro2(
-                        photo: photo, optics: optics
-                    ))
-                } catch {
-                    return .failure(error)
-                }
-            }.value
-            if runningDepthPro2ID == recID { runningDepthPro2ID = nil }
-            guard !Task.isCancelled else { return }
-            switch result {
-            case .success(let map):
-                journal.updateDebugDepthComparison(for: recID, depthPro2Depth: map)
-            case .failure(let err):
-                journal.updateDebugDepthComparison(for: recID, depthPro2Error: err.localizedDescription)
-            }
-        }
-    }
-
-    private func importPhotoForDepthComparison(_ item: PhotosPickerItem) async {
-        isLoadingPickedPhoto = true
-        pickPhotoError = nil
-        defer {
-            isLoadingPickedPhoto = false
-            pickedPhotoItem = nil
-        }
-        do {
-            guard let data = try await item.loadTransferable(type: Data.self) else {
-                pickPhotoError = "Could not load photo data from Photos."
-                return
-            }
-            guard let decoded = await MacroScanAPI.decodeMealPhoto(data, fromGallery: true, captureDebugRaw: true) else {
-                pickPhotoError = "Could not decode selected photo."
-                return
-            }
-            let newRecord = await Task.detached(priority: .userInitiated) {
-                ScanDebugPayloadFormatter.buildLocalPhotoComparisonRecord(
-                    photo: decoded.image,
-                    measurement: decoded.measurement,
-                    rawByteCount: data.count
-                )
-            }.value
-            if let raw = decoded.measurement?.rawDebugCapture {
-                DebugCaptureStore.shared.save(raw, for: newRecord.id)
-            }
-            journal.storeDebugRecord(newRecord)
-            activeRecordID = newRecord.id
-            selectedTab = .depth
-            probePoint = nil
-            Haptics.success()
-        } catch {
-            pickPhotoError = error.localizedDescription
-        }
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "cube.transparent")
-                .font(.system(size: 38, weight: .light))
-                .foregroundStyle(MacroPalette.caption)
-            Text(verbatim: "Compare Depth Maps")
-                .roundedFont(19, weight: .bold)
-            Text(verbatim: "Take a photo, scan a meal, or pick any iPhone photo from your library to compare LiDAR, Apple Vision, and Depth Pro 2.")
-                .font(.subheadline)
-                .foregroundStyle(MacroPalette.caption)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 300)
-
-            PhotosPicker(selection: $pickedPhotoItem, matching: .images, photoLibrary: .shared()) {
-                HStack(spacing: 8) {
-                    if isLoadingPickedPhoto {
-                        ProgressView().controlSize(.small).tint(MacroPalette.actionInk)
-                    } else {
-                        Image(systemName: "photo.on.rectangle.angled")
-                    }
-                    Text(verbatim: "Choose Photo to Compare")
-                }
-                .roundedFont(14.5, weight: .bold)
-                .foregroundStyle(MacroPalette.actionInk)
-                .padding(.horizontal, 20)
-                .frame(height: 44)
-                .background(MacroPalette.actionFill, in: Capsule())
-            }
-            .buttonStyle(ResponsivePress())
-            .padding(.top, 4)
-            .accessibilityIdentifier("debug.depth.pick-photo-empty")
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 24)
-    }
-
-    // MARK: - Top Summary Banner
-
-    private func statusBanner(_ record: ScanDebugRecord) -> some View {
-        HStack(spacing: 12) {
+    private func telemetryHeader(_ rec: ScanDebugRecord) -> some View {
+        let isWorking = rec.outcome.state == .scanning || computingVisualsForID == rec.id
+        let title = rec.outcome.productName ?? rec.mode.label
+        return HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(record.mode.accentColor.opacity(0.14))
-                Image(systemName: record.outcome.state == .localOnly ? "cube.transparent" : record.mode.symbolName)
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(record.mode.accentColor)
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.16, green: 0.78, blue: 0.96).opacity(0.26),
+                                Color(red: 0.98, green: 0.56, blue: 0.22).opacity(0.22)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 40, height: 40)
+                if isWorking {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: rec.activeDepthMap != nil ? "viewfinder.circle.fill" : "brain.head.profile")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.22, green: 0.85, blue: 0.96))
+                }
             }
-            .frame(width: 44, height: 44)
-
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(verbatim: record.outcome.productName ?? "\(record.mode.label) Scan")
-                        .roundedFont(16, weight: .bold)
+                    Text(verbatim: title)
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
                         .lineLimit(1)
-                    if record.outcome.state == .scanning || runningVisionID == record.id || runningDepthPro2ID == record.id {
-                        ProgressView().controlSize(.mini)
+                    if let cal = rec.outcome.calories {
+                        Text(verbatim: "\(cal) kcal")
+                            .font(.system(size: 12, weight: .heavy, design: .rounded))
+                            .monospacedDigit()
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Color.primary.opacity(0.08), in: Capsule())
                     }
                 }
-                Text(verbatim: "\(record.outcome.state == .localOnly ? "Local Compare" : record.mode.label) · \(sourceLabel(record.source)) · \(Self.timeString(record.capturedAt))")
-                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                Text(verbatim: "\(rec.mode.label) · \(rec.shortDepthBadge)\(rec.usedParallax ? " · Parallax" : "")")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
                     .foregroundStyle(MacroPalette.caption)
                     .lineLimit(1)
             }
-
-            Spacer(minLength: 4)
-
-            statusBadge(
-                record.shortDepthBadge,
-                tint: record.hasAnyDepthVisual ? MacroPalette.protein : MacroPalette.caption
-            )
+            Spacer(minLength: 0)
         }
         .padding(14)
         .macroCard(22)
     }
 
-    // MARK: - Tab 1: Interactive 3-Way Depth Comparison
+    // MARK: - Spatial Tab
 
     @ViewBuilder
-    private func depthTab(_ record: ScanDebugRecord) -> some View {
-        if record.photoImage != nil || record.uprightDepth != nil || record.serverGrid != nil {
-            interactiveDepthComparisonCard(record)
-            depthEnginesComparisonCard(record)
-            if let layers = record.relativeLayers {
-                relativeLayersCard(record, layers: layers)
-            }
-            if record.uprightDepth != nil || record.serverGrid != nil {
-                geometryMetricsCard(record)
-            }
-            if record.outcome.state != .localOnly {
-                depthModelResultsCard(record)
-            }
-        } else if let layers = record.relativeLayers {
-            relativeLayersCard(record, layers: layers)
-            depthModelResultsCard(record)
-        } else {
-            noDepthDiagnosticCard(record)
-            depthModelResultsCard(record)
+    private func spatialTab(_ rec: ScanDebugRecord) -> some View {
+        if rec.photoImage != nil {
+            spatialProjectionCard(rec)
         }
+        threeSignalFusionCard(rec)
+        geometryAndOpticsCard(rec)
     }
 
-    private func canvasAspect(for record: ScanDebugRecord) -> CGFloat {
-        if let w = record.photoWidth, let h = record.photoHeight, w > 0, h > 0 {
-            return CGFloat(w) / CGFloat(h)
+    private func canvasAspect(for rec: ScanDebugRecord) -> CGFloat {
+        if let photo = rec.photoImage, photo.size.height > 0 {
+            return max(0.55, min(1.5, photo.size.width / photo.size.height))
         }
-        if let img = record.photoImage, img.size.height > 0 {
-            return img.size.width / img.size.height
+        if let d = rec.activeDepthMap, d.height > 0 {
+            return CGFloat(d.width) / CGFloat(d.height)
         }
-        if let depth = record.hiResDepth ?? record.uprightDepth, depth.height > 0 {
-            return CGFloat(depth.width) / CGFloat(depth.height)
-        }
-        if let grid = record.serverGrid, grid.rows > 0 {
-            return CGFloat(grid.columns) / CGFloat(grid.rows)
-        }
-        return 3.0 / 4.0
+        return 0.75
     }
 
-    private func sharedMetricRange(for record: ScanDebugRecord, left: DepthLayerOption, right: DepthLayerOption) -> ClosedRange<Float>? {
-        guard useSharedMetricScale else { return nil }
-        guard let a = metricMap(for: left, in: record),
-              let b = metricMap(for: right, in: record) else { return nil }
-        return DepthComparisonMetrics.sharedRangeMM([a, b])
-    }
-
-    private func sharedAllEnginesRange(for record: ScanDebugRecord) -> ClosedRange<Float>? {
-        guard useSharedMetricScale else { return nil }
-        let maps = [record.lidarComparisonMap, record.visionDepth, record.depthPro2Depth].compactMap { $0 }
-        guard maps.count >= 2 else { return nil }
-        return DepthComparisonMetrics.sharedRangeMM(maps)
-    }
-
-    private func metricMap(for layer: DepthLayerOption, in record: ScanDebugRecord) -> DepthComparisonMap? {
+    private func overlayImage(for layer: SpatialLayer, in rec: ScanDebugRecord) -> UIImage? {
         switch layer {
-        case .lidar: return record.lidarComparisonMap
-        case .vision: return record.visionDepth
-        case .depthPro2: return record.depthPro2Depth
-        case .meter: return record.uprightDepth.flatMap { DepthComparisonMap.fromLiDAR($0, label: "80×60") }
-        default: return nil
+        case .topo: return rec.realityOverlayImage
+        case .macroNet: return rec.saliencyHeatmapImage
+        case .lidar: return rec.hiResHeatmapImage ?? rec.depthHeatmapImage
+        case .grid: return rec.serverGridHeatmapImage
         }
     }
 
-    private func heatmapImage(for layer: DepthLayerOption, in record: ScanDebugRecord, sharedRange: ClosedRange<Float>? = nil) -> UIImage? {
-        switch layer {
-        case .photo:
-            return nil
-        case .lidar:
-            if let sharedRange, let m = record.lidarComparisonMap {
-                return m.renderHeatmap(sharedRangeMM: sharedRange)
-            }
-            return record.hiResHeatmapImage ?? record.depthHeatmapImage ?? record.serverGridHeatmapImage
-        case .vision:
-            if let sharedRange, let m = record.visionDepth {
-                return m.renderHeatmap(sharedRangeMM: sharedRange)
-            }
-            return record.visionDepth?.heatmapImage
-        case .depthPro2:
-            if let sharedRange, let m = record.depthPro2Depth {
-                return m.renderHeatmap(sharedRangeMM: sharedRange)
-            }
-            return record.depthPro2Depth?.heatmapImage
-        case .meter:
-            if let sharedRange, let m = record.uprightDepth.flatMap({ DepthComparisonMap.fromLiDAR($0, label: "80×60") }) {
-                return m.renderHeatmap(sharedRangeMM: sharedRange)
-            }
-            return record.depthHeatmapImage ?? record.serverGridHeatmapImage
-        case .grid:
-            return record.serverGridHeatmapImage ?? record.depthHeatmapImage
-        }
-    }
-
-    private func interactiveDepthComparisonCard(_ record: ScanDebugRecord) -> some View {
-        let aspect = canvasAspect(for: record)
-        let alignmentOK = (record.aspectDriftPercent ?? 0) < 0.5
-        let isRunningAny = runningVisionID == record.id || runningDepthPro2ID == record.id
+    private func spatialProjectionCard(_ rec: ScanDebugRecord) -> some View {
+        let layers = availableLayers(for: rec)
+        let aspect = canvasAspect(for: rec)
+        let currentOverlay = overlayImage(for: activeLayer, in: rec)
+        let isComputingLayer = computingVisualsForID == rec.id && (activeLayer == .topo || activeLayer == .macroNet) && currentOverlay == nil
 
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 8) {
+            // Header + Inspect mode toggle
+            HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: "Depth Map Comparison")
-                        .roundedFont(16, weight: .bold)
-                    Text(verbatim: activeHeaderSubtitle(record))
+                    Text(verbatim: "LIVE SPATIAL PROJECTION")
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .tracking(0.9)
+                        .foregroundStyle(activeLayer.accent)
+                    Text(verbatim: layerSubtitle(activeLayer, for: rec))
                         .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .transaction { $0.animation = nil }
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 4) {
-                    if let drift = record.aspectDriftPercent {
-                        statusBadge(
-                            alignmentOK ? "1:1 Aligned" : String(format: "Drift %.1f%%", drift),
-                            tint: alignmentOK ? MacroPalette.carbs : .red
-                        )
-                    } else if record.depthPro2Depth != nil || record.visionDepth != nil {
-                        statusBadge("1:1 Aligned", tint: MacroPalette.carbs)
+                Spacer()
+                Picker("View", selection: $inspectMode) {
+                    ForEach(InspectMode.allCases) { m in
+                        Text(verbatim: m.rawValue).tag(m)
                     }
-                    if record.photoImage != nil {
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 146)
+                .onChange(of: inspectMode) { _ in Haptics.tick() }
+            }
+
+            // Layer chips
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(layers) { layer in
+                        let selected = activeLayer == layer
                         Button {
-                            Haptics.tick()
-                            Task { await runDepthModelsIfNeeded(for: record, force: true) }
+                            Haptics.selection()
+                            activeLayer = layer
                         } label: {
-                            HStack(spacing: 4) {
-                                if isRunningAny {
-                                    ProgressView().controlSize(.mini)
-                                } else {
-                                    Image(systemName: "arrow.clockwise")
-                                        .font(.system(size: 10.5, weight: .bold))
-                                }
-                                Text(verbatim: isRunningAny ? "Running…" : "Re-run")
-                                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                            HStack(spacing: 5) {
+                                Image(systemName: layer.icon)
+                                    .font(.system(size: 11, weight: .bold))
+                                Text(verbatim: layer.rawValue)
+                                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
                             }
-                            .foregroundStyle(.primary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Color.primary.opacity(0.08), in: Capsule())
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 7)
+                            .foregroundStyle(selected ? Color.white : .primary)
+                            .background(
+                                selected
+                                    ? AnyShapeStyle(
+                                        LinearGradient(
+                                            colors: [layer.accent, layer.accent.opacity(0.72)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    )
+                                    : AnyShapeStyle(Color.primary.opacity(0.06)),
+                                in: Capsule()
+                            )
                         }
-                        .disabled(isRunningAny)
-                        .buttonStyle(ResponsivePress())
-                        .accessibilityIdentifier("debug.depth.rerun")
+                        .buttonStyle(.plain)
                     }
                 }
             }
 
-            // View Mode Switcher: Overlay | Split A|B | Compare All
-            HStack(spacing: 6) {
-                ForEach(ComparisonLayout.allCases) { mode in
-                    let selected = layoutMode == mode
-                    Button {
-                        Haptics.tick()
-                        layoutMode = mode
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: mode == .overlay ? "square.stack.3d.up" : mode == .split ? "rectangle.split.2x1" : "square.grid.2x2")
-                                .font(.system(size: 11.5, weight: .bold))
-                            Text(verbatim: mode.rawValue)
-                                .roundedFont(12.5, weight: .semibold)
+            // Interactive Spatial Canvas
+            ZStack {
+                Color.black
+
+                if let photo = rec.photoImage {
+                    Image(uiImage: photo)
+                        .resizable()
+                        .scaledToFill()
+                }
+
+                if let overlay = currentOverlay {
+                    if inspectMode == .overlay {
+                        Image(uiImage: overlay)
+                            .resizable()
+                            .interpolation(activeLayer == .grid ? .none : .high)
+                            .scaledToFill()
+                            .opacity(activeLayer == .topo ? min(1.0, overlayOpacity + 0.12) : overlayOpacity)
+                    } else {
+                        GeometryReader { geo in
+                            Image(uiImage: overlay)
+                                .resizable()
+                                .interpolation(activeLayer == .grid ? .none : .high)
+                                .scaledToFill()
+                                .frame(width: geo.size.width, height: geo.size.height)
+                                .clipped()
+                                .mask(
+                                    HStack(spacing: 0) {
+                                        Color.clear.frame(width: max(0, geo.size.width * splitPosition))
+                                        Color.white
+                                    }
+                                )
                         }
-                        .foregroundStyle(selected ? MacroPalette.actionInk : .primary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 34)
-                        .background(
-                            Capsule().fill(selected ? MacroPalette.actionFill : Color.primary.opacity(0.07))
+                    }
+                }
+
+                // Server 16×12 grid lines & VLM measured region boxes
+                if activeLayer == .grid, let grid = rec.serverGrid {
+                    serverGridOverlay(grid: grid, regions: showMeasuredBoxes ? (rec.outcome.depthDebug?.measuredRegions ?? []) : [])
+                }
+
+                // Split wipe divider handle
+                if inspectMode == .split {
+                    GeometryReader { geo in
+                        let x = max(24, min(geo.size.width - 24, geo.size.width * splitPosition))
+                        ZStack {
+                            Rectangle()
+                                .fill(Color.white.opacity(0.9))
+                                .frame(width: 2)
+                                .shadow(color: .black.opacity(0.6), radius: 3)
+                            Circle()
+                                .fill(.ultraThinMaterial)
+                                .frame(width: 32, height: 32)
+                                .overlay(
+                                    Image(systemName: "arrow.left.and.right")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(.white)
+                                )
+                                .overlay(Circle().strokeBorder(.white.opacity(0.6), lineWidth: 1))
+                                .shadow(color: .black.opacity(0.45), radius: 6)
+                        }
+                        .position(x: x, y: geo.size.height * 0.5)
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { value in
+                                    splitPosition = max(0.06, min(0.94, value.location.x / max(1, geo.size.width)))
+                                }
                         )
                     }
-                    .buttonStyle(ResponsivePress())
-                    .accessibilityIdentifier(mode == .split ? "debug.depth.split" : "debug.depth.view.\(mode.rawValue.lowercased().replacingOccurrences(of: " ", with: "-"))")
+                } else {
+                    // Precision crosshair probe gesture
+                    GeometryReader { geo in
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .gesture(
+                                DragGesture(minimumDistance: 0)
+                                    .onChanged { value in
+                                        let nx = max(0, min(1, value.location.x / max(1, geo.size.width)))
+                                        let ny = max(0, min(1, value.location.y / max(1, geo.size.height)))
+                                        probePoint = CGPoint(x: nx, y: ny)
+                                    }
+                            )
+                        if let pt = probePoint {
+                            let px = pt.x * geo.size.width
+                            let py = pt.y * geo.size.height
+                            ZStack {
+                                Circle()
+                                    .strokeBorder(Color.white, lineWidth: 1.8)
+                                    .background(Circle().fill(activeLayer.accent.opacity(0.32)))
+                                    .frame(width: 24, height: 24)
+                                Circle()
+                                    .fill(Color.white)
+                                    .frame(width: 4, height: 4)
+                            }
+                            .shadow(color: .black.opacity(0.7), radius: 4)
+                            .position(x: px, y: py)
+                            .allowsHitTesting(false)
+                        }
+                    }
+                }
+
+                if isComputingLayer {
+                    VStack(spacing: 8) {
+                        ProgressView().tint(.white)
+                        Text(verbatim: "Computing \(activeLayer.rawValue)…")
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: Capsule())
+                }
+
+                // Subtle bottom-left HUD telemetry chip
+                VStack {
+                    Spacer()
+                    HStack {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(activeLayer.accent)
+                                .frame(width: 6, height: 6)
+                            Text(verbatim: activeLayer.rawValue)
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                            if inspectMode == .split {
+                                Text(verbatim: "· Photo | Map")
+                                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                                    .opacity(0.8)
+                            } else if let pt = probePoint {
+                                Text(verbatim: probeSummary(at: pt, in: rec))
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            }
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.black.opacity(0.62), in: Capsule())
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
+                        Spacer()
+                        if probePoint != nil && inspectMode == .overlay {
+                            Button {
+                                probePoint = nil
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 24, height: 24)
+                                    .background(Color.black.opacity(0.62), in: Circle())
+                            }
+                        }
+                    }
+                    .padding(10)
                 }
             }
+            .aspectRatio(aspect, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(activeLayer.accent.opacity(0.32), lineWidth: 1)
+            )
 
-            // Mode-specific Layer Toolbar
-            switch layoutMode {
-            case .overlay:
-                overlayToolbar(record)
-                singleOverlayCanvas(record, canvasAspect: aspect)
-            case .split:
-                splitToolbar(record)
-                splitCompareCanvas(record, canvasAspect: aspect)
-            case .compareAll:
-                compareAllGridToolbar(record)
-                compareAllGridCanvas(record, canvasAspect: aspect)
-            }
-
-            // Live 3-way tap/drag probe readout
-            probeReadoutStrip(record)
-
-            // Opacity blend slider (Overlay & Split modes)
-            if record.photoImage != nil && layoutMode != .compareAll {
+            // Opacity slider or split hint
+            if inspectMode == .overlay {
                 HStack(spacing: 10) {
-                    Button {
-                        Haptics.tick()
-                        withAnimation(motion.control) { overlayOpacity = 0 }
-                    } label: {
-                        Image(systemName: "photo")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(overlayOpacity == 0 ? Color.primary : MacroPalette.caption)
-                            .frame(width: 24, height: 24)
-                    }
-                    .accessibilityLabel("Show photo only")
-
-                    Slider(value: $overlayOpacity, in: 0...1)
-                        .tint(.primary)
-                        .accessibilityLabel("Depth overlay opacity")
-
-                    Button {
-                        Haptics.tick()
-                        withAnimation(motion.control) { overlayOpacity = 1 }
-                    } label: {
-                        Image(systemName: "cube.transparent")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(overlayOpacity == 1 ? Color.primary : MacroPalette.caption)
-                            .frame(width: 24, height: 24)
-                    }
-                    .accessibilityLabel("Show depth only")
-
+                    Image(systemName: "circle.lefthalf.filled")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Slider(value: $overlayOpacity, in: 0.15...1.0)
+                        .tint(activeLayer.accent)
                     Text(verbatim: "\(Int((overlayOpacity * 100).rounded()))%")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(MacroPalette.caption)
-                        .frame(width: 36, alignment: .trailing)
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 38, alignment: .trailing)
                 }
+            } else {
+                Text(verbatim: "Drag the divider left or right to compare the raw photo against \(activeLayer.rawValue).")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
             }
 
-            // Thermal color scale legend
-            depthLegendBar(record)
+            if activeLayer == .grid, !(rec.outcome.depthDebug?.measuredRegions ?? []).isEmpty {
+                Toggle("Show VLM Measured Region Boxes", isOn: $showMeasuredBoxes)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .tint(activeLayer.accent)
+            }
         }
-        .padding(16)
+        .padding(15)
         .macroCard(24)
     }
 
-    private func activeHeaderSubtitle(_ record: ScanDebugRecord) -> String {
-        switch layoutMode {
-        case .overlay:
-            switch overlayLayer {
-            case .lidar: return record.depthStatusNote
-            case .vision: return record.visionDepth?.subtitle ?? (runningVisionID == record.id ? "Running Apple Vision Depth Anything V2…" : (record.visionError ?? "Apple Vision Depth Anything V2"))
-            case .depthPro2: return record.depthPro2Depth?.subtitle ?? (runningDepthPro2ID == record.id ? "Running Apple Depth Pro 2…" : (record.depthPro2Error ?? "Apple Depth Pro 2 (metric mm)"))
-            case .meter: return "80×60 calibrated LiDAR meter"
-            case .grid: return record.serverGridSent ? "16×12 / 12×16 server measurement grid (sent)" : "Local measurement grid"
-            case .photo: return "Original upright RGB photo"
+    private func layerSubtitle(_ layer: SpatialLayer, for rec: ScanDebugRecord) -> String {
+        switch layer {
+        case .topo:
+            if let d = rec.activeDepthMap {
+                return "RGB-guided LiDAR \(d.width)×\(d.height) · 10mm / 5mm contours"
             }
-        case .split:
-            return "Comparing \(splitLeftLayer.shortLabel) (left) vs \(splitRightLayer.shortLabel) (right)"
-        case .compareAll:
-            return "Synchronized 2×2 view — tap any tile to probe all 3 engines at once"
+            return "Vision silhouette + MacroNet-2026 contours"
+        case .macroNet:
+            if let np = rec.neuralPrior {
+                return "MacroNet-2026 12×12 energy field · \(Int(np.calories.rounded())) kcal · \(Int(np.grams.rounded())) g"
+            }
+            return "MacroNet-2026 12×12 spatial calorie-density map"
+        case .lidar:
+            if let d = rec.activeDepthMap {
+                return "\(d.width)×\(d.height) absolute depth · \(Int(d.p05MM.rounded()))–\(Int(d.p95MM.rounded())) mm"
+            }
+            return "Hardware depth map"
+        case .grid:
+            if let g = rec.serverGrid {
+                return "\(g.columns)×\(g.rows) calibrated grid \(rec.serverGridSent ? "sent to Worker" : "(local)")"
+            }
+            return "Calibrated server grid"
         }
     }
 
-    // MARK: - Toolbars
-
-    private func overlayToolbar(_ record: ScanDebugRecord) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(availableOverlayLayers(for: record)) { layer in
-                    let selected = overlayLayer == layer
-                    let isBusy = (layer == .vision && runningVisionID == record.id)
-                        || (layer == .depthPro2 && runningDepthPro2ID == record.id)
-                    let title: String = {
-                        switch layer {
-                        case .lidar:
-                            return "LiDAR"
-                        case .vision:
-                            return "Vision"
-                        case .depthPro2:
-                            return "Depth Pro 2"
-                        case .grid:
-                            return "Grid"
-                        default:
-                            return layer.rawValue
-                        }
-                    }()
-                    Button {
-                        Haptics.tick()
-                        withAnimation(motion.control) { overlayLayer = layer }
-                    } label: {
-                        HStack(spacing: 5) {
-                            if isBusy {
-                                ProgressView().controlSize(.mini)
-                                    .tint(selected ? MacroPalette.actionInk : .primary)
-                            }
-                            Text(verbatim: title)
-                                .roundedFont(12, weight: .semibold)
-                        }
-                        .foregroundStyle(selected ? MacroPalette.actionInk : .primary)
-                        .padding(.horizontal, 10.5)
-                        .frame(height: 32)
-                        .background(
-                            Capsule().fill(selected ? MacroPalette.actionFill : Color.primary.opacity(0.07))
-                        )
-                    }
-                    .buttonStyle(ResponsivePress())
-                    .accessibilityIdentifier("debug.depth.mode.\(layer.rawValue.lowercased().replacingOccurrences(of: " ", with: "-"))")
-                }
-
-                if !(record.outcome.depthDebug?.measuredRegions ?? []).isEmpty {
-                    Button {
-                        Haptics.tick()
-                        withAnimation(motion.control) { showMeasuredBoxes.toggle() }
-                    } label: {
-                        Label("Boxes", systemImage: "viewfinder")
-                            .roundedFont(12.5, weight: .semibold)
-                            .foregroundStyle(showMeasuredBoxes ? MacroPalette.actionInk : .primary)
-                            .padding(.horizontal, 11)
-                            .frame(height: 32)
-                            .background(
-                                Capsule().fill(showMeasuredBoxes ? MacroPalette.actionFill : Color.primary.opacity(0.07))
-                            )
-                    }
-                    .buttonStyle(ResponsivePress())
-                    .accessibilityIdentifier("debug.depth.boxes")
-                }
-
-                if overlayLayer == .grid {
-                    Button {
-                        Haptics.tick()
-                        showCellValues.toggle()
-                    } label: {
-                        Text(verbatim: "mm")
-                            .roundedFont(12, weight: .bold)
-                            .foregroundStyle(showCellValues ? MacroPalette.actionInk : .primary)
-                            .padding(.horizontal, 10)
-                            .frame(height: 32)
-                            .background(
-                                Capsule().fill(showCellValues ? MacroPalette.actionFill : Color.primary.opacity(0.07))
-                            )
-                    }
-                    .buttonStyle(ResponsivePress())
-                    .accessibilityLabel("Toggle cell millimeter labels")
-                    .accessibilityIdentifier("debug.depth.mm-labels")
-
-                    Button {
-                        Haptics.tick()
-                        showGridLines.toggle()
-                    } label: {
-                        Image(systemName: showGridLines ? "grid" : "square")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 32, height: 32)
-                            .background(Color.primary.opacity(0.07), in: Circle())
-                    }
-                    .buttonStyle(ResponsivePress())
-                    .accessibilityLabel("Toggle grid lines")
-                }
-            }
+    private func probeSummary(at pt: CGPoint, in rec: ScanDebugRecord) -> String {
+        var bits: [String] = []
+        if let d = rec.activeDepthMap, let mm = d.sample(normalizedX: pt.x, normalizedY: pt.y).mm {
+            bits.append("\(Int(mm.rounded()))mm")
         }
-    }
-
-    private func splitToolbar(_ record: ScanDebugRecord) -> some View {
-        let options = availableSplitLayers(for: record)
-        let bothMetric = metricMap(for: splitLeftLayer, in: record) != nil
-            && metricMap(for: splitRightLayer, in: record) != nil
-
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Menu {
-                    ForEach(options) { opt in
-                        Button {
-                            Haptics.tick()
-                            userCustomizedSplit = true
-                            splitLeftLayer = opt
-                        } label: {
-                            Label(opt.rawValue, systemImage: opt == splitLeftLayer ? "checkmark" : "circle")
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(verbatim: "A:")
-                            .font(.system(size: 11.5, weight: .heavy, design: .rounded))
-                            .foregroundStyle(MacroPalette.caption)
-                        Text(verbatim: splitLeftLayer.shortLabel)
-                            .roundedFont(12.5, weight: .bold)
-                            .foregroundStyle(.primary)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(MacroPalette.caption)
-                    }
-                    .padding(.horizontal, 11)
-                    .frame(height: 32)
-                    .background(Color.primary.opacity(0.07), in: Capsule())
-                }
-                .accessibilityIdentifier("debug.depth.split.left")
-
-                Button {
-                    Haptics.tick()
-                    userCustomizedSplit = true
-                    let tmp = splitLeftLayer
-                    splitLeftLayer = splitRightLayer
-                    splitRightLayer = tmp
-                } label: {
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 32, height: 32)
-                        .background(Color.primary.opacity(0.07), in: Circle())
-                }
-                .buttonStyle(ResponsivePress())
-                .accessibilityLabel("Swap split layers")
-
-                Menu {
-                    ForEach(options) { opt in
-                        Button {
-                            Haptics.tick()
-                            userCustomizedSplit = true
-                            splitRightLayer = opt
-                        } label: {
-                            Label(opt.rawValue, systemImage: opt == splitRightLayer ? "checkmark" : "circle")
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(verbatim: "B:")
-                            .font(.system(size: 11.5, weight: .heavy, design: .rounded))
-                            .foregroundStyle(MacroPalette.caption)
-                        Text(verbatim: splitRightLayer.shortLabel)
-                            .roundedFont(12.5, weight: .bold)
-                            .foregroundStyle(.primary)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(MacroPalette.caption)
-                    }
-                    .padding(.horizontal, 11)
-                    .frame(height: 32)
-                    .background(Color.primary.opacity(0.07), in: Capsule())
-                }
-                .accessibilityIdentifier("debug.depth.split.right")
-
-                Spacer(minLength: 0)
-
-                if bothMetric {
-                    Button {
-                        Haptics.tick()
-                        useSharedMetricScale.toggle()
-                    } label: {
-                        Text(verbatim: "Shared mm")
-                            .roundedFont(11.5, weight: .bold)
-                            .foregroundStyle(useSharedMetricScale ? MacroPalette.actionInk : .primary)
-                            .padding(.horizontal, 10)
-                            .frame(height: 32)
-                            .background(
-                                Capsule().fill(useSharedMetricScale ? MacroPalette.actionFill : Color.primary.opacity(0.07))
-                            )
-                    }
-                    .buttonStyle(ResponsivePress())
-                    .accessibilityIdentifier("debug.depth.shared-scale")
-                }
-            }
-
-            // Quick preset pairs for 1-tap switching
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    let presets: [(DepthLayerOption, DepthLayerOption, String)] = [
-                        (.lidar, .depthPro2, "LiDAR | Depth Pro 2"),
-                        (.lidar, .vision, "LiDAR | Vision"),
-                        (.vision, .depthPro2, "Vision | Depth Pro 2"),
-                        (.photo, .depthPro2, "Photo | Depth Pro 2"),
-                        (.photo, .vision, "Photo | Vision"),
-                        (.photo, .lidar, "Photo | LiDAR")
-                    ]
-                    ForEach(presets.indices, id: \.self) { idx in
-                        let p = presets[idx]
-                        if options.contains(p.0) && options.contains(p.1) {
-                            let active = splitLeftLayer == p.0 && splitRightLayer == p.1
-                            Button {
-                                Haptics.tick()
-                                userCustomizedSplit = true
-                                splitLeftLayer = p.0
-                                splitRightLayer = p.1
-                            } label: {
-                                Text(verbatim: p.2)
-                                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(active ? MacroPalette.actionInk : MacroPalette.caption)
-                                    .padding(.horizontal, 10)
-                                    .frame(height: 26)
-                                    .background(
-                                        Capsule().fill(active ? MacroPalette.actionFill : Color.primary.opacity(0.055))
-                                    )
-                            }
-                            .buttonStyle(ResponsivePress())
-                        }
-                    }
-                }
-            }
+        if let sal = rec.saliency12, sal.count == 144 {
+            let col = min(11, max(0, Int(pt.x * 12)))
+            let row = min(11, max(0, Int(pt.y * 12)))
+            let val = Int((sal[row * 12 + col] * 100).rounded())
+            bits.append("Energy \(val)%")
         }
+        return bits.isEmpty ? "Tap to probe" : "· " + bits.joined(separator: " · ")
     }
 
-    private func compareAllGridToolbar(_ record: ScanDebugRecord) -> some View {
-        let readyCount = [record.lidarComparisonMap != nil, record.visionDepth != nil, record.depthPro2Depth != nil].filter { $0 }.count
-        return HStack(spacing: 8) {
-            if readyCount >= 2 {
-                Button {
-                    Haptics.tick()
-                    useSharedMetricScale.toggle()
-                } label: {
-                    Label(useSharedMetricScale ? "Shared mm color scale" : "Per-model auto scale", systemImage: "slider.horizontal.3")
-                        .roundedFont(12, weight: .semibold)
-                        .foregroundStyle(useSharedMetricScale ? MacroPalette.actionInk : .primary)
-                        .padding(.horizontal, 11)
-                        .frame(height: 30)
-                        .background(
-                            Capsule().fill(useSharedMetricScale ? MacroPalette.actionFill : Color.primary.opacity(0.07))
-                        )
-                }
-                .buttonStyle(ResponsivePress())
-                .accessibilityIdentifier("debug.depth.grid.shared-scale")
-            }
-            Spacer()
-            if probePoint != nil {
-                Button {
-                    Haptics.tick()
-                    probePoint = nil
-                } label: {
-                    Text(verbatim: "Clear Pin")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                }
-            }
-        }
-    }
-
-    // MARK: - Canvas 1: Single Overlay
-
-    private func singleOverlayCanvas(_ record: ScanDebugRecord, canvasAspect: CGFloat) -> some View {
-        let activeOverlayImage = heatmapImage(for: overlayLayer, in: record)
-        let isBusy = (overlayLayer == .vision && runningVisionID == record.id)
-            || (overlayLayer == .depthPro2 && runningDepthPro2ID == record.id)
-
-        return GeometryReader { geo in
-            let size = geo.size
-            ZStack(alignment: .topLeading) {
-                Color.black
-
-                if let photo = record.photoImage {
-                    Image(uiImage: photo)
-                        .resizable()
-                        .frame(width: size.width, height: size.height)
-                }
-
-                if let heatImg = activeOverlayImage {
-                    Image(uiImage: heatImg)
-                        .interpolation(.none)
-                        .resizable()
-                        .frame(width: size.width, height: size.height)
-                        .opacity(overlayOpacity)
-                }
-
-                if overlayLayer == .grid, let grid = record.serverGrid {
-                    serverGridOverlay(grid: grid, size: size)
-                }
-
-                if showMeasuredBoxes, let regions = record.outcome.depthDebug?.measuredRegions, !regions.isEmpty {
-                    measuredBoxesOverlay(regions: regions, size: size)
-                }
-
-                if let norm = probePoint {
-                    if overlayLayer == .grid, let grid = record.serverGrid {
-                        let cw = size.width / CGFloat(grid.columns)
-                        let ch = size.height / CGFloat(grid.rows)
-                        let c = min(grid.columns - 1, max(0, Int((norm.x * CGFloat(grid.columns)).rounded(.down))))
-                        let r = min(grid.rows - 1, max(0, Int((norm.y * CGFloat(grid.rows)).rounded(.down))))
-                        Rectangle()
-                            .strokeBorder(.white, lineWidth: 1.75)
-                            .background(Color.white.opacity(0.10))
-                            .frame(width: cw, height: ch)
-                            .position(x: (CGFloat(c) + 0.5) * cw, y: (CGFloat(r) + 0.5) * ch)
-                            .allowsHitTesting(false)
-                    }
-                    crosshairPin(at: norm, in: size)
-                }
-
-                if isBusy {
-                    ZStack {
-                        Color.black.opacity(0.45)
-                        VStack(spacing: 8) {
-                            ProgressView().tint(.white)
-                            Text(verbatim: overlayLayer == .vision ? "Running Apple Vision…" : "Running Depth Pro 2…")
-                                .roundedFont(13, weight: .bold)
-                                .foregroundStyle(.white)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .frame(width: size.width, height: size.height)
-                }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { location in
-                let nx = min(1, max(0, location.x / max(1, size.width)))
-                let ny = min(1, max(0, location.y / max(1, size.height)))
-                Haptics.tick()
-                probePoint = CGPoint(x: nx, y: ny)
-            }
-        }
-        .aspectRatio(canvasAspect, contentMode: .fit)
-        .frame(maxHeight: 400)
-        .frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Depth map")
-        .accessibilityHint("Tap to inspect distance across LiDAR, Apple Vision, and Depth Pro 2")
-        .accessibilityIdentifier("debug.depth.canvas")
-    }
-
-    // MARK: - Canvas 2: Split A|B Wipe
-
-    private func splitCompareCanvas(_ record: ScanDebugRecord, canvasAspect: CGFloat) -> some View {
-        let shared = sharedMetricRange(for: record, left: splitLeftLayer, right: splitRightLayer)
-        let leftHeat = heatmapImage(for: splitLeftLayer, in: record, sharedRange: shared)
-        let rightHeat = heatmapImage(for: splitRightLayer, in: record, sharedRange: shared)
-        let effectiveAlpha = max(overlayOpacity, splitLeftLayer != .photo && splitRightLayer != .photo ? 0.85 : 0.72)
-
-        return GeometryReader { geo in
-            let size = geo.size
-            ZStack(alignment: .topLeading) {
-                Color.black
-
-                // Left (A) full base layer
-                if let photo = record.photoImage {
-                    Image(uiImage: photo)
-                        .resizable()
-                        .frame(width: size.width, height: size.height)
-                }
-                if let leftHeat {
-                    Image(uiImage: leftHeat)
-                        .interpolation(.none)
-                        .resizable()
-                        .frame(width: size.width, height: size.height)
-                        .opacity(effectiveAlpha)
-                }
-                if splitLeftLayer == .grid, let grid = record.serverGrid {
-                    serverGridOverlay(grid: grid, size: size)
-                }
-
-                // Right (B) clipped from splitPosition...1.0
-                ZStack(alignment: .topLeading) {
-                    if let photo = record.photoImage {
-                        Image(uiImage: photo)
-                            .resizable()
-                            .frame(width: size.width, height: size.height)
-                    }
-                    if let rightHeat {
-                        Image(uiImage: rightHeat)
-                            .interpolation(.none)
-                            .resizable()
-                            .frame(width: size.width, height: size.height)
-                            .opacity(effectiveAlpha)
-                    }
-                    if splitRightLayer == .grid, let grid = record.serverGrid {
-                        serverGridOverlay(grid: grid, size: size)
-                    }
-                }
-                .frame(width: size.width, height: size.height)
-                .clipShape(SplitWipeClip(startFraction: splitPosition))
-                .animation(nil, value: splitPosition)
-
-                // Divider line & grab handle
-                let dividerX = splitPosition * size.width
-                ZStack {
-                    Rectangle()
-                        .fill(.white)
-                        .frame(width: 2, height: size.height)
-                        .shadow(color: .black.opacity(0.6), radius: 2)
-                    HStack(spacing: 3) {
-                        Image(systemName: "chevron.left")
-                        Image(systemName: "chevron.right")
-                    }
-                    .font(.system(size: 10, weight: .heavy))
-                    .foregroundStyle(.black)
-                    .frame(width: 34, height: 26)
-                    .background(.white, in: Capsule())
-                    .shadow(color: .black.opacity(0.35), radius: 4, y: 1)
-                }
-                .position(x: dividerX, y: size.height / 2)
-                .allowsHitTesting(false)
-
-                // Top corner labels
-                HStack {
-                    splitPill("A · \(splitLeftLayer.shortLabel)")
-                    Spacer()
-                    splitPill("B · \(splitRightLayer.shortLabel)")
-                }
-                .padding(8)
-                .frame(width: size.width)
-                .allowsHitTesting(false)
-            }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        splitPosition = min(1, max(0, value.location.x / max(1, size.width)))
-                    }
-            )
-        }
-        .aspectRatio(canvasAspect, contentMode: .fit)
-        .frame(maxHeight: 400)
-        .frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Split depth comparison")
-        .accessibilityHint("Drag left or right to compare \(splitLeftLayer.shortLabel) and \(splitRightLayer.shortLabel)")
-        .accessibilityIdentifier("debug.depth.canvas")
-    }
-
-    private func splitPill(_ text: String) -> some View {
-        Text(verbatim: text)
-            .font(.system(size: 10.5, weight: .bold, design: .rounded))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(.black.opacity(0.62), in: Capsule())
-    }
-
-    // MARK: - Canvas 3: Synchronized 2×2 Compare All Grid
-
-    private func compareAllGridCanvas(_ record: ScanDebugRecord, canvasAspect: CGFloat) -> some View {
-        let shared = sharedAllEnginesRange(for: record)
-        let lidarImg = heatmapImage(for: .lidar, in: record, sharedRange: shared)
-        let visionImg = heatmapImage(for: .vision, in: record, sharedRange: shared)
-        let dp2Img = heatmapImage(for: .depthPro2, in: record, sharedRange: shared)
-
-        let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-        return LazyVGrid(columns: columns, spacing: 8) {
-            compareGridTile(
-                title: "Photo",
-                badge: record.photoWidth.flatMap { w in record.photoHeight.map { "\(w)×\($0)" } },
-                basePhoto: record.photoImage,
-                heatmap: nil,
-                isLoading: false,
-                emptyNote: nil,
-                aspect: canvasAspect,
-                accessibilityID: "debug.depth.tile.photo"
-            )
-            compareGridTile(
-                title: "LiDAR",
-                badge: record.lidarComparisonMap.map { "\(Int($0.medianMM.rounded()))mm" },
-                basePhoto: record.photoImage,
-                heatmap: lidarImg,
-                isLoading: false,
-                emptyNote: lidarImg == nil ? (record.relativeLayers != nil ? "Portrait 4×4 only" : "No LiDAR") : nil,
-                aspect: canvasAspect,
-                accessibilityID: "debug.depth.tile.lidar"
-            )
-            compareGridTile(
-                title: "Apple Vision",
-                badge: record.visionDepth.map { "\(Int($0.medianMM.rounded()))mm" },
-                basePhoto: record.photoImage,
-                heatmap: visionImg,
-                isLoading: runningVisionID == record.id,
-                emptyNote: record.visionError,
-                aspect: canvasAspect,
-                accessibilityID: "debug.depth.tile.vision"
-            )
-            compareGridTile(
-                title: "Depth Pro 2",
-                badge: record.depthPro2Depth.map { "\(Int($0.medianMM.rounded()))mm" },
-                basePhoto: record.photoImage,
-                heatmap: dp2Img,
-                isLoading: runningDepthPro2ID == record.id,
-                emptyNote: record.depthPro2Error,
-                aspect: canvasAspect,
-                accessibilityID: "debug.depth.tile.depthpro2"
-            )
-        }
-        .accessibilityIdentifier("debug.depth.canvas")
-    }
-
-    private func compareGridTile(
-        title: String,
-        badge: String?,
-        basePhoto: UIImage?,
-        heatmap: UIImage?,
-        isLoading: Bool,
-        emptyNote: String?,
-        aspect: CGFloat,
-        accessibilityID: String
-    ) -> some View {
+    private func serverGridOverlay(grid: CameraSample.Grid, regions: [ScanAPIResponse.DepthModelDebug.MeasuredRegion]) -> some View {
         GeometryReader { geo in
-            let size = geo.size
+            let cellW = geo.size.width / CGFloat(max(1, grid.columns))
+            let cellH = geo.size.height / CGFloat(max(1, grid.rows))
             ZStack(alignment: .topLeading) {
-                Color.black
-
-                if let basePhoto {
-                    Image(uiImage: basePhoto)
-                        .resizable()
-                        .frame(width: size.width, height: size.height)
-                        .opacity(heatmap == nil && emptyNote != nil ? 0.35 : 1.0)
-                }
-
-                if let heatmap {
-                    Image(uiImage: heatmap)
-                        .interpolation(.none)
-                        .resizable()
-                        .frame(width: size.width, height: size.height)
-                        .opacity(0.92)
-                } else if isLoading {
-                    ZStack {
-                        Color.black.opacity(0.45)
-                        ProgressView().tint(.white)
+                Path { path in
+                    for c in 1..<grid.columns {
+                        let x = CGFloat(c) * cellW
+                        path.move(to: CGPoint(x: x, y: 0))
+                        path.addLine(to: CGPoint(x: x, y: geo.size.height))
                     }
-                    .frame(width: size.width, height: size.height)
-                } else if let emptyNote {
-                    VStack(spacing: 4) {
-                        Image(systemName: "minus.circle")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.75))
-                        Text(verbatim: emptyNote)
-                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .padding(.horizontal, 8)
-                    }
-                    .frame(width: size.width, height: size.height)
-                }
-
-                if let norm = probePoint {
-                    crosshairPin(at: norm, in: size, compact: true)
-                }
-
-                HStack(spacing: 4) {
-                    Text(verbatim: title)
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(.black.opacity(0.65), in: Capsule())
-                    Spacer(minLength: 2)
-                    if let badge {
-                        Text(verbatim: badge)
-                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(.black.opacity(0.55), in: Capsule())
+                    for r in 1..<grid.rows {
+                        let y = CGFloat(r) * cellH
+                        path.move(to: CGPoint(x: 0, y: y))
+                        path.addLine(to: CGPoint(x: geo.size.width, y: y))
                     }
                 }
-                .padding(6)
-                .frame(width: size.width)
-                .allowsHitTesting(false)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { location in
-                let nx = min(1, max(0, location.x / max(1, size.width)))
-                let ny = min(1, max(0, location.y / max(1, size.height)))
-                Haptics.tick()
-                probePoint = CGPoint(x: nx, y: ny)
-            }
-        }
-        .aspectRatio(aspect, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
-        )
-        .accessibilityIdentifier(accessibilityID)
-    }
+                .stroke(Color.white.opacity(0.22), lineWidth: 0.6)
 
-    // MARK: - Canvas Overlays
-
-    @ViewBuilder
-    private func serverGridOverlay(grid: CameraSample.Grid, size: CGSize) -> some View {
-        if showGridLines {
-            Canvas { ctx, canvasSize in
-                let cw = canvasSize.width / CGFloat(grid.columns)
-                let ch = canvasSize.height / CGFloat(grid.rows)
-                var path = Path()
-                for c in 1..<grid.columns {
-                    let x = CGFloat(c) * cw
-                    path.move(to: CGPoint(x: x, y: 0))
-                    path.addLine(to: CGPoint(x: x, y: canvasSize.height))
-                }
-                for r in 1..<grid.rows {
-                    let y = CGFloat(r) * ch
-                    path.move(to: CGPoint(x: 0, y: y))
-                    path.addLine(to: CGPoint(x: canvasSize.width, y: y))
-                }
-                ctx.stroke(path, with: .color(.white.opacity(0.32)), lineWidth: 0.75)
-            }
-            .frame(width: size.width, height: size.height)
-            .allowsHitTesting(false)
-        }
-
-        if showCellValues {
-            Canvas { ctx, canvasSize in
-                let cw = canvasSize.width / CGFloat(grid.columns)
-                let ch = canvasSize.height / CGFloat(grid.rows)
-                let fontSize = max(7.0, min(10.0, cw * 0.34))
-                for r in 0..<grid.rows {
-                    for c in 0..<grid.columns {
-                        let mm = grid.zMM[r * grid.columns + c]
-                        guard mm > 0 else { continue }
-                        let text = Text(verbatim: "\(mm)")
-                            .font(.system(size: fontSize, weight: .bold, design: .rounded))
-                            .foregroundColor(.white)
-                        let pt = CGPoint(x: (CGFloat(c) + 0.5) * cw, y: (CGFloat(r) + 0.5) * ch)
-                        ctx.draw(text, at: pt, anchor: .center)
+                ForEach(Array(regions.enumerated()), id: \.offset) { idx, region in
+                    if region.regionPercent.count == 4 {
+                        let rx = CGFloat(region.regionPercent[0]) / 100.0 * geo.size.width
+                        let ry = CGFloat(region.regionPercent[1]) / 100.0 * geo.size.height
+                        let rw = CGFloat(region.regionPercent[2]) / 100.0 * geo.size.width
+                        let rh = CGFloat(region.regionPercent[3]) / 100.0 * geo.size.height
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(Color(red: 0.30, green: 0.92, blue: 0.72), lineWidth: 1.8)
+                            .frame(width: max(8, rw), height: max(8, rh))
+                            .overlay(alignment: .topLeading) {
+                                Text(verbatim: "R\(idx + 1)")
+                                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(Color(red: 0.30, green: 0.92, blue: 0.72), in: Capsule())
+                                    .padding(4)
+                            }
+                            .offset(x: rx, y: ry)
                     }
                 }
             }
-            .shadow(color: .black.opacity(0.75), radius: 1, y: 0.5)
-            .frame(width: size.width, height: size.height)
-            .allowsHitTesting(false)
         }
-    }
-
-    private func measuredBoxesOverlay(regions: [ScanAPIResponse.DepthModelDebug.MeasuredRegion], size: CGSize) -> some View {
-        ForEach(Array(regions.enumerated()), id: \.offset) { idx, region in
-            if region.regionPercent.count == 4 {
-                let left = CGFloat(region.regionPercent[0]) / 100.0 * size.width
-                let top = CGFloat(region.regionPercent[1]) / 100.0 * size.height
-                let right = CGFloat(region.regionPercent[2]) / 100.0 * size.width
-                let bottom = CGFloat(region.regionPercent[3]) / 100.0 * size.height
-                let boxW = max(2, right - left)
-                let boxH = max(2, bottom - top)
-                let failed = region.error != nil
-                let strokeColor: Color = failed ? MacroPalette.fat : Color(red: 0.16, green: 0.85, blue: 1.0)
-                let tagText: String = {
-                    if let err = region.error { return "R\(idx + 1): \(err)" }
-                    let dims = region.surfaceSpansMM ?? region.frameWidthHeightAtMedianMM
-                    let dimLabel = dims.flatMap { $0.count == 2 ? "\($0[0])×\($0[1]) mm" : nil } ?? ""
-                    let medLabel = region.depthP10MedianP90MM.flatMap { $0.count == 3 ? " · \($0[1]) mm" : nil } ?? ""
-                    let prefix = region.surfaceSpansMM != nil ? "3D " : ""
-                    return "\(prefix)\(dimLabel)\(medLabel)"
-                }()
-
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(strokeColor, style: StrokeStyle(lineWidth: 2, dash: failed ? [5, 4] : []))
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(strokeColor.opacity(0.08)))
-                        .frame(width: boxW, height: boxH)
-                        .position(x: left + boxW / 2, y: top + boxH / 2)
-
-                    if !tagText.isEmpty {
-                        Text(verbatim: tagText)
-                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Color.black.opacity(0.72), in: Capsule())
-                            .overlay(Capsule().strokeBorder(strokeColor.opacity(0.8), lineWidth: 1))
-                            .offset(
-                                x: min(max(6, left), max(6, size.width - 155)),
-                                y: top > 24 ? top - 22 : top + 6
-                            )
-                    }
-                }
-                .allowsHitTesting(false)
-            }
-        }
-    }
-
-    private func crosshairPin(at norm: CGPoint, in size: CGSize, compact: Bool = false) -> some View {
-        let px = norm.x * size.width
-        let py = norm.y * size.height
-        let outer: CGFloat = compact ? 16 : 24
-        let inner: CGFloat = compact ? 3 : 4
-        return ZStack {
-            Circle()
-                .strokeBorder(.white, lineWidth: compact ? 1.5 : 2)
-                .background(Circle().fill(.black.opacity(0.28)))
-                .frame(width: outer, height: outer)
-            Circle()
-                .fill(.white)
-                .frame(width: inner, height: inner)
-        }
-        .shadow(color: .black.opacity(0.55), radius: 3)
-        .position(x: px, y: py)
         .allowsHitTesting(false)
     }
 
-    // MARK: - 3-Way Synchronized Probe Readout Strip
+    // MARK: - 3-Signal Fusion Convergence Card
 
-    private func probeReadoutStrip(_ record: ScanDebugRecord) -> some View {
-        Group {
-            if let norm = probePoint {
-                let lidarMM = record.lidarComparisonMap?.sample(normalizedX: norm.x, normalizedY: norm.y).mm
-                let visionMM = record.visionDepth?.sample(normalizedX: norm.x, normalizedY: norm.y).mm
-                let dp2MM = record.depthPro2Depth?.sample(normalizedX: norm.x, normalizedY: norm.y).mm
-
-                let visionDelta: String? = {
-                    guard let l = lidarMM, let v = visionMM else { return nil }
-                    let diff = Int((v - l).rounded())
-                    return "\(diff >= 0 ? "+" : "")\(diff) mm"
-                }()
-                let dp2Delta: String? = {
-                    guard let l = lidarMM, let d = dp2MM else { return nil }
-                    let diff = Int((d - l).rounded())
-                    return "\(diff >= 0 ? "+" : "")\(diff) mm"
-                }()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "scope")
-                            .font(.system(size: 12.5, weight: .bold))
-                            .foregroundStyle(MacroPalette.flame)
-                        Text(verbatim: String(format: "Probe (%.0f%%, %.0f%%)", norm.x * 100, norm.y * 100))
-                            .roundedFont(12.5, weight: .bold)
-                            .monospacedDigit()
-                        Spacer()
-                        Button {
-                            Haptics.tick()
-                            probePoint = nil
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(MacroPalette.caption)
-                        }
-                        .accessibilityLabel("Clear probe")
-                    }
-
-                    HStack(spacing: 8) {
-                        probeCell(
-                            title: "LiDAR",
-                            value: lidarMM.map { "\(Int($0.rounded())) mm" } ?? "–",
-                            sub: lidarMM.map { String(format: "%.1f cm", $0 / 10) } ?? "Unavailable",
-                            tint: MacroPalette.protein
-                        )
-                        probeCell(
-                            title: "Vision",
-                            value: visionMM.map { "\(Int($0.rounded())) mm" } ?? "–",
-                            sub: visionDelta ?? (visionMM.map { String(format: "%.1f cm", $0 / 10) } ?? "Pending"),
-                            tint: MacroPalette.carbs
-                        )
-                        probeCell(
-                            title: "Depth Pro 2",
-                            value: dp2MM.map { "\(Int($0.rounded())) mm" } ?? "–",
-                            sub: dp2Delta ?? (dp2MM.map { String(format: "%.1f cm", $0 / 10) } ?? "Pending"),
-                            tint: MacroPalette.flame
-                        )
-                    }
-                }
-                .padding(11)
-                .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("debug.depth.probe")
-            } else {
-                HStack(spacing: 6) {
-                    Image(systemName: layoutMode == .split ? "arrow.left.and.right" : "hand.tap")
-                        .font(.caption.weight(.semibold))
-                    Text(verbatim: layoutMode == .split
-                         ? "Drag left or right across the photo to wipe between \(splitLeftLayer.shortLabel) and \(splitRightLayer.shortLabel)"
-                         : "Tap anywhere on the image to compare millimetres across LiDAR, Vision & Depth Pro 2")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                }
-                .foregroundStyle(MacroPalette.caption)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4)
-            }
-        }
-    }
-
-    private func probeCell(title: String, value: String, sub: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: title)
-                .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                .foregroundStyle(tint)
-            Text(verbatim: value)
-                .roundedFont(14, weight: .bold)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Text(verbatim: sub)
-                .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(MacroPalette.caption)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-    }
-
-    private func depthLegendBar(_ record: ScanDebugRecord) -> some View {
-        let sharedRange: ClosedRange<Float>? = {
-            if layoutMode == .split {
-                return sharedMetricRange(for: record, left: splitLeftLayer, right: splitRightLayer)
-            }
-            if layoutMode == .compareAll {
-                return sharedAllEnginesRange(for: record)
-            }
-            return nil
-        }()
-
-        let activeMetric: DepthComparisonMap? = {
-            if let shared = sharedRange {
-                let mid = (shared.lowerBound + shared.upperBound) / 2
-                return DepthComparisonMap(
-                    source: .depthPro2, width: 3, height: 1,
-                    distancesMM: [shared.lowerBound, mid, shared.upperBound],
-                    inferenceMS: nil, subtitle: ""
-                )
-            }
-            switch overlayLayer {
-            case .lidar, .meter, .grid: return record.lidarComparisonMap
-            case .vision: return record.visionDepth
-            case .depthPro2: return record.depthPro2Depth
-            case .photo: return record.lidarComparisonMap ?? record.depthPro2Depth ?? record.visionDepth
-            }
-        }()
-
-        let lowLabel: String
-        let midLabel: String
-        let highLabel: String
-        if let m = activeMetric {
-            lowLabel = "Near \(formatCM(Int(m.p05MM.rounded())))"
-            midLabel = sharedRange != nil ? "Mid \(formatCM(Int(m.medianMM.rounded())))" : "Median \(formatCM(Int(m.medianMM.rounded())))"
-            highLabel = "Far \(formatCM(Int(m.p95MM.rounded())))"
-        } else {
-            lowLabel = "Near"
-            midLabel = "Mid"
-            highLabel = "Far"
-        }
-
-        let gradient = LinearGradient(
-            colors: stride(from: 0.0, through: 1.0, by: 0.1).map { t in
-                let c = DepthColorMap.color(for: t)
-                return Color(red: c.r, green: c.g, blue: c.b)
-            },
-            startPoint: .leading,
-            endPoint: .trailing
-        )
-
-        return VStack(spacing: 5) {
-            Capsule()
-                .fill(gradient)
-                .frame(height: 8)
-            HStack {
-                Text(verbatim: lowLabel)
-                Spacer()
-                Text(verbatim: midLabel)
-                Spacer()
-                Text(verbatim: highLabel)
-            }
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
-            .monospacedDigit()
-            .foregroundStyle(MacroPalette.caption)
-        }
-    }
-
-    // MARK: - Quantitative 3-Way Depth Engine Comparison Card
-
-    private func depthEnginesComparisonCard(_ record: ScanDebugRecord) -> some View {
-        let lidarMap = record.lidarComparisonMap
-        let visionMap = record.visionDepth
-        let dp2Map = record.depthPro2Depth
-
-        let pairs: [DepthPairMetrics] = [
-            lidarMap.flatMap { l in dp2Map.flatMap { DepthComparisonMetrics.compare(reference: l, candidate: $0) } },
-            lidarMap.flatMap { l in visionMap.flatMap { DepthComparisonMetrics.compare(reference: l, candidate: $0) } },
-            dp2Map.flatMap { d in visionMap.flatMap { DepthComparisonMetrics.compare(reference: d, candidate: $0) } }
-        ].compactMap { $0 }
-
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: "3-Engine Depth Benchmark")
-                        .roundedFont(16, weight: .bold)
-                    Text(verbatim: "LiDAR hardware vs Apple Vision vs Apple Depth Pro 2")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                }
-                Spacer()
-                let readyCount = [lidarMap != nil, visionMap != nil, dp2Map != nil].filter { $0 }.count
-                statusBadge("\(readyCount)/3 ready", tint: readyCount == 3 ? MacroPalette.protein : MacroPalette.carbs)
-            }
-
-            VStack(spacing: 8) {
-                engineSummaryRow(
-                    kind: .lidar,
-                    map: lidarMap,
-                    isRunning: false,
-                    error: nil,
-                    unavailableText: record.relativeLayers != nil ? "Portrait 4×4 disparity only (no LiDAR)" : "No LiDAR depth in this photo",
-                    tint: MacroPalette.protein
-                )
-                engineSummaryRow(
-                    kind: .vision,
-                    map: visionMap,
-                    isRunning: runningVisionID == record.id,
-                    error: record.visionError,
-                    unavailableText: "Tap Re-run to compute",
-                    tint: MacroPalette.carbs
-                )
-                engineSummaryRow(
-                    kind: .depthPro2,
-                    map: dp2Map,
-                    isRunning: runningDepthPro2ID == record.id,
-                    error: record.depthPro2Error,
-                    unavailableText: "Tap Re-run to compute",
-                    tint: MacroPalette.flame
-                )
-            }
-
-            if !pairs.isEmpty {
-                Divider()
-                Text(verbatim: "Pairwise Agreement")
-                    .roundedFont(13.5, weight: .bold)
-
-                ForEach(pairs) { pair in
-                    pairMetricsRow(pair)
-                }
-            }
-        }
-        .padding(16)
-        .macroCard(24)
-        .accessibilityIdentifier("debug.depth.comparison-card")
-    }
-
-    private func engineSummaryRow(
-        kind: DepthSourceKind,
-        map: DepthComparisonMap?,
-        isRunning: Bool,
-        error: String?,
-        unavailableText: String,
-        tint: Color
-    ) -> some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(tint.opacity(0.14))
-                Image(systemName: kind.symbolName)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(tint)
-            }
-            .frame(width: 34, height: 34)
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(verbatim: kind.title)
-                        .roundedFont(13.5, weight: .bold)
-                    if let map {
-                        Text(verbatim: "\(map.width)×\(map.height)")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(MacroPalette.caption)
-                    }
-                }
-                if let map {
-                    Text(verbatim: "Med \(formatCM(Int(map.medianMM.rounded()))) · \(Int(map.p05MM.rounded()))–\(Int(map.p95MM.rounded())) mm")
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(MacroPalette.caption)
-                } else if isRunning {
-                    Text(verbatim: "Running on-device Core ML inference…")
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                } else if let error {
-                    Text(verbatim: error)
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(.red)
-                        .lineLimit(2)
-                } else {
-                    Text(verbatim: unavailableText)
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                }
-            }
-
-            Spacer(minLength: 4)
-
-            if isRunning {
-                ProgressView().controlSize(.small)
-            } else if let map {
-                let badgeText = map.inferenceMS.map { "\(Int($0.rounded())) ms" } ?? "Hardware"
-                statusBadge(badgeText, tint: tint)
-            } else if error != nil {
-                statusBadge("Error", tint: .red)
-            } else {
-                statusBadge("N/A", tint: MacroPalette.caption)
-            }
-        }
-        .padding(11)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-    }
-
-    private func pairMetricsRow(_ pair: DepthPairMetrics) -> some View {
-        let sign = pair.medianBiasMM >= 0 ? "+" : ""
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(verbatim: "\(pair.candidate.shortTitle) vs \(pair.reference.shortTitle)")
-                    .roundedFont(13, weight: .bold)
-                Spacer()
-                statusBadge(pair.reference == .lidar ? "vs LiDAR mm" : "RGB vs RGB", tint: pair.reference == .lidar ? MacroPalette.protein : MacroPalette.carbs)
-            }
-
-            HStack(spacing: 8) {
-                miniStat("MAE", value: "\(Int(pair.maeMM.rounded()))mm")
-                miniStat("Bias", value: "\(sign)\(Int(pair.medianBiasMM.rounded()))mm")
-                miniStat("AbsRel", value: String(format: "%.1f%%", pair.absRelPercent))
-                if let r = pair.shapeCorrelation {
-                    let rColor: Color = r >= 0.85 ? MacroPalette.protein : r >= 0.65 ? MacroPalette.carbs : MacroPalette.fat
-                    miniStat("Shape r", value: String(format: "%.2f", r), color: rColor)
-                }
-            }
-        }
-        .padding(12)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-    }
-
-    // MARK: - Relative Layers & Diagnostics
-
-    private func relativeLayersCard(_ record: ScanDebugRecord, layers: [String]) -> some View {
-        let photoAspect = canvasAspect(for: record)
-
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: "Embedded Portrait Layers (4×4)")
-                        .roundedFont(16, weight: .bold)
-                    Text(verbatim: record.depthStatusNote)
-                        .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                }
-                Spacer(minLength: 8)
-                statusBadge(
-                    record.relativeLayersSent ? "Sent" : "Local",
-                    tint: record.relativeLayersSent ? MacroPalette.protein : MacroPalette.caption
-                )
-            }
-
-            GeometryReader { geo in
-                let size = geo.size
-                ZStack(alignment: .topLeading) {
-                    if let photo = record.photoImage {
-                        Image(uiImage: photo)
-                            .resizable()
-                            .frame(width: size.width, height: size.height)
-                    }
-                    VStack(spacing: 0) {
-                        ForEach(0..<min(4, layers.count), id: \.self) { row in
-                            let chars = Array(layers[row])
-                            HStack(spacing: 0) {
-                                ForEach(0..<min(4, chars.count), id: \.self) { col in
-                                    let sym = String(chars[col])
-                                    let color: Color = sym == "N" ? MacroPalette.flame : sym == "M" ? MacroPalette.protein : sym == "F" ? MacroPalette.carbs : .gray
-                                    ZStack {
-                                        Rectangle()
-                                            .fill(color.opacity(0.36))
-                                            .overlay(
-                                                Rectangle()
-                                                    .strokeBorder(.white.opacity(0.45), lineWidth: 0.75)
-                                            )
-                                        VStack(spacing: 1) {
-                                            Text(verbatim: sym)
-                                                .roundedFont(16, weight: .heavy)
-                                                .foregroundStyle(.white)
-                                            Text(verbatim: sym == "N" ? "Near" : sym == "M" ? "Mid" : sym == "F" ? "Far" : "?")
-                                                .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                                                .foregroundStyle(.white.opacity(0.92))
-                                        }
-                                        .shadow(color: .black.opacity(0.6), radius: 2)
-                                    }
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                }
-                            }
-                        }
-                    }
-                    .frame(width: size.width, height: size.height)
-                }
-            }
-            .aspectRatio(photoAspect, contentMode: .fit)
-            .frame(maxHeight: 340)
-            .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
-            )
-        }
-        .padding(16)
-        .macroCard(24)
-    }
-
-    private func noDepthDiagnosticCard(_ record: ScanDebugRecord) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "cube.transparent")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(MacroPalette.fat)
-                    .frame(width: 44, height: 44)
-                    .background(MacroPalette.fat.opacity(0.14), in: Circle())
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: "No Photo Available for Depth")
-                        .roundedFont(16, weight: .bold)
-                    Text(verbatim: record.depthStatusNote)
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            if let gridNote = record.serverGridNote, gridNote != record.depthStatusNote {
-                HStack(spacing: 8) {
-                    Image(systemName: "info.circle")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(MacroPalette.caption)
-                    Text(verbatim: gridNote)
-                        .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-
-            Text(verbatim: "Tip: Take a photo or tap the top-left photo button to pick any iPhone photo and compare LiDAR, Apple Vision, and Depth Pro 2.")
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundStyle(MacroPalette.caption)
-        }
-        .padding(16)
-        .macroCard(24)
-    }
-
-    private func geometryMetricsCard(_ record: ScanDebugRecord) -> some View {
-        let geo = record.surfaceStats
-        let depth = record.uprightDepth
-        let grid = record.serverGrid
-        let fov = grid?.fovDegreesXY
-
-        let medianText = (depth?.medianMM ?? geo?.medianMM).map { formatCM(Int($0.rounded())) } ?? "–"
-        let rangeText: String = {
-            guard let lo = depth?.minMM ?? geo?.minMM, let hi = depth?.maxMM ?? geo?.maxMM else { return "Range –" }
-            return "\(Int(lo.rounded()))–\(Int(hi.rounded())) mm"
-        }()
-        let reliefText = geo?.reliefMM.map { "\(Int($0.rounded())) mm" } ?? "–"
-        let baseText = geo?.baseMM.map { "Base \(Int($0.rounded())) mm" } ?? "Support –"
-        let tiltText = geo?.tiltDegrees.map { String(format: "%.1f°", $0) } ?? "–"
-        let tiltSub = geo?.tiltDegrees != nil ? "3D oblique supported" : "No surface fit"
-        let fovText = fov.map { "\($0.x)° × \($0.y)°" } ?? "–"
-        let fovSub = grid.map { String(format: "fx %.1f · fy %.1f", $0.fx, $0.fy) } ?? "No server grid"
-        let pitchText = geo?.pitchMM.map { String(format: "%.1f mm", $0) } ?? "–"
-        let covText = depth.map { "\($0.coveragePercent)%" } ?? (geo.map { "\($0.coveragePercent)%" } ?? "–")
-        let covSub = grid.map { "\($0.validCellCount)/192 cells" } ?? (depth.map { "\($0.validCount)/\($0.totalCount) px" } ?? "–")
-
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: "LiDAR Surface & Camera Geometry")
-                .roundedFont(15, weight: .bold)
-                .padding(.horizontal, 4)
-
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                metricTile(icon: "ruler", color: MacroPalette.carbs, title: "Distance", value: medianText, subtitle: rangeText)
-                metricTile(icon: "arrow.up.and.down", color: MacroPalette.protein, title: "Food Relief", value: reliefText, subtitle: baseText)
-                metricTile(icon: "angle", color: MacroPalette.carbs, title: "Camera Tilt", value: tiltText, subtitle: tiltSub)
-                metricTile(icon: "camera.metering.center.weighted", color: MacroPalette.carbs, title: "Field of View", value: fovText, subtitle: fovSub)
-                metricTile(icon: "square.grid.3x3", color: .primary, title: "Pixel Pitch", value: pitchText, subtitle: "At median depth")
-                metricTile(icon: "checkmark.seal", color: MacroPalette.protein, title: "Depth Coverage", value: covText, subtitle: covSub)
-            }
-        }
-    }
-
-    private func depthModelResultsCard(_ record: ScanDebugRecord) -> some View {
-        let server = record.outcome.depthDebug
+    private func threeSignalFusionCard(_ rec: ScanDebugRecord) -> some View {
+        let nr = rec.outcome.depthDebug?.neuralReconcile
+        let np = rec.neuralPrior
+        let vlmK = nr?.vlmKcal
+        let nnK = nr?.neuralKcal ?? np.map { Int($0.calories.rounded()) }
+        let usdaVolK = nr?.usdaVolKcal
+        let finalK = rec.outcome.calories ?? nr?.targetKcal
+        let maxK = Double(max(100, [vlmK, nnK, usdaVolK, finalK].compactMap { $0 }.max() ?? 500))
 
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: "Depth Model Results")
-                        .roundedFont(16, weight: .bold)
-                    Text(verbatim: "Server 3D LiDAR measurements & visual portion check")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
+                    Text(verbatim: "3-SIGNAL FUSION ENGINE")
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .tracking(0.9)
+                        .foregroundStyle(Color(red: 0.98, green: 0.56, blue: 0.22))
+                    Text(verbatim: "VLM + On-Device MacroNet-2026 + 3D LiDAR Physics")
+                        .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(.secondary)
                 }
-                Spacer(minLength: 8)
-                if let regions = server?.measuredRegions, !regions.isEmpty {
-                    statusBadge("\(regions.count) \(regions.count == 1 ? "box" : "boxes")", tint: MacroPalette.carbs)
-                } else if server?.depthToolOffered == true {
-                    statusBadge("3D ready", tint: MacroPalette.protein)
-                } else {
-                    statusBadge("RGB only", tint: MacroPalette.caption)
-                }
-            }
-
-            if let server {
-                let regions = server.measuredRegions ?? []
-                if !regions.isEmpty || server.depthToolOffered == true {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Label("Server Depth Measurements", systemImage: "viewfinder")
-                                .roundedFont(13.5, weight: .bold)
-                            Spacer()
-                            statusBadge(
-                                regions.isEmpty ? "Not called" : "\(regions.count) measured",
-                                tint: regions.isEmpty ? MacroPalette.caption : MacroPalette.carbs
-                            )
-                        }
-
-                        if regions.isEmpty {
-                            Text(verbatim: "measure_region tool was available to the model but wasn't needed for this photo.")
-                                .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                                .foregroundStyle(MacroPalette.caption)
-                        } else {
-                            ForEach(Array(regions.enumerated()), id: \.offset) { idx, region in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack {
-                                        Text(verbatim: "Region \(idx + 1)")
-                                            .roundedFont(13, weight: .bold)
-                                        if region.regionPercent.count == 4 {
-                                            Text(verbatim: "[\(region.regionPercent[0])%, \(region.regionPercent[1])% → \(region.regionPercent[2])%, \(region.regionPercent[3])%]")
-                                                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                                                .foregroundStyle(MacroPalette.caption)
-                                        }
-                                        Spacer()
-                                        if region.surfaceSpansMM != nil {
-                                            statusBadge("3D Plane Fit", tint: MacroPalette.protein)
-                                        }
-                                    }
-
-                                    if let err = region.error {
-                                        Text(verbatim: err)
-                                            .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                                            .foregroundStyle(MacroPalette.fat)
-                                    } else {
-                                        if let wh = region.frameWidthHeightAtMedianMM, wh.count == 2 {
-                                            kvRow("Projected Frame", value: "\(wh[0]) × \(wh[1]) mm (\(String(format: "%.1f × %.1f cm", Double(wh[0]) / 10, Double(wh[1]) / 10)))")
-                                        }
-                                        if let spans = region.surfaceSpansMM, spans.count == 2 {
-                                            kvRow("3D Surface Spans", value: "\(spans[0]) × \(spans[1]) mm")
-                                        }
-                                        if let d = region.depthP10MedianP90MM, d.count == 3 {
-                                            kvRow("Depth (p10 / med / p90)", value: "\(d[0]) / \(d[1]) / \(d[2]) mm")
-                                        }
-                                    }
-                                }
-                                .padding(12)
-                                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .accessibilityIdentifier("debug.depth.region.\(idx)")
-                            }
-                        }
-                    }
-                }
-
-                if let vc = server.visualCheck {
-                    Divider()
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Label("Independent Portion Check", systemImage: "eye")
-                                .roundedFont(13.5, weight: .bold)
-                            Spacer()
-                            if let scene = vc.scene {
-                                statusBadge(scene, tint: MacroPalette.carbs)
-                            }
-                        }
-                        if let low = vc.lower, let likely = vc.likely, let high = vc.upper {
-                            HStack(spacing: 8) {
-                                miniStat("Low", value: "\(low)g")
-                                miniStat("Likely", value: "\(likely)g", color: MacroPalette.carbs)
-                                miniStat("High", value: "\(high)g")
-                                if let kcal = vc.kcal {
-                                    miniStat("Kcal", value: "\(kcal)")
-                                }
-                            }
-                        } else if let grams = vc.grams {
-                            HStack(spacing: 8) {
-                                miniStat("Mass", value: "\(Int(grams.rounded()))g", color: MacroPalette.carbs)
-                                if let cal = vc.calories { miniStat("Cal", value: "\(Int(cal.rounded()))") }
-                                if let p = vc.protein { miniStat("P", value: "\(Int(p.rounded()))g", color: MacroPalette.protein) }
-                                if let c = vc.carbs { miniStat("C", value: "\(Int(c.rounded()))g", color: MacroPalette.carbs) }
-                                if let f = vc.fat { miniStat("F", value: "\(Int(f.rounded()))g", color: MacroPalette.fat) }
-                            }
-                        }
-                        if let uncertain = vc.uncertain, uncertain != "none" {
-                            kvRow("Largest Uncertainty", value: uncertain)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(16)
-        .macroCard(24)
-        .accessibilityIdentifier("debug.depth.models")
-    }
-
-    // MARK: - Tab 2: Visual Prediction Inputs
-
-    private func inputsTab(_ record: ScanDebugRecord) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            outcomeCard(record)
-
-            if let photo = record.photoImage {
-                photoInputsCard(record, photo: photo)
-            }
-
-            opticsCard(record)
-            requestParametersCard(record)
-        }
-    }
-
-    private func outcomeCard(_ record: ScanDebugRecord) -> some View {
-        let outcome = record.outcome
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(verbatim: "Prediction Result")
-                    .roundedFont(15.5, weight: .bold)
                 Spacer()
-                switch outcome.state {
-                case .scanning:
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.mini)
-                        Text(verbatim: "In flight").roundedFont(12, weight: .semibold).foregroundStyle(MacroPalette.caption)
-                    }
-                case .succeeded:
-                    statusBadge(outcome.processingTime.map { "\($0)s" } ?? "Done", tint: MacroPalette.protein)
-                case .clarified:
-                    statusBadge("Clarify", tint: MacroPalette.fat)
-                case .failed(_, let code):
-                    statusBadge(code ?? "Failed", tint: .red)
-                case .localOnly:
-                    statusBadge("Local Compare", tint: MacroPalette.carbs)
+                if nr?.documentedChain == true {
+                    Text(verbatim: "Chain Menu")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color(red: 0.22, green: 0.78, blue: 0.56))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color(red: 0.22, green: 0.78, blue: 0.56).opacity(0.14), in: Capsule())
                 }
             }
 
-            switch outcome.state {
-            case .scanning:
-                Text(verbatim: "Waiting for \(record.endpointHost) response…")
-                    .font(.subheadline)
-                    .foregroundStyle(MacroPalette.caption)
-            case .localOnly:
-                Text(verbatim: "Loaded locally from Photos for on-device depth comparison. Nothing was uploaded.")
-                    .font(.subheadline)
-                    .foregroundStyle(MacroPalette.caption)
-            case .succeeded:
-                HStack(spacing: 8) {
-                    miniStat("Calories", value: "\(outcome.calories ?? 0)")
-                    miniStat("Protein", value: "\(outcome.protein ?? 0)g", color: MacroPalette.protein)
-                    miniStat("Carbs", value: "\(outcome.carbs ?? 0)g", color: MacroPalette.carbs)
-                    miniStat("Fat", value: "\(outcome.fat ?? 0)g", color: MacroPalette.fat)
-                }
-
-                if let ingGrams = outcome.ingredientGramsTotal {
-                    HStack(spacing: 8) {
-                        Image(systemName: "scalemass.fill")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(MacroPalette.carbs)
-                        let sumText = "\(Int(ingGrams.rounded())) g across \(outcome.ingredientCount) ingredients"
-                        Text(verbatim: sumText)
-                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-
-                if let model = outcome.modelUsed, !model.isEmpty {
-                    kvRow("Model", value: model)
-                }
-                if let profile = outcome.profile, !profile.isEmpty {
-                    kvRow("Profile", value: profile)
-                }
-                if !outcome.tools.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(verbatim: "Tools Used")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(MacroPalette.caption)
-                        flowChips(outcome.tools, tint: MacroPalette.carbs)
-                    }
-                }
-            case .clarified(let prompt):
-                Text(verbatim: prompt)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(MacroPalette.fat)
-            case .failed(let message, _):
-                Text(verbatim: message)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.red)
-            }
-        }
-        .padding(16)
-        .macroCard(24)
-    }
-
-    private func photoInputsCard(_ record: ScanDebugRecord, photo: UIImage) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(verbatim: record.outcome.state == .localOnly ? "Inspected Photo" : "Image Sent to Model")
-                    .roundedFont(15.5, weight: .bold)
-                Spacer()
-                if let w = record.photoWidth, let h = record.photoHeight {
-                    statusBadge("\(w)×\(h)", tint: MacroPalette.carbs)
-                }
-            }
-
-            HStack(alignment: .top, spacing: 14) {
-                Image(uiImage: photo)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 96, height: 96)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
+            VStack(spacing: 11) {
+                signalBarRow(
+                    title: "VLM + USDA",
+                    subtitle: rec.outcome.modelUsed ?? rec.mode.label,
+                    kcal: vlmK,
+                    maxKcal: maxK,
+                    color: Color(red: 0.42, green: 0.56, blue: 0.98)
+                )
+                signalBarRow(
+                    title: "MacroNet-2026",
+                    subtitle: macroNetSubtitle(np: np, nr: nr, parallax: rec.usedParallax),
+                    kcal: nnK,
+                    maxKcal: maxK,
+                    color: Color(red: 0.98, green: 0.56, blue: 0.22)
+                )
+                if let usdaVolK {
+                    signalBarRow(
+                        title: "LiDAR × USDA",
+                        subtitle: nr?.bulkDensity.map { String(format: "ρ = %.2f g/cm³", $0) } ?? "3D tabletop volume",
+                        kcal: usdaVolK,
+                        maxKcal: maxK,
+                        color: Color(red: 0.22, green: 0.85, blue: 0.96)
                     )
-
-                VStack(alignment: .leading, spacing: 5) {
-                    if let bytes = record.photoJPEGBytes {
-                        kvRow(record.outcome.state == .localOnly ? "File Size" : "JPEG Size", value: formatBytes(bytes))
-                    }
-                    if let b64 = record.photoBase64Bytes {
-                        kvRow("Base64 Wire", value: formatBytes(b64))
-                    }
-                    if let maxSide = record.maxSide {
-                        kvRow("Max Side", value: "\(maxSide) px")
-                    }
-                    kvRow("Edit Clues", value: record.includeEditClues ? "Enabled" : "Off")
                 }
-                .frame(maxWidth: .infinity)
+                Divider()
+                signalBarRow(
+                    title: "Final Reconciled",
+                    subtitle: finalSubtitle(rec: rec),
+                    kcal: finalK,
+                    maxKcal: maxK,
+                    color: Color(red: 0.22, green: 0.82, blue: 0.54),
+                    bold: true
+                )
             }
 
-            if !record.tileImages.isEmpty {
-                Divider()
-                HStack {
-                    Text(verbatim: "4 Quadrant Tiles Sent")
-                        .roundedFont(14, weight: .bold)
-                    Spacer()
-                    Text(verbatim: formatBytes(record.tilesTotalBase64Bytes) + " b64")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(MacroPalette.caption)
-                }
-                let labels = ["Top-Left", "Top-Right", "Bottom-Left", "Bottom-Right"]
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                    ForEach(Array(record.tileImages.prefix(4).enumerated()), id: \.offset) { idx, tile in
-                        ZStack(alignment: .bottomLeading) {
-                            Image(uiImage: tile)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(height: 86)
-                                .frame(maxWidth: .infinity)
-                                .clipped()
-                            Text(verbatim: labels[idx])
-                                .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(.black.opacity(0.55), in: Capsule())
-                                .padding(6)
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            // Compact diagnostic chips
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if let sig = nr?.sigma ?? np?.sigma {
+                        metricChip(label: "Sigma", value: String(format: "±%.0f%%", sig * 100), color: .orange)
                     }
-                }
-            } else if record.outcome.state != .localOnly {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.grid.2x2")
-                        .font(.caption)
-                        .foregroundStyle(MacroPalette.caption)
-                    Text(verbatim: record.mode == .fast ? "Quadrant tiles omitted in Fast mode" : "Quadrant tiles skipped (size budget or repeat)")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
+                    if let rho = nr?.bulkDensity {
+                        metricChip(label: "Density", value: String(format: "%.2f g/cm³", rho), color: .cyan)
+                    }
+                    if let vol = rec.highResVolume {
+                        metricChip(label: "3D Vol", value: "\(vol.volAbove10mmCM3) cm³", color: .mint)
+                    }
+                    if let basis = rec.outcome.basis {
+                        metricChip(label: "Basis", value: basis, color: .purple)
+                    }
+                    if let cc = rec.outcome.confidenceCheck {
+                        metricChip(label: "Risk", value: String(format: "%.0f%%", cc.riskScore * 100), color: .pink)
+                    } else if rec.outcome.state == .succeeded {
+                        metricChip(label: "Confidence", value: "Clean", color: .green)
+                    }
                 }
             }
         }
@@ -2299,99 +869,125 @@ struct ScanDebugSheet: View {
         .macroCard(24)
     }
 
-    private func opticsCard(_ record: ScanDebugRecord) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(verbatim: "Camera Optics")
-                    .roundedFont(15.5, weight: .bold)
+    private func macroNetSubtitle(
+        np: CameraSample.NeuralPrior?,
+        nr: ScanAPIResponse.DepthModelDebug.NeuralReconcile?,
+        parallax: Bool
+    ) -> String {
+        var bits: [String] = []
+        let src = (nr?.source ?? np?.source ?? "rgb").uppercased()
+        bits.append(src)
+        if let g = nr?.neuralGrams ?? np.map({ Int($0.grams.rounded()) }) {
+            bits.append("\(g) g")
+        }
+        if parallax { bits.append("2-view parallax") }
+        return bits.joined(separator: " · ")
+    }
+
+    private func finalSubtitle(rec: ScanDebugRecord) -> String {
+        var bits: [String] = []
+        if let g = rec.outcome.ingredientGramsTotal, g > 0 {
+            bits.append("\(Int(g.rounded())) g")
+        }
+        if let p = rec.outcome.protein, let c = rec.outcome.carbs, let f = rec.outcome.fat {
+            bits.append("\(p)P · \(c)C · \(f)F")
+        }
+        if let t = rec.outcome.processingTime {
+            bits.append("\(t)s")
+        }
+        return bits.isEmpty ? "Waiting for result…" : bits.joined(separator: " · ")
+    }
+
+    private func signalBarRow(
+        title: String,
+        subtitle: String,
+        kcal: Int?,
+        maxKcal: Double,
+        color: Color,
+        bold: Bool = false
+    ) -> some View {
+        let fraction = kcal.map { max(0.06, min(1.0, Double($0) / maxKcal)) } ?? 0
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: title)
+                    .font(.system(size: bold ? 14 : 13, weight: bold ? .heavy : .bold, design: .rounded))
+                Text(verbatim: subtitle)
+                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer()
-                if record.opticsSent {
-                    statusBadge("Sent", tint: MacroPalette.protein)
-                } else if record.optics != nil {
-                    statusBadge(record.outcome.state == .localOnly ? "Used by DP2" : (record.mode == .fast ? "Omitted in Fast" : "Not sent"), tint: MacroPalette.carbs)
-                } else {
-                    statusBadge("Unavailable", tint: MacroPalette.caption)
+                Text(verbatim: kcal.map { "\($0) kcal" } ?? "—")
+                    .font(.system(size: bold ? 14.5 : 13, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(kcal != nil ? (bold ? color : .primary) : .secondary)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.07))
+                    if fraction > 0 {
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [color, color.opacity(0.65)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: geo.size.width * fraction)
+                    }
                 }
             }
-
-            if let optics = record.optics {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                    opticsBadge("35mm Eq", value: optics.equivalent35MM.map { "\($0) mm" } ?? "–")
-                    opticsBadge("Focal", value: optics.focalMM.map { String(format: "%.1f mm", $0) } ?? "–")
-                    opticsBadge("Aperture", value: optics.aperture.map { String(format: "ƒ/%.1f", $0) } ?? "–")
-                    opticsBadge("Exposure", value: optics.exposureMS.map { String(format: "%.1f ms", $0) } ?? "–")
-                    opticsBadge("ISO", value: optics.iso.map { "\($0)" } ?? "–")
-                    opticsBadge("Flash", value: optics.flash.map { $0 ? "Fired" : "Off" } ?? "–")
-                }
-            } else {
-                Text(verbatim: "No EXIF camera optics attached to this photo.")
-                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(MacroPalette.caption)
-            }
+            .frame(height: bold ? 9 : 6.5)
         }
-        .padding(16)
-        .macroCard(24)
     }
 
-    private func requestParametersCard(_ record: ScanDebugRecord) -> some View {
+    private func metricChip(label: String, value: String, color: Color) -> some View {
+        HStack(spacing: 5) {
+            Text(verbatim: label)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(.secondary)
+            Text(verbatim: value)
+                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(color)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(color.opacity(0.11), in: Capsule())
+    }
+
+    // MARK: - 3D Geometry & Optics Card
+
+    private func geometryAndOpticsCard(_ rec: ScanDebugRecord) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: "Request Parameters & Context")
-                .roundedFont(15.5, weight: .bold)
+            Text(verbatim: "3D LIDAR & OPTICS TELEMETRY")
+                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                .tracking(0.9)
+                .foregroundStyle(.secondary)
 
-            VStack(spacing: 8) {
-                kvRow("Endpoint", value: record.endpointHost)
-                kvRow("Mode", value: "\(record.mode.label) (\(record.mode.rawValue))")
-                kvRow("Selection", value: record.selection)
-                kvRow("Locale", value: record.region.map { "\(record.language) · \($0)" } ?? record.language)
-                kvRow("Access", value: record.authSummary)
-                if let orient = record.exifOrientation {
-                    kvRow("EXIF Orientation", value: "\(orient)")
+            VStack(spacing: 0) {
+                kvRow("Capture Source", rec.depthStatusNote)
+                if let vol = rec.highResVolume {
+                    Divider()
+                    kvRow("Tabletop Volume (>10 mm)", "\(vol.volAbove10mmCM3) cm³ · Area \(vol.areaCM2) cm² · Peak \(vol.maxHeightMM) mm")
                 }
-                if let barcode = record.barcode, !barcode.isEmpty {
-                    kvRow("Barcode", value: barcode)
+                if let stats = rec.surfaceStats {
+                    Divider()
+                    let tilt = stats.tiltDegrees.map { String(format: "%.1f°", $0) } ?? "—"
+                    let relief = stats.reliefMM.map { "\(Int($0.rounded())) mm" } ?? "—"
+                    let med = stats.medianMM.map { "\(Int($0.rounded())) mm" } ?? "—"
+                    kvRow("Surface Plane", "Median \(med) · Tilt \(tilt) · Relief \(relief)")
                 }
-                if let grams = record.componentGrams {
-                    kvRow("Component Grams", value: "\(grams.formatted()) g")
+                if let opt = rec.optics {
+                    Divider()
+                    let f = opt.focalMM.map { String(format: "%.2fmm", $0) } ?? "—"
+                    let eq = opt.equivalent35MM.map { "\($0)mm eq" } ?? "—"
+                    let ap = opt.aperture.map { String(format: "f/%.1f", $0) } ?? "—"
+                    kvRow("Camera Optics", "\(f) (\(eq)) · \(ap)")
                 }
-                if record.useSavedPortion {
-                    kvRow("Saved Portion", value: "Reused locally")
-                }
-                if record.canClarify {
-                    kvRow("Can Clarify", value: "Yes")
-                }
-            }
-
-            if let desc = record.descriptionText, !desc.isEmpty {
-                Divider()
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: "Description")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                    Text(verbatim: desc)
-                        .font(.system(size: 13.5, weight: .medium, design: .rounded))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            if let hint = record.hintText, !hint.isEmpty {
-                Divider()
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: "Correction Hint")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                    Text(verbatim: hint)
-                        .font(.system(size: 13.5, weight: .medium, design: .rounded))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            if !record.homeDefaults.isEmpty {
-                Divider()
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: "Home Defaults")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                    flowChips(record.homeDefaults, tint: MacroPalette.protein)
+                if let w = rec.photoWidth, let h = rec.photoHeight {
+                    Divider()
+                    let kb = rec.photoJPEGBytes.map { String(format: "%.0f KB", Double($0) / 1024.0) } ?? "—"
+                    kvRow("Image Sent", "\(w)×\(h) · \(kb) · \(rec.tileImages.count) zoom tiles")
                 }
             }
         }
@@ -2399,203 +995,162 @@ struct ScanDebugSheet: View {
         .macroCard(24)
     }
 
-    // MARK: - Tab 3: Formatted Redacted Wire Payload
+    // MARK: - Pipeline Tab
 
-    private func payloadTab(_ record: ScanDebugRecord) -> some View {
+    private func pipelineTab(_ rec: ScanDebugRecord) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(verbatim: "EXECUTION TRACE")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(0.9)
+                    .foregroundStyle(.secondary)
+                kvRow("Endpoint", rec.endpointHost)
+                Divider()
+                kvRow("Auth Path", rec.authSummary)
+                Divider()
+                kvRow("Mode & Selection", "\(rec.mode.label) · \(rec.selection)")
+                Divider()
+                kvRow("Model / Profile", "\(rec.outcome.modelUsed ?? "—") · \(rec.outcome.profile ?? "—")")
+                if !rec.outcome.tools.isEmpty {
+                    Divider()
+                    kvRow("Tools Invoked", rec.outcome.tools.joined(separator: ", "))
+                }
+                if let cc = rec.outcome.confidenceCheck {
+                    Divider()
+                    kvRow("Follow-Up Trigger", "Risk \(Int((cc.riskScore * 100).rounded()))% · \"\(cc.question)\"")
+                }
+                if let desc = rec.descriptionText, !desc.isEmpty {
+                    Divider()
+                    kvRow("Description", desc)
+                }
+                if let hint = rec.hintText, !hint.isEmpty {
+                    Divider()
+                    kvRow("Edit Hint", hint)
+                }
+                if let bc = rec.barcode {
+                    Divider()
+                    kvRow("Barcode", bc)
+                }
+            }
+            .padding(16)
+            .macroCard(24)
+
+            if let regions = rec.outcome.depthDebug?.measuredRegions, !regions.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(verbatim: "VLM MEASURED 3D REGIONS (\(regions.count))")
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .tracking(0.9)
+                        .foregroundStyle(.secondary)
+                    ForEach(Array(regions.enumerated()), id: \.offset) { idx, r in
+                        let box = r.regionPercent.map(String.init).joined(separator: ",")
+                        let span = r.surfaceSpansMM?.map { "\($0)mm" }.joined(separator: " × ") ?? r.error ?? "—"
+                        kvRow("Region R\(idx + 1) [\(box)%]", span)
+                        if idx < regions.count - 1 { Divider() }
+                    }
+                }
+                .padding(16)
+                .macroCard(24)
+            }
+
+            if !rec.tileImages.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(verbatim: "HIGH-RES TILES SENT (\(rec.tileImages.count))")
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .tracking(0.9)
+                        .foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(Array(rec.tileImages.enumerated()), id: \.offset) { idx, img in
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 96, height: 96)
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(alignment: .bottomLeading) {
+                                        Text(verbatim: "T\(idx + 1)")
+                                            .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.black.opacity(0.65), in: Capsule())
+                                            .padding(5)
+                                    }
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+                .macroCard(24)
+            }
+        }
+    }
+
+    // MARK: - Payload Tab
+
+    private func payloadTab(_ rec: ScanDebugRecord) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: "POST /scan Payload")
-                        .roundedFont(15.5, weight: .bold)
-                    Text(verbatim: "Auth redacted · Blobs summarized")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(MacroPalette.caption)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
+                Text(verbatim: "REDACTED /scan WIRE PAYLOAD")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(0.9)
+                    .foregroundStyle(.secondary)
+                Spacer()
                 Button {
-                    UIPasteboard.general.string = record.redactedPayloadJSON
+                    UIPasteboard.general.string = rec.redactedPayloadJSON
                     Haptics.success()
                     copiedPayload = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                        copiedPayload = false
-                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedPayload = false }
                 } label: {
-                    Label(copiedPayload ? "Copied" : "Copy", systemImage: copiedPayload ? "checkmark" : "doc.on.doc")
-                        .roundedFont(13, weight: .semibold)
-                        .foregroundStyle(MacroPalette.actionInk)
-                        .padding(.horizontal, 13)
-                        .frame(minWidth: 94, minHeight: 34)
-                        .background(MacroPalette.actionFill, in: Capsule())
+                    Label(copiedPayload ? "Copied" : "Copy JSON", systemImage: copiedPayload ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color.primary.opacity(0.08), in: Capsule())
                 }
-                .buttonStyle(ResponsivePress())
-                .accessibilityIdentifier("debug.payload.copy")
+                .buttonStyle(.plain)
             }
 
-            ScrollView(.horizontal, showsIndicators: true) {
-                Text(verbatim: record.redactedPayloadJSON)
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(verbatim: rec.redactedPayloadJSON)
                     .font(.system(size: 11.5, weight: .regular, design: .monospaced))
                     .textSelection(.enabled)
                     .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .accessibilityIdentifier("debug.payload.json")
+            .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .padding(16)
         .macroCard(24)
     }
 
-    // MARK: - Shared UI Components
+    // MARK: - Helpers & Empty State
 
-    private func statusBadge(_ text: String, tint: Color) -> some View {
-        Text(verbatim: text)
-            .font(.system(size: 11.5, weight: .bold, design: .rounded))
-            .monospacedDigit()
-            .foregroundStyle(tint)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(tint.opacity(0.14), in: Capsule())
-            .fixedSize()
-    }
-
-    private func metricTile(icon: String, color: Color, title: String, value: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(color)
-                Text(verbatim: title)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(MacroPalette.caption)
-                    .lineLimit(1)
-            }
-            Text(verbatim: value)
-                .roundedFont(18, weight: .bold)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-            Text(verbatim: subtitle)
-                .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(MacroPalette.caption)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(13)
-        .macroCard(18)
-    }
-
-    private func miniStat(_ label: String, value: String, color: Color = .primary) -> some View {
-        VStack(spacing: 2) {
-            Text(verbatim: value)
-                .roundedFont(15, weight: .bold)
-                .monospacedDigit()
-                .foregroundStyle(color)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-            Text(verbatim: label)
-                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(MacroPalette.caption)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .padding(.horizontal, 4)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-    }
-
-    private func opticsBadge(_ label: String, value: String) -> some View {
-        VStack(spacing: 3) {
-            Text(verbatim: value)
-                .roundedFont(14, weight: .bold)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-            Text(verbatim: label)
-                .font(.system(size: 11, weight: .medium, design: .rounded))
-                .foregroundStyle(MacroPalette.caption)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 9)
-        .padding(.horizontal, 6)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-    }
-
-    private func kvRow(_ label: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(verbatim: label)
-                .font(.system(size: 13, weight: .medium, design: .rounded))
-                .foregroundStyle(MacroPalette.caption)
+    private func kvRow(_ key: String, _ value: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(verbatim: key)
+                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(.secondary)
             Spacer(minLength: 8)
             Text(verbatim: value)
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.primary)
+                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 .multilineTextAlignment(.trailing)
+                .foregroundStyle(.primary)
         }
+        .padding(.vertical, 3)
     }
 
-    private func flowChips(_ items: [String], tint: Color) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(items, id: \.self) { item in
-                    Text(verbatim: item)
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(tint)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(tint.opacity(0.13), in: Capsule())
-                }
-            }
+    private var emptyState: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "viewfinder.circle")
+                .font(.system(size: 46, weight: .light))
+                .foregroundStyle(Color(red: 0.22, green: 0.85, blue: 0.96))
+            Text(verbatim: "No Spatial Telemetry Yet")
+                .font(.system(size: 18, weight: .bold, design: .rounded))
+            Text(verbatim: "Scan a meal with Scan Debug Mode enabled, or tap the photo button above to run MacroNet-2026 & LiDAR topography on any library photo.")
+                .font(.system(size: 14, weight: .medium, design: .rounded))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 28)
         }
-    }
-
-    // MARK: - Formatters
-
-    private func formatCM(_ mm: Int) -> String {
-        guard mm > 0 else { return "–" }
-        return String(format: "%.1f cm", Double(mm) / 10.0)
-    }
-
-    private func formatBytes(_ bytes: Int) -> String {
-        if bytes >= 1_048_576 {
-            return String(format: "%.2f MB", Double(bytes) / 1_048_576.0)
-        }
-        return String(format: "%.1f KB", Double(bytes) / 1024.0)
-    }
-
-    private func sourceLabel(_ source: ScanSource) -> String {
-        switch source {
-        case .camera: return "Camera"
-        case .gallery: return "Library"
-        case .circle: return "Circle to Scan"
-        case .barcode: return "Barcode"
-        case .typed: return "Typed"
-        case .edit: return "Correction"
-        case .photo: return "Photo"
-        }
-    }
-
-    private static let timeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.timeStyle = .medium
-        f.dateStyle = .none
-        return f
-    }()
-
-    private static func timeString(_ date: Date) -> String {
-        timeFormatter.string(from: date)
-    }
-}
-
-private struct SplitWipeClip: Shape {
-    var startFraction: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        let clamped = min(1, max(0, startFraction))
-        let x = rect.width * clamped
-        return Path(CGRect(x: x, y: 0, width: max(0, rect.width - x), height: rect.height))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

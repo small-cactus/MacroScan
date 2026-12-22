@@ -175,6 +175,8 @@ struct ScanDebugRecord: Identifiable, Equatable {
         var tools: [String] = []
         var processingTime: String?
         var reused: Bool = false
+        var basis: String? = nil
+        var confidenceCheck: MealConfidenceCheck? = nil
         var depthDebug: ScanAPIResponse.DepthModelDebug? = nil
     }
 
@@ -228,6 +230,9 @@ struct ScanDebugRecord: Identifiable, Equatable {
     let principalOffsetXPercent: Double?
     let principalOffsetYPercent: Double?
     let surfaceStats: PortionMeter.SurfaceStats?
+    let highResVolume: PortionMeter.HighResVolume?
+    let neuralPrior: CameraSample.NeuralPrior?
+    let usedParallax: Bool
 
     // Sanitized wire payload JSON
     let redactedPayloadJSON: String
@@ -235,51 +240,40 @@ struct ScanDebugRecord: Identifiable, Equatable {
     // Live prediction result
     var outcome: Outcome
 
-    // On-device monocular depth models (computed lazily in Debug Mode for comparison)
-    var visionDepth: DepthComparisonMap? = nil
-    var depthPro2Depth: DepthComparisonMap? = nil
-    var visionError: String? = nil
-    var depthPro2Error: String? = nil
+    // Active on-device visual telemetry (computed lazily from MacroNet2026 & RealityPerceptionFrame)
+    var saliency12: [Float]? = nil
+    var saliencyHeatmapImage: UIImage? = nil
+    var realityOverlayImage: UIImage? = nil
 
-    var lidarComparisonMap: DepthComparisonMap? {
-        let prefix = depthOrigin == .dualCameraStereo ? "Dual-Camera Stereo" : "LiDAR"
-        if let hi = hiResDepth {
-            return DepthComparisonMap.fromLiDAR(hi, label: "\(prefix) \(hi.width)×\(hi.height) (absolute mm)")
-        }
-        if let raw = uprightDepth {
-            return DepthComparisonMap.fromLiDAR(raw, label: "\(prefix) \(raw.width)×\(raw.height) (absolute mm)")
-        }
-        return nil
+    var activeDepthMap: UprightDepthMap? {
+        hiResDepth ?? uprightDepth
     }
 
     var hasAnyDepthVisual: Bool {
-        uprightDepth != nil || serverGrid != nil || relativeLayers != nil || visionDepth != nil || depthPro2Depth != nil
+        uprightDepth != nil || hiResDepth != nil || serverGrid != nil || saliency12 != nil || realityOverlayImage != nil
     }
 
     var shortDepthBadge: String {
-        if let grid = serverGrid {
-            return serverGridSent ? "Depth \(grid.columns)×\(grid.rows)" : "Depth (local)"
+        var parts: [String] = []
+        if let hi = hiResDepth {
+            parts.append(depthOrigin == .dualCameraStereo ? "Stereo \(hi.width)×\(hi.height)" : "LiDAR \(hi.width)×\(hi.height)")
+        } else if uprightDepth != nil {
+            parts.append(depthOrigin == .dualCameraStereo ? "Stereo 80×60" : "LiDAR 80×60")
+        } else if serverGrid != nil {
+            parts.append("Grid \(serverGrid!.columns)×\(serverGrid!.rows)")
         }
-        if uprightDepth != nil {
-            return "Depth (raw)"
+        if let np = neuralPrior {
+            parts.append("MacroNet \(np.source.uppercased())")
         }
-        if relativeLayers != nil {
-            return "4×4 Layers"
-        }
-        if depthPro2Depth != nil || visionDepth != nil {
-            return "ML Depth"
-        }
-        return "No depth"
+        return parts.isEmpty ? "RGB" : parts.joined(separator: " · ")
     }
 
     static func == (lhs: ScanDebugRecord, rhs: ScanDebugRecord) -> Bool {
         lhs.id == rhs.id &&
         lhs.outcome == rhs.outcome &&
         lhs.redactedPayloadJSON == rhs.redactedPayloadJSON &&
-        lhs.visionDepth == rhs.visionDepth &&
-        lhs.depthPro2Depth == rhs.depthPro2Depth &&
-        lhs.visionError == rhs.visionError &&
-        lhs.depthPro2Error == rhs.depthPro2Error
+        lhs.saliency12 == rhs.saliency12 &&
+        (lhs.realityOverlayImage === rhs.realityOverlayImage)
     }
 }
 
@@ -513,17 +507,21 @@ enum ScanDebugPayloadFormatter {
             principalOffsetXPercent: principalX,
             principalOffsetYPercent: principalY,
             surfaceStats: surfaceStats,
+            highResVolume: cameraEvidence?.highResVolume ?? measurement?.depth?.tabletopVolume(),
+            neuralPrior: cameraEvidence?.neuralPrior,
+            usedParallax: input.parallaxImage != nil,
             redactedPayloadJSON: json,
             outcome: ScanDebugRecord.Outcome(state: .scanning)
         )
     }
 
     /// Builds an ephemeral, local-only debug record from an already-taken photo (no server call),
-    /// preserving any embedded LiDAR / Portrait depth and EXIF optics for 3-way depth comparison.
+    /// running our real active pipeline (LiDAR 3D tabletop geometry + MacroNet-2026 CoreML).
     static func buildLocalPhotoComparisonRecord(
-        id: String = "depth-compare-\(UUID().uuidString.prefix(8))",
+        id: String = "local-inspect-\(UUID().uuidString.prefix(8))",
         photo: UIImage,
         measurement: CameraSample?,
+        neuralPrior: CameraSample.NeuralPrior? = nil,
         rawByteCount: Int? = nil
     ) -> ScanDebugRecord {
         let photoW: Int
@@ -567,7 +565,7 @@ enum ScanDebugPayloadFormatter {
             if let note = measurement?.depthDiagnosticNote, !note.isEmpty { return note }
             if uprightDepth != nil { return "Embedded absolute depth map extracted" }
             if relativeLayers != nil { return "Embedded relative Portrait disparity (4×4 layers)" }
-            return "No embedded LiDAR depth — compare Apple Vision vs Depth Pro 2"
+            return "No embedded LiDAR depth — running MacroNet-2026 RGB + Vision silhouette"
         }()
 
         return ScanDebugRecord(
@@ -595,7 +593,7 @@ enum ScanDebugPayloadFormatter {
             canClarify: false,
             useSavedPortion: false,
             componentGrams: nil,
-            authSummary: "Local depth comparison (not uploaded)",
+            authSummary: "Local pipeline inspection (not uploaded)",
             depthOrigin: measurement?.captureOrigin ?? .none,
             depthStatusNote: depthStatusNote,
             uprightDepth: uprightDepth,
@@ -605,7 +603,7 @@ enum ScanDebugPayloadFormatter {
             serverGrid: serverGrid,
             serverGridHeatmapImage: serverGridHeatmap,
             serverGridSent: false,
-            serverGridNote: gridDiag?.reason ?? "Local photo comparison (not uploaded)",
+            serverGridNote: gridDiag?.reason ?? "Local photo inspection (not uploaded)",
             relativeLayers: relativeLayers,
             relativeLayersSent: false,
             optics: optics,
@@ -615,8 +613,11 @@ enum ScanDebugPayloadFormatter {
             principalOffsetXPercent: measurement?.principalPointOffset.map { $0.dx * 100.0 },
             principalOffsetYPercent: measurement?.principalPointOffset.map { $0.dy * 100.0 },
             surfaceStats: surfaceStats,
-            redactedPayloadJSON: "{\n  \"mode\": \"local_depth_comparison\",\n  \"uploaded\": false\n}",
-            outcome: ScanDebugRecord.Outcome(state: .localOnly, productName: "Depth Compare Photo")
+            highResVolume: measurement?.depth?.tabletopVolume(),
+            neuralPrior: neuralPrior,
+            usedParallax: false,
+            redactedPayloadJSON: "{\n  \"mode\": \"local_inspection\",\n  \"uploaded\": false\n}",
+            outcome: ScanDebugRecord.Outcome(state: .localOnly, productName: "Local Pipeline Check")
         )
     }
 }

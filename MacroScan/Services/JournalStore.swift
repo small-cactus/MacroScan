@@ -106,31 +106,16 @@ final class JournalStore: ObservableObject {
         }
     }
 
-    func updateDebugDepthComparison(
+    func updateDebugTelemetry(
         for id: String,
-        visionDepth: DepthComparisonMap? = nil,
-        visionError: String? = nil,
-        depthPro2Depth: DepthComparisonMap? = nil,
-        depthPro2Error: String? = nil,
-        clearErrors: Bool = false
+        saliency12: [Float]? = nil,
+        saliencyHeatmap: UIImage? = nil,
+        realityOverlay: UIImage? = nil
     ) {
         guard var rec = debugRecords[id] else { return }
-        if clearErrors {
-            rec.visionError = nil
-            rec.depthPro2Error = nil
-        }
-        if let visionDepth {
-            rec.visionDepth = visionDepth
-            rec.visionError = nil
-        } else if let visionError {
-            rec.visionError = visionError
-        }
-        if let depthPro2Depth {
-            rec.depthPro2Depth = depthPro2Depth
-            rec.depthPro2Error = nil
-        } else if let depthPro2Error {
-            rec.depthPro2Error = depthPro2Error
-        }
+        if let saliency12 { rec.saliency12 = saliency12 }
+        if let saliencyHeatmap { rec.saliencyHeatmapImage = saliencyHeatmap }
+        if let realityOverlay { rec.realityOverlayImage = realityOverlay }
         debugRecords[id] = rec
     }
 
@@ -138,7 +123,6 @@ final class JournalStore: ObservableObject {
         debugRecords.removeAll()
         debugOrder.removeAll()
         DebugCaptureStore.shared.clearAll()
-        Task { await DebugDepthEngine.shared.releaseModels() }
     }
     // Keep a small decoded image ready through the processing, review and history handoff.
     private let thumbnails: NSCache<NSString, UIImage> = {
@@ -987,6 +971,8 @@ final class JournalStore: ObservableObject {
                     tools: result.tools ?? [],
                     processingTime: elapsed,
                     reused: result.reused == true,
+                    basis: result.basis,
+                    confidenceCheck: result.confidenceCheck,
                     depthDebug: result.depthDebug
                 )
                 debugRecords[jobId] = rec

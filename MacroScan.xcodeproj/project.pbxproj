@@ -11,11 +11,8 @@
 		13CBB376221DD46080961281 /* JournalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC772D4C831BCD744BF8EDC4 /* JournalStore.swift */; };
 		5EC8AEF962C7E14E747A2EA1 /* PortionMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB6026993EEF053A4238484F /* PortionMeter.swift */; };
 		5EC8AEF962C7E14E747A2EA7 /* PortionNeuralEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB6026993EEF053A42384855 /* PortionNeuralEstimator.swift */; };
-		5EC8AEF962C7E14E747A2EA3 /* DebugDepthModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB6026993EEF053A42384851 /* DebugDepthModels.swift */; };
 		5EC8AEF962C7E14E747A2EA6 /* DebugScanExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB6026993EEF053A42384854 /* DebugScanExporter.swift */; };
-		5EC8AEF962C7E14E747A2EA4 /* DepthAnythingV2MetricIndoorSmall.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CB6026993EEF053A42384852 /* DepthAnythingV2MetricIndoorSmall.mlpackage */; };
 		5EC8AEF962C7E14E747A2EA8 /* MacroNet2026.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CB6026993EEF053A42384856 /* MacroNet2026.mlpackage */; };
-		5EC8AEF962C7E14E747A2EA5 /* DepthPro2SmallW4.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CB6026993EEF053A42384853 /* DepthPro2SmallW4.mlpackage */; };
 		5EC8AEF962C7E14E747A2EA2 /* MealArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB6026993EEF053A42384850 /* MealArtwork.swift */; };
 		1013B9B0DA424061B444D1A1 /* Engagement.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE65AF1C267A4FDFAC834475 /* Engagement.swift */; };
 		1532BD963846D609A625B3B7 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3412DE38BA554103B726A007 /* DesignSystem.swift */; };
@@ -66,11 +63,8 @@
 		CC772D4C831BCD744BF8EDC4 /* JournalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalStore.swift; sourceTree = "<group>"; };
 		CB6026993EEF053A4238484F /* PortionMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortionMeter.swift; sourceTree = "<group>"; };
 		CB6026993EEF053A42384855 /* PortionNeuralEstimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortionNeuralEstimator.swift; sourceTree = "<group>"; };
-		CB6026993EEF053A42384851 /* DebugDepthModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugDepthModels.swift; sourceTree = "<group>"; };
 		CB6026993EEF053A42384854 /* DebugScanExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugScanExporter.swift; sourceTree = "<group>"; };
-		CB6026993EEF053A42384852 /* DepthAnythingV2MetricIndoorSmall.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = DepthAnythingV2MetricIndoorSmall.mlpackage; sourceTree = "<group>"; };
 		CB6026993EEF053A42384856 /* MacroNet2026.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = MacroNet2026.mlpackage; sourceTree = "<group>"; };
-		CB6026993EEF053A42384853 /* DepthPro2SmallW4.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = DepthPro2SmallW4.mlpackage; sourceTree = "<group>"; };
 		CB6026993EEF053A42384850 /* MealArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MealArtwork.swift; sourceTree = "<group>"; };
 		BE65AF1C267A4FDFAC834475 /* Engagement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engagement.swift; sourceTree = "<group>"; };
 		D86E4C1B28673891879D9D40 /* WelcomeOnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeOnboardingView.swift; sourceTree = "<group>"; };
@@ -94,7 +88,6 @@
 				CC772D4C831BCD744BF8EDC4 /* JournalStore.swift */,
 				CB6026993EEF053A4238484F /* PortionMeter.swift */,
 				CB6026993EEF053A42384855 /* PortionNeuralEstimator.swift */,
-				CB6026993EEF053A42384851 /* DebugDepthModels.swift */,
 				CB6026993EEF053A42384854 /* DebugScanExporter.swift */,
 				CB6026993EEF053A42384850 /* MealArtwork.swift */,
 				BE65AF1C267A4FDFAC834475 /* Engagement.swift */,
@@ -182,9 +175,7 @@
 		DE5B614D0A44B88BA1A6DEBA /* CoreML */ = {
 			isa = PBXGroup;
 			children = (
-				CB6026993EEF053A42384852 /* DepthAnythingV2MetricIndoorSmall.mlpackage */,
 				CB6026993EEF053A42384856 /* MacroNet2026.mlpackage */,
-				CB6026993EEF053A42384853 /* DepthPro2SmallW4.mlpackage */,
 			);
 			path = CoreML;
 			sourceTree = "<group>";
@@ -315,11 +306,8 @@
 				13CBB376221DD46080961281 /* JournalStore.swift in Sources */,
 				5EC8AEF962C7E14E747A2EA1 /* PortionMeter.swift in Sources */,
 				5EC8AEF962C7E14E747A2EA7 /* PortionNeuralEstimator.swift in Sources */,
-				5EC8AEF962C7E14E747A2EA3 /* DebugDepthModels.swift in Sources */,
 				5EC8AEF962C7E14E747A2EA6 /* DebugScanExporter.swift in Sources */,
-				5EC8AEF962C7E14E747A2EA4 /* DepthAnythingV2MetricIndoorSmall.mlpackage in Sources */,
 				5EC8AEF962C7E14E747A2EA8 /* MacroNet2026.mlpackage in Sources */,
-				5EC8AEF962C7E14E747A2EA5 /* DepthPro2SmallW4.mlpackage in Sources */,
 				5EC8AEF962C7E14E747A2EA2 /* MealArtwork.swift in Sources */,
 				1013B9B0DA424061B444D1A1 /* Engagement.swift in Sources */,
 				04B85F0D877EF2352F7B3A89 /* MacroScanAPI.swift in Sources */,
@@ -396,7 +384,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 35;
+				CURRENT_PROJECT_VERSION = 36;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 39XZ43SJ93;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -484,7 +472,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 35;
+				CURRENT_PROJECT_VERSION = 36;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 39XZ43SJ93;
 				ENABLE_NS_ASSERTIONS = NO;

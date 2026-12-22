@@ -158,6 +158,7 @@ final class CameraSessionController: NSObject, ObservableObject {
     private var perceptionInFlight = false
     private var smoothedSaliency: [Float] = []
     private var latestLiveElevationMM: [Float]?
+    private var latestLiveRawZMM: [Float]?
     private var latestLiveDepthSize: (w: Int, h: Int) = (360, 480)
     private var latestLiveDepthTime: TimeInterval = 0
     private var latestOverlaySize: (w: Int, h: Int) = (360, 480)
@@ -230,6 +231,7 @@ final class CameraSessionController: NSObject, ObservableObject {
         preShutterFrames.removeAll()
         smoothedSaliency.removeAll()
         latestLiveElevationMM = nil
+        latestLiveRawZMM = nil
         latestLiveDepthTime = 0
         bufferLock.unlock()
         DispatchQueue.main.async {
@@ -731,7 +733,7 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
         let hudImage = ciContext.createCGImage(vScaled, from: CGRect(x: 0, y: 0, width: overlayW, height: overlayH)).map { UIImage(cgImage: $0) } ?? frameImage
         let guideField = Self.extractRGBGuideField(from: hudImage, width: overlayW, height: overlayH)
 
-        let (lockStrength, busy, skipSaliency): (Double, Bool, Bool) = bufferLock.withLock {
+        let (lockStrength, busy, skipSaliency, liveRawZ): (Double, Bool, Bool, [Float]?) = bufferLock.withLock {
             latestOverlaySize = (overlayW, overlayH)
             preShutterFrames.append((time: now, image: frameImage))
             preShutterFrames = preShutterFrames.filter { now - $0.time <= 0.85 }
@@ -742,12 +744,12 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
             let isBusy = perceptionInFlight
             if !isBusy { perceptionInFlight = true }
             let freshDepth = (now - latestLiveDepthTime <= 0.85) && latestLiveElevationMM != nil && latestLiveDepthSize == (overlayW, overlayH)
-            return (lock, isBusy, freshDepth)
+            return (lock, isBusy, freshDepth, freshDepth ? latestLiveRawZMM : nil)
         }
 
         guard !busy else { return }
         Task.detached(priority: .utility) { [weak self] in
-            async let maskTask = Self.extractVisionMask(from: hudImage, width: overlayW, height: overlayH)
+            async let maskTask = Self.extractVisionMask(from: hudImage, width: overlayW, height: overlayH, rawZMM: liveRawZ)
             let rawSaliency: [Float]?
             if skipSaliency {
                 rawSaliency = nil
@@ -828,14 +830,29 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
         return guide
     }
 
-    private static func extractVisionMask(from image: UIImage, width: Int, height: Int) -> [Float]? {
+    /// Selects ONLY the closest central foreground food subject(s) from Apple Vision's instance mask,
+    /// rejecting background furniture, monitors, people, and far table objects using live metric LiDAR
+    /// distance (when available) + center-frame focus geometry.
+    static func extractVisionMask(
+        from image: UIImage,
+        width: Int,
+        height: Int,
+        rawZMM: [Float]? = nil
+    ) -> [Float]? {
         guard #available(iOS 17.0, *), let cg = image.cgImage else { return nil }
         let req = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
         do {
             try handler.perform([req])
             guard let obs = req.results?.first, !obs.allInstances.isEmpty else { return nil }
-            let maskBuf = try obs.generateScaledMaskForImage(forInstances: obs.allInstances, from: handler)
+            let selected = selectForegroundInstances(
+                observation: obs,
+                overlayWidth: width,
+                overlayHeight: height,
+                rawZMM: rawZMM
+            )
+            guard !selected.isEmpty else { return nil }
+            let maskBuf = try obs.generateScaledMaskForImage(forInstances: selected, from: handler)
             let ci = CIImage(cvPixelBuffer: maskBuf)
             let sx = CGFloat(width) / max(1, ci.extent.width)
             let sy = CGFloat(height) / max(1, ci.extent.height)
@@ -855,6 +872,135 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
         } catch {
             return nil
         }
+    }
+
+    @available(iOS 17.0, *)
+    private static func selectForegroundInstances(
+        observation obs: VNInstanceMaskObservation,
+        overlayWidth: Int,
+        overlayHeight: Int,
+        rawZMM: [Float]?
+    ) -> IndexSet {
+        let all = obs.allInstances
+        let pb = obs.instanceMask
+        let mw = CVPixelBufferGetWidth(pb)
+        let mh = CVPixelBufferGetHeight(pb)
+        guard mw > 0, mh > 0, CVPixelBufferLockBaseAddress(pb, .readOnly) == kCVReturnSuccess else {
+            return all
+        }
+        defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pb) else { return all }
+        let bpr = CVPixelBufferGetBytesPerRow(pb)
+        let ptr = base.assumingMemoryBound(to: UInt8.self)
+
+        struct InstStats {
+            var count = 0
+            var sumX = 0.0
+            var sumY = 0.0
+            var centerHits = 0
+            var topEdgeHits = 0
+            var depths: [Float] = []
+        }
+
+        let hasDepth = rawZMM?.count == overlayWidth * overlayHeight
+        var stats: [Int: InstStats] = [:]
+        let stepY = max(1, mh / 96)
+        let stepX = max(1, mw / 72)
+
+        for y in stride(from: 0, to: mh, by: stepY) {
+            let ny = Double(y) / Double(mh)
+            let inCY = ny >= 0.18 && ny <= 0.88
+            let isTop = ny < 0.07
+            let rowPtr = ptr.advanced(by: y * bpr)
+            let ozY = min(overlayHeight - 1, Int(ny * Double(overlayHeight)))
+            let ozRow = ozY * overlayWidth
+            for x in stride(from: 0, to: mw, by: stepX) {
+                let id = Int(rowPtr[x])
+                guard id > 0 else { continue }
+                let nx = Double(x) / Double(mw)
+                var s = stats[id] ?? InstStats()
+                s.count += 1
+                s.sumX += nx
+                s.sumY += ny
+                if inCY && nx >= 0.14 && nx <= 0.86 { s.centerHits += 1 }
+                if isTop { s.topEdgeHits += 1 }
+                if hasDepth, let zArr = rawZMM {
+                    let ozX = min(overlayWidth - 1, Int(nx * Double(overlayWidth)))
+                    let z = zArr[ozRow + ozX]
+                    if z >= 120 && z <= 2200 { s.depths.append(z) }
+                }
+                stats[id] = s
+            }
+        }
+
+        struct Candidate {
+            let id: Int
+            let cx: Double
+            let cy: Double
+            let area: Int
+            let centerOverlap: Double
+            let topFrac: Double
+            let medianZ: Float?
+            let score: Double
+        }
+
+        var candidates: [Candidate] = []
+        for id in all {
+            guard var s = stats[id], s.count >= 8 else { continue }
+            let cx = s.sumX / Double(s.count)
+            let cy = s.sumY / Double(s.count)
+            let centerOverlap = Double(s.centerHits) / Double(s.count)
+            let topFrac = Double(s.topEdgeHits) / Double(s.count)
+
+            // Reject background items perched at the top edge or completely outside the food framing zone
+            guard centerOverlap >= 0.12, cy >= 0.18, topFrac < 0.28 else { continue }
+
+            var medZ: Float? = nil
+            if s.depths.count >= 6 {
+                s.depths.sort()
+                // Use 35th percentile so near food face wins over background bleed at object borders
+                medZ = s.depths[Int(Double(s.depths.count - 1) * 0.35)]
+            }
+            // Hard metric gate: food held/plated for scanning is never > 88 cm away
+            if hasDepth {
+                guard let z = medZ, z >= 120 && z <= 880 else { continue }
+            }
+
+            let distCenter = hypot(cx - 0.5, cy - 0.54)
+            let depthBonus = medZ.map { max(0.2, 1.35 - Double($0) / 750.0) } ?? 1.0
+            let score = centerOverlap * sqrt(Double(s.count)) * max(0.2, 1.0 - distCenter) * (1.0 - 0.65 * topFrac) * depthBonus
+            candidates.append(Candidate(
+                id: id, cx: cx, cy: cy, area: s.count,
+                centerOverlap: centerOverlap, topFrac: topFrac,
+                medianZ: medZ, score: score
+            ))
+        }
+
+        guard !candidates.isEmpty else { return IndexSet() }
+
+        var chosen = IndexSet()
+        if hasDepth {
+            // Anchor to the closest central foreground subject and keep co-planar table items within +140 mm
+            let central = candidates.filter { $0.centerOverlap >= 0.25 }
+            let anchorPool = central.isEmpty ? candidates : central
+            guard let nearestZ = anchorPool.compactMap(\.medianZ).min() else { return IndexSet() }
+            for c in candidates {
+                if let z = c.medianZ, z <= nearestZ + 140.0 {
+                    chosen.insert(c.id)
+                }
+            }
+        } else {
+            // RGB-only fallback: keep the primary centered foreground subject + closely adjacent table items
+            let sorted = candidates.sorted { $0.score > $1.score }
+            let primary = sorted[0]
+            chosen.insert(primary.id)
+            for c in sorted.dropFirst() {
+                if hypot(c.cx - primary.cx, c.cy - primary.cy) <= 0.28 && c.topFrac < 0.03 && c.centerOverlap >= 0.25 {
+                    chosen.insert(c.id)
+                }
+            }
+        }
+        return chosen
     }
 }
 
@@ -965,12 +1111,33 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
             }
         }
 
+        // Compute closest central foreground subject distance so background items (> subjectZ + 210 mm
+        // or > 920 mm) are strictly masked out BEFORE elevation projection!
+        var centerZ = [Float]()
+        centerZ.reserveCapacity(512)
+        let czY0 = rotH * 26 / 100, czY1 = rotH * 80 / 100
+        let czX0 = rotW * 24 / 100, czX1 = rotW * 76 / 100
+        for ry in stride(from: czY0, to: czY1, by: max(1, rotH / 64)) {
+            let row = ry * rotW
+            for rx in stride(from: czX0, to: czX1, by: max(1, rotW / 48)) {
+                let mm = zMM[row + rx]
+                if mm >= 120.0 && mm <= 950.0 { centerZ.append(mm) }
+            }
+        }
+        guard centerZ.count >= 12 else { return }
+        centerZ.sort()
+        let subjectZ = centerZ[Int(Float(centerZ.count - 1) * 0.30)]
+        let maxSubjectZ = min(Float(920.0), subjectZ + 210.0)
+        let topCutRow = rotH * 8 / 100
+
         var hRot = [Float](repeating: 0, count: rotW * rotH)
         for ry in 0..<rotH {
             let row = ry * rotW
+            let isTopBand = ry < topCutRow
             for rx in 0..<rotW {
                 let mm = zMM[row + rx]
-                guard mm > 0 else { continue }
+                guard mm >= 120.0, mm <= maxSubjectZ else { continue }
+                if isTopBand && mm > subjectZ + 110.0 { continue }
                 let plane = Float(a * Double(rx) + b * Double(ry) + c)
                 hRot[row + rx] = max(0, min(220, plane - mm))
             }
@@ -1001,6 +1168,7 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
             cropY0 = 0
         }
         var elev = [Float](repeating: 0, count: outW * outH)
+        var rawZ = [Float](repeating: 0, count: outW * outH)
         let scaleX = (cropW - 1) / Float(max(1, outW - 1))
         let scaleY = (cropH - 1) / Float(max(1, outH - 1))
         for y in 0..<outH {
@@ -1016,10 +1184,12 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
                 let top = hRot[r0 + x0] + (hRot[r0 + x1] - hRot[r0 + x0]) * fx
                 let bot = hRot[r1 + x0] + (hRot[r1 + x1] - hRot[r1 + x0]) * fx
                 elev[dstRow + x] = top + (bot - top) * fy
+                rawZ[dstRow + x] = zMM[r0 + x0]
             }
         }
         bufferLock.withLock {
             latestLiveElevationMM = elev
+            latestLiveRawZMM = rawZ
             latestLiveDepthSize = (outW, outH)
             latestLiveDepthTime = now
         }

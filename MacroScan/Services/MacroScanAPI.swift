@@ -53,11 +53,23 @@ struct ScanAPIResponse: Decodable {
             let upper: Int?
             let uncertain: String?
         }
+        struct NeuralReconcile: Decodable, Equatable, Sendable {
+            let vlmKcal: Int?
+            let neuralKcal: Int?
+            let neuralGrams: Int?
+            let usdaVolKcal: Int?
+            let targetKcal: Int?
+            let bulkDensity: Double?
+            let sigma: Double?
+            let source: String?
+            let documentedChain: Bool?
+        }
         let fovDegreesXY: [Int]?
         let relativeDepthUsed: Bool?
         let depthToolOffered: Bool?
         let measuredRegions: [MeasuredRegion]?
         let visualCheck: VisualCheck?
+        let neuralReconcile: NeuralReconcile?
     }
     let menuPhoto: MenuPhoto?
     let menuCrop: [Int]?
@@ -106,7 +118,7 @@ actor MacroScanAPI {
     // and every other build stay on the shared service regardless of plan.
     nonisolated static func scanEndpoint(build: String?) -> URL {
         #if MACROSCAN_BETA_ACCESS
-        if build == "29" || build == "30" || build == "31" || build == "32" || build == "33" || build == "34" || build == "35" { return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")! }
+        if build == "29" || build == "30" || build == "31" || build == "32" || build == "33" || build == "34" || build == "35" || build == "36" { return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")! }
         #endif
         return URL(string: "https://macroscan-service.antmannacho.workers.dev")!
     }

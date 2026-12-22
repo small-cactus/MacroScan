@@ -120,14 +120,16 @@ struct RealityPerceptionFrame: Equatable, Sendable {
 
         rgba.withUnsafeMutableBufferPointer { dstBuf in
             guard let dst = dstBuf.baseAddress else { return }
+            let topFadeRows = max(1, height * 7 / 100)
             for y in 0..<height {
+                let topAtten: Float = y < topFadeRows ? Float(y) / Float(topFadeRows) : 1.0
                 let ym = max(0, y - 1) * width
                 let yp = min(height - 1, y + 1) * width
                 let row = y * width
                 for x in 0..<width {
                     let i = row + x
-                    let mo = mObj[i]
-                    let mf = mFood[i]
+                    let mo = mObj[i] * topAtten
+                    let mf = mFood[i] * topAtten
                     let hg = hGuided[i]
                     guard mo > 0.02 || mf > 0.01 else { continue }
 
@@ -340,6 +342,197 @@ struct RealityPerceptionFrame: Equatable, Sendable {
             }
         }
         return out
+    }
+
+    /// Renders MacroNet-2026's real 12×12 spatial calorie-density activation map as a translucent
+    /// neural energy heatmap (deep sapphire -> violet -> coral -> solar gold) for Scan Inspector & Details.
+    static func renderSaliencyOverlay(
+        width: Int = 360,
+        height: Int = 480,
+        saliency12: [Float]
+    ) -> UIImage? {
+        guard saliency12.count == 144, width > 0, height > 0 else { return nil }
+        let up = upsampleSaliency12(saliency12, width: width, height: height)
+        let smoothed = boxMean(up, width: width, height: height, radius: 5)
+        var maxV: Float = 0.001
+        var minV: Float = 1.0
+        for v in smoothed {
+            if v > maxV { maxV = v }
+            if v < minV { minV = v }
+        }
+        let span = max(0.05, maxV - minV)
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        for i in 0..<(width * height) {
+            let t = max(0, min(1, (smoothed[i] - minV) / span))
+            guard t > 0.14 else { continue }
+            let norm = (t - 0.14) / 0.86
+            let (r, g, b) = neuralEnergyPalette(norm)
+            let a = (0.14 + 0.64 * pow(norm, 1.15))
+            let off = i * 4
+            rgba[off]     = UInt8(min(1.0, r * a) * 255.0)
+            rgba[off + 1] = UInt8(min(1.0, g * a) * 255.0)
+            rgba[off + 2] = UInt8(min(1.0, b * a) * 255.0)
+            rgba[off + 3] = UInt8(min(1.0, a) * 255.0)
+        }
+        return makeUIImage(rgba: rgba, width: width, height: height)
+    }
+
+    @inline(__always)
+    private static func neuralEnergyPalette(_ t: Float) -> (Float, Float, Float) {
+        if t < 0.35 {
+            let u = t / 0.35
+            return (0.16 + 0.38 * u, 0.24 + 0.04 * u, 0.88 + 0.06 * u)
+        } else if t < 0.70 {
+            let u = (t - 0.35) / 0.35
+            return (0.54 + 0.44 * u, 0.28 + 0.22 * u, 0.94 - 0.66 * u)
+        } else {
+            let u = (t - 0.70) / 0.30
+            return (0.98 + 0.02 * u, 0.50 + 0.44 * u, 0.28 + 0.20 * u)
+        }
+    }
+
+    /// Renders our live RGB-Guided 3D LiDAR topographic contour overlay directly onto a still photo
+    /// using the exact same shader as the live camera viewfinder (used in Scan Inspector & Meal Details).
+    static func renderStillTopoOverlay(
+        photo: UIImage,
+        uprightDepth: UprightDepthMap?,
+        saliency12: [Float]?
+    ) -> UIImage? {
+        guard let cg = photo.cgImage, cg.width > 0, cg.height > 0 else { return nil }
+        let outW = 360
+        let outH = max(240, min(640, Int((Double(outW) * Double(cg.height) / Double(cg.width)).rounded())))
+
+        // 1. RGB guide field
+        var rgbBytes = [UInt8](repeating: 0, count: outW * outH * 4)
+        guard let ctx = CGContext(
+            data: &rgbBytes,
+            width: outW,
+            height: outH,
+            bitsPerComponent: 8,
+            bytesPerRow: outW * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: outW, height: outH))
+        var guide = [Float](repeating: 0, count: outW * outH)
+        let inv255: Float = 1.0 / 255.0
+        for i in 0..<(outW * outH) {
+            let off = i * 4
+            let r = Float(rgbBytes[off]) * inv255
+            let g = Float(rgbBytes[off + 1]) * inv255
+            let b = Float(rgbBytes[off + 2]) * inv255
+            guide[i] = 0.72 * (0.299 * r + 0.587 * g + 0.114 * b) + 0.28 * (max(r, max(g, b)) - min(r, min(g, b)))
+        }
+
+        // 2. Plane-leveled elevation + raw depth array from upright LiDAR map (when present)
+        var elev: [Float]? = nil
+        var rawZ: [Float]? = nil
+        if let d = uprightDepth {
+            let dw = d.width, dh = d.height
+            var rawOut = [Float](repeating: 0, count: outW * outH)
+            let sx = Float(dw - 1) / Float(max(1, outW - 1))
+            let sy = Float(dh - 1) / Float(max(1, outH - 1))
+            for y in 0..<outH {
+                let gy = min(dh - 1, max(0, Int((Float(y) * sy).rounded())))
+                for x in 0..<outW {
+                    let gx = min(dw - 1, max(0, Int((Float(x) * sx).rounded())))
+                    let z = d.distancesMM[gy * dw + gx]
+                    if z.isFinite && z >= 120 && z <= 2200 { rawOut[y * outW + x] = z }
+                }
+            }
+            rawZ = rawOut
+
+            // Fit RANSAC tabletop plane on outer ring of upright depth map
+            let bx = max(2, dw / 8), by = max(2, dh / 8)
+            var pts = [(x: Double, y: Double, z: Double)]()
+            let step = max(1, min(dw, dh) / 40)
+            for y in stride(from: 0, to: dh, by: step) {
+                let isBY = y < by || y >= dh - by
+                for x in stride(from: 0, to: dw, by: step) {
+                    if !isBY && x >= bx && x < dw - bx { continue }
+                    let z = d.distancesMM[y * dw + x]
+                    if z.isFinite && z >= 150 && z <= 1200 { pts.append((Double(x), Double(y), Double(z))) }
+                }
+            }
+            func solve(_ list: [(x: Double, y: Double, z: Double)], filter: ((Double, Double, Double) -> Bool)? = nil) -> (Double, Double, Double)? {
+                var sXX = 0.0, sXY = 0.0, sX = 0.0, sYY = 0.0, sY = 0.0, sN = 0.0
+                var sXZ = 0.0, sYZ = 0.0, sZ = 0.0
+                for p in list {
+                    if let filter, !filter(p.x, p.y, p.z) { continue }
+                    sXX += p.x * p.x; sXY += p.x * p.y; sX += p.x
+                    sYY += p.y * p.y; sY += p.y; sN += 1.0
+                    sXZ += p.x * p.z; sYZ += p.y * p.z; sZ += p.z
+                }
+                guard sN >= 3 else { return nil }
+                let det = sXX * (sYY * sN - sY * sY) - sXY * (sXY * sN - sY * sX) + sX * (sXY * sY - sYY * sX)
+                guard abs(det) > 1e-6 else { return nil }
+                return (
+                    (sXZ * (sYY * sN - sY * sY) - sXY * (sYZ * sN - sY * sZ) + sX * (sYZ * sY - sYY * sZ)) / det,
+                    (sXX * (sYZ * sN - sY * sZ) - sXZ * (sXY * sN - sY * sX) + sX * (sXY * sZ - sYZ * sX)) / det,
+                    (sXX * (sYY * sZ - sYZ * sY) - sXY * (sXY * sZ - sYZ * sX) + sXZ * (sXY * sY - sYY * sX)) / det
+                )
+            }
+            if pts.count >= 16 {
+                var bestP: (Double, Double, Double)? = nil
+                var bestInl = 0
+                var rng: UInt64 = 0x5EED_CAFE_1234_5678
+                for _ in 0..<36 {
+                    rng = rng &* 6364136223846793005 &+ 1442695040888963407; let i0 = Int((rng >> 33) % UInt64(pts.count))
+                    rng = rng &* 6364136223846793005 &+ 1442695040888963407; let i1 = Int((rng >> 33) % UInt64(pts.count))
+                    rng = rng &* 6364136223846793005 &+ 1442695040888963407; let i2 = Int((rng >> 33) % UInt64(pts.count))
+                    if i0 == i1 || i1 == i2 || i0 == i2 { continue }
+                    guard let c = solve([pts[i0], pts[i1], pts[i2]]) else { continue }
+                    var inl = 0
+                    for p in pts where abs((c.0 * p.x + c.1 * p.y + c.2) - p.z) <= 16.0 { inl += 1 }
+                    if inl > bestInl { bestInl = inl; bestP = c }
+                }
+                if var (a, b, c) = bestP ?? solve(pts) {
+                    for _ in 0..<2 {
+                        if let ref = solve(pts, filter: { x, y, z in abs((a * x + b * y + c) - z) <= 18.0 }) {
+                            (a, b, c) = ref
+                        }
+                    }
+                    var hGrid = [Float](repeating: 0, count: dw * dh)
+                    let maxZ = min(Float(950.0), d.p05MM + 320.0)
+                    for y in 0..<dh {
+                        for x in 0..<dw {
+                            let z = d.distancesMM[y * dw + x]
+                            guard z.isFinite, z >= 120, z <= maxZ else { continue }
+                            let p = Float(a * Double(x) + b * Double(y) + c)
+                            hGrid[y * dw + x] = max(0, min(220, p - z))
+                        }
+                    }
+                    var eOut = [Float](repeating: 0, count: outW * outH)
+                    for y in 0..<outH {
+                        let fy = Float(y) * sy
+                        let y0 = max(0, min(dh - 1, Int(fy))), y1 = min(dh - 1, y0 + 1)
+                        let wy = fy - Float(y0)
+                        for x in 0..<outW {
+                            let fx = Float(x) * sx
+                            let x0 = max(0, min(dw - 1, Int(fx))), x1 = min(dw - 1, x0 + 1)
+                            let wx = fx - Float(x0)
+                            let top = hGrid[y0 * dw + x0] + (hGrid[y0 * dw + x1] - hGrid[y0 * dw + x0]) * wx
+                            let bot = hGrid[y1 * dw + x0] + (hGrid[y1 * dw + x1] - hGrid[y1 * dw + x0]) * wx
+                            eOut[y * outW + x] = top + (bot - top) * wy
+                        }
+                    }
+                    elev = eOut
+                }
+            }
+        }
+
+        // 3. Foreground-locked Vision mask (using real LiDAR distance when available!)
+        let mask = CameraSessionController.extractVisionMask(from: photo, width: outW, height: outH, rawZMM: rawZ)
+        return renderOverlay(
+            width: outW,
+            height: outH,
+            guideField: guide,
+            visionMask: mask,
+            elevationMM: elev,
+            saliency12: saliency12,
+            lockStrength: 1.0
+        ).overlayImage
     }
 
     private static func makeUIImage(rgba: [UInt8], width: Int, height: Int) -> UIImage? {

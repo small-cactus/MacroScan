@@ -706,31 +706,110 @@ struct MealDetailSheet: View {
 
         return VStack(spacing: 12) {
             if let record = debugRecord {
+                let nr = record.outcome.depthDebug?.neuralReconcile
+                let np = record.neuralPrior
+                let vlmK = nr?.vlmKcal
+                let nnK = nr?.neuralKcal ?? np.map { Int($0.calories.rounded()) }
+                let volCM3 = record.highResVolume?.volAbove10mmCM3
+                let topoImg = record.realityOverlayImage ?? record.saliencyHeatmapImage
+
                 Button {
                     Haptics.selection()
                     showDebugInspector = true
                 } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "cube.transparent")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(record.hasAnyDepthVisual ? MacroPalette.protein : MacroPalette.fat)
-                            .frame(width: 34, height: 34)
-                            .background((record.hasAnyDepthVisual ? MacroPalette.protein : MacroPalette.fat).opacity(0.14), in: Circle())
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: "Scan Inspector")
-                                .roundedFont(15, weight: .bold)
-                                .foregroundStyle(.primary)
-                            Text(verbatim: "\(record.shortDepthBadge) · View depth map & inputs")
-                                .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                                .foregroundStyle(MacroPalette.caption)
+                    HStack(spacing: 13) {
+                        ZStack {
+                            if let base = record.photoImage ?? decodedHeroImage {
+                                Image(uiImage: base)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                Color.black.opacity(0.85)
+                            }
+                            if let topoImg {
+                                Image(uiImage: topoImg)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.16, green: 0.78, blue: 0.96).opacity(0.28),
+                                        Color(red: 0.98, green: 0.56, blue: 0.22).opacity(0.24)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            }
+                            Image(systemName: "mountain.2.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.65), radius: 3)
                         }
-                        Spacer(minLength: 8)
+                        .frame(width: 58, height: 68)
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder(Color(red: 0.22, green: 0.85, blue: 0.96).opacity(0.45), lineWidth: 1)
+                        )
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                Text(verbatim: "SPATIAL TELEMETRY")
+                                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                                    .tracking(0.8)
+                                    .foregroundStyle(Color(red: 0.22, green: 0.85, blue: 0.96))
+                                if nr?.documentedChain == true {
+                                    Text(verbatim: "Chain")
+                                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                                        .foregroundStyle(Color(red: 0.22, green: 0.78, blue: 0.56))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1.5)
+                                        .background(Color(red: 0.22, green: 0.78, blue: 0.56).opacity(0.14), in: Capsule())
+                                }
+                            }
+                            Text(verbatim: record.shortDepthBadge)
+                                .roundedFont(14.5, weight: .bold)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            HStack(spacing: 6) {
+                                if let vlmK {
+                                    Text(verbatim: "VLM \(vlmK)")
+                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(Color(red: 0.42, green: 0.56, blue: 0.98))
+                                }
+                                if let nnK {
+                                    Text(verbatim: "NN \(nnK)")
+                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(Color(red: 0.98, green: 0.56, blue: 0.22))
+                                }
+                                if let volCM3 {
+                                    Text(verbatim: "\(volCM3) cm³")
+                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(Color(red: 0.22, green: 0.82, blue: 0.54))
+                                }
+                            }
+                        }
+                        Spacer(minLength: 6)
                         Image(systemName: "chevron.forward")
                             .font(.footnote.bold())
                             .foregroundStyle(.tertiary)
                     }
-                    .padding(14)
+                    .padding(12)
                     .macroCard(20)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.22, green: 0.85, blue: 0.96).opacity(0.28),
+                                        Color(red: 0.98, green: 0.56, blue: 0.22).opacity(0.20)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 0.9
+                            )
+                    )
                 }
                 .buttonStyle(ResponsivePress(scale: 0.985))
                 .accessibilityIdentifier("detail.debug.card")

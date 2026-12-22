@@ -1175,12 +1175,11 @@ final class Checks: XCTestCase {
     }
   }
 
-  /// Verifies bundled RGB-only Apple Vision (Depth Anything V2 Metric Indoor Small) and
-  /// Apple Depth Pro 2 Small both produce independent metric millimetre maps with zero LiDAR input,
-  /// preserve photo aspect alignment, and compute native mm-vs-mm comparison metrics against LiDAR.
-  func testDebugDepthComparisonModelsAndMetrics() async throws {
+  /// Verifies the active 2026 spatial telemetry pipeline: upright LiDAR heatmaps,
+  /// MacroNet-2026 12×12 spatial calorie-density saliency rendering, RGB-guided still
+  /// topographic contour projection, and local-only pipeline inspection records.
+  func testActiveSpatialTelemetryAndOverlays() async throws {
     let photo = try XCTUnwrap(UIImage(named: "PracticeBowl") ?? UIImage(named: "WelcomeBowl"))
-    let photoAspect = Double(photo.size.width / max(1, photo.size.height))
 
     var lidarVals = [Float](repeating: 500, count: 80 * 60)
     for y in 0..<60 {
@@ -1190,68 +1189,36 @@ final class Checks: XCTestCase {
       }
     }
     let uprightLiDAR = try XCTUnwrap(UprightDepthMap(width: 80, height: 60, distancesMM: lidarVals))
-    let lidarMap = try XCTUnwrap(DepthComparisonMap.fromLiDAR(uprightLiDAR, label: "LiDAR 80×60"))
-    XCTAssertNotNil(lidarMap.heatmapImage)
+    XCTAssertNotNil(uprightLiDAR.renderHeatmapImage())
 
-    // 1. Run Apple Vision (Depth Anything V2 Metric Indoor Small) — pure RGB → mm, zero LiDAR input
-    let visionMap = try await DebugDepthEngine.shared.runVisionDepth(photo: photo)
-    XCTAssertEqual(visionMap.source, .vision)
-    XCTAssertNotNil(visionMap.heatmapImage)
-    XCTAssertEqual(Double(visionMap.width) / Double(visionMap.height), photoAspect, accuracy: 0.03)
-    let visionCenter = visionMap.sample(normalizedX: 0.5, normalizedY: 0.5)
-    let visionCorner = visionMap.sample(normalizedX: 0.04, normalizedY: 0.04)
-    XCTAssertNotNil(visionCenter.mm)
-    XCTAssertNotNil(visionCorner.mm)
-    XCTAssertLessThan(visionCenter.mm ?? 99999, visionCorner.mm ?? 0)
+    // 1. MacroNet-2026 12×12 saliency energy field overlay
+    let fakeSal = (0..<144).map { i -> Float in
+      let x = Float(i % 12) - 5.5, y = Float(i / 12) - 5.5
+      return max(0, 1 - hypot(x, y) / 7.5)
+    }
+    let salOverlay = RealityPerceptionFrame.renderSaliencyOverlay(width: 180, height: 240, saliency12: fakeSal)
+    XCTAssertNotNil(salOverlay)
 
-    // 2. Run Apple Depth Pro 2 Small — pure RGB + EXIF focal length → mm, zero LiDAR input
-    let optics = CameraSample.Optics(focalMM: 6.86, equivalent35MM: 26, aperture: 1.8, exposureMS: 16, iso: 100, flash: false)
-    let dp2Map = try await DebugDepthEngine.shared.runDepthPro2(photo: photo, optics: optics)
-    XCTAssertEqual(dp2Map.source, .depthPro2)
-    XCTAssertFalse(dp2Map.subtitle.contains("LiDAR"))
-    XCTAssertTrue(dp2Map.subtitle.contains("EXIF 26mm eq"))
-    XCTAssertNotNil(dp2Map.heatmapImage)
-    XCTAssertEqual(Double(dp2Map.width) / Double(dp2Map.height), photoAspect, accuracy: 0.03)
-    let dp2Center = dp2Map.sample(normalizedX: 0.5, normalizedY: 0.5)
-    let dp2Corner = dp2Map.sample(normalizedX: 0.04, normalizedY: 0.04)
-    XCTAssertNotNil(dp2Center.mm)
-    XCTAssertNotNil(dp2Corner.mm)
-    XCTAssertLessThan(dp2Center.mm ?? 99999, dp2Corner.mm ?? 0)
+    // 2. RGB-guided 3D LiDAR topographic contour overlay on still meal photo
+    let topoOverlay = RealityPerceptionFrame.renderStillTopoOverlay(
+      photo: photo,
+      uprightDepth: uprightLiDAR,
+      saliency12: fakeSal
+    )
+    XCTAssertNotNil(topoOverlay)
 
-    // 3. Native mm-vs-mm pairwise metrics across all 3 combinations
-    let dp2VsVision = try XCTUnwrap(DepthComparisonMetrics.compare(reference: dp2Map, candidate: visionMap))
-    XCTAssertGreaterThan(dp2VsVision.maeMM, 0)
-    let dp2VsLidar = try XCTUnwrap(DepthComparisonMetrics.compare(reference: lidarMap, candidate: dp2Map))
-    XCTAssertGreaterThan(dp2VsLidar.maeMM, 0)
-    XCTAssertGreaterThan(dp2VsLidar.absRelPercent, 0)
-    let visionVsLidar = try XCTUnwrap(DepthComparisonMetrics.compare(reference: lidarMap, candidate: visionMap))
-    XCTAssertGreaterThan(visionVsLidar.maeMM, 0)
-    XCTAssertGreaterThan(visionVsLidar.absRelPercent, 0)
-
-    // 4. Shared 3-engine mm color scale heatmap & local-only photo comparison record
-    let sharedRange = try XCTUnwrap(DepthComparisonMetrics.sharedRangeMM([lidarMap, visionMap, dp2Map]))
-    XCTAssertNotNil(lidarMap.renderHeatmap(sharedRangeMM: sharedRange))
-    XCTAssertNotNil(visionMap.renderHeatmap(sharedRangeMM: sharedRange))
-    XCTAssertNotNil(dp2Map.renderHeatmap(sharedRangeMM: sharedRange))
-
-    let localRec = ScanDebugPayloadFormatter.buildLocalPhotoComparisonRecord(photo: photo, measurement: nil, rawByteCount: 120_000)
+    // 3. Local-only debug inspection record carries neural prior without uploading
+    let prior = CameraSample.NeuralPrior(grams: 340, calories: 520, sigma: 0.16, source: "rgb")
+    let localRec = ScanDebugPayloadFormatter.buildLocalPhotoComparisonRecord(
+      photo: photo,
+      measurement: nil,
+      neuralPrior: prior,
+      rawByteCount: 120_000
+    )
     XCTAssertEqual(localRec.outcome.state, .localOnly)
     XCTAssertEqual(localRec.endpointHost, "Local only")
+    XCTAssertEqual(localRec.neuralPrior, prior)
     XCTAssertFalse(localRec.serverGridSent)
-
-    // 5. Verify letterbox edge replication eliminates black borders
-    var rgba = [UInt8](repeating: 0, count: 6 * 4 * 4)
-    for y in 1..<3 {
-      for x in 2..<4 {
-        let i = (y * 6 + x) * 4
-        rgba[i] = 200; rgba[i + 1] = 100; rgba[i + 2] = 50; rgba[i + 3] = 255
-      }
-    }
-    DebugDepthEngine.replicateLetterboxEdges(rgba: &rgba, width: 6, height: 4, padX: 2, padY: 1, activeW: 2, activeH: 2)
-    XCTAssertEqual(rgba[0], 200)
-    XCTAssertEqual(rgba[(3 * 6 + 5) * 4 + 1], 100)
-
-    await DebugDepthEngine.shared.releaseModels()
   }
 
   /// Verifies Debug Mode raw camera/library capture archiving and ZIP export preserves
