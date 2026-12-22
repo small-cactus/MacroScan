@@ -958,7 +958,8 @@ final class ScanChecks: XCTestCase {
             XCTAssertEqual(grid.zMM.first, nearFirst ? 300 : 450)
             XCTAssertEqual(grid.zMM.last, nearFirst ? 450 : 300)
             XCTAssertNil(packet.layers)
-            XCTAssertNil(sample.scanEvidence(aspect: aspect, detailed: false))
+            let fastPacket = try XCTUnwrap(sample.scanEvidence(aspect: aspect, detailed: false))
+            XCTAssertEqual(fastPacket.depth, grid)
           } else {
             XCTAssertNil(sample.depth)
             XCTAssertNil(packet.depth)
@@ -1015,7 +1016,7 @@ final class ScanChecks: XCTestCase {
         journal.enqueueMeal(input, subscription: plan)
         let meal = try await preview(journal)
         let title = absolute == false ? "Layers received" :
-          mode == .fast ? "Salmon bowl" : absolute == true ? "Depth received" : "Optics received"
+          absolute == true ? "Depth received" : mode == .fast ? "Salmon bowl" : "Optics received"
         XCTAssertEqual(meal.productName, title)
         let jpeg = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(meal.imageUri)))
         let src = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))

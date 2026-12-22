@@ -253,6 +253,7 @@ struct CameraSample: Sendable {
 
   enum CaptureOrigin: String, Sendable, Equatable {
     case lidarCamera
+    case dualCameraStereo
     case galleryAbsolute
     case galleryRelative
     case none
@@ -275,9 +276,11 @@ struct CameraSample: Sendable {
   var exifOrientation: Int? { orientation }
 
   init(metadata: [String: Any], depth: PortionMeter?,
+       layers: [String]? = nil,
        captureOrigin: CaptureOrigin = .none, depthDiagnosticNote: String? = nil,
        principalPointOffset: (dx: Double, dy: Double)? = nil) {
     self.depth = depth
+    self.layers = layers
     self.captureOrigin = captureOrigin == .none && depth != nil ? .lidarCamera : captureOrigin
     self.depthDiagnosticNote = depthDiagnosticNote
     self.principalPointOffset = principalPointOffset
@@ -310,6 +313,9 @@ struct CameraSample: Sendable {
 
   func scanEvidence(aspect: Double, detailed: Bool) -> Evidence? {
     if detailed { return evidence(aspect: aspect) }
+    if let grid = alignedGrid(aspect: aspect) {
+      return Evidence(optics: Optics(), depth: grid, layers: nil)
+    }
     guard let layers else { return nil }
     return Evidence(optics: Optics(), depth: nil, layers: layers)
   }
@@ -532,6 +538,15 @@ extension CameraSample {
     }
   }
 
+  static func relativeLayersFromLive(_ map: AVDepthData?, metadata: [String: Any]) -> [String]? {
+    guard let map, map.depthDataAccuracy == .relative,
+          let raw = (metadata[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue,
+          (1...8).contains(raw),
+          let exif = CGImagePropertyOrientation(rawValue: UInt32(raw))
+    else { return nil }
+    return relativeLayers(map.applyingExifOrientation(exif))
+  }
+
   // Relative disparity has no physical scale. Keep only robust near/middle/far
   // ordering in 16 upright regions. It never enters PortionMeter or measure_region.
   private static func relativeLayers(_ map: AVDepthData) -> [String]? {
@@ -563,6 +578,200 @@ extension CameraSample {
       return position < 0.33 ? "F" : position > 0.67 ? "N" : "M"
     }
     return (0..<4).map { symbols[($0 * 4)..<($0 * 4 + 4)].joined() }
+  }
+}
+
+import Vision
+
+/// Compact, sanitized summary of a recently scanned visually-matching meal from this session.
+/// Sent only when Apple Vision FeaturePrint confirms a high-confidence multi-angle re-scan.
+struct RecentScanContext: Encodable, Equatable, Sendable {
+  struct Ingredient: Encodable, Equatable, Sendable {
+    let name: String
+    let grams: Double?
+  }
+
+  let status: String // "saved" or "undone"
+  let similarity: Double
+  let ageSeconds: Int
+  let name: String
+  let grams: Double
+  let calories: Double
+  let protein: Double
+  let carbs: Double
+  let fat: Double
+  let ingredients: [Ingredient]
+}
+
+/// Ephemeral in-RAM Apple Vision FeaturePrint cache for multi-angle re-scan consistency.
+/// Never persisted to disk and cleared on journal reset.
+actor RecentScanCoherence {
+  static let shared = RecentScanCoherence()
+
+  enum Status: String, Sendable {
+    case saved
+    case undone
+  }
+
+  private struct Record {
+    let id: String
+    let vector: [Float]
+    let timestamp: Date
+    var status: Status
+    var name: String
+    var grams: Double
+    var calories: Double
+    var protein: Double
+    var carbs: Double
+    var fat: Double
+    var ingredients: [RecentScanContext.Ingredient]
+  }
+
+  private var records: [Record] = []
+  private let maxRecords = 12
+  private let ttlSeconds: TimeInterval = 15 * 60
+
+  /// Computes a normalized Apple Vision FeaturePrint vector (~12 ms on Neural Engine)
+  /// and searches the recent in-RAM ring buffer for a multi-angle match of the same dish.
+  func extractAndMatch(image: UIImage) -> (vector: [Float]?, match: RecentScanContext?) {
+    let now = Date()
+    prune(now: now)
+    guard let vector = Self.featureVector(from: image) else { return (nil, nil) }
+
+    var bestSaved: (record: Record, dist: Double)?
+    var bestUndone: (record: Record, dist: Double)?
+
+    for rec in records {
+      guard rec.vector.count == vector.count else { continue }
+      let age = now.timeIntervalSince(rec.timestamp)
+      let threshold = age <= 90 ? 0.185 : 0.165
+      let dist = Self.cosineDistance(vector, rec.vector)
+      guard dist <= threshold else { continue }
+      switch rec.status {
+      case .saved:
+        if bestSaved == nil || dist < bestSaved!.dist { bestSaved = (rec, dist) }
+      case .undone:
+        if bestUndone == nil || dist < bestUndone!.dist { bestUndone = (rec, dist) }
+      }
+    }
+
+    // Prefer an active saved meal match; otherwise surface the undone match so the
+    // server re-evaluates cleanly without copying a rejected estimate.
+    let chosen = bestSaved ?? bestUndone
+    guard let hit = chosen else { return (vector, nil) }
+    let age = max(0, Int(now.timeIntervalSince(hit.record.timestamp).rounded()))
+    let similarity = ((1.0 - hit.dist) * 1000).rounded() / 1000
+    let context = RecentScanContext(
+      status: hit.record.status.rawValue,
+      similarity: min(1.0, max(0.0, similarity)),
+      ageSeconds: age,
+      name: hit.record.name,
+      grams: hit.record.grams,
+      calories: hit.record.calories,
+      protein: hit.record.protein,
+      carbs: hit.record.carbs,
+      fat: hit.record.fat,
+      ingredients: hit.record.ingredients
+    )
+    return (vector, context)
+  }
+
+  func recordScan(
+    id: String,
+    vector: [Float],
+    status: Status,
+    name: String,
+    grams: Double,
+    calories: Double,
+    protein: Double,
+    carbs: Double,
+    fat: Double,
+    ingredients: [RecentScanContext.Ingredient]
+  ) {
+    guard !vector.isEmpty, calories > 0 else { return }
+    let now = Date()
+    prune(now: now)
+    records.removeAll { $0.id == id }
+    let cleanName = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+    guard !cleanName.isEmpty else { return }
+    let cleanIngredients = Array(ingredients.prefix(8)).map {
+      RecentScanContext.Ingredient(
+        name: String($0.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64)),
+        grams: $0.grams.map { ($0 * 10).rounded() / 10 }
+      )
+    }
+    records.append(Record(
+      id: id,
+      vector: vector,
+      timestamp: now,
+      status: status,
+      name: cleanName,
+      grams: (grams * 10).rounded() / 10,
+      calories: (calories * 10).rounded() / 10,
+      protein: (protein * 10).rounded() / 10,
+      carbs: (carbs * 10).rounded() / 10,
+      fat: (fat * 10).rounded() / 10,
+      ingredients: cleanIngredients
+    ))
+    if records.count > maxRecords {
+      records.removeFirst(records.count - maxRecords)
+    }
+  }
+
+  func markSaved(id: String) {
+    if let idx = records.firstIndex(where: { $0.id == id }) {
+      records[idx].status = .saved
+    }
+  }
+
+  func markUndone(id: String) {
+    if let idx = records.firstIndex(where: { $0.id == id }) {
+      records[idx].status = .undone
+    }
+  }
+
+  func clear() {
+    records.removeAll()
+  }
+
+  private func prune(now: Date) {
+    records.removeAll { now.timeIntervalSince($0.timestamp) > ttlSeconds }
+  }
+
+  private static func featureVector(from image: UIImage) -> [Float]? {
+    guard let cg = image.cgImage else { return nil }
+    let req = VNGenerateImageFeaturePrintRequest()
+    let handler = VNImageRequestHandler(cgImage: cg, orientation: .up, options: [:])
+    do {
+      try handler.perform([req])
+    } catch {
+      return nil
+    }
+    guard let obs = req.results?.first as? VNFeaturePrintObservation,
+          obs.elementType == .float,
+          obs.elementCount > 0
+    else { return nil }
+    let count = obs.elementCount
+    var vec = [Float](repeating: 0, count: count)
+    let copied = obs.data.withUnsafeBytes { raw -> Bool in
+      guard raw.count >= count * MemoryLayout<Float>.size else { return false }
+      let src = raw.bindMemory(to: Float.self)
+      for i in 0..<count { vec[i] = src[i] }
+      return true
+    }
+    guard copied else { return nil }
+    var normSq: Double = 0
+    for v in vec { normSq += Double(v) * Double(v) }
+    let norm = Float(sqrt(normSq))
+    guard norm.isFinite, norm > 1e-6 else { return nil }
+    for i in 0..<count { vec[i] /= norm }
+    return vec
+  }
+
+  private static func cosineDistance(_ a: [Float], _ b: [Float]) -> Double {
+    var dot: Double = 0
+    for i in 0..<a.count { dot += Double(a[i]) * Double(b[i]) }
+    return max(0.0, min(2.0, 1.0 - dot))
   }
 }
 #endif

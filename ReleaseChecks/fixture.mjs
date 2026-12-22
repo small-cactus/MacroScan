@@ -207,7 +207,7 @@ async function serve(req, res) {
     if (!camera || (data.mode !== "fast" && camera.info.focalMM !== 6.9) ||
         /FixtureSecret|GPS|SerialNumber/.test(JSON.stringify(data.cameraEvidence)))
       return reply({ error: "invalid_input" }, 400);
-    result.food.name = camera.measure ? "Depth received" : camera.info.relativeDepthRows ? "Layers received" : "Optics received";
+    result.food.name = camera.measure || camera.depth ? "Depth received" : camera.info.relativeDepthRows ? "Layers received" : "Optics received";
     if (req.headers["x-scan-debug"] === "1") {
       const box = camera.measure ? camera.measure({ left: 22, top: 20, right: 78, bottom: 78 }) : null;
       result.depthDebug = {

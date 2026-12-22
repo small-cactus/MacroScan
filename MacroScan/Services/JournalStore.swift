@@ -717,6 +717,19 @@ final class JournalStore: ObservableObject {
         let requiresApple = profile?.appleLinked == true
         let preferences = homeDefaults
 
+        let coherenceFeatureVector: [Float]?
+        let recentScanContext: RecentScanContext?
+        if let photo = input.image, !repeating, replacesId == nil,
+           input.selection == "all", input.hint == nil, input.description == nil, input.barcode == nil {
+            let matchResult = await RecentScanCoherence.shared.extractAndMatch(image: photo)
+            coherenceFeatureVector = matchResult.vector
+            recentScanContext = matchResult.match
+        } else {
+            coherenceFeatureVector = nil
+            recentScanContext = nil
+        }
+        if Task.isCancelled { return }
+
         if captureDebug {
             if let rawCapture = input.measurement?.rawDebugCapture {
                 DebugCaptureStore.shared.save(rawCapture, for: jobId)
@@ -731,6 +744,7 @@ final class JournalStore: ObservableObject {
                     preparedBase64: preparedBase64,
                     tiles: tiles,
                     cameraEvidence: cameraEvidence,
+                    recentScan: recentScanContext,
                     homeDefaults: preferences,
                     transactionJWS: transaction,
                     betaProof: betaProof,
@@ -748,6 +762,7 @@ final class JournalStore: ObservableObject {
                 base64Image: repeating ? nil : preparedBase64,
                 tiles: tiles,
                 cameraEvidence: cameraEvidence,
+                recentScan: recentScanContext,
                 reference: input.reference,
                 homeDefaults: preferences,
                 description: repeating ? nil : input.description,
@@ -955,6 +970,26 @@ final class JournalStore: ObservableObject {
             completedScan(input.mode, unlimited: unlimitedAtRequest)
 
             let shouldPreview = editing != nil || (input.preview && previewBeforeLogging && replacesId == nil && !looksEaten)
+            if let vector = coherenceFeatureVector, replacesId == nil {
+                let ingList = (meal.nutrients.ingredients ?? []).map {
+                    RecentScanContext.Ingredient(name: $0.presentation.name, grams: $0.presentation.grams)
+                }
+                let totalGrams = ingList.compactMap(\.grams).reduce(0, +)
+                Task {
+                    await RecentScanCoherence.shared.recordScan(
+                        id: meal.scanId,
+                        vector: vector,
+                        status: .saved,
+                        name: meal.displayTitle,
+                        grams: totalGrams > 0 ? totalGrams : (meal.nutrients.edibleWeight ?? 0),
+                        calories: Double(meal.calories),
+                        protein: meal.nutrients.proteins?.amount ?? Double(meal.protein),
+                        carbs: meal.nutrients.carbohydrates?.amount ?? Double(meal.carbs),
+                        fat: meal.nutrients.fats?.amount ?? Double(meal.fat),
+                        ingredients: ingList
+                    )
+                }
+            }
             if shouldPreview {
                 updateJob(jobId, status: .preview(meal), label: meal.productName, imageBase64: preparedBase64)
             } else {
@@ -1037,11 +1072,13 @@ final class JournalStore: ObservableObject {
         }
         #endif
         commitEntry(meal, replacesId: nil)
+        Task { await RecentScanCoherence.shared.markSaved(id: meal.scanId) }
         jobs.remove(at: idx)
     }
 
     func discardPreview(jobId: String) {
         LocalMetrics.record(.previewDiscarded)
+        Task { await RecentScanCoherence.shared.markUndone(id: jobId) }
         cancelJob(id: jobId)
     }
 
@@ -1069,6 +1106,7 @@ final class JournalStore: ObservableObject {
     }
 
     func removeMeal(_ meal: MealEntry) {
+        Task { await RecentScanCoherence.shared.markUndone(id: meal.scanId) }
         forgetQuestions(meal.scanId)
         thumbnails.removeObject(forKey: meal.scanId as NSString)
         LocalMetrics.record(.deleted)
@@ -1091,6 +1129,7 @@ final class JournalStore: ObservableObject {
     }
 
     func clearJournal() {
+        Task { await RecentScanCoherence.shared.clear() }
         defaults.removeObject(forKey: Self.preferenceKey)
         cancelAllJobs()
         clearDebugRecords()

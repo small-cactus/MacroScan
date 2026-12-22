@@ -347,6 +347,7 @@ actor MacroScanAPI {
         base64Image: String?,
         tiles: [String]?,
         cameraEvidence: CameraSample.Evidence? = nil,
+        recentScan: RecentScanContext? = nil,
         reference: MealReference? = nil,
         homeDefaults: [String] = [],
         description: String?,
@@ -372,12 +373,18 @@ actor MacroScanAPI {
             body["includeEditClues"] = true
         }
         if let tiles, tiles.count == 4 { body["tiles"] = tiles }
-        if let cameraEvidence, (mode != .fast || cameraEvidence.depth != nil || cameraEvidence.layers != nil), base64Image?.isEmpty == false,
+        if let cameraEvidence, base64Image?.isEmpty == false,
            selection == "all", hint == nil, description == nil, barcode == nil,
            let data = try? JSONEncoder().encode(cameraEvidence),
            let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            fields["depth"] != nil || fields["layers"] != nil || (fields["optics"] as? [String: Any])?.isEmpty == false {
             body["cameraEvidence"] = fields
+        }
+        if let recentScan, base64Image?.isEmpty == false,
+           selection == "all", hint == nil, description == nil, barcode == nil, reference == nil,
+           let data = try? JSONEncoder().encode(recentScan),
+           let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            body["recentScan"] = fields
         }
         if let description, !description.isEmpty { body["description"] = description }
         if let hint, !hint.isEmpty { body["hint"] = hint }
@@ -410,6 +417,7 @@ actor MacroScanAPI {
         base64Image: String?,
         tiles: [String]?,
         cameraEvidence: CameraSample.Evidence? = nil,
+        recentScan: RecentScanContext? = nil,
         reference: MealReference? = nil,
         homeDefaults: [String] = [],
         description: String?,
@@ -427,6 +435,7 @@ actor MacroScanAPI {
             base64Image: base64Image,
             tiles: tiles,
             cameraEvidence: cameraEvidence,
+            recentScan: recentScan,
             reference: reference,
             homeDefaults: homeDefaults,
             description: description,

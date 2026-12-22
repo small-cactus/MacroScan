@@ -182,7 +182,7 @@ export async function centerZoom(jpeg, images, seen = new Set(), mode = "fast", 
 // Render a calibrated 2 cm metric ruler + LiDAR height callout overlay composited onto
 // a smart-framed view of the same photo via Cloudflare Images .draw(). Falls back cleanly
 // to undefined if the binding lacks .draw() or times out.
-export async function metricRulerView(jpeg, depth, plane, subjectRegion, images, mode = "fast", signal) {
+export async function metricRulerView(jpeg, depth, plane, subjectRegion, images, mode = "fast", signal, maxSide = 800) {
   if (!jpeg || !depth || !images) return;
   const ms = mode === "fast" ? 1000 : mode === "accurate" ? 1200 : 1500;
   let timer, stop, finished = false;
@@ -218,8 +218,7 @@ export async function metricRulerView(jpeg, depth, plane, subjectRegion, images,
     const cw = w - trim.left - trim.right;
     const ch = h - trim.top - trim.bottom;
     if (Math.min(cw, ch) < 64) return;
-    // Match exact cropped native pixels (cap at 800px long side) so overlay aligns 1:1 with zero distortion.
-    const maxSide = 800;
+    // Match exact cropped native pixels (capped at maxSide) so overlay aligns 1:1 with zero distortion.
     const scale = Math.min(1, maxSide / Math.max(cw, ch));
     const outW = Math.max(64, Math.round(cw * scale));
     const outH = Math.max(64, Math.round(ch * scale));
@@ -236,6 +235,46 @@ export async function metricRulerView(jpeg, depth, plane, subjectRegion, images,
     if (!response.ok) return;
     const data = Buffer.from(await response.arrayBuffer());
     if (finished || signal?.aborted || data.length > 2100000 || data[0] !== 255 || data[1] !== 216) return;
+    return data.toString("base64");
+  };
+  try {
+    return await Promise.race([work(), limit]);
+  } catch {
+    return;
+  } finally {
+    clearTimeout(timer);
+    finished = true;
+    signal?.removeEventListener("abort", stop);
+    signal?.throwIfAborted();
+  }
+}
+
+// Single-tile 512px resize for cost-cut cross-family peer calls (1 OpenAI vision tile = ~255 tokens
+// vs 4 tiles = ~765 tokens at 800px, cutting peer vision input cost by ~67%).
+export async function compactPeerPhoto(jpeg, images, maxSide = 512, signal) {
+  if (!jpeg || !images) return;
+  let timer, stop, finished = false;
+  const limit = new Promise((resolve) => {
+    stop = () => resolve(undefined);
+    timer = setTimeout(stop, 600);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+  const work = async () => {
+    const bytes = Buffer.from(jpeg, "base64");
+    const source = () => new Response(bytes).body;
+    const { width: w, height: h } = await images.info(source());
+    if (finished || signal?.aborted) return;
+    if (![w, h].every((n) => Number.isInteger(n) && n > 0 && n <= 4096)) return;
+    const scale = Math.min(1, maxSide / Math.max(w, h));
+    const outW = Math.max(64, Math.round(w * scale));
+    const outH = Math.max(64, Math.round(h * scale));
+    const op = images.input(source()).transform({ width: outW, height: outH, fit: "contain" });
+    const result = await op.output({ format: "image/jpeg", quality: 84 });
+    if (finished || signal?.aborted) return;
+    const response = result.response();
+    if (!response.ok) return;
+    const data = Buffer.from(await response.arrayBuffer());
+    if (finished || signal?.aborted || data.length > 500000 || data[0] !== 255 || data[1] !== 216) return;
     return data.toString("base64");
   };
   try {

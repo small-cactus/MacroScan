@@ -242,11 +242,12 @@ struct ScanDebugRecord: Identifiable, Equatable {
     var depthPro2Error: String? = nil
 
     var lidarComparisonMap: DepthComparisonMap? {
+        let prefix = depthOrigin == .dualCameraStereo ? "Dual-Camera Stereo" : "LiDAR"
         if let hi = hiResDepth {
-            return DepthComparisonMap.fromLiDAR(hi, label: "LiDAR \(hi.width)×\(hi.height) (absolute mm)")
+            return DepthComparisonMap.fromLiDAR(hi, label: "\(prefix) \(hi.width)×\(hi.height) (absolute mm)")
         }
         if let raw = uprightDepth {
-            return DepthComparisonMap.fromLiDAR(raw, label: "LiDAR \(raw.width)×\(raw.height) (absolute mm)")
+            return DepthComparisonMap.fromLiDAR(raw, label: "\(prefix) \(raw.width)×\(raw.height) (absolute mm)")
         }
         return nil
     }
@@ -344,6 +345,7 @@ enum ScanDebugPayloadFormatter {
         preparedBase64: String?,
         tiles: [String]?,
         cameraEvidence: CameraSample.Evidence?,
+        recentScan: RecentScanContext? = nil,
         homeDefaults: [String],
         transactionJWS: String?,
         betaProof: String?,
@@ -355,6 +357,7 @@ enum ScanDebugPayloadFormatter {
             base64Image: repeating ? nil : preparedBase64,
             tiles: tiles,
             cameraEvidence: cameraEvidence,
+            recentScan: recentScan,
             reference: input.reference,
             homeDefaults: homeDefaults,
             description: repeating ? nil : input.description,

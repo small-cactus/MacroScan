@@ -58,9 +58,60 @@ export function usablePreparation(row, values) {
   return true;
 }
 
+export function validRecentScan(recent, input) {
+  if (recent === undefined) return true;
+  if (!recent || typeof recent !== "object" || Array.isArray(recent)) return false;
+  if (!input.image || input.hint || input.description || input.barcode ||
+      input.useSavedPortion || input.componentGrams != null || (input.selection ?? "all") !== "all") return false;
+  if (recent.status !== "saved" && recent.status !== "undone") return false;
+  if (!Number.isFinite(recent.similarity) || recent.similarity < 0.5 || recent.similarity > 1) return false;
+  if (!Number.isInteger(recent.ageSeconds) || recent.ageSeconds < 0 || recent.ageSeconds > 1800) return false;
+  if (typeof recent.name !== "string" || !recent.name.trim() || recent.name.length > 80 ||
+      /[\u0000-\u001f\u007f<>@\u202a-\u202e]|https?:|www\./iu.test(recent.name)) return false;
+  for (const [k, max] of [["grams", 10000], ["calories", 10000], ["protein", 1000], ["carbs", 1000], ["fat", 1000]]) {
+    if (!Number.isFinite(recent[k]) || recent[k] < 0 || recent[k] > max) return false;
+  }
+  if (recent.ingredients !== undefined) {
+    if (!Array.isArray(recent.ingredients) || recent.ingredients.length > 8) return false;
+    for (const item of recent.ingredients) {
+      if (!item || typeof item !== "object" || typeof item.name !== "string" ||
+          !item.name.trim() || item.name.length > 64 ||
+          /[\u0000-\u001f\u007f<>@\u202a-\u202e]|https?:|www\./iu.test(item.name)) return false;
+      if (item.grams !== undefined && item.grams !== null &&
+          (!Number.isFinite(item.grams) || item.grams <= 0 || item.grams > 10000)) return false;
+    }
+  }
+  return true;
+}
+
+export function recentScanContext(recent) {
+  if (!recent) return undefined;
+  const cleanIngredients = Array.isArray(recent.ingredients)
+    ? recent.ingredients.slice(0, 8).map((i) => ({
+        name: i.name.trim().slice(0, 64),
+        ...(typeof i.grams === "number" ? { grams: Math.round(i.grams) } : {}),
+      }))
+    : [];
+  if (recent.status === "saved") {
+    return {
+      status: "saved",
+      note: "Recently saved visually matching meal scanned from another angle. Keep meal naming and portion scale consistent unless the visible amount clearly changed (e.g., partially eaten or different items).",
+      name: recent.name.trim().slice(0, 80),
+      grams: Math.round(recent.grams),
+      calories: Math.round(recent.calories),
+      ingredients: cleanIngredients,
+    };
+  }
+  return {
+    status: "undone",
+    note: "User just undid a prior estimate for a similar photo and re-scanned from a new angle. Re-measure fresh from the current photo and depth without blindly copying the rejected estimate.",
+  };
+}
+
 export function validContext(input) {
-  const { useSavedPortion, componentGrams, homeDefaults, canClarify } = input;
+  const { useSavedPortion, componentGrams, homeDefaults, canClarify, recentScan } = input;
   if (!validDefaults(homeDefaults) || (canClarify !== undefined && typeof canClarify !== "boolean")) return false;
+  if (!validRecentScan(recentScan, input)) return false;
   if (useSavedPortion === undefined && componentGrams === undefined) return true;
   if (input.image || input.hint || input.barcode || input.tiles || input.cameraEvidence || input.portionGrams != null ||
       (input.selection ?? "all") !== "all") return false;

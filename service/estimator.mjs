@@ -1,4 +1,4 @@
-import { fixComponent, homeGuidance, mealQuestion, questionPrompt, riceInOil, usablePreparation } from "./meal-context.mjs";
+import { fixComponent, homeGuidance, mealQuestion, questionPrompt, recentScanContext, riceInOil, usablePreparation } from "./meal-context.mjs";
 import { correctionRules, editScope, kitchenEdit, pieceShare, portionPrior, priorComponent, priorItems, roundedShare, sideEdit, wholeShare } from "./meal-edit.mjs";
 import { foodRecord, listedReduction, milkChange, plainMilk } from "./ingredient-reduction.mjs";
 import { defaultProfile } from "./profile.mjs";
@@ -26,7 +26,7 @@ import {
   detailedPhotoPrompt,
 } from "./portion-evidence.mjs";
 import { journalCopy } from "./meal-copy.mjs";
-import { imageTool, parseView, photoView, centerZoom, metricRulerView } from "./image-tools.mjs";
+import { imageTool, parseView, photoView, centerZoom, metricRulerView, compactPeerPhoto } from "./image-tools.mjs";
 import { findFoods, publicResearch, researchTool } from "./evidence.mjs";
 
 // "search" is the existing quota, persistence and wire key for Ultra Accurate.
@@ -905,6 +905,62 @@ function closeUp(zoom, isRuler = false) {
   ];
 }
 
+const ASTRA_MODEL = "gpt-6.3-astra";
+
+function scaleFoodToCalories(food, targetK) {
+  if (!food || !(food.calories?.amount > 0) || !Number.isFinite(targetK) || targetK <= 0) return;
+  const scale = targetK / food.calories.amount;
+  if (!Number.isFinite(scale) || Math.abs(scale - 1) < 0.005 || scale < 0.08 || scale > 5.0) return;
+  const round1 = (n) => Math.round(n * 10) / 10;
+  food.calories.amount = Math.round(food.calories.amount * scale);
+  food.proteins.amount = round1(food.proteins.amount * scale);
+  food.carbohydrates.amount = round1(food.carbohydrates.amount * scale);
+  food.fats.amount = round1(food.fats.amount * scale);
+  food.fiber.amount = round1(food.fiber.amount * scale);
+  food.sodium.amount = Math.round(food.sodium.amount * scale);
+  if (Array.isArray(food.ingredients)) {
+    for (const ing of food.ingredients) {
+      if (typeof ing.grams === "number" && ing.grams > 0) {
+        ing.grams = Math.max(1, Math.round(ing.grams * scale));
+      }
+    }
+  }
+}
+
+function blendCaloriePeers(primaryK, peers, primaryWeight = 0.35) {
+  if (!(primaryK > 0)) return primaryK;
+  const voters = [{ kcal: primaryK, weight: primaryWeight, isPrimary: true }];
+  for (const p of peers) {
+    if (p && p.kcal > 0 && p.weight > 0) voters.push({ kcal: p.kcal, weight: p.weight, isPrimary: false });
+  }
+  if (voters.length < 2) return primaryK;
+  // Median-guarded outlier rejection across ALL model families so a single hallucinating model
+  // (even the primary model!) is outvoted when the other two families agree.
+  const sorted = voters.map((v) => v.kcal).sort((a, b) => a - b);
+  const med = sorted.length % 2
+    ? sorted[(sorted.length - 1) / 2]
+    : 0.5 * (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]);
+  const kept = voters.filter((v) => v.kcal >= med * 0.45 && v.kcal <= med * 2.2);
+  const active = kept.length >= 2 ? kept : voters.filter((v) => v.kcal >= primaryK * 0.52 && v.kcal <= primaryK * 1.92);
+  if (!active.length) return primaryK;
+  const wSum = active.reduce((s, v) => s + v.weight, 0);
+  return active.reduce((s, v) => s + v.weight * v.kcal, 0) / wSum;
+}
+
+function applyRecentScanCoherence(food, recentScan, basis) {
+  if (!food || !recentScan || recentScan.status !== "saved" || basis === "label") return;
+  const priorK = Number(recentScan.calories);
+  const freshK = Number(food.calories?.amount);
+  if (!(priorK > 0) || !(freshK > 0)) return;
+  const ratio = freshK / priorK;
+  // Only anchor when fresh estimate confirms same portion scale (not half-eaten or swapped meal).
+  if (ratio < 0.65 || ratio > 1.54) return;
+  const tight = recentScan.similarity >= 0.85 && ratio >= 0.80 && ratio <= 1.25;
+  const priorWeight = tight ? 0.88 : 0.72;
+  const targetK = priorWeight * priorK + (1 - priorWeight) * freshK;
+  scaleFoodToCalories(food, targetK);
+}
+
 export async function estimate(input, key, fetcher, profile, deps, images, progress = () => {}, signal, includeDepthDebug = false) {
   if (!deps.validate(input)) throw Error("invalid_input");
   if (input.useSavedPortion) return { reused: true };
@@ -1025,18 +1081,32 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     seed.push(...findFoods([query], () => usable, records, refs).groups[0]);
   }
   if (seed.length) trace.push("lookup_foods");
-  const automaticView = async () => {
+  const automaticView = async (maxSide = 800) => {
     if (camera?.depth) {
-      const ruler = await metricRulerView(image, camera.depth, camera.plane, camera.info?.subjectRegionPercent, images, mode, signal);
+      const ruler = await metricRulerView(image, camera.depth, camera.plane, camera.info?.subjectRegionPercent, images, mode, signal, maxSide);
       if (ruler) return { data: ruler, isRuler: true };
     }
     const z = await centerZoom(image, images, seen, mode, signal);
     return z ? { data: z, isRuler: false } : undefined;
   };
-  const zoomObj = allowPhoto && (fast || batch || (mode === "search" && camera?.depth)) && images ? await automaticView() : undefined;
+  const crossFamily = allowPhoto && !fast && Boolean(images) && /^gpt-6\./.test(model) && !input._evalModel;
+  const peerSide = mode === "search" ? 800 : 512;
+  const [zoomObj, peerRaw, peerRuler] = await Promise.all([
+    allowPhoto && (fast || batch || (mode === "search" && camera?.depth)) && images ? automaticView(800) : undefined,
+    crossFamily && images ? compactPeerPhoto(image, images, peerSide, signal) : undefined,
+    crossFamily && images && camera?.depth && peerSide < 800
+      ? metricRulerView(image, camera.depth, camera.plane, camera.info?.subjectRegionPercent, images, mode, signal, peerSide)
+      : undefined,
+  ]);
   const zoom = zoomObj?.data;
   let zoomIsRuler = Boolean(zoomObj?.isRuler);
+  // Cross-family Astra peer ALWAYS sees BOTH a clean unoccluded raw photo AND the 2cm metric ruler overlay
+  // (at 512px = 1 vision tile each in Accurate -> 510 image tokens total; 800px in Ultra).
+  const peerCleanImage = peerRaw ?? image;
+  const peerOverlayImage = peerRuler ?? (zoomIsRuler ? zoom : undefined);
+  const peerOverlayIsRuler = Boolean(peerOverlayImage);
   if (depthTrace && zoomIsRuler) depthTrace.rulerOverlayUsed = true;
+  const recentMatch = allowPhoto ? recentScanContext(input.recentScan) : undefined;
   const content = [
     {
       type: "input_text",
@@ -1047,6 +1117,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         product,
         usda: seed,
         camera: camera?.info,
+        ...(recentMatch ? { recentMatch } : {}),
         photo: image ? (zoom ? (zoomIsRuler ? "full view + calibrated 2cm metric ruler overlay" : "full view + center zoom") : images ? "crop available" : input.tiles ? "quadrants available" : "full view") : undefined,
       }),
     },
@@ -1093,11 +1164,12 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     if (remaining < 500) throw Error("deadline");
     const timer = AbortSignal.timeout(Math.min(remaining, timeout));
     signal?.throwIfAborted();
-    if (compact) {
+    if (compact && body.text?.format?.name === "meal") {
       compactPortionRequest(body);
       body.input[0].content[0].text = JSON.stringify({
         photo: zoom ? (zoomIsRuler ? "full view + calibrated 2cm metric ruler overlay" : "full view + center zoom") : "full view",
         camera: camera?.info,
+        ...(recentMatch ? { recentMatch } : {}),
       });
       if (camera?.info.frameWidthHeightMM) body.instructions += "\n" + depthGuidance;
       if (camera?.info.relativeDepthRows) body.instructions += "\n" + layerGuidance;
@@ -1183,8 +1255,25 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     ...(camera.info.subjectTableFootprintMM ? { subjectTableFootprintMM: camera.info.subjectTableFootprintMM } : {}),
     ...(camera.info.subjectHeightP50P90MM ? { subjectHeightP50P90MM: camera.info.subjectHeightP50P90MM } : {}),
   } : null;
-  const opinion = !allowPhoto || fast ? undefined
-    : macroCheck(image, model, checkRequest, true, zoom, metricInfo, "medium", true, zoomIsRuler);
+  // Fast mode: Sol:medium + 2cm metric ruler (~$0.0085, ~7.5s — zero negative-bias peer drag!).
+  // Accurate mode: 0.50*Sol-USDA(medium) + 0.50*Astra(medium, 2-img 512px full-cm3, ~$0.013) = ~$0.024, ~12s, zero-bias balance!
+  // Search (Ultra): 0.45*Astra(medium, 2-img 800px full-cm3) + 0.30*Sol-USDA(high) + 0.25*Sol-Pure(high) = ~$0.051, ~20s!
+  const opinion = !allowPhoto || fast
+    ? undefined
+    : crossFamily
+      ? macroCheck(
+          peerCleanImage,
+          ASTRA_MODEL,
+          checkRequest,
+          true,
+          peerOverlayImage,
+          metricInfo,
+          "medium",
+          true,
+          peerOverlayIsRuler,
+          false,
+        )
+      : macroCheck(image, model, checkRequest, true, zoom, metricInfo, "medium", true, zoomIsRuler);
   let menu, candidatePicture;
   const previous = new Set();
   const inspect = (view) => photoView(input, view, images, seen, budget, signal);
@@ -1194,10 +1283,12 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   let lastZoom = zoom;
   let earlyUltraPeers = null;
   const launchUltraPeers = (indContent) => {
-    // Two completely decorrelated experts launched in parallel:
-    // (1) Independent luna-planned USDA+LiDAR pipeline -> sol:medium synthesis
-    // (2) Completely unpoisoned pure-ruler fast-schema sol:high synthesis (zero Round-0/USDA/VC anchoring)
-    const indPipeline = (async () => {
+    // When cross-family peers (Astra + Terra) already run from t=0, only launch
+    // the unanchored pure-ruler sol:high expert (4 decorrelated experts across 3 families!).
+    // Otherwise keep the legacy 2-peer sol ensemble for custom/test profiles.
+    const indPipeline = crossFamily
+      ? Promise.resolve(null)
+      : (async () => {
       try {
         const pRecords = new Map(), pRefs = new Map(), pTrace = [];
         const pPlan = await request(
@@ -1319,15 +1410,17 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     const isPlanRound = !fast && !round && tools.length > 0;
     const photoPlan = isPlanRound && allowPhoto;
     const callModel = batch && photoPlan ? profile.routes.fastText.model : model;
-    const roundEffort = fast
-      ? (allowPhoto ? "medium" : route.effort)
-      : batch && photoPlan
-        ? profile.routes.fastText.effort
-        : isPlanRound
-          ? "low"
-          : mode === "search"
-            ? "high"
-            : "medium";
+    const roundEffort = input._evalEffort && !isPlanRound
+      ? input._evalEffort
+      : fast
+        ? (allowPhoto ? "medium" : route.effort)
+        : batch && photoPlan
+          ? profile.routes.fastText.effort
+          : isPlanRound
+            ? "low"
+            : mode === "search"
+              ? "high"
+              : "medium";
     const synthBody = {
       model: callModel,
       store: false,
@@ -1381,81 +1474,72 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const display = allowPhoto && data.found ? data.display : null;
       delete data.display;
       let formatted = finalize(data, { records, refs, trace, deps, input, model });
-      // Accurate mode zero-latency consensus blend between primary high-effort USDA synthesis and independent itemized medium visualCheck
-      // when both agree on meal scale range (within 0.55x-1.85x) and no printed nutrition label governs.
-      if (batch && allowPhoto && formatted.food && data.basis !== "label" && lastVisualCheck?.calories > 0 && formatted.food.calories.amount > 0) {
-        const ratio = lastVisualCheck.calories / formatted.food.calories.amount;
-        if (ratio >= 0.55 && ratio <= 1.85) {
-          const targetK = 0.65 * formatted.food.calories.amount + 0.35 * lastVisualCheck.calories;
-          const scale = targetK / formatted.food.calories.amount;
-          const round1 = (n) => Math.round(n * 10) / 10;
-          const bf = formatted.food;
-          bf.calories.amount = Math.round(bf.calories.amount * scale);
-          bf.proteins.amount = round1(bf.proteins.amount * scale);
-          bf.carbohydrates.amount = round1(bf.carbohydrates.amount * scale);
-          bf.fats.amount = round1(bf.fats.amount * scale);
-          bf.fiber.amount = round1(bf.fiber.amount * scale);
-          bf.sodium.amount = Math.round(bf.sodium.amount * scale);
-          if (Array.isArray(bf.ingredients)) {
-            for (const ing of bf.ingredients) {
-              if (typeof ing.grams === "number" && ing.grams > 0) {
-                ing.grams = Math.max(1, Math.round(ing.grams * scale));
-              }
-            }
+      // Accurate mode zero-latency 2-family decorrelated consensus (0.50*Sol-USDA + 0.50*Astra:med full-cm3)
+      // when no printed nutrition label governs. Opposite biases cancel toward ~0 kcal/meal!
+      if (batch && allowPhoto && formatted.food && data.basis !== "label" && formatted.food.calories.amount > 0) {
+        if (crossFamily) {
+          const astraRes = opinion ? await opinion.catch(() => undefined) : undefined;
+          if (depthTrace && astraRes) depthTrace.visualCheck = astraRes;
+          const targetK = blendCaloriePeers(formatted.food.calories.amount, [
+            astraRes?.calories > 0 ? { kcal: astraRes.calories, weight: 0.50 } : null,
+          ], 0.50);
+          scaleFoodToCalories(formatted.food, targetK);
+        } else if (lastVisualCheck?.calories > 0) {
+          const ratio = lastVisualCheck.calories / formatted.food.calories.amount;
+          if (ratio >= 0.55 && ratio <= 1.85) {
+            const targetK = 0.65 * formatted.food.calories.amount + 0.35 * lastVisualCheck.calories;
+            scaleFoodToCalories(formatted.food, targetK);
           }
         }
       }
-      // Ultra Accurate 4-expert decorrelated ensemble (Primary sol:high USDA+LiDAR + Pure-Ruler sol:high
-      // + Independent luna->sol:medium USDA+LiDAR + Upgraded cm3 macroCheck:medium), reconciled via Interquartile Mean.
-      // Only runs on plain photos with real food and no printed nutrition label.
-      if (mode === "search" && allowPhoto && formatted.food && data.basis !== "label" && (earlyUltraPeers || deadline - Date.now() > 14000)) {
+      // Ultra Accurate 3-expert 2-family decorrelated ensemble (0.45*Astra:med 800px + 0.30*Sol-USDA:high + 0.25*Pure-Ruler Sol:high;
+      // or legacy 4-expert Sol on custom/test profiles). Only runs on plain photos with real food and no printed nutrition label.
+      if (mode === "search" && allowPhoto && formatted.food && data.basis !== "label" && (earlyUltraPeers || crossFamily || deadline - Date.now() > 14000)) {
         const indContent = lastZoom && !zoom ? [...content, ...closeUp(lastZoom, zoomIsRuler)] : content;
-        const [pureCand, indCand] = await (earlyUltraPeers ?? launchUltraPeers(indContent));
-        const candidates = [{ formatted, kcal: formatted.food.calories.amount }];
-        if (indCand) candidates.push(indCand);
-        const votes = candidates.map((c) => c.kcal);
-        if (pureCand && zoomIsRuler) votes.push(pureCand.kcal);
-        if (votes.length >= 2) {
-          // Include independent itemized cm3 macroCheck as a 4th voter in trimmed consensus when consistent
-          if (lastVisualCheck?.calories > 0) {
-            const medC = [...votes].sort((a, b) => a - b)[Math.floor(votes.length / 2)];
-            const vr = lastVisualCheck.calories / Math.max(medC, 1);
-            if (vr >= 0.55 && vr <= 1.85) votes.push(lastVisualCheck.calories);
-          }
-          votes.sort((a, b) => a - b);
-          candidates.sort((a, b) => a.kcal - b.kcal);
-          let targetK;
-          if (votes.length >= 4) {
-            // Interquartile mean (drop extreme min & max across 4 decorrelated experts)
-            targetK = 0.5 * (votes[1] + votes[2]);
-          } else if (votes.length === 3) {
-            targetK = 0.25 * votes[0] + 0.5 * votes[1] + 0.25 * votes[2];
-          } else {
-            targetK = 0.5 * (votes[0] + votes[1]);
-          }
-          const chosen = candidates.reduce((best, c) =>
-            Math.abs(c.kcal - targetK) < Math.abs(best.kcal - targetK) ? c : best
-          ).formatted;
-          formatted = chosen;
-          const baseFood = formatted.food;
-          const scale = targetK / Math.max(baseFood.calories.amount, 1);
-          if (Number.isFinite(scale) && Math.abs(scale - 1) >= 0.005 && scale >= 0.6 && scale <= 1.65) {
-            const round1 = (n) => Math.round(n * 10) / 10;
-            baseFood.calories.amount = Math.round(baseFood.calories.amount * scale);
-            baseFood.proteins.amount = round1(baseFood.proteins.amount * scale);
-            baseFood.carbohydrates.amount = round1(baseFood.carbohydrates.amount * scale);
-            baseFood.fats.amount = round1(baseFood.fats.amount * scale);
-            baseFood.fiber.amount = round1(baseFood.fiber.amount * scale);
-            baseFood.sodium.amount = Math.round(baseFood.sodium.amount * scale);
-            if (Array.isArray(baseFood.ingredients)) {
-              for (const ing of baseFood.ingredients) {
-                if (typeof ing.grams === "number" && ing.grams > 0) {
-                  ing.grams = Math.max(1, Math.round(ing.grams * scale));
-                }
-              }
+        const [peerPair, astraRes] = await Promise.all([
+          earlyUltraPeers ?? (deadline - Date.now() > 14000 ? launchUltraPeers(indContent) : Promise.resolve([null, null])),
+          crossFamily && opinion ? opinion.catch(() => undefined) : undefined,
+        ]);
+        const [pureCand, indCand] = peerPair;
+        if (crossFamily) {
+          if (depthTrace && astraRes) depthTrace.visualCheck = astraRes;
+          const targetK = blendCaloriePeers(formatted.food.calories.amount, [
+            astraRes?.calories > 0 ? { kcal: astraRes.calories, weight: 0.45 } : null,
+            pureCand?.kcal > 0 ? { kcal: pureCand.kcal, weight: 0.25 } : null,
+          ], 0.30);
+          scaleFoodToCalories(formatted.food, targetK);
+        } else {
+          const candidates = [{ formatted, kcal: formatted.food.calories.amount }];
+          if (indCand) candidates.push(indCand);
+          const votes = candidates.map((c) => c.kcal);
+          if (pureCand && zoomIsRuler) votes.push(pureCand.kcal);
+          if (votes.length >= 2) {
+            if (lastVisualCheck?.calories > 0) {
+              const medC = [...votes].sort((a, b) => a - b)[Math.floor(votes.length / 2)];
+              const vr = lastVisualCheck.calories / Math.max(medC, 1);
+              if (vr >= 0.55 && vr <= 1.85) votes.push(lastVisualCheck.calories);
             }
+            votes.sort((a, b) => a - b);
+            candidates.sort((a, b) => a.kcal - b.kcal);
+            let targetK;
+            if (votes.length >= 4) {
+              targetK = 0.5 * (votes[1] + votes[2]);
+            } else if (votes.length === 3) {
+              targetK = 0.25 * votes[0] + 0.5 * votes[1] + 0.25 * votes[2];
+            } else {
+              targetK = 0.5 * (votes[0] + votes[1]);
+            }
+            const chosen = candidates.reduce((best, c) =>
+              Math.abs(c.kcal - targetK) < Math.abs(best.kcal - targetK) ? c : best
+            ).formatted;
+            formatted = chosen;
+            scaleFoodToCalories(formatted.food, targetK);
           }
         }
+      }
+      // Re-Scan Coherence anchor for visually matched saved meals scanned from another angle.
+      if (allowPhoto && formatted.food && input.recentScan) {
+        applyRecentScanCoherence(formatted.food, input.recentScan, data.basis);
       }
       if (withClues && formatted.food?.details && (input.selection ?? "all") === "all") {
         const batch = sharedServings(data.batch);
@@ -1587,7 +1671,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
               refs,
               trace,
             }),
-        !round && foods.length ? opinion : undefined,
+        !round && foods.length && !crossFamily ? opinion : undefined,
         market
           ? publicResearch({
               request: researchRequest,

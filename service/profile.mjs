@@ -50,7 +50,6 @@ function checkProfile(config) {
     if (
       typeof route?.model !== "string" ||
       !/^gpt-[a-z0-9.:-]{1,80}$/.test(route.model) ||
-      /(?:^|-)astra(?:-|$)/.test(route.model) ||
       (route.toolRounds !== undefined &&
         (!Number.isInteger(route.toolRounds) || route.toolRounds < 2 || route.toolRounds > 4)) ||
       !["none", "minimal", "low", "medium", "high", "xhigh", "max"].includes(route.effort) ||

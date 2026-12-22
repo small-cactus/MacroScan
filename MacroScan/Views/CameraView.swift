@@ -218,7 +218,7 @@ final class CameraSessionController: NSObject, ObservableObject {
 
     private func configureSession() -> Bool {
         let discovery = AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.builtInTripleCamera, .builtInDualWideCamera, .builtInWideAngleCamera],
+            deviceTypes: [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera],
             mediaType: .video,
             position: .back
         )
@@ -294,8 +294,14 @@ final class CameraSessionController: NSObject, ObservableObject {
         }
     }
 
-    // Only the standard, unmasked 1x meal shot can use LiDAR. Preserve the
-    // virtual multi-lens camera for barcode focus and optical zoom presets.
+    private static func isMultiCameraStereoDevice(_ device: AVCaptureDevice?) -> Bool {
+        guard let type = device?.deviceType else { return false }
+        return type == .builtInTripleCamera || type == .builtInDualWideCamera || type == .builtInDualCamera
+    }
+
+    // Standard 1x meal shots use LiDAR on Pro iPhones and invisible multi-camera
+    // hardware stereo depth on Dual/Triple-camera iPhones. Preserve the virtual
+    // multi-lens camera for barcode focus and optical zoom presets.
     private func selectLensLocked() {
         guard pendingPhoto == nil else {
             lensChangePending = true
@@ -305,6 +311,8 @@ final class CameraSessionController: NSObject, ObservableObject {
         guard let standardInput,
               let current = session.inputs.first as? AVCaptureDeviceInput else { return }
         let target = foodMode && currentPreset == 1 ? depthInput ?? standardInput : standardInput
+        let wantsStereoDepth = depthInput == nil && foodMode && currentPreset == 1 &&
+            Self.isMultiCameraStereoDevice(target.device)
         if current !== target {
             session.beginConfiguration()
             if photoOutput.isDepthDataDeliveryEnabled { photoOutput.isDepthDataDeliveryEnabled = false }
@@ -322,6 +330,13 @@ final class CameraSessionController: NSObject, ObservableObject {
                 photoOutput.isDepthDataDeliveryEnabled = true
             }
             session.commitConfiguration()
+        } else if depthInput == nil {
+            let shouldEnable = wantsStereoDepth && photoOutput.isDepthDataDeliverySupported
+            if photoOutput.isDepthDataDeliveryEnabled != shouldEnable {
+                session.beginConfiguration()
+                photoOutput.isDepthDataDeliveryEnabled = shouldEnable
+                session.commitConfiguration()
+            }
         }
         guard let activeInput = session.inputs.first as? AVCaptureDeviceInput else { return }
         videoDevice = activeInput.device
@@ -375,24 +390,25 @@ final class CameraSessionController: NSObject, ObservableObject {
                 return
             }
             let settings = AVCapturePhotoSettings()
+            let isLiDARDevice = self.videoDevice?.deviceType == .builtInLiDARDepthCamera
+            let isStereoDevice = Self.isMultiCameraStereoDevice(self.videoDevice)
             let canCaptureDepth = self.foodMode && self.currentPreset == 1 && requestedFlash == .off &&
-                self.photoOutput.isDepthDataDeliveryEnabled &&
-                self.videoDevice?.deviceType == .builtInLiDARDepthCamera
+                self.photoOutput.isDepthDataDeliveryEnabled && (isLiDARDevice || isStereoDevice)
             let depthNote: String
             if canCaptureDepth {
                 settings.isDepthDataDeliveryEnabled = true
                 settings.embedsDepthDataInPhoto = captureHighResDebug
-                depthNote = "LiDAR 1× depth requested"
-            } else if self.depthInput == nil {
-                depthNote = "Device has no LiDAR depth sensor"
+                depthNote = isLiDARDevice ? "LiDAR 1× depth requested" : "Dual-camera 1× hardware stereo depth requested"
+            } else if self.depthInput == nil && !isStereoDevice {
+                depthNote = "Single-camera iPhone (RGB + optics path)"
             } else if !self.foodMode {
-                depthNote = "LiDAR disabled outside Food mode"
+                depthNote = "Depth disabled outside Food mode"
             } else if self.currentPreset != 1 {
-                depthNote = String(format: "LiDAR disabled at %.1f× zoom (requires 1×)", self.currentPreset)
+                depthNote = String(format: "Depth disabled at %.1f× zoom (requires 1×)", self.currentPreset)
             } else if requestedFlash != .off {
-                depthNote = "LiDAR disabled when flash is On or Auto"
+                depthNote = "Depth disabled when flash is On or Auto"
             } else {
-                depthNote = "LiDAR depth delivery unavailable"
+                depthNote = "Hardware depth delivery unavailable"
             }
             self.pendingPhoto = (settings.uniqueID, completion)
             self.pendingDepthNote = depthNote
@@ -412,20 +428,36 @@ extension CameraSessionController: AVCapturePhotoCaptureDelegate {
     ) {
         let fileData = error == nil ? photo.fileDataRepresentation() : nil
         let meter = error == nil ? PortionMeter.from(photo.depthData) : nil
+        let stereoLayers = (error == nil && meter == nil)
+            ? CameraSample.relativeLayersFromLive(photo.depthData, metadata: photo.metadata)
+            : nil
+        let isLiDARActive = self.videoDevice?.deviceType == .builtInLiDARDepthCamera
         let sample: CameraSample?
         if error == nil {
+            let origin: CameraSample.CaptureOrigin
             let note: String?
             if meter != nil {
-                note = "LiDAR 1× absolute depth captured (80×60)"
+                origin = isLiDARActive ? .lidarCamera : .dualCameraStereo
+                note = isLiDARActive
+                    ? "LiDAR 1× absolute depth captured (80×60)"
+                    : "Dual-camera stereo 1× absolute depth captured (80×60)"
+            } else if stereoLayers != nil {
+                origin = .dualCameraStereo
+                note = "Dual-camera stereo 1× relative depth layers (4×4)"
             } else if photo.depthData != nil {
-                note = "LiDAR depth rejected (accuracy/quality check)"
+                origin = .none
+                note = isLiDARActive
+                    ? "LiDAR depth rejected (accuracy/quality check)"
+                    : "Stereo depth rejected (accuracy/quality check)"
             } else {
+                origin = .none
                 note = nil
             }
             var built = CameraSample(
                 metadata: photo.metadata,
                 depth: meter,
-                captureOrigin: meter != nil ? .lidarCamera : .none,
+                layers: stereoLayers,
+                captureOrigin: origin,
                 depthDiagnosticNote: note,
                 principalPointOffset: PortionMeter.principalOffset(from: photo.depthData)
             )

@@ -245,6 +245,16 @@ export async function handleEvalRequest(request, env, ctx) {
       configured: !!env.OPENAI_API_KEY,
       eval: true,
     });
+  if (request.method === "GET" && path === "/models") {
+    if (!env.OPENAI_API_KEY) return fail("unavailable", 503);
+    const res = await fetch("https://api.openai.com/v1/models", {
+      headers: { Authorization: "Bearer " + env.OPENAI_API_KEY },
+    });
+    if (!res.ok) return fail("provider_" + res.status, 502);
+    const body = await res.json();
+    const ids = (body.data || []).map((m) => m.id).filter((id) => /^(gpt-|o[1-9]|chatgpt)/i.test(id)).sort();
+    return json({ count: ids.length, models: ids });
+  }
   if (request.method !== "POST" || path !== "/scan") return fail("not_found", 404);
   const length = Number(request.headers.get("content-length"));
   if (!length || length > 365e4) return fail("size", 413);
@@ -259,6 +269,27 @@ export async function handleEvalRequest(request, env, ctx) {
   if (!validate(input)) return fail("invalid_input", 400);
   if (!env.OPENAI_API_KEY) return fail("unavailable", 503);
   const row = await env.DB.prepare("SELECT profile FROM scan_profiles ORDER BY revision DESC LIMIT 1").first();
+  const evalModel = request.headers.get("X-Eval-Model");
+  const evalEffort = request.headers.get("X-Eval-Effort");
+  if (evalModel || evalEffort) {
+    const prof = structuredClone(activeProfile(row?.profile));
+    const key = input.mode === "fast" && !input.image && !input.barcode ? "fastText" : input.mode;
+    if (evalModel && /^gpt-[a-z0-9.:-]{1,80}$|^o[1-9][a-z0-9.:-]{0,40}$/i.test(evalModel)) {
+      prof.routes[key].model = evalModel;
+      input._evalModel = evalModel;
+    }
+    if (evalEffort && ["none", "minimal", "low", "medium", "high", "xhigh"].includes(evalEffort)) {
+      prof.routes[key].effort = evalEffort;
+      input._evalEffort = evalEffort;
+    }
+    const includeDepthDebug = Boolean(env.INTERNAL_BUILD) && request.headers.get("X-Scan-Debug") === "1";
+    try {
+      const result = await analyze(input, env.OPENAI_API_KEY, fetch, prof, env.IMAGES, () => {}, request.signal, includeDepthDebug);
+      return json(result);
+    } catch (error) {
+      return fail(String(error.message || "analysis_failed"), 502);
+    }
+  }
   return executeScan(request, env, ctx, row?.profile, input);
 }
 export default {
