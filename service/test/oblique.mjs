@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { captureEvidence } from "../camera-geometry.mjs";
+import { buildMetricOverlayPNG } from "../metric-overlay.mjs";
 
 const center = { left: 25, right: 75, top: 20, bottom: 80 };
 const offAxis = { left: 7, right: 53, top: 40, bottom: 95 };
@@ -300,4 +301,33 @@ test("edge weights use only a complete patch and respect gaps between objects", 
   assert.deepEqual(check((z, i) => i % 16 >= 8 ? z + 130 : z), [440, 468, 605]);
   assert.equal(read(grid, "fast")?.measure, undefined);
   assert.ok(read(grid, "fast")?.info?.frameWidthHeightMM);
+});
+
+test("metric ruler overlay renders valid PNG for both angled support planes and flat overhead scenes", () => {
+  const zTilted = [];
+  for (let r = 0; r < 12; r++) {
+    const v = (r + 0.5 - 6) / 12.6;
+    const base = Math.round((1 / (1 / 320 + 0.0028 * v)) / 5) * 5;
+    for (let c = 0; c < 16; c++) {
+      const raised = r >= 4 && r <= 7 && c >= 5 && c <= 10;
+      zTilted.push(raised ? base - 45 : base);
+    }
+  }
+  const angled = read({ columns: 16, rows: 12, fx: 12.6, fy: 12.6, zMM: zTilted }, "accurate");
+  assert.ok(angled.plane && angled.plane.tiltDeg >= 15);
+  assert.ok(angled.info.subjectTableFootprintMM?.length === 2);
+  const measured = angled.measure({ left: 30, top: 30, right: 70, bottom: 70 });
+  assert.ok(measured.heightAboveTableMM?.[1] >= 12);
+  assert.ok(measured.tableFootprintMM?.length === 2);
+  const pngAngled = buildMetricOverlayPNG(400, 300, angled.depth, angled.plane);
+  assert.ok(Buffer.isBuffer(pngAngled) && pngAngled.length > 500);
+  assert.deepEqual([...pngAngled.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  assert.equal(pngAngled.readUInt32BE(16), 400);
+  assert.equal(pngAngled.readUInt32BE(20), 300);
+
+  const flat = read({ columns: 16, rows: 12, fx: 14, fy: 14, zMM: Array(192).fill(300) }, "fast");
+  const pngFlat = buildMetricOverlayPNG(320, 240, flat.depth, flat.plane);
+  assert.ok(Buffer.isBuffer(pngFlat) && pngFlat.length > 500);
+  assert.equal(pngFlat.readUInt32BE(16), 320);
+  assert.equal(pngFlat.readUInt32BE(20), 240);
 });

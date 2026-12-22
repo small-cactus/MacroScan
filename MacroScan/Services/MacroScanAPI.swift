@@ -372,7 +372,7 @@ actor MacroScanAPI {
             body["includeEditClues"] = true
         }
         if let tiles, tiles.count == 4 { body["tiles"] = tiles }
-        if let cameraEvidence, (mode != .fast || cameraEvidence.layers != nil), base64Image?.isEmpty == false,
+        if let cameraEvidence, (mode != .fast || cameraEvidence.depth != nil || cameraEvidence.layers != nil), base64Image?.isEmpty == false,
            selection == "all", hint == nil, description == nil, barcode == nil,
            let data = try? JSONEncoder().encode(cameraEvidence),
            let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

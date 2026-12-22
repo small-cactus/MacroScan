@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { buildMetricOverlayPNG } from "./metric-overlay.mjs";
 
 // A virtual path for one scan. No filesystem, URLs, executable commands or
 // generative fills. Every operation starts from the original masked JPEG.
@@ -176,4 +177,75 @@ export async function centerZoom(jpeg, images, seen = new Set(), mode = "fast", 
   if (seen.has(key)) return;
   seen.add(key);
   return timedView(jpeg, zoomBox, images, mode === "fast" ? 250 : mode === "accurate" ? 450 : 700, signal);
+}
+
+// Render a calibrated 2 cm metric ruler + LiDAR height callout overlay composited onto
+// a smart-framed view of the same photo via Cloudflare Images .draw(). Falls back cleanly
+// to undefined if the binding lacks .draw() or times out.
+export async function metricRulerView(jpeg, depth, plane, subjectRegion, images, mode = "fast", signal) {
+  if (!jpeg || !depth || !images) return;
+  const ms = mode === "fast" ? 1000 : mode === "accurate" ? 1200 : 1500;
+  let timer, stop, finished = false;
+  const limit = new Promise((resolve) => {
+    stop = () => resolve(undefined);
+    timer = setTimeout(stop, ms);
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+  const work = async () => {
+    const bytes = Buffer.from(jpeg, "base64");
+    const source = () => new Response(bytes).body;
+    const { width: w, height: h } = await images.info(source());
+    if (finished || signal?.aborted) return;
+    if (![w, h].every((n) => Number.isInteger(n) && n > 0 && n <= 4096) || w * h > 12000000) return;
+    let crop = { left: 0, top: 0, right: 100, bottom: 100 };
+    if (Array.isArray(subjectRegion) && subjectRegion.length === 4) {
+      const [l, t, r, b] = subjectRegion;
+      if ((r - l) * (b - t) < 4800 && r > l && b > t) {
+        crop = {
+          left: Math.max(0, l - 12),
+          top: Math.max(0, t - 12),
+          right: Math.min(100, r + 12),
+          bottom: Math.min(100, b + 12),
+        };
+      }
+    }
+    const trim = {
+      left: Math.floor((w * crop.left) / 100),
+      top: Math.floor((h * crop.top) / 100),
+      right: w - Math.ceil((w * crop.right) / 100),
+      bottom: h - Math.ceil((h * crop.bottom) / 100),
+    };
+    const cw = w - trim.left - trim.right;
+    const ch = h - trim.top - trim.bottom;
+    if (Math.min(cw, ch) < 64) return;
+    // Match exact cropped native pixels (cap at 800px long side) so overlay aligns 1:1 with zero distortion.
+    const maxSide = 800;
+    const scale = Math.min(1, maxSide / Math.max(cw, ch));
+    const outW = Math.max(64, Math.round(cw * scale));
+    const outH = Math.max(64, Math.round(ch * scale));
+    const png = buildMetricOverlayPNG(outW, outH, depth, plane, crop);
+    if (!png || finished || signal?.aborted) return;
+    let op = images.input(source());
+    if (typeof op.draw !== "function") return;
+    if (cw !== w || ch !== h) op = op.transform({ trim });
+    if (outW !== cw || outH !== ch) op = op.transform({ width: outW, height: outH, fit: "contain" });
+    op = op.draw(images.input(new Response(png).body), { top: 0, left: 0 });
+    const result = await op.output({ format: "image/jpeg", quality: 88 });
+    if (finished || signal?.aborted) return;
+    const response = result.response();
+    if (!response.ok) return;
+    const data = Buffer.from(await response.arrayBuffer());
+    if (finished || signal?.aborted || data.length > 2100000 || data[0] !== 255 || data[1] !== 216) return;
+    return data.toString("base64");
+  };
+  try {
+    return await Promise.race([work(), limit]);
+  } catch {
+    return;
+  } finally {
+    clearTimeout(timer);
+    finished = true;
+    signal?.removeEventListener("abort", stop);
+    signal?.throwIfAborted();
+  }
 }

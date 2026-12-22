@@ -26,13 +26,13 @@ import {
   detailedPhotoPrompt,
 } from "./portion-evidence.mjs";
 import { journalCopy } from "./meal-copy.mjs";
-import { imageTool, parseView, photoView, centerZoom } from "./image-tools.mjs";
+import { imageTool, parseView, photoView, centerZoom, metricRulerView } from "./image-tools.mjs";
 import { findFoods, publicResearch, researchTool } from "./evidence.mjs";
 
 // "search" is the existing quota, persistence and wire key for Ultra Accurate.
 export const limits = {
   fast: { ms: 42000, rounds: 0, web: 0, reserve: 0 },
-  accurate: { ms: 18000, rounds: 1, web: 1, reserve: 7500 },
+  accurate: { ms: 50000, rounds: 1, web: 1, reserve: 14000 },
   search: { ms: 65000, rounds: 3, web: 3, reserve: 20000 },
 };
 
@@ -893,11 +893,13 @@ function finalize(data, context) {
   return result;
 }
 
-function closeUp(zoom) {
+function closeUp(zoom, isRuler = false) {
   return [
     {
       type: "input_text",
-      text: "Close-up zoom of the same meal (do NOT double count; use full image for plate scale and edge items, zoom for food identities, oil sheen, dressing, skin and mound depth):",
+      text: isRuler
+        ? "Calibrated LiDAR 2 cm metric ruler overlay of the SAME meal (do NOT double count). Each cyan grid square = 2 cm x 2 cm on the plate/table (major lines every 4 cm, labeled in cm along top/left rulers, plus calibrated reference bar at bottom-left). Yellow +X.Xcm badges show LiDAR height above the table surface (subtract plate rim height when measuring food thickness). Read each food item's exact physical cm width, length, and height directly off these grid squares!"
+        : "Close-up zoom of the same meal (do NOT double count; use full image for plate scale and edge items, zoom for food identities, oil sheen, dressing, skin and mound depth):",
     },
     { type: "input_image", image_url: "data:image/jpeg;base64," + zoom, detail: "high" },
   ];
@@ -917,6 +919,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     fovDegreesXY: camera?.info?.fovDegreesXY ?? null,
     relativeDepthUsed: Boolean(camera?.info?.relativeDepthRows),
     depthToolOffered: Boolean(!fast && camera?.measure),
+    rulerOverlayUsed: false,
     measuredRegions: [],
     visualCheck: null,
     usage: [],
@@ -1022,8 +1025,18 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     seed.push(...findFoods([query], () => usable, records, refs).groups[0]);
   }
   if (seed.length) trace.push("lookup_foods");
-  const automaticView = () => centerZoom(image, images, seen, mode, signal);
-  const zoom = allowPhoto && (fast || batch) && images ? await automaticView() : undefined;
+  const automaticView = async () => {
+    if (camera?.depth) {
+      const ruler = await metricRulerView(image, camera.depth, camera.plane, camera.info?.subjectRegionPercent, images, mode, signal);
+      if (ruler) return { data: ruler, isRuler: true };
+    }
+    const z = await centerZoom(image, images, seen, mode, signal);
+    return z ? { data: z, isRuler: false } : undefined;
+  };
+  const zoomObj = allowPhoto && (fast || batch || (mode === "search" && camera?.depth)) && images ? await automaticView() : undefined;
+  const zoom = zoomObj?.data;
+  let zoomIsRuler = Boolean(zoomObj?.isRuler);
+  if (depthTrace && zoomIsRuler) depthTrace.rulerOverlayUsed = true;
   const content = [
     {
       type: "input_text",
@@ -1034,7 +1047,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         product,
         usda: seed,
         camera: camera?.info,
-        photo: image ? (zoom ? "full view + center zoom" : images ? "crop available" : input.tiles ? "quadrants available" : "full view") : undefined,
+        photo: image ? (zoom ? (zoomIsRuler ? "full view + calibrated 2cm metric ruler overlay" : "full view + center zoom") : images ? "crop available" : input.tiles ? "quadrants available" : "full view") : undefined,
       }),
     },
   ];
@@ -1044,7 +1057,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       image_url: "data:image/jpeg;base64," + image,
       detail: fast && (!input.selection || input.selection === "all") ? "auto" : "high",
     });
-  if (zoom) content.push(...closeUp(zoom));
+  if (zoom) content.push(...closeUp(zoom, zoomIsRuler));
   const messages = [{ role: "user", content }];
   const schema = resultSchema(profile.schema, allowPhoto);
   if (fast && !image && !barcode && !hint) schema.properties.ingredients.items.properties.grams.type = "number";
@@ -1083,7 +1096,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     if (compact) {
       compactPortionRequest(body);
       body.input[0].content[0].text = JSON.stringify({
-        photo: zoom ? "full view + center zoom" : "full view",
+        photo: zoom ? (zoomIsRuler ? "full view + calibrated 2cm metric ruler overlay" : "full view + center zoom") : "full view",
         camera: camera?.info,
       });
       if (camera?.info.frameWidthHeightMM) body.instructions += "\n" + depthGuidance;
@@ -1105,8 +1118,10 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     if (habits && (["meal", "portion_check", "macro_check"].includes(format) || body.tools?.[0]?.name === "investigate")) {
       body.instructions += "\n" + habits;
     }
-    // Skip mandatory tool rounds, independent cross-checks and web research.
-    const report = body.text?.format?.name === "meal" && body.tool_choice !== "required" && progress.title;
+    // Skip mandatory tool rounds, independent cross-checks, internal peers and web research.
+    const noStream = body._noStream;
+    delete body._noStream;
+    const report = !noStream && body.text?.format?.name === "meal" && body.tool_choice !== "required" && progress.title;
     if (report) body.stream = true;
     const callStart = Date.now();
     const response = await fetcher("https://api.openai.com/v1/responses", {
@@ -1162,12 +1177,14 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   const metricInfo = camera?.info?.frameWidthHeightMM ? {
     centerDepthMM: camera.info.centerDepthMM,
     frameWidthHeightMM: camera.info.frameWidthHeightMM,
+    ...(camera.info.cameraTiltDeg ? { cameraTiltDeg: camera.info.cameraTiltDeg } : {}),
     ...(camera.info.subjectRegionPercent ? { subjectRegionPercent: camera.info.subjectRegionPercent } : {}),
     ...(camera.info.subjectWidthHeightMM ? { subjectWidthHeightMM: camera.info.subjectWidthHeightMM } : {}),
+    ...(camera.info.subjectTableFootprintMM ? { subjectTableFootprintMM: camera.info.subjectTableFootprintMM } : {}),
     ...(camera.info.subjectHeightP50P90MM ? { subjectHeightP50P90MM: camera.info.subjectHeightP50P90MM } : {}),
   } : null;
   const opinion = !allowPhoto || fast ? undefined
-    : macroCheck(image, model, checkRequest, true, zoom, metricInfo, mode === "search" ? "medium" : "low", mode === "search");
+    : macroCheck(image, model, checkRequest, true, zoom, metricInfo, "medium", true, zoomIsRuler);
   let menu, candidatePicture;
   const previous = new Set();
   const inspect = (view) => photoView(input, view, images, seen, budget, signal);
@@ -1175,6 +1192,121 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   let lastVisualCheck = null;
   let lastMeasures = null;
   let lastZoom = zoom;
+  let earlyUltraPeers = null;
+  const launchUltraPeers = (indContent) => {
+    // Two completely decorrelated experts launched in parallel:
+    // (1) Independent luna-planned USDA+LiDAR pipeline -> sol:medium synthesis
+    // (2) Completely unpoisoned pure-ruler fast-schema sol:high synthesis (zero Round-0/USDA/VC anchoring)
+    const indPipeline = (async () => {
+      try {
+        const pRecords = new Map(), pRefs = new Map(), pTrace = [];
+        const pPlan = await request(
+          {
+            model: profile.routes.fastText.model,
+            store: false,
+            instructions: [
+              planPhoto,
+              camera && (camera.info.frameWidthHeightMM ? depthGuidance : cameraGuidance),
+              camera?.info.relativeDepthRows && layerGuidance,
+            ].filter(Boolean).join("\n"),
+            input: [{ role: "user", content: indContent }],
+            reasoning: { effort: profile.routes.fastText.effort },
+            max_output_tokens: 500,
+            tools: [investigation],
+            tool_choice: "required",
+            parallel_tool_calls: false,
+          },
+          10000,
+          0,
+        );
+        const pCall = pPlan.output.find((o) => o.type === "function_call" && o.name === "investigate");
+        if (!pCall) return null;
+        const pArgs = JSON.parse(pCall.arguments);
+        if (!Array.isArray(pArgs.foods) || !pArgs.foods.length) return null;
+        const { groups: pGroups } = findFoods(pArgs.foods.slice(0, 6), deps.lookup, pRecords, pRefs, 6);
+        pTrace.push("lookup_foods");
+        const pScales = [];
+        if (Array.isArray(pArgs.measures) && camera?.measure) {
+          for (const m of pArgs.measures.slice(0, 5)) {
+            if (m && typeof m.left === "number" && typeof m.top === "number" && typeof m.right === "number" && typeof m.bottom === "number") {
+              const sc = camera.measure({ left: m.left, top: m.top, right: m.right, bottom: m.bottom });
+              if (sc) pScales.push({ item: typeof m.item === "string" ? m.item.slice(0, 50) : "food", ...sc });
+            }
+          }
+        }
+        const pOut = JSON.stringify({
+          usda: pGroups,
+          scale: pScales.length === 1 ? pScales[0] : pScales.length > 1 ? pScales : undefined,
+        });
+        const pMsgs = [
+          { role: "user", content: indContent },
+          ...pPlan.output.filter((o) => o.type !== "reasoning"),
+          { type: "function_call_output", call_id: pCall.call_id, output: pOut },
+        ];
+        const pSynth = await request(
+          {
+            model,
+            store: false,
+            instructions: [
+              detailedPhotoPrompt(true),
+              camera && (camera.info.frameWidthHeightMM ? depthGuidance : cameraGuidance),
+              camera?.info.relativeDepthRows && layerGuidance,
+            ].filter(Boolean).join("\n"),
+            input: pMsgs,
+            reasoning: { effort: "medium" },
+            max_output_tokens: route.maxOutput,
+            _noStream: true,
+            text: { format: { type: "json_schema", name: "meal", strict: true, schema } },
+          },
+          22000,
+          0,
+        );
+        const pText = pSynth.output.flatMap((o) => o.content ?? []).find((c) => c.type === "output_text")?.text;
+        if (!pText) return null;
+        const pData = JSON.parse(pText);
+        if (!pData?.found || pData.basis === "label") return null;
+        const pFormatted = finalize(pData, { records: pRecords, refs: pRefs, trace: pTrace, deps, input, model });
+        return pFormatted.food && pFormatted.food.calories.amount > 0
+          ? { formatted: pFormatted, kcal: pFormatted.food.calories.amount }
+          : null;
+      } catch {
+        return null;
+      }
+    })();
+    const pureRulerPeer = (async () => {
+      try {
+        const peerSchema = resultSchema(profile.schema, true);
+        peerSchema.properties.display = displaySchema;
+        peerSchema.required.push("display");
+        const peerBody = compactPortionRequest({
+          model,
+          store: false,
+          instructions: "",
+          input: [{ role: "user", content: indContent }],
+          reasoning: { effort: "high" },
+          max_output_tokens: route.maxOutput,
+          _noStream: true,
+          text: { format: { type: "json_schema", name: "meal", strict: true, schema: peerSchema } },
+        });
+        if (camera?.info?.frameWidthHeightMM) peerBody.instructions += "\n" + depthGuidance;
+        if (camera?.info?.relativeDepthRows) peerBody.instructions += "\n" + layerGuidance;
+        const pRes = await request(peerBody, 24000, 0);
+        const pText = pRes.output.flatMap((o) => o.content ?? []).find((c) => c.type === "output_text")?.text;
+        if (!pText) return null;
+        const pParsed = JSON.parse(pText);
+        if (!pParsed?.found || pParsed.basis === "label") return null;
+        const pData = expandPortionResult(pParsed);
+        delete pData.display;
+        const pFormatted = finalize(pData, { records: new Map(), refs: new Map(), trace: [], deps, input: { ...input, mode: "fast" }, model });
+        return pFormatted.food && pFormatted.food.calories.amount > 0
+          ? { formatted: pFormatted, kcal: pFormatted.food.calories.amount }
+          : null;
+      } catch {
+        return null;
+      }
+    })();
+    return Promise.all([pureRulerPeer, indPipeline]);
+  };
   for (let round = 0; round <= budget.rounds; round++) {
     const tools = [];
     if (round < budget.rounds && deadline - Date.now() > budget.reserve + 5000) {
@@ -1188,12 +1320,14 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     const photoPlan = isPlanRound && allowPhoto;
     const callModel = batch && photoPlan ? profile.routes.fastText.model : model;
     const roundEffort = fast
-      ? route.effort
+      ? (allowPhoto ? "medium" : route.effort)
       : batch && photoPlan
         ? profile.routes.fastText.effort
-        : isPlanRound || batch
+        : isPlanRound
           ? "low"
-          : "medium";
+          : mode === "search"
+            ? "high"
+            : "medium";
     const synthBody = {
       model: callModel,
       store: false,
@@ -1219,7 +1353,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     try {
       result = await request(
         synthBody,
-        fast ? 40000 : mode === "search" ? 35000 : 25000,
+        fast ? 40000 : mode === "search" ? 38000 : 38000,
         tools.length ? budget.reserve : 0,
       );
     } catch (error) {
@@ -1247,11 +1381,11 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const display = allowPhoto && data.found ? data.display : null;
       delete data.display;
       let formatted = finalize(data, { records, refs, trace, deps, input, model });
-      // Accurate mode zero-cost/zero-latency consensus blend between primary USDA synthesis and independent visualCheck
-      // when both agree on meal scale range (within 0.5x-2.0x) and no printed nutrition label governs.
+      // Accurate mode zero-latency consensus blend between primary high-effort USDA synthesis and independent itemized medium visualCheck
+      // when both agree on meal scale range (within 0.55x-1.85x) and no printed nutrition label governs.
       if (batch && allowPhoto && formatted.food && data.basis !== "label" && lastVisualCheck?.calories > 0 && formatted.food.calories.amount > 0) {
         const ratio = lastVisualCheck.calories / formatted.food.calories.amount;
-        if (ratio >= 0.5 && ratio <= 2.0) {
+        if (ratio >= 0.55 && ratio <= 1.85) {
           const targetK = 0.65 * formatted.food.calories.amount + 0.35 * lastVisualCheck.calories;
           const scale = targetK / formatted.food.calories.amount;
           const round1 = (n) => Math.round(n * 10) / 10;
@@ -1271,133 +1405,41 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
           }
         }
       }
-      // Ultra Accurate 3-expert full-USDA + full-LiDAR Tukey Trimean reconciliation.
+      // Ultra Accurate 4-expert decorrelated ensemble (Primary sol:high USDA+LiDAR + Pure-Ruler sol:high
+      // + Independent luna->sol:medium USDA+LiDAR + Upgraded cm3 macroCheck:medium), reconciled via Interquartile Mean.
       // Only runs on plain photos with real food and no printed nutrition label.
-      if (mode === "search" && allowPhoto && formatted.food && data.basis !== "label" && deadline - Date.now() > 14000) {
-        const indContent = lastZoom && !zoom ? [...content, ...closeUp(lastZoom)] : content;
-        const [highRes, indCand] = await Promise.all([
-          request(
-            {
-              ...synthBody,
-              tools: undefined,
-              tool_choice: undefined,
-              include: undefined,
-              reasoning: { effort: "medium" },
-              instructions:
-                synthBody.instructions +
-                "\nDeep verification pass: double-check every food's true identity, physical cm3 volume from the calibrated mm measurements, and USDA per-100g match before computing final totals.",
-            },
-            22000,
-            0,
-          ).catch(() => null),
-          (async () => {
-            try {
-              const pRecords = new Map(), pRefs = new Map(), pTrace = [];
-              const pPlan = await request(
-                {
-                  model: profile.routes.fastText.model,
-                  store: false,
-                  instructions: [
-                    planPhoto,
-                    camera && (camera.info.frameWidthHeightMM ? depthGuidance : cameraGuidance),
-                    camera?.info.relativeDepthRows && layerGuidance,
-                  ].filter(Boolean).join("\n"),
-                  input: [{ role: "user", content: indContent }],
-                  reasoning: { effort: profile.routes.fastText.effort },
-                  max_output_tokens: 500,
-                  tools: [investigation],
-                  tool_choice: "required",
-                  parallel_tool_calls: false,
-                },
-                10000,
-                0,
-              );
-              const pCall = pPlan.output.find((o) => o.type === "function_call" && o.name === "investigate");
-              if (!pCall) return null;
-              const pArgs = JSON.parse(pCall.arguments);
-              if (!Array.isArray(pArgs.foods) || !pArgs.foods.length) return null;
-              const { groups: pGroups } = findFoods(pArgs.foods.slice(0, 6), deps.lookup, pRecords, pRefs, 6);
-              pTrace.push("lookup_foods");
-              const pScales = [];
-              if (Array.isArray(pArgs.measures) && camera?.measure) {
-                for (const m of pArgs.measures.slice(0, 5)) {
-                  if (m && typeof m.left === "number" && typeof m.top === "number" && typeof m.right === "number" && typeof m.bottom === "number") {
-                    const sc = camera.measure({ left: m.left, top: m.top, right: m.right, bottom: m.bottom });
-                    if (sc) pScales.push({ item: typeof m.item === "string" ? m.item.slice(0, 50) : "food", ...sc });
-                  }
-                }
-              }
-              const pOut = JSON.stringify({
-                usda: pGroups,
-                scale: pScales.length === 1 ? pScales[0] : pScales.length > 1 ? pScales : undefined,
-              });
-              const pMsgs = [
-                { role: "user", content: indContent },
-                ...pPlan.output.filter((o) => o.type !== "reasoning"),
-                { type: "function_call_output", call_id: pCall.call_id, output: pOut },
-              ];
-              const pSynth = await request(
-                {
-                  model,
-                  store: false,
-                  instructions: [
-                    detailedPhotoPrompt(true),
-                    camera && (camera.info.frameWidthHeightMM ? depthGuidance : cameraGuidance),
-                    camera?.info.relativeDepthRows && layerGuidance,
-                  ].filter(Boolean).join("\n"),
-                  input: pMsgs,
-                  reasoning: { effort: "medium" },
-                  max_output_tokens: route.maxOutput,
-                  text: { format: { type: "json_schema", name: "meal", strict: true, schema } },
-                },
-                22000,
-                0,
-              );
-              const pText = pSynth.output.flatMap((o) => o.content ?? []).find((c) => c.type === "output_text")?.text;
-              if (!pText) return null;
-              const pData = JSON.parse(pText);
-              if (!pData?.found || pData.basis === "label") return null;
-              const pFormatted = finalize(pData, { records: pRecords, refs: pRefs, trace: pTrace, deps, input, model });
-              return pFormatted.food && pFormatted.food.calories.amount > 0
-                ? { formatted: pFormatted, kcal: pFormatted.food.calories.amount }
-                : null;
-            } catch {
-              return null;
-            }
-          })(),
-        ]);
+      if (mode === "search" && allowPhoto && formatted.food && data.basis !== "label" && (earlyUltraPeers || deadline - Date.now() > 14000)) {
+        const indContent = lastZoom && !zoom ? [...content, ...closeUp(lastZoom, zoomIsRuler)] : content;
+        const [pureCand, indCand] = await (earlyUltraPeers ?? launchUltraPeers(indContent));
         const candidates = [{ formatted, kcal: formatted.food.calories.amount }];
-        if (highRes) {
-          const peerText = highRes.output?.flatMap((o) => o.content ?? []).find((c) => c.type === "output_text")?.text;
-          if (peerText) {
-            try {
-              const peerRaw = JSON.parse(peerText);
-              if (peerRaw?.found && peerRaw.basis !== "label") {
-                const peerFormatted = finalize(structuredClone(peerRaw), { records, refs, trace: [...trace], deps, input, model });
-                if (peerFormatted.food && peerFormatted.food.calories.amount > 0) {
-                  candidates.push({ formatted: peerFormatted, kcal: peerFormatted.food.calories.amount });
-                }
-              }
-            } catch {
-              // Skip malformed peer
-            }
-          }
-        }
         if (indCand) candidates.push(indCand);
-        if (candidates.length >= 2) {
-          candidates.sort((a, b) => a.kcal - b.kcal);
-          let targetK, chosen;
-          if (candidates.length >= 3) {
-            targetK = 0.25 * candidates[0].kcal + 0.5 * candidates[1].kcal + 0.25 * candidates[2].kcal;
-            chosen = candidates[1].formatted;
-          } else {
-            targetK = 0.5 * (candidates[0].kcal + candidates[1].kcal);
-            chosen = candidates[0].formatted;
+        const votes = candidates.map((c) => c.kcal);
+        if (pureCand && zoomIsRuler) votes.push(pureCand.kcal);
+        if (votes.length >= 2) {
+          // Include independent itemized cm3 macroCheck as a 4th voter in trimmed consensus when consistent
+          if (lastVisualCheck?.calories > 0) {
+            const medC = [...votes].sort((a, b) => a - b)[Math.floor(votes.length / 2)];
+            const vr = lastVisualCheck.calories / Math.max(medC, 1);
+            if (vr >= 0.55 && vr <= 1.85) votes.push(lastVisualCheck.calories);
           }
+          votes.sort((a, b) => a - b);
+          candidates.sort((a, b) => a.kcal - b.kcal);
+          let targetK;
+          if (votes.length >= 4) {
+            // Interquartile mean (drop extreme min & max across 4 decorrelated experts)
+            targetK = 0.5 * (votes[1] + votes[2]);
+          } else if (votes.length === 3) {
+            targetK = 0.25 * votes[0] + 0.5 * votes[1] + 0.25 * votes[2];
+          } else {
+            targetK = 0.5 * (votes[0] + votes[1]);
+          }
+          const chosen = candidates.reduce((best, c) =>
+            Math.abs(c.kcal - targetK) < Math.abs(best.kcal - targetK) ? c : best
+          ).formatted;
           formatted = chosen;
           const baseFood = formatted.food;
           const scale = targetK / Math.max(baseFood.calories.amount, 1);
-          if (Number.isFinite(scale) && scale >= 0.6 && scale <= 1.65) {
+          if (Number.isFinite(scale) && Math.abs(scale - 1) >= 0.005 && scale >= 0.6 && scale <= 1.65) {
             const round1 = (n) => Math.round(n * 10) / 10;
             baseFood.calories.amount = Math.round(baseFood.calories.amount * scale);
             baseFood.proteins.amount = round1(baseFood.proteins.amount * scale);
@@ -1562,10 +1604,22 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         useCenter ? automaticView() : undefined,
       ]);
       signal?.throwIfAborted();
-      if (extra) lastZoom = extra;
+      if (extra?.data) {
+        lastZoom = extra.data;
+        if (extra.isRuler) {
+          zoomIsRuler = true;
+          if (depthTrace) depthTrace.rulerOverlayUsed = true;
+        }
+      }
       if (visualCheck) lastVisualCheck = visualCheck;
       if (depthTrace && visualCheck) depthTrace.visualCheck = visualCheck;
       seen.add(topic);
+      // On calibrated LiDAR photos with the ruler overlay in Ultra Accurate, launch the two decorrelated peer experts
+      // right after Round 0 so they execute in parallel WITH Primary Round-1 synthesis (cutting wall-clock latency in half!).
+      if (mode === "search" && allowPhoto && !round && foods.length && zoomIsRuler && !earlyUltraPeers && deadline - Date.now() > 14000) {
+        const indContent = lastZoom && !zoom ? [...content, ...closeUp(lastZoom, zoomIsRuler)] : content;
+        earlyUltraPeers = launchUltraPeers(indContent);
+      }
       if (photos.length) trace.push("inspect_photo");
       progress(photos.length ? "inspect" : web ? "compare" : "analyze");
       if (visualCheck || order?.facts.length) progress("compare");
@@ -1592,7 +1646,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
             visualCheck,
           }),
         },
-        ...(extra ? closeUp(extra) : photos),
+        ...(extra?.data ? closeUp(extra.data, extra.isRuler) : photos),
       ];
     } else if (call.name === "measure_region") {
       measurements--;
@@ -1621,6 +1675,12 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       progress("inspect");
       const photos = await inspect(view);
       signal?.throwIfAborted();
+      // On calibrated LiDAR photos with the ruler overlay in Ultra Accurate, launch the two decorrelated peer experts
+      // right after Round 0 so they execute in parallel WITH Primary Round-1 synthesis (cutting wall-clock latency in half!).
+      if (mode === "search" && allowPhoto && !round && foods.length && zoomIsRuler && !earlyUltraPeers && deadline - Date.now() > 14000) {
+        const indContent = lastZoom && !zoom ? [...content, ...closeUp(lastZoom, zoomIsRuler)] : content;
+        earlyUltraPeers = launchUltraPeers(indContent);
+      }
       if (photos.length) trace.push("inspect_photo");
       output = photos.length ? photos : "No new pixels available. Use existing views and report uncertainty.";
     } else {

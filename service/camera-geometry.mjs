@@ -228,7 +228,80 @@ function alignedDepth(points, grid, box, low, high, median, allowFootprint) {
   return Math.min(median + limit, Math.max(median - limit, z));
 }
 
-function regionScale(grid, box) {
+function fitSupportPlane(grid) {
+  const { columns: w, rows: h, fx, fy, zMM } = grid;
+  const cells = [];
+  const border = [];
+  for (let r = 0; r < h; r++) {
+    for (let c = 0; c < w; c++) {
+      const z = zMM[r * w + c];
+      if (!z) continue;
+      const u = (c + 0.5 - w / 2) / fx;
+      const v = (r + 0.5 - h / 2) / fy;
+      cells.push({ c, r, u, v, z });
+      if (r <= 1 || r >= h - 2 || c <= 1 || c >= w - 2) border.push([u, v, z]);
+    }
+  }
+  if (border.length < 24) return null;
+  let pts = border.slice();
+  let plane = null;
+  for (let it = 0; it < 4; it++) {
+    plane = fitInverseDepth(pts);
+    if (!plane) break;
+    const [a, b, c] = plane;
+    const norm = Math.hypot(a, b, c);
+    const kept = border.filter((p) => {
+      const hMM = (1 - (a * p[0] + b * p[1] + c) * p[2]) / norm;
+      return hMM <= 8 && hMM >= -18;
+    });
+    if (kept.length < 24 || kept.length === pts.length) break;
+    pts = kept;
+  }
+  if (!plane) return null;
+  const [a, b, c] = plane;
+  const norm = Math.hypot(a, b, c);
+  const inliers = border.filter((p) => Math.abs((1 - (a * p[0] + b * p[1] + c) * p[2]) / norm) <= 12).length;
+  if (inliers < 24 || inliers / border.length < 0.55) return null;
+  // Angle between camera optical axis [0,0,1] and plane normal [a,b,c]/norm:
+  // 0 deg = straight overhead (perpendicular to table), 48 deg = angled dining shot (~42 deg elevation).
+  const tiltDeg = Math.round((Math.acos(Math.min(1, Math.abs(c) / norm)) * 180) / Math.PI);
+  const heights = new Float32Array(w * h);
+  for (const cell of cells) {
+    const denom = a * cell.u + b * cell.v + c;
+    if (denom <= 1e-6) continue;
+    const hMM = (1 - denom * cell.z) / norm;
+    heights[cell.r * w + cell.c] = hMM > 0 ? hMM : 0;
+  }
+  return { a, b, c, norm, tiltDeg, heights };
+}
+
+function tableBoxFootprint(grid, box, plane) {
+  if (!plane || plane.tiltDeg < 18) return null;
+  const { columns: w, rows: h, fx, fy } = grid;
+  const { a, b, c } = plane;
+  const rayToPlane = (uPct, vPct) => {
+    const rx = ((uPct / 100) * w - w / 2) / fx;
+    const ry = ((vPct / 100) * h - h / 2) / fy;
+    const denom = a * rx + b * ry + c;
+    if (denom <= 1e-6) return null;
+    const z = 1 / denom;
+    if (!bounded(z, 120, 1800)) return null;
+    return [rx * z, ry * z, z];
+  };
+  const midX = (box.left + box.right) / 2;
+  const midY = (box.top + box.bottom) / 2;
+  const pL = rayToPlane(box.left, midY);
+  const pR = rayToPlane(box.right, midY);
+  const pT = rayToPlane(midX, box.top);
+  const pB = rayToPlane(midX, box.bottom);
+  if (!pL || !pR || !pT || !pB) return null;
+  const wMM = Math.round(Math.hypot(pR[0] - pL[0], pR[1] - pL[1], pR[2] - pL[2]));
+  const dMM = Math.round(Math.hypot(pB[0] - pT[0], pB[1] - pT[1], pB[2] - pT[2]));
+  if (!bounded(wMM, 15, 700) || !bounded(dMM, 15, 700)) return null;
+  return [wMM, dMM];
+}
+
+function regionScale(grid, box, plane = null) {
   const { columns: w, rows: h, fx, fy, zMM } = grid;
   const { left, top, right, bottom } = box;
   if (
@@ -279,6 +352,27 @@ function regionScale(grid, box) {
     scale.surfaceSpansMM = spans;
     scale.surfaceNote = "Approximate width and height along a sloping flat face, including gaps. Use only if the box matches that face. Never infer thickness or grams from these spans alone.";
   }
+  if (plane) {
+    const hs = [];
+    for (let y = 0; y < h; y++) {
+      const v = ((y + 0.5) * 100) / h;
+      if (v < top || v >= bottom) continue;
+      for (let x = 0; x < w; x++) {
+        const u = ((x + 0.5) * 100) / w;
+        if (u < left || u >= right) continue;
+        const hm = plane.heights[y * w + x];
+        if (hm > 0) hs.push(hm);
+      }
+    }
+    if (hs.length >= 2) {
+      hs.sort((x, y) => x - y);
+      const p50 = Math.round(hs[Math.floor(hs.length * 0.5)]);
+      const p90 = Math.round(hs[Math.floor(hs.length * 0.9)]);
+      if (p90 >= 12) scale.heightAboveTableMM = [p50, p90];
+    }
+    const tbl = tableBoxFootprint(grid, box, plane);
+    if (tbl) scale.tableFootprintMM = tbl;
+  }
   return scale;
 }
 
@@ -294,22 +388,13 @@ function layerRows(rows) {
 
 // Pure-physics full-frame and support-plane scale summary from the 16x12
 // calibrated LiDAR grid. Zero ML or dataset heuristics; works for any scene.
-function sceneScale(grid) {
+function sceneScale(grid, plane = fitSupportPlane(grid)) {
   const { columns: w, rows: h, fx, fy, zMM } = grid;
-  const cells = [];
-  const border = [];
   const centerZs = [];
-  for (let r = 0; r < h; r++) {
-    for (let c = 0; c < w; c++) {
+  for (let r = Math.floor(h * 0.25); r < Math.ceil(h * 0.75); r++) {
+    for (let c = Math.floor(w * 0.25); c < Math.ceil(w * 0.75); c++) {
       const z = zMM[r * w + c];
-      if (!z) continue;
-      const u = (c + 0.5 - w / 2) / fx;
-      const v = (r + 0.5 - h / 2) / fy;
-      cells.push({ c, r, u, v, z });
-      if (r <= 1 || r >= h - 2 || c <= 1 || c >= w - 2) border.push([u, v, z]);
-      if (r >= Math.floor(h * 0.25) && r < Math.ceil(h * 0.75) && c >= Math.floor(w * 0.25) && c < Math.ceil(w * 0.75)) {
-        centerZs.push(z);
-      }
+      if (z) centerZs.push(z);
     }
   }
   if (!centerZs.length) return {};
@@ -319,59 +404,43 @@ function sceneScale(grid) {
     centerDepthMM: Math.round(centerZ),
     frameWidthHeightMM: [Math.round((w * centerZ) / fx), Math.round((h * centerZ) / fy)],
   };
-  if (border.length >= 24) {
-    let pts = border.slice();
-    let plane = null;
-    for (let it = 0; it < 4; it++) {
-      plane = fitInverseDepth(pts);
-      if (!plane) break;
-      const [a, b, c] = plane;
-      const norm = Math.hypot(a, b, c);
-      const kept = border.filter((p) => {
-        const hMM = (1 - (a * p[0] + b * p[1] + c) * p[2]) / norm;
-        return hMM <= 8 && hMM >= -18;
-      });
-      if (kept.length < 24 || kept.length === pts.length) break;
-      pts = kept;
+  if (plane) {
+    if (plane.tiltDeg >= 10) out.cameraTiltDeg = plane.tiltDeg;
+    const raised = [];
+    let minC = w, maxC = -1, minR = h, maxR = -1;
+    for (let r = 1; r <= h - 2; r++) {
+      for (let c = 1; c <= w - 2; c++) {
+        const hMM = plane.heights[r * w + c];
+        const z = zMM[r * w + c];
+        if (hMM >= 6 && z) {
+          raised.push({ c, r, z, hMM });
+          if (c < minC) minC = c;
+          if (c > maxC) maxC = c;
+          if (r < minR) minR = r;
+          if (r > maxR) maxR = r;
+        }
+      }
     }
-    if (plane) {
-      const [a, b, c] = plane;
-      const norm = Math.hypot(a, b, c);
-      const inliers = border.filter((p) => Math.abs((1 - (a * p[0] + b * p[1] + c) * p[2]) / norm) <= 12).length;
-      if (inliers >= 24 && inliers / border.length >= 0.55) {
-        const raised = [];
-        let minC = w, maxC = -1, minR = h, maxR = -1;
-        for (const cell of cells) {
-          const denom = a * cell.u + b * cell.v + c;
-          if (denom <= 1e-6) continue;
-          const hMM = (1 - denom * cell.z) / norm;
-          if (hMM >= 6 && cell.c >= 1 && cell.c <= w - 2 && cell.r >= 1 && cell.r <= h - 2) {
-            raised.push({ ...cell, hMM });
-            if (cell.c < minC) minC = cell.c;
-            if (cell.c > maxC) maxC = cell.c;
-            if (cell.r < minR) minR = cell.r;
-            if (cell.r > maxR) maxR = cell.r;
-          }
-        }
-        if (raised.length >= 4) {
-          const hs = raised.map((x) => x.hMM).sort((x, y) => x - y);
-          const p90 = Math.round(hs[Math.floor(hs.length * 0.92)]);
-          if (p90 >= 14) {
-            const zs = raised.map((x) => x.z).sort((x, y) => x - y);
-            const medZ = zs[Math.floor(zs.length / 2)];
-            out.subjectRegionPercent = [
-              Math.round((minC / w) * 100),
-              Math.round((minR / h) * 100),
-              Math.round(((maxC + 1) / w) * 100),
-              Math.round(((maxR + 1) / h) * 100),
-            ];
-            out.subjectWidthHeightMM = [
-              Math.round(((maxC - minC + 1) * medZ) / fx),
-              Math.round(((maxR - minR + 1) * medZ) / fy),
-            ];
-            out.subjectHeightP50P90MM = [Math.round(hs[Math.floor(hs.length * 0.5)]), p90];
-          }
-        }
+    if (raised.length >= 4) {
+      const hs = raised.map((x) => x.hMM).sort((x, y) => x - y);
+      const p90 = Math.round(hs[Math.floor(hs.length * 0.92)]);
+      if (p90 >= 14) {
+        const zs = raised.map((x) => x.z).sort((x, y) => x - y);
+        const medZ = zs[Math.floor(zs.length / 2)];
+        const reg = [
+          Math.round((minC / w) * 100),
+          Math.round((minR / h) * 100),
+          Math.round(((maxC + 1) / w) * 100),
+          Math.round(((maxR + 1) / h) * 100),
+        ];
+        out.subjectRegionPercent = reg;
+        out.subjectWidthHeightMM = [
+          Math.round(((maxC - minC + 1) * medZ) / fx),
+          Math.round(((maxR - minR + 1) * medZ) / fy),
+        ];
+        const tbl = tableBoxFootprint(grid, { left: reg[0], top: reg[1], right: reg[2], bottom: reg[3] }, plane);
+        if (tbl) out.subjectTableFootprintMM = tbl;
+        out.subjectHeightP50P90MM = [Math.round(hs[Math.floor(hs.length * 0.5)]), p90];
       }
     }
   }
@@ -393,10 +462,11 @@ export function captureEvidence(input) {
   const hasMetric = validDepth(depth);
   const layers = !hasMetric && layerRows(input.cameraEvidence.layers);
   const info = layers ? { relativeDepthRows: layers } : {};
+  const plane = hasMetric ? fitSupportPlane(depth) : null;
   if (input.mode === "fast") {
     if (hasMetric) {
-      Object.assign(info, sceneScale(depth));
-      return { info };
+      Object.assign(info, sceneScale(depth, plane));
+      return { info, depth, plane };
     }
     return layers ? { info } : undefined;
   }
@@ -414,8 +484,8 @@ export function captureEvidence(input) {
   if (!hasMetric) return Object.keys(info).length ? { info } : undefined;
   const { columns: w, rows: h, fx, fy } = depth;
   info.fovDegreesXY = [fieldOfView(w, fx), fieldOfView(h, fy)];
-  Object.assign(info, sceneScale(depth));
-  return { info, measure: (box) => regionScale(depth, box) };
+  Object.assign(info, sceneScale(depth, plane));
+  return { info, depth, plane, measure: (box) => regionScale(depth, box, plane) };
 }
 
 export const layerGuidance =
@@ -425,7 +495,7 @@ export const cameraGuidance =
   "Use camera optics for image quality only. Focal length alone does not give size. Favor visible counts and labels. Never mention camera data.";
 
 export const depthGuidance =
-  "Calibrated LiDAR metric scale is provided in camera.frameWidthHeightMM (real-world width and height of the full photo in mm at centerDepthMM), plus optional subjectWidthHeightMM and subjectHeightP50P90MM (dish/food span and height above table in mm). Use these real millimeter dimensions directly as a ruler to compute each food item's physical length, width, thickness (cm), volume (cm³), and edible grams from density (~1.0 g/cm³ dense meats/stew/rice/tofu/meatloaf, ~0.7–0.85 cooked veg/potato/pasta/sushi, ~0.35–0.5 bread/sandwiches/pastries, ~0.15–0.3 leafy greens). Never mention camera or depth data.";
+  "Calibrated LiDAR metric geometry is provided in camera (frameWidthHeightMM, optional subjectTableFootprintMM, subjectHeightP50P90MM) and visually on the 2 cm cyan grid overlay (each cyan square = 2 cm x 2 cm on the plate/table, major lines every 4 cm, yellow +X.Xcm badges = height above the table including plate/bowl base). For EACH food item: (1) measure its exact cm width and length directly on the 2 cm grid (or per-item tableFootprintMM); (2) estimate its true net edible thickness H carefully from visible vertical cut walls, shadows, and elevation badges minus ~1.0–2.0 cm dish rim/base — thin flat items (toast, crackers, flat bars, thin slices, fries) are ~0.8–1.5 cm thick, whereas thick cuts, patties, stacked sandwiches, and deep bowls are 2.5–6 cm tall; (3) match edible fill factor to true physical structure excluding bones, cartilage, peels and air voids (~0.40–0.50 small bone-in pieces/wings/ribs, ~0.55–0.65 irregular mounds/salads/stews, ~0.75–0.85 solid boneless cuts/patties/blocks/loaves/dense rice bowls); (4) multiply edible cm³ by true prepared density (~1.0 g/cm³ dense meats/stews/rice/tofu, ~0.7–0.85 cooked veg/potato/pasta/sushi, ~0.35–0.50 dry bread/toast/bars/sandwiches, ~0.15–0.30 leafy greens). Do not shrink large heavy dishes or stacked plates below their measured cm³ × density, and never invent unseen cheese, fillings, batter or sauces. Never mention camera, grid, ruler, or depth data.";
 
 export const measureTool = {
   name: "measure_region",
