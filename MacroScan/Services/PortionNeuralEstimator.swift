@@ -33,24 +33,39 @@ actor PortionNeuralEstimator {
             return nil
         }
 
-        // 2-pass horizontal-flip TTA on real iPhone hardware (~31 ms total on Apple Neural Engine);
-        // keep 1-pass on CPU-only Simulator so debug/CI scan tests stay fast.
+        // On real iPhone hardware (~31 ms total on ANE):
+        // - With LiDAR depth: run a decorrelated RGB-only second pass (45% RGBD + 55% RGB) so noisy
+        //   rim/reflection depth frames never pull the estimate off while real 3D scale still anchors it.
+        // - Without LiDAR: run 2-pass horizontal-flip RGB TTA.
+        // On CPU-only Simulator, keep 1-pass so debug/CI scan tests stay fast.
         #if targetEnvironment(simulator)
         let pass2: (grams: Double, calories: Double, sigma: Double)? = nil
         #else
-        let rgbFlip = horizontalFlip(rgbCHW, channels: 3, height: Self.imageSize, width: Self.imageSize)
-        let geoFlip = hasDepth ? horizontalFlip(geo6, channels: 6, height: 64, width: 64) : geo6
-        let pass2 = runInference(model: model, rgb: rgbFlip, geo6: geoFlip, rawPhys9: rawPhys9, hasDepth: hasDepth)
+        let pass2: (grams: Double, calories: Double, sigma: Double)?
+        if hasDepth {
+            let zeroGeo = [Float](repeating: 0, count: 6 * 64 * 64)
+            let zeroPhys = [Float](repeating: 0, count: 9)
+            pass2 = runInference(model: model, rgb: rgbCHW, geo6: zeroGeo, rawPhys9: zeroPhys, hasDepth: false)
+        } else {
+            let rgbFlip = horizontalFlip(rgbCHW, channels: 3, height: Self.imageSize, width: Self.imageSize)
+            pass2 = runInference(model: model, rgb: rgbFlip, geo6: geo6, rawPhys9: rawPhys9, hasDepth: false)
+        }
         #endif
 
         let grams: Double
         let calories: Double
         let sigma: Double
         if let p2 = pass2 {
-            // Geometric mean in linear space == arithmetic mean in log space
-            grams = sqrt(pass1.grams * p2.grams)
-            calories = sqrt(pass1.calories * p2.calories)
-            sigma = sqrt(pass1.sigma * p2.sigma)
+            if hasDepth {
+                grams = 0.45 * pass1.grams + 0.55 * p2.grams
+                calories = 0.45 * pass1.calories + 0.55 * p2.calories
+                sigma = 0.50 * (pass1.sigma + p2.sigma)
+            } else {
+                // Geometric mean in linear space == arithmetic mean in log space
+                grams = sqrt(pass1.grams * p2.grams)
+                calories = sqrt(pass1.calories * p2.calories)
+                sigma = sqrt(pass1.sigma * p2.sigma)
+            }
         } else {
             grams = pass1.grams
             calories = pass1.calories

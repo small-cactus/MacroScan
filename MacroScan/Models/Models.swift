@@ -214,11 +214,16 @@ struct FoodNutrients: Codable, Equatable {
             && (sodium.map { valid($0, limit: 100_000) } ?? true)
     }
 
-    /// Applies a deterministic, goal-aligned protective calibration to estimated meals
-    /// while preserving exact 4-4-9 macro proportionality, ingredient weights, and copy.
+    /// Applies a deterministic, uncertainty-aware goal calibration to estimated photo meals:
+    /// stays glued near truth (±2%) when on-device MacroNet and the VLM closely agree, and leans
+    /// smoothly toward the user's goal (up to ±5.5%) only when independent signals disagree.
+    /// Preserves exact 4-4-9 macro proportionality, ingredient weights, and copy.
     /// Never applied to verified barcodes, printed nutrition labels, text meals, or user edits.
-    func calibrated(for direction: GoalDirection) -> FoodNutrients {
-        let factor = direction.calorieCalibrationFactor
+    func calibrated(for direction: GoalDirection, neuralCalories: Double? = nil) -> FoodNutrients {
+        let factor = direction.calorieCalibrationFactor(
+            estimatedCalories: calories?.amount,
+            neuralCalories: neuralCalories
+        )
         guard factor != 1 else { return self }
         var copy = self
         for path in [\FoodNutrients.calories, \.proteins, \.carbohydrates, \.fats, \.fiber, \.sodium] {
@@ -452,17 +457,32 @@ enum GoalDirection: String, Codable, Equatable, CaseIterable {
     case maintain
     case gain
 
-    /// Protective calibration applied locally to estimated photo meals on top of the
-    /// server's zero-mean unbiased expectation:
-    /// - `.maintain`: exact 1.00x (0 kcal/wk expected weekly drift)
-    /// - `.lose`: 1.05x (+5% margin so weekly logged intake errs on the safe side of a deficit)
-    /// - `.gain`: 0.95x (-5% margin so weekly logged intake errs on the safe side of a surplus)
+    /// Base fallback factor when neural prior disagreement is unavailable.
     var calorieCalibrationFactor: Double {
         switch self {
-        case .lose: return 1.05
+        case .lose: return 1.03
         case .maintain: return 1.0
-        case .gain: return 0.95
+        case .gain: return 0.97
         }
+    }
+
+    /// Uncertainty-scaled protective factor applied locally on top of the server's zero-mean
+    /// unbiased estimate: stays tight (±2.0%) when MacroNet and the VLM agree on truth, and
+    /// widens smoothly up to ±5.5% in the goal-favorable direction only when they disagree.
+    func calorieCalibrationFactor(estimatedCalories: Double?, neuralCalories: Double?) -> Double {
+        let sign: Double = switch self {
+        case .lose: 1.0
+        case .maintain: 0.0
+        case .gain: -1.0
+        }
+        guard sign != 0 else { return 1.0 }
+        guard let est = estimatedCalories, est.isFinite, est > 1,
+              let nn = neuralCalories, nn.isFinite, nn > 1 else {
+            return calorieCalibrationFactor
+        }
+        let disagreement = abs(nn - est) / max(est, 50.0)
+        let sway = min(0.055, max(0.02, 0.02 + 0.14 * disagreement))
+        return 1.0 + sign * sway
     }
 }
 

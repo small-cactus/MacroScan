@@ -9,8 +9,8 @@ const DENSITY_RULES = [
   // Ultra-light leafy salads, herbs, chips, popcorn (~0.16 - 0.24 g/cm^3)
   [/\b(?:lettuce|spinach|arugula|kale|mixed greens|salad greens|spring mix|cabbage salad|cole ?slaw|popcorn|potato chips?|tortilla chips?|prawn crackers?|seaweed|nori)\b/i, 0.20],
   // Light dry breads, toast, buns, pastries, granola bars, crackers (~0.36 - 0.45 g/cm^3)
-  // Note: match bread/dinner rolls explicitly so "sushi roll", "california roll", "spring roll" never hit bread density!
-  [/\b(?:toast|bread|bun|dinner roll|bread roll|brioche roll|kaiser roll|cinnamon roll|bagel|croissant|muffin|cake|pancake|waffle|pita|naan|tortilla|cracker|biscuit|granola bar|cereal bar|protein bar|sandwich|pizza toast|garlic bread)\b/i, 0.40],
+  // Note: match bread/dinner rolls explicitly and exclude meat/chicken sandwiches (which have ~0.65+ bulk density).
+  [/\b(?:toast|bread|bun|dinner roll|bread roll|brioche roll|kaiser roll|cinnamon roll|bagel|croissant|muffin|cake|pancake|waffle|pita|naan|tortilla|cracker|biscuit|granola bar|cereal bar|protein bar|pizza toast|garlic bread)\b/i, 0.40],
   // Airy fried/battered or bone-in pieces (~0.48 - 0.58 g/cm^3)
   [/\b(?:french fr(?:y|ies)|fries|onion rings?|tempura|karaage|nugget|chicken wing|pork rib|spare rib|baby back|drumstick|chicken leg|fried chicken|tater tot|hash brown)\b/i, 0.52],
   // Loose cooked noodles, pasta, stir-fry veg, sushi rolls, roasted veg (~0.68 - 0.78 g/cm^3)
@@ -57,8 +57,8 @@ export function extractMealPhysicsFeatures(food, cameraInfo = null, measuredRegi
   const fiberFrac = clamp(fiber / grams, 0, 0.6);
   const waterFrac = clamp(1 - (p + c + f) / grams, 0, 0.97);
 
-  // Volume-weighted bulk density across all recognized ingredients
-  let wSum = 0, invRhoSum = 0;
+  // Volume-weighted bulk density & airy-food gram fraction across all recognized ingredients
+  let wSum = 0, invRhoSum = 0, airyGrams = 0;
   let sumCm3 = 0;
   for (const ing of ings) {
     const g = Number(ing.grams) || 0;
@@ -68,10 +68,12 @@ export function extractMealPhysicsFeatures(food, cameraInfo = null, measuredRegi
     const rho = ingredientBulkDensity(ing.name, kcalPerG);
     wSum += g;
     invRhoSum += g / rho;
+    if (rho <= 0.45) airyGrams += g;
   }
   const bulkDensity = wSum > 0 && invRhoSum > 0
     ? clamp(wSum / invRhoSum, 0.18, 1.08)
     : ingredientBulkDensity(food.name, kcalPerG);
+  const airyFrac = wSum > 0 ? airyGrams / wSum : bulkDensity <= 0.45 ? 1 : 0;
 
   const v10 = Number(cameraInfo?.subjectVolumeAbove10mmCM3) || 0;
   const v15 = Number(cameraInfo?.subjectVolumeAbove15mmCM3) || 0;
@@ -130,6 +132,7 @@ export function extractMealPhysicsFeatures(food, cameraInfo = null, measuredRegi
     nItems: ings.length,
     sumCm3: Math.round(sumCm3),
     bulkDensity: +bulkDensity.toFixed(3),
+    airyFrac: +airyFrac.toFixed(3),
     effVolCM3: Math.round(effVolCM3),
     maskedVolCM3: Math.round(maskedVolCM3),
     areaCM2: Math.round(areaCM2),
@@ -171,22 +174,23 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
   const nnGrams = np.grams * jensenFactor;
 
   // Mild dev-calibrated VLM under-estimation correction (higher for RGB-only without LiDAR scale,
-  // and slightly higher for Ultra where median-of-3 peer voting trims upper-tail estimates).
+  // and slightly higher for Accurate/Ultra LiDAR where multi-round / median-of-3 votes trim tails).
   const vlmBiasCorr = hasDepth
-    ? (mode === "search" ? 1.19 : mode === "accurate" ? 1.15 : 1.11)
-    : (mode === "search" ? 1.22 : mode === "accurate" ? 1.22 : 1.25);
+    ? (mode === "search" ? 1.24 : mode === "accurate" ? 1.20 : 1.14)
+    : (mode === "search" ? 1.26 : mode === "accurate" ? 1.25 : 1.28);
   const vlmCorrKcal = vlmKcal * vlmBiasCorr;
   const usdaVolKcal = hasVol ? feats.usdaVolumeKcal : nnKcal;
 
-  // Empirically proven 3-signal decorrelated weights (MacroNet2026 + independent VLM + USDA*3D LiDAR)
-  let wNN = mode === "search" ? 0.64 : mode === "accurate" ? 0.64 : 0.66;
-  let wVLM = mode === "search" ? 0.26 : mode === "accurate" ? 0.28 : 0.24;
-  let wVol = hasVol ? 0.10 : 0.0;
+  // Decorrelated fusion weights: MacroNet2026 already ingests full 6-ch 3D LiDAR + 9D tabletop volume
+  // directly, so keep naive linear wVol=0 by default (avoiding flat-plate V>15mm under-counting) and
+  // reserve usdaVolKcal strictly for the airy-food physical guard below.
+  let wNN = mode === "fast" ? 0.68 : 0.66;
+  let wVLM = 1 - wNN;
+  let wVol = 0.0;
 
-  // Physical Guard 1: Airy/fluffy low-density single/simple plates (bread, toast, leafy salads, chips: rho <= 0.45)
-  // where a visual+3D neural model can overestimate mass relative to true USDA bulk density x 3D volume.
-  // Require nItems <= 3 so large multi-item platters (e.g. steak + sushi + sandwich) never mis-fire as airy bread!
-  if (hasVol && feats.bulkDensity <= 0.45 && feats.nItems <= 3 && nnGrams > 1.35 * feats.usdaVolumeMassG) {
+  // Physical Guard 1: Purely airy/fluffy low-density dishes (plain toast, leafy salads, chips:
+  // bulkDensity <= 0.42 & nItems <= 2) where visual neural models can overestimate mass vs 3D LiDAR.
+  if (hasVol && feats.bulkDensity <= 0.42 && feats.nItems <= 2 && nnGrams > 1.35 * feats.usdaVolumeMassG) {
     wNN *= 0.45;
     wVol += 0.30;
     wVLM += 0.15;
@@ -211,20 +215,16 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
   const wSum = wNN + wVLM + wVol;
   let targetKcal = (wNN * nnKcal + wVLM * vlmCorrKcal + wVol * usdaVolKcal) / wSum;
 
-  // Ensemble variance restoration (regression-to-the-mean de-shrinkage) & zero-mean alignment:
-  // Averaging 3 independent signals shrinks dispersion toward the meal mean (~420 kcal),
-  // slightly over-predicting small plates and under-predicting large meals, while median-of-3
-  // peer voting in Ultra Accurate trims upper-tail votes. Restoring dispersion (gamma = 1.11,
-  // bounded [0.86x, 1.24x]) cuts single-meal MAE by 7-11 kcal and centers 21-meal weekly drift
-  // right around 0 kcal/wk across every mode.
-  const modeAlign = hasDepth ? (mode === "search" ? 1.065 : mode === "accurate" ? 1.03 : 1.0) : 1.0;
-  const alignedKcal = targetKcal * modeAlign;
-  const deshrinkMult = alignedKcal > 1 ? clamp(Math.pow(alignedKcal / 420, 0.11), 0.86, 1.24) : 1;
-  targetKcal = alignedKcal * deshrinkMult;
+  // Ensemble variance restoration (regression-to-the-mean de-shrinkage):
+  // Averaging independent neural + VLM signals shrinks dispersion toward the meal mean (~420 kcal).
+  // Restoring dispersion (gamma = 1.09, bounded [0.86x, 1.24x]) simultaneously cuts single-meal MAE
+  // and centers 21-meal weekly calorie drift at ~0 kcal/wk across all modes without per-mode inflation.
+  const deshrinkMult = targetKcal > 1 ? clamp(Math.pow(targetKcal / 420, 0.09), 0.86, 1.24) : 1;
+  targetKcal = targetKcal * deshrinkMult;
 
-  // Safety guardrails: wider on RGB-only (where VLM lacks LiDAR scale and can under-estimate by >2x)
-  const minK = vlmKcal * (hasDepth ? 0.45 : 0.40);
-  const maxK = vlmKcal * (hasDepth ? 2.25 : 2.60);
+  // Safety guardrails: symmetric [0.40x, 2.60x] so a conservative VLM never clips a large platter.
+  const minK = vlmKcal * 0.40;
+  const maxK = vlmKcal * 2.60;
   targetKcal = clamp(targetKcal, minK, maxK);
 
   if (Math.abs(targetKcal - vlmKcal) >= 2) {

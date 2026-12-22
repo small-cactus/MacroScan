@@ -902,7 +902,7 @@ final class JournalStore: ObservableObject {
                 && !repeating
                 && result.basis != "label"
             if isEstimatedPhotoMeal, let direction = goals?.resolvedDirection, direction != .maintain {
-                updatedFood = updatedFood.calibrated(for: direction)
+                updatedFood = updatedFood.calibrated(for: direction, neuralCalories: cameraEvidence?.neuralPrior?.calories)
             }
             updatedFood.looksEaten = looksEaten
             if updatedFood.details == nil { updatedFood.details = MealDetails() }

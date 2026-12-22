@@ -1353,17 +1353,23 @@ final class Checks: XCTestCase {
     XCTAssertEqual(maintainFood, baseFood)
 
     let loseFood = baseFood.calibrated(for: .lose)
-    XCTAssertEqual(try XCTUnwrap(loseFood.calories?.amount), 630, accuracy: 0.01)
-    XCTAssertEqual(try XCTUnwrap(loseFood.proteins?.amount), 42, accuracy: 0.01)
-    XCTAssertEqual(try XCTUnwrap(loseFood.carbohydrates?.amount), 68.25, accuracy: 0.01)
-    XCTAssertEqual(try XCTUnwrap(loseFood.fats?.amount), 21, accuracy: 0.01)
-    XCTAssertEqual(try XCTUnwrap(loseFood.ingredients?.first?.grams), 168, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(loseFood.calories?.amount), 618, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(loseFood.proteins?.amount), 41.2, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(loseFood.carbohydrates?.amount), 66.95, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(loseFood.fats?.amount), 20.6, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(loseFood.ingredients?.first?.grams), 164.8, accuracy: 0.01)
     XCTAssertEqual(loseFood.details?.summary, "Balanced bowl")
     XCTAssertEqual(loseFood.details?.editClues, ["Sauce on side"])
 
+    // Tight sway (+2%) when MacroNet agrees closely with VLM, wider sway (+4.8%) when they disagree
+    let loseAgree = baseFood.calibrated(for: .lose, neuralCalories: 600)
+    XCTAssertEqual(try XCTUnwrap(loseAgree.calories?.amount), 612, accuracy: 0.01)
+    let loseDisagree = baseFood.calibrated(for: .lose, neuralCalories: 720)
+    XCTAssertEqual(try XCTUnwrap(loseDisagree.calories?.amount), 628.8, accuracy: 0.01)
+
     let gainFood = baseFood.calibrated(for: .gain)
-    XCTAssertEqual(try XCTUnwrap(gainFood.calories?.amount), 570, accuracy: 0.01)
-    XCTAssertEqual(try XCTUnwrap(gainFood.proteins?.amount), 38, accuracy: 0.01)
-    XCTAssertEqual(try XCTUnwrap(gainFood.ingredients?.first?.grams), 152, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(gainFood.calories?.amount), 582, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(gainFood.proteins?.amount), 38.8, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(gainFood.ingredients?.first?.grams), 155.2, accuracy: 0.01)
   }
 }
