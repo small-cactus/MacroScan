@@ -275,6 +275,82 @@ function fitSupportPlane(grid) {
   return { a, b, c, norm, tiltDeg, heights };
 }
 
+// Pure-physics 3D tabletop heightfield volume integration from calibrated depth grid.
+// Projects raised 3D camera points onto the fitted support plane's orthonormal (u, v) axes
+// so volume (cm^3) and footprint area (cm^2) stay tilt-invariant across handheld angles.
+function tabletopVolume(grid, plane, box = null) {
+  if (!plane) return null;
+  const { columns: w, rows: h, fx, fy, zMM } = grid;
+  const { a, b, c, norm, heights } = plane;
+  const nx = -a / norm, ny = -b / norm, nz = -c / norm;
+  const ux0 = 1 - nx * nx, uy0 = -nx * ny, uz0 = -nx * nz;
+  const uLen = Math.hypot(ux0, uy0, uz0);
+  if (uLen < 1e-6) return null;
+  const uVec = [ux0 / uLen, uy0 / uLen, uz0 / uLen];
+  const vVec = [
+    ny * uVec[2] - nz * uVec[1],
+    nz * uVec[0] - nx * uVec[2],
+    nx * uVec[1] - ny * uVec[0],
+  ];
+
+  const pts = [];
+  const zs = [];
+  let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+  for (let r = 1; r <= h - 2; r++) {
+    const vPct = ((r + 0.5) * 100) / h;
+    if (box && (vPct < box.top || vPct >= box.bottom)) continue;
+    for (let col = 1; col <= w - 2; col++) {
+      const uPct = ((col + 0.5) * 100) / w;
+      if (box && (uPct < box.left || uPct >= box.right)) continue;
+      const hMM = heights[r * w + col];
+      const z = zMM[r * w + col];
+      if (!(hMM >= 4 && hMM <= 260 && z > 0)) continue;
+      const rx = (col + 0.5 - w / 2) / fx;
+      const ry = (r + 0.5 - h / 2) / fy;
+      const X = rx * z, Y = ry * z, Z = z;
+      const u = X * uVec[0] + Y * uVec[1] + Z * uVec[2];
+      const v = X * vVec[0] + Y * vVec[1] + Z * vVec[2];
+      pts.push([u, v, hMM]);
+      zs.push(z);
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+  }
+  if (pts.length < 3) return null;
+  zs.sort((x, y) => x - y);
+  const medZ = zs[Math.floor(zs.length / 2)];
+  const cellMM = Math.max(6, (medZ / fx) * 1.15);
+  const gw = Math.min(120, Math.floor((maxU - minU) / cellMM) + 1);
+  const gh = Math.min(120, Math.floor((maxV - minV) / cellMM) + 1);
+  if (gw <= 0 || gh <= 0) return null;
+  const heightMap = new Float32Array(gw * gh);
+  for (const [u, v, hMM] of pts) {
+    const gx = Math.min(gw - 1, Math.max(0, Math.floor((u - minU) / cellMM)));
+    const gy = Math.min(gh - 1, Math.max(0, Math.floor((v - minV) / cellMM)));
+    const idx = gy * gw + gx;
+    if (hMM > heightMap[idx]) heightMap[idx] = hMM;
+  }
+  const cellCM2 = (cellMM / 10) * (cellMM / 10);
+  let vol0 = 0, vol10 = 0, vol15 = 0, area = 0;
+  for (let i = 0; i < heightMap.length; i++) {
+    const hm = heightMap[i];
+    if (hm >= 4) {
+      vol0 += (hm / 10) * cellCM2;
+      area += cellCM2;
+      if (hm > 10) vol10 += ((hm - 10) / 10) * cellCM2;
+      if (hm > 15) vol15 += ((hm - 15) / 10) * cellCM2;
+    }
+  }
+  return {
+    areaCM2: Math.round(area),
+    volGrossCM3: Math.round(vol0),
+    volAbove10mmCM3: Math.round(vol10),
+    volAbove15mmCM3: Math.round(vol15),
+  };
+}
+
 function tableBoxFootprint(grid, box, plane) {
   if (!plane || plane.tiltDeg < 18) return null;
   const { columns: w, rows: h, fx, fy } = grid;
@@ -368,7 +444,14 @@ function regionScale(grid, box, plane = null) {
       hs.sort((x, y) => x - y);
       const p50 = Math.round(hs[Math.floor(hs.length * 0.5)]);
       const p90 = Math.round(hs[Math.floor(hs.length * 0.9)]);
-      if (p90 >= 12) scale.heightAboveTableMM = [p50, p90];
+      if (p90 >= 12) {
+        scale.heightAboveTableMM = [p50, p90];
+        const vol = tabletopVolume(grid, plane, box);
+        if (vol && vol.volAbove10mmCM3 >= 10) {
+          scale.volumeAbove10mmCM3 = vol.volAbove10mmCM3;
+          scale.volumeAbove15mmCM3 = vol.volAbove15mmCM3;
+        }
+      }
     }
     const tbl = tableBoxFootprint(grid, box, plane);
     if (tbl) scale.tableFootprintMM = tbl;
@@ -441,10 +524,46 @@ function sceneScale(grid, plane = fitSupportPlane(grid)) {
         const tbl = tableBoxFootprint(grid, { left: reg[0], top: reg[1], right: reg[2], bottom: reg[3] }, plane);
         if (tbl) out.subjectTableFootprintMM = tbl;
         out.subjectHeightP50P90MM = [Math.round(hs[Math.floor(hs.length * 0.5)]), p90];
+        const vol = tabletopVolume(grid, plane);
+        if (vol && vol.volAbove10mmCM3 >= 15) {
+          out.subjectFootprintAreaCM2 = vol.areaCM2;
+          out.subjectVolumeAbove10mmCM3 = vol.volAbove10mmCM3;
+          out.subjectVolumeAbove15mmCM3 = vol.volAbove15mmCM3;
+        }
       }
     }
   }
   return out;
+}
+
+function validHighResVolume(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const { areaCM2, volAbove10mmCM3, volAbove15mmCM3, maxHeightMM } = v;
+  if (!bounded(areaCM2, 5, 4000) || !bounded(volAbove10mmCM3, 0, 12000) ||
+      !bounded(volAbove15mmCM3, 0, 12000) || !bounded(maxHeightMM, 0, 350)) return null;
+  if (volAbove15mmCM3 > volAbove10mmCM3 + 10) return null;
+  return {
+    areaCM2: Math.round(areaCM2),
+    volAbove10mmCM3: Math.round(volAbove10mmCM3),
+    volAbove15mmCM3: Math.round(volAbove15mmCM3),
+    maxHeightMM: Math.round(maxHeightMM),
+  };
+}
+
+function validNeuralPrior(p) {
+  if (!p || typeof p !== "object" || Array.isArray(p)) return null;
+  const { grams, calories, sigma, source } = p;
+  if (!bounded(grams, 5, 5000) || !bounded(calories, 5, 8000) || !bounded(sigma, 0.05, 2.5)) return null;
+  if (source !== "rgbd" && source !== "rgb") return null;
+  // Physical plausibility guard: energy density must lie within [0.10, 9.2] kcal/g
+  const ed = calories / grams;
+  if (ed < 0.10 || ed > 9.2) return null;
+  return {
+    grams: Math.round(grams * 10) / 10,
+    calories: Math.round(calories * 10) / 10,
+    sigma: Math.round(sigma * 1000) / 1000,
+    source,
+  };
 }
 
 export function captureEvidence(input) {
@@ -463,12 +582,22 @@ export function captureEvidence(input) {
   const layers = !hasMetric && layerRows(input.cameraEvidence.layers);
   const info = layers ? { relativeDepthRows: layers } : {};
   const plane = hasMetric ? fitSupportPlane(depth) : null;
+  const hiVol = hasMetric ? validHighResVolume(input.cameraEvidence.highResVolume) : null;
+  const neuralPrior = validNeuralPrior(input.cameraEvidence.neuralPrior);
+  const applyScene = () => {
+    Object.assign(info, sceneScale(depth, plane));
+    if (hiVol && hiVol.volAbove10mmCM3 >= 15) {
+      info.subjectFootprintAreaCM2 = hiVol.areaCM2;
+      info.subjectVolumeAbove10mmCM3 = hiVol.volAbove10mmCM3;
+      info.subjectVolumeAbove15mmCM3 = hiVol.volAbove15mmCM3;
+    }
+  };
   if (input.mode === "fast") {
     if (hasMetric) {
-      Object.assign(info, sceneScale(depth, plane));
-      return { info, depth, plane };
+      applyScene();
+      return { info, depth, plane, ...(neuralPrior ? { neuralPrior } : {}) };
     }
-    return layers ? { info } : undefined;
+    return layers || neuralPrior ? { info, ...(neuralPrior ? { neuralPrior } : {}) } : undefined;
   }
   for (const [key, low, high] of [
     ["focalMM", 0.5, 100],
@@ -481,11 +610,11 @@ export function captureEvidence(input) {
     if (bounded(value, low, high)) info[key] = Math.round(value * 10) / 10;
   }
   if (typeof optics?.flash === "boolean") info.flash = optics.flash;
-  if (!hasMetric) return Object.keys(info).length ? { info } : undefined;
+  if (!hasMetric) return Object.keys(info).length || neuralPrior ? { info, ...(neuralPrior ? { neuralPrior } : {}) } : undefined;
   const { columns: w, rows: h, fx, fy } = depth;
   info.fovDegreesXY = [fieldOfView(w, fx), fieldOfView(h, fy)];
-  Object.assign(info, sceneScale(depth, plane));
-  return { info, depth, plane, measure: (box) => regionScale(depth, box, plane) };
+  applyScene();
+  return { info, depth, plane, ...(neuralPrior ? { neuralPrior } : {}), measure: (box) => regionScale(depth, box, plane) };
 }
 
 export const layerGuidance =
@@ -495,7 +624,7 @@ export const cameraGuidance =
   "Use camera optics for image quality only. Focal length alone does not give size. Favor visible counts and labels. Never mention camera data.";
 
 export const depthGuidance =
-  "Calibrated LiDAR metric geometry is provided in camera (frameWidthHeightMM, optional subjectTableFootprintMM, subjectHeightP50P90MM) and visually on the 2 cm cyan grid overlay (each cyan square = 2 cm x 2 cm on the plate/table, major lines every 4 cm, yellow +X.Xcm badges = height above the table including plate/bowl base). For EACH food item: (1) measure its exact cm width and length directly on the 2 cm grid (or per-item tableFootprintMM); (2) estimate its true net edible thickness H carefully from visible vertical cut walls, shadows, and elevation badges minus ~1.0–2.0 cm dish rim/base — thin flat items (toast, crackers, flat bars, thin slices, fries) are ~0.8–1.5 cm thick, whereas thick cuts, patties, stacked sandwiches, and deep bowls are 2.5–6 cm tall; (3) match edible fill factor to true physical structure excluding bones, cartilage, peels and air voids (~0.40–0.50 small bone-in pieces/wings/ribs, ~0.55–0.65 irregular mounds/salads/stews, ~0.75–0.85 solid boneless cuts/patties/blocks/loaves/dense rice bowls); (4) multiply edible cm³ by true prepared density (~1.0 g/cm³ dense meats/stews/rice/tofu, ~0.7–0.85 cooked veg/potato/pasta/sushi, ~0.35–0.50 dry bread/toast/bars/sandwiches, ~0.15–0.30 leafy greens). Do not shrink large heavy dishes or stacked plates below their measured cm³ × density, and never invent unseen cheese, fillings, batter or sauces. Never mention camera, grid, ruler, or depth data.";
+  "Calibrated LiDAR metric geometry is provided in camera (frameWidthHeightMM, optional subjectTableFootprintMM, subjectHeightP50P90MM, and exact 3D integrated subjectVolumeAbove10mmCM3 / subjectVolumeAbove15mmCM3 above the plate/bowl base) and visually on the 2 cm cyan grid overlay (each cyan square = 2 cm x 2 cm on the plate/table, major lines every 4 cm, yellow +X.Xcm badges = height above the table including plate/bowl base). For EACH food item: (1) measure its exact cm width and length directly on the 2 cm grid (or per-item tableFootprintMM and volumeAbove10mmCM3 / volumeAbove15mmCM3); (2) estimate its true net edible thickness H carefully from visible vertical cut walls, shadows, and elevation badges minus ~1.0–2.0 cm dish rim/base — thin flat items (toast, crackers, flat bars, thin slices, fries) are ~0.8–1.5 cm thick, whereas thick cuts, patties, stacked sandwiches, and deep bowls are 2.5–6 cm tall; (3) cross-check your total summed food cm³ against subjectVolumeAbove15mmCM3 (for thick ceramic plates/bowls) or subjectVolumeAbove10mmCM3 (for thin plates), accounting for empty plate rim and air voids (~0.40–0.50 small bone-in pieces/wings/ribs, ~0.55–0.65 irregular mounds/salads/stews, ~0.75–0.85 solid boneless cuts/patties/blocks/loaves/dense rice bowls); (4) multiply edible cm³ by true prepared density (~1.0 g/cm³ dense meats/stews/rice/tofu, ~0.7–0.85 cooked veg/potato/pasta/sushi, ~0.35–0.50 dry bread/toast/bars/sandwiches, ~0.15–0.30 leafy greens). Do not shrink large heavy dishes or stacked plates below their measured cm³ × density, and never invent unseen cheese, fillings, batter or sauces. Never mention camera, grid, ruler, or depth data.";
 
 export const measureTool = {
   name: "measure_region",

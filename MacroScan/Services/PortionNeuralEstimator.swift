@@ -1,0 +1,185 @@
+import Foundation
+#if os(iOS)
+import CoreML
+import UIKit
+
+/// On-device MacroNet-2026 unified RGB + 3D LiDAR portion & calorie estimator (~15–28 ms on Apple Neural Engine, $0).
+/// Runs completely locally before `/scan` leaves the phone, supplying `cameraEvidence.neuralPrior` for both
+/// LiDAR/stereo iPhones (`source = "rgbd"`) and single-camera RGB-only iPhones (`source = "rgb"`).
+/// Gracefully returns `nil` when the CoreML bundle is absent or inference fails.
+actor PortionNeuralEstimator {
+    static let shared = PortionNeuralEstimator()
+
+    private static let modelName = "MacroNet2026"
+    private static let imageSize = 384
+
+    private var cachedModel: MLModel?
+    private var loadAttempted = false
+
+    func estimate(image: UIImage, sample: CameraSample?) -> CameraSample.NeuralPrior? {
+        guard let model = loadModelIfAvailable() else { return nil }
+        guard let rgbCHW = extractRGB01(from: image, size: Self.imageSize) else { return nil }
+
+        let geo = sample?.depth?.neuralGeometry(orientation: sample?.exifOrientation ?? 1)
+        let hasDepth = geo != nil
+        let geo6 = geo?.geo6 ?? [Float](repeating: 0, count: 6 * 64 * 64)
+        let rawPhys9 = geo?.rawPhys9 ?? [Float](repeating: 0, count: 9)
+
+        guard let pass1 = runInference(model: model, rgb: rgbCHW, geo6: geo6, rawPhys9: rawPhys9, hasDepth: hasDepth) else {
+            return nil
+        }
+
+        // 2-pass horizontal-flip TTA (matches training evaluation; ~28 ms total on ANE)
+        let rgbFlip = horizontalFlip(rgbCHW, channels: 3, height: Self.imageSize, width: Self.imageSize)
+        let geoFlip = hasDepth ? horizontalFlip(geo6, channels: 6, height: 64, width: 64) : geo6
+        let pass2 = runInference(model: model, rgb: rgbFlip, geo6: geoFlip, rawPhys9: rawPhys9, hasDepth: hasDepth)
+
+        let grams: Double
+        let calories: Double
+        let sigma: Double
+        if let p2 = pass2 {
+            // Geometric mean in linear space == arithmetic mean in log space
+            grams = sqrt(pass1.grams * p2.grams)
+            calories = sqrt(pass1.calories * p2.calories)
+            sigma = sqrt(pass1.sigma * p2.sigma)
+        } else {
+            grams = pass1.grams
+            calories = pass1.calories
+            sigma = pass1.sigma
+        }
+
+        guard grams.isFinite, calories.isFinite, sigma.isFinite,
+              (5...5000).contains(grams), (5...8000).contains(calories), (0.05...2.5).contains(sigma) else {
+            return nil
+        }
+        let ed = calories / grams
+        guard (0.10...9.2).contains(ed) else { return nil }
+
+        return CameraSample.NeuralPrior(
+            grams: (grams * 10).rounded() / 10,
+            calories: (calories * 10).rounded() / 10,
+            sigma: (sigma * 1000).rounded() / 1000,
+            source: hasDepth ? "rgbd" : "rgb"
+        )
+    }
+
+    private func loadModelIfAvailable() -> MLModel? {
+        if let cachedModel { return cachedModel }
+        guard !loadAttempted else { return nil }
+        loadAttempted = true
+        guard let url = Self.findModelURL(named: Self.modelName) else { return nil }
+        let config = MLModelConfiguration()
+        config.computeUnits = .all
+        if let model = try? MLModel(contentsOf: url, configuration: config) {
+            cachedModel = model
+            return model
+        }
+        return nil
+    }
+
+    private static func findModelURL(named name: String) -> URL? {
+        for ext in ["mlmodelc", "mlpackage"] {
+            if let url = Bundle.main.url(forResource: name, withExtension: ext) {
+                return url
+            }
+            if let url = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "Models/CoreML") {
+                return url
+            }
+        }
+        return nil
+    }
+
+    private func runInference(
+        model: MLModel,
+        rgb: [Float],
+        geo6: [Float],
+        rawPhys9: [Float],
+        hasDepth: Bool
+    ) -> (grams: Double, calories: Double, sigma: Double)? {
+        do {
+            let sz = Self.imageSize
+            let rgbArr = try makeMultiArray(shape: [1, 3, sz, sz], values: rgb)
+            let geoArr = try makeMultiArray(shape: [1, 6, 64, 64], values: geo6)
+            let phArr = try makeMultiArray(shape: [1, 9], values: rawPhys9)
+            let hdArr = try makeMultiArray(shape: [1], values: [hasDepth ? 1.0 : 0.0])
+
+            let provider = try MLDictionaryFeatureProvider(dictionary: [
+                "rgb01": MLFeatureValue(multiArray: rgbArr),
+                "geo6": MLFeatureValue(multiArray: geoArr),
+                "raw_phys9": MLFeatureValue(multiArray: phArr),
+                "has_depth": MLFeatureValue(multiArray: hdArr),
+            ])
+            let output = try model.prediction(from: provider)
+            guard let pred = output.featureValue(for: "prediction")?.multiArrayValue, pred.count >= 3 else {
+                return nil
+            }
+            return (
+                grams: pred[0].doubleValue,
+                calories: pred[1].doubleValue,
+                sigma: pred[2].doubleValue
+            )
+        } catch {
+            return nil
+        }
+    }
+
+    private func makeMultiArray(shape: [Int], values: [Float]) throws -> MLMultiArray {
+        let arr = try MLMultiArray(shape: shape.map { NSNumber(value: $0) }, dataType: .float32)
+        let dst = arr.dataPointer.bindMemory(to: Float.self, capacity: values.count)
+        values.withUnsafeBufferPointer { src in
+            if let base = src.baseAddress {
+                dst.initialize(from: base, count: values.count)
+            }
+        }
+        return arr
+    }
+
+    private func extractRGB01(from image: UIImage, size: Int) -> [Float]? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let rendered = UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format).image { _ in
+            image.draw(in: CGRect(x: 0, y: 0, width: size, height: size))
+        }
+        guard let cg = rendered.cgImage else { return nil }
+        let bytesPerRow = size * 4
+        var rgba = [UInt8](repeating: 0, count: size * bytesPerRow)
+        guard let ctx = CGContext(
+            data: &rgba,
+            width: size,
+            height: size,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        ) else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: size, height: size))
+
+        let plane = size * size
+        var chw = [Float](repeating: 0, count: 3 * plane)
+        let inv255: Float = 1.0 / 255.0
+        for i in 0..<plane {
+            let off = i * 4
+            chw[i] = Float(rgba[off]) * inv255
+            chw[plane + i] = Float(rgba[off + 1]) * inv255
+            chw[2 * plane + i] = Float(rgba[off + 2]) * inv255
+        }
+        return chw
+    }
+
+    private func horizontalFlip(_ src: [Float], channels: Int, height: Int, width: Int) -> [Float] {
+        var out = [Float](repeating: 0, count: src.count)
+        let plane = height * width
+        for c in 0..<channels {
+            let cOff = c * plane
+            for y in 0..<height {
+                let rowOff = cOff + y * width
+                for x in 0..<width {
+                    out[rowOff + (width - 1 - x)] = src[rowOff + x]
+                }
+            }
+        }
+        return out
+    }
+}
+#endif

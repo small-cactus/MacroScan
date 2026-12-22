@@ -1008,10 +1008,23 @@ final class Checks: XCTestCase {
     let stats = meter.surfaceStats()
     XCTAssertEqual(stats.validCount, 80 * 60)
     XCTAssertGreaterThan(stats.reliefMM ?? 0, 20)
+    let vol = try XCTUnwrap(meter.tabletopVolume())
+    XCTAssertGreaterThan(vol.areaCM2, 50)
+    XCTAssertGreaterThan(vol.volAbove10mmCM3, vol.volAbove15mmCM3)
+    XCTAssertGreaterThan(vol.volAbove15mmCM3, 20)
+    XCTAssertGreaterThan(vol.maxHeightMM, 45)
+    let ng = try XCTUnwrap(meter.neuralGeometry(orientation: 6))
+    XCTAssertEqual(ng.geo6.count, 6 * 64 * 64)
+    XCTAssertEqual(ng.rawPhys9.count, 9)
+    XCTAssertTrue(ng.geo6.allSatisfy(\.isFinite))
+    XCTAssertTrue(ng.rawPhys9.allSatisfy(\.isFinite))
+    XCTAssertGreaterThan(ng.rawPhys9[1], 1.5)
 
-    // Flat surface reports zero food relief
+    // Flat surface reports zero food relief and nil tabletop volume
     let flat = PortionMeter(distances: [Float](repeating: 400, count: 80 * 60), horizontalSpan: 1.28, verticalSpan: 0.96)
     XCTAssertEqual(flat.surfaceStats().reliefMM ?? -1, 0, accuracy: 0.01)
+    XCTAssertNil(flat.tabletopVolume())
+    XCTAssertNil(flat.neuralGeometry(orientation: 1))
 
     let metaPortrait: [String: Any] = [kCGImagePropertyOrientation as String: 6]
     let samplePortrait = CameraSample(metadata: metaPortrait, depth: meter)

@@ -377,7 +377,7 @@ actor MacroScanAPI {
            selection == "all", hint == nil, description == nil, barcode == nil,
            let data = try? JSONEncoder().encode(cameraEvidence),
            let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           fields["depth"] != nil || fields["layers"] != nil || (fields["optics"] as? [String: Any])?.isEmpty == false {
+           fields["depth"] != nil || fields["layers"] != nil || fields["neuralPrior"] != nil || (fields["optics"] as? [String: Any])?.isEmpty == false {
             body["cameraEvidence"] = fields
         }
         if let recentScan, base64Image?.isEmpty == false,

@@ -686,7 +686,7 @@ final class JournalStore: ObservableObject {
         }
 
         let captureDebug = subscription.scanDebugEnabled
-        let cameraEvidence: CameraSample.Evidence?
+        var cameraEvidence: CameraSample.Evidence?
         if !detailed, let index = jobs.firstIndex(where: { $0.id == jobId }) {
             jobs[index].record(input.barcode != nil ? .barcode : preparedBase64 == nil ? .analyze : .inspect)
         }
@@ -721,9 +721,28 @@ final class JournalStore: ObservableObject {
         let recentScanContext: RecentScanContext?
         if let photo = input.image, !repeating, replacesId == nil,
            input.selection == "all", input.hint == nil, input.description == nil, input.barcode == nil {
-            let matchResult = await RecentScanCoherence.shared.extractAndMatch(image: photo)
+            let sampleForNeural = input.base64JPEG == nil ? input.measurement : nil
+            async let matchTask = RecentScanCoherence.shared.extractAndMatch(image: photo)
+            async let neuralTask: CameraSample.NeuralPrior? = preparedBase64 != nil
+                ? PortionNeuralEstimator.shared.estimate(image: photo, sample: sampleForNeural)
+                : nil
+            let (matchResult, neuralPrior) = await (matchTask, neuralTask)
             coherenceFeatureVector = matchResult.vector
             recentScanContext = matchResult.match
+            if let neuralPrior {
+                if var existing = cameraEvidence {
+                    existing.neuralPrior = neuralPrior
+                    cameraEvidence = existing
+                } else {
+                    cameraEvidence = CameraSample.Evidence(
+                        optics: CameraSample.Optics(),
+                        depth: nil,
+                        layers: nil,
+                        highResVolume: nil,
+                        neuralPrior: neuralPrior
+                    )
+                }
+            }
         } else {
             coherenceFeatureVector = nil
             recentScanContext = nil

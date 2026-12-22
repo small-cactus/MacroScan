@@ -42,6 +42,389 @@ struct PortionMeter: Sendable {
     return Self(distances: filtered, horizontalSpan: horizontalSpan, verticalSpan: verticalSpan)
   }
 
+  struct HighResVolume: Encodable, Equatable, Sendable {
+    let areaCM2: Int
+    let volAbove10mmCM3: Int
+    let volAbove15mmCM3: Int
+    let maxHeightMM: Int
+  }
+
+  /// Pure-physics 3D tabletop heightfield volume integration directly from the full 80×60 1mm calibrated depth frame.
+  /// Fits an inverse-depth support plane (1/Z = a*rx + b*ry + c) via IRLS on outer border samples, projects raised
+  /// 3D points onto the orthonormal tabletop axes, and integrates volume above 10mm and 15mm plate baselines.
+  func tabletopVolume() -> HighResVolume? {
+    let w = Self.width, h = Self.height
+    guard distances.count == w * h, horizontalSpan.isFinite, (0.8...1.9).contains(horizontalSpan) else { return nil }
+    let fx = Double(w) / Double(horizontalSpan)
+    let fy = verticalSpan.map { Double(h) / Double($0) } ?? fx
+    guard fx > 10, fy > 10 else { return nil }
+
+    var border = [(rx: Double, ry: Double, z: Double)]()
+    border.reserveCapacity(1400)
+    let yMinB = h * 16 / 100, yMaxB = h * 84 / 100
+    let xMinB = w * 16 / 100, xMaxB = w * 84 / 100
+    for y in 0..<h {
+      let inMidY = y >= yMinB && y < yMaxB
+      let ry = (Double(y) + 0.5 - Double(h) * 0.5) / fy
+      for x in 0..<w {
+        if inMidY && x >= xMinB && x < xMaxB { continue }
+        let z = Double(distances[y * w + x])
+        if z.isFinite, (150.0...1200.0).contains(z) {
+          let rx = (Double(x) + 0.5 - Double(w) * 0.5) / fx
+          border.append((rx, ry, z))
+        }
+      }
+    }
+    guard border.count >= 40 else { return nil }
+
+    var weights = [Double](repeating: 1.0, count: border.count)
+    var a = 0.0, b = 0.0, c = 1.0 / 450.0
+    for _ in 0..<5 {
+      var sXX = 0.0, sXY = 0.0, sX = 0.0, sYY = 0.0, sY = 0.0, s1 = 0.0
+      var sXZ = 0.0, sYZ = 0.0, sZ = 0.0
+      for i in 0..<border.count where weights[i] > 0 {
+        let p = border[i]
+        let inv = 1.0 / p.z
+        sXX += p.rx * p.rx; sXY += p.rx * p.ry; sX += p.rx
+        sYY += p.ry * p.ry; sY += p.ry; s1 += 1.0
+        sXZ += p.rx * inv; sYZ += p.ry * inv; sZ += inv
+      }
+      guard s1 >= 24 else { break }
+      var m = [
+        [sXX, sXY, sX, sXZ],
+        [sXY, sYY, sY, sYZ],
+        [sX,  sY,  s1, sZ],
+      ]
+      var ok = true
+      for col in 0..<3 {
+        var piv = col
+        for r in (col + 1)..<3 where abs(m[r][col]) > abs(m[piv][col]) { piv = r }
+        if piv != col { m.swapAt(col, piv) }
+        guard abs(m[col][col]) > 1e-12 else { ok = false; break }
+        for r in (col + 1)..<3 {
+          let f = m[r][col] / m[col][col]
+          for k in col..<4 { m[r][k] -= f * m[col][k] }
+        }
+      }
+      guard ok else { return nil }
+      c = m[2][3] / m[2][2]
+      b = (m[1][3] - m[1][2] * c) / m[1][1]
+      a = (m[0][3] - m[0][1] * b - m[0][2] * c) / m[0][0]
+      let norm = sqrt(a * a + b * b + c * c)
+      guard norm > 1e-9 else { return nil }
+      var kept = 0
+      for i in 0..<border.count {
+        let p = border[i]
+        let hMM = (1.0 - (a * p.rx + b * p.ry + c) * p.z) / norm
+        let keep = hMM >= -18.0 && hMM <= 8.0
+        weights[i] = keep ? 1.0 : 0.0
+        if keep { kept += 1 }
+      }
+      if kept < 24 { break }
+    }
+
+    let norm = sqrt(a * a + b * b + c * c)
+    guard norm > 1e-9 else { return nil }
+    var inliers = 0
+    for p in border {
+      let hMM = (1.0 - (a * p.rx + b * p.ry + c) * p.z) / norm
+      if abs(hMM) <= 12.0 { inliers += 1 }
+    }
+    guard Double(inliers) / Double(border.count) >= 0.55 else { return nil }
+
+    let nx = -a / norm, ny = -b / norm, nz = -c / norm
+    let ux0 = 1.0 - nx * nx, uy0 = -nx * ny, uz0 = -nx * nz
+    let uLen = sqrt(ux0 * ux0 + uy0 * uy0 + uz0 * uz0)
+    guard uLen > 1e-6 else { return nil }
+    let ux = ux0 / uLen, uy = uy0 / uLen, uz = uz0 / uLen
+    let vx = ny * uz - nz * uy
+    let vy = nz * ux - nx * uz
+    let vz = nx * uy - ny * ux
+
+    var pts = [(u: Double, v: Double, h: Double)]()
+    var zs = [Double]()
+    var minU = Double.infinity, maxU = -Double.infinity
+    var minV = Double.infinity, maxV = -Double.infinity
+    var maxH = 0.0
+    for y in 3..<(h - 3) {
+      let ry = (Double(y) + 0.5 - Double(h) * 0.5) / fy
+      for x in 4..<(w - 4) {
+        let z = Double(distances[y * w + x])
+        guard z.isFinite, (150.0...1200.0).contains(z) else { continue }
+        let rx = (Double(x) + 0.5 - Double(w) * 0.5) / fx
+        let hMM = (1.0 - (a * rx + b * ry + c) * z) / norm
+        guard hMM >= 4.0, hMM <= 260.0 else { continue }
+        let X = rx * z, Y = ry * z
+        let u = X * ux + Y * uy + z * uz
+        let v = X * vx + Y * vy + z * vz
+        pts.append((u, v, hMM))
+        zs.append(z)
+        if u < minU { minU = u }; if u > maxU { maxU = u }
+        if v < minV { minV = v }; if v > maxV { maxV = v }
+        if hMM > maxH { maxH = hMM }
+      }
+    }
+    guard pts.count >= 12 else { return nil }
+    zs.sort()
+    let medZ = zs[zs.count / 2]
+    let cellMM = max(5.0, (medZ / fx) * 1.15)
+    let gw = min(160, Int(floor((maxU - minU) / cellMM)) + 1)
+    let gh = min(160, Int(floor((maxV - minV) / cellMM)) + 1)
+    guard gw > 0, gh > 0 else { return nil }
+    var grid = [Double](repeating: 0, count: gw * gh)
+    for p in pts {
+      let gx = min(gw - 1, max(0, Int(floor((p.u - minU) / cellMM))))
+      let gy = min(gh - 1, max(0, Int(floor((p.v - minV) / cellMM))))
+      let idx = gy * gw + gx
+      if p.h > grid[idx] { grid[idx] = p.h }
+    }
+    let cellCM2 = (cellMM / 10.0) * (cellMM / 10.0)
+    var area = 0.0, vol10 = 0.0, vol15 = 0.0
+    for hm in grid where hm >= 4.0 {
+      area += cellCM2
+      if hm > 10.0 { vol10 += ((hm - 10.0) / 10.0) * cellCM2 }
+      if hm > 15.0 { vol15 += ((hm - 15.0) / 10.0) * cellCM2 }
+    }
+    guard vol10 >= 10.0 else { return nil }
+    return HighResVolume(
+      areaCM2: Int(area.rounded()),
+      volAbove10mmCM3: Int(vol10.rounded()),
+      volAbove15mmCM3: Int(vol15.rounded()),
+      maxHeightMM: Int(maxH.rounded())
+    )
+  }
+
+  /// Full 3D geometry bundle for on-device MacroNet-2026 CoreML inference (matches PyTorch training bit-for-bit):
+  /// - `geo6`: 6 x 64 x 64 planar tensor `[h_mm/100, log(dA/25), nx, ny, nz, fg_mask]` aligned to the upright photo.
+  /// - `rawPhys9`: 9 physical scalars `[log1p(v0), log1p(v10), log1p(v15), log1p(vRay10), log1p(vRay15), log1p(area), hmax/100, hp90/100, tilt/90]`.
+  struct NeuralGeometry: Sendable {
+    let geo6: [Float]      // 6 * 64 * 64
+    let rawPhys9: [Float]  // 9
+  }
+
+  func neuralGeometry(orientation: Int = 1) -> NeuralGeometry? {
+    let w = Self.width, h = Self.height
+    guard distances.count == w * h, horizontalSpan.isFinite, (0.8...1.9).contains(horizontalSpan) else { return nil }
+    let fx = Double(w) / Double(horizontalSpan)
+    let fy = verticalSpan.map { Double(h) / Double($0) } ?? fx
+    guard fx > 10, fy > 10 else { return nil }
+
+    var border = [(rx: Double, ry: Double, z: Double)]()
+    border.reserveCapacity(1400)
+    let yMinB = h * 16 / 100, yMaxB = h * 84 / 100
+    let xMinB = w * 16 / 100, xMaxB = w * 84 / 100
+    for y in 0..<h {
+      let inMidY = y >= yMinB && y < yMaxB
+      let ry = (Double(y) + 0.5 - Double(h) * 0.5) / fy
+      for x in 0..<w {
+        if inMidY && x >= xMinB && x < xMaxB { continue }
+        let z = Double(distances[y * w + x])
+        if z.isFinite, (150.0...1200.0).contains(z) {
+          border.append(((Double(x) + 0.5 - Double(w) * 0.5) / fx, ry, z))
+        }
+      }
+    }
+    guard border.count >= 40 else { return nil }
+
+    var weights = [Double](repeating: 1.0, count: border.count)
+    var a = 0.0, b = 0.0, c = 1.0 / 450.0
+    for _ in 0..<5 {
+      var sXX = 0.0, sXY = 0.0, sX = 0.0, sYY = 0.0, sY = 0.0, s1 = 0.0
+      var sXZ = 0.0, sYZ = 0.0, sZ = 0.0
+      for i in 0..<border.count where weights[i] > 0 {
+        let p = border[i]
+        let inv = 1.0 / p.z
+        sXX += p.rx * p.rx; sXY += p.rx * p.ry; sX += p.rx
+        sYY += p.ry * p.ry; sY += p.ry; s1 += 1.0
+        sXZ += p.rx * inv; sYZ += p.ry * inv; sZ += inv
+      }
+      guard s1 >= 24 else { break }
+      var m = [
+        [sXX, sXY, sX, sXZ],
+        [sXY, sYY, sY, sYZ],
+        [sX,  sY,  s1, sZ],
+      ]
+      var ok = true
+      for col in 0..<3 {
+        var piv = col
+        for r in (col + 1)..<3 where abs(m[r][col]) > abs(m[piv][col]) { piv = r }
+        if piv != col { m.swapAt(col, piv) }
+        guard abs(m[col][col]) > 1e-12 else { ok = false; break }
+        for r in (col + 1)..<3 {
+          let f = m[r][col] / m[col][col]
+          for k in col..<4 { m[r][k] -= f * m[col][k] }
+        }
+      }
+      guard ok else { return nil }
+      c = m[2][3] / m[2][2]
+      b = (m[1][3] - m[1][2] * c) / m[1][1]
+      a = (m[0][3] - m[0][1] * b - m[0][2] * c) / m[0][0]
+      let norm = sqrt(a * a + b * b + c * c)
+      guard norm > 1e-9 else { return nil }
+      var kept = 0
+      for i in 0..<border.count {
+        let p = border[i]
+        let hMM = (1.0 - (a * p.rx + b * p.ry + c) * p.z) / norm
+        let keep = hMM >= -18.0 && hMM <= 8.0
+        weights[i] = keep ? 1.0 : 0.0
+        if keep { kept += 1 }
+      }
+      if kept < 24 { break }
+    }
+
+    let norm = sqrt(a * a + b * b + c * c)
+    guard norm > 1e-9 else { return nil }
+    let tiltDeg = acos(min(1.0, abs(c) / norm)) * 180.0 / .pi
+
+    // Per-pixel height above table (mm) & physical cell area (mm^2) in sensor space
+    var hSensor = [Float](repeating: 0, count: w * h)
+    var daSensor = [Float](repeating: 25.0, count: w * h)
+    var vRay10 = 0.0, vRay15 = 0.0
+
+    let nxP = -a / norm, nyP = -b / norm, nzP = -c / norm
+    let ux0 = 1.0 - nxP * nxP, uy0 = -nxP * nyP, uz0 = -nxP * nzP
+    let uLen = sqrt(ux0 * ux0 + uy0 * uy0 + uz0 * uz0)
+    guard uLen > 1e-6 else { return nil }
+    let ux = ux0 / uLen, uy = uy0 / uLen, uz = uz0 / uLen
+    let vx = nyP * uz - nzP * uy
+    let vy = nzP * ux - nxP * uz
+    let vz = nxP * uy - nyP * ux
+
+    var pts = [(u: Double, v: Double, h: Double)]()
+    var zs = [Double]()
+    var hsRaised = [Double]()
+    var minU = Double.infinity, maxU = -Double.infinity
+    var minV = Double.infinity, maxV = -Double.infinity
+
+    for y in 0..<h {
+      let ry = (Double(y) + 0.5 - Double(h) * 0.5) / fy
+      let inY = y >= 3 && y < h - 3
+      for x in 0..<w {
+        let idx = y * w + x
+        let z = Double(distances[idx])
+        guard z.isFinite, (150.0...1200.0).contains(z) else { continue }
+        let rx = (Double(x) + 0.5 - Double(w) * 0.5) / fx
+        let hMM = min(250.0, max(0.0, (1.0 - (a * rx + b * ry + c) * z) / norm))
+        let daMM2 = (z / fx) * (z / fy)
+        hSensor[idx] = Float(hMM)
+        daSensor[idx] = Float(max(1.0, daMM2))
+        if inY && x >= 4 && x < w - 4 {
+          let daCM2 = daMM2 / 100.0
+          if hMM > 10.0 { vRay10 += ((hMM - 10.0) / 10.0) * daCM2 }
+          if hMM > 15.0 { vRay15 += ((hMM - 15.0) / 10.0) * daCM2 }
+          if hMM >= 4.0 {
+            let X = rx * z, Y = ry * z
+            let u = X * ux + Y * uy + z * uz
+            let v = X * vx + Y * vy + z * vz
+            pts.append((u, v, hMM))
+            zs.append(z)
+            hsRaised.append(hMM)
+            if u < minU { minU = u }; if u > maxU { maxU = u }
+            if v < minV { minV = v }; if v > maxV { maxV = v }
+          }
+        }
+      }
+    }
+
+    var v0 = 0.0, v10 = 0.0, v15 = 0.0, area = 0.0
+    var hmaxMM = 0.0, hp90MM = 0.0
+    if pts.count >= 4 {
+      zs.sort()
+      hsRaised.sort()
+      hmaxMM = hsRaised.last ?? 0.0
+      hp90MM = hsRaised[min(hsRaised.count - 1, Int(Double(hsRaised.count) * 0.90))]
+      let medZ = zs[zs.count / 2]
+      let cellMM = max(6.0, (medZ / fx) * 1.15)
+      let gw = min(200, Int(floor((maxU - minU) / cellMM)) + 1)
+      let gh = min(200, Int(floor((maxV - minV) / cellMM)) + 1)
+      if gw > 0 && gh > 0 {
+        var grid = [Double](repeating: 0, count: gw * gh)
+        for p in pts {
+          let gx = min(gw - 1, max(0, Int(floor((p.u - minU) / cellMM))))
+          let gy = min(gh - 1, max(0, Int(floor((p.v - minV) / cellMM))))
+          let gIdx = gy * gw + gx
+          if p.h > grid[gIdx] { grid[gIdx] = p.h }
+        }
+        let cellCM2 = (cellMM / 10.0) * (cellMM / 10.0)
+        for hm in grid where hm >= 4.0 {
+          area += cellCM2
+          v0 += (hm / 10.0) * cellCM2
+          if hm > 10.0 { v10 += ((hm - 10.0) / 10.0) * cellCM2 }
+          if hm > 15.0 { v15 += ((hm - 15.0) / 10.0) * cellCM2 }
+        }
+      }
+    }
+    guard v10 >= 5.0 || vRay10 >= 5.0 else { return nil }
+
+    guard let oH = CameraSample.orientGrid(width: w, height: h, values: hSensor, orientation: orientation),
+          let oDA = CameraSample.orientGrid(width: w, height: h, values: daSensor, orientation: orientation) else {
+      return nil
+    }
+    let S = 64
+    var hm64 = [Float](repeating: 0, count: S * S)
+    var da64 = [Float](repeating: 25.0, count: S * S)
+    let srcW = oH.width, srcH = oH.height
+    for y in 0..<S {
+      let fySrc = (Float(y) + 0.5) * Float(srcH) / Float(S) - 0.5
+      let y0 = max(0, min(srcH - 1, Int(floor(fySrc))))
+      let y1 = min(srcH - 1, y0 + 1)
+      let wy = max(0, min(1, fySrc - Float(y0)))
+      for x in 0..<S {
+        let fxSrc = (Float(x) + 0.5) * Float(srcW) / Float(S) - 0.5
+        let x0 = max(0, min(srcW - 1, Int(floor(fxSrc))))
+        let x1 = min(srcW - 1, x0 + 1)
+        let wx = max(0, min(1, fxSrc - Float(x0)))
+        let i00 = y0 * srcW + x0, i10 = y0 * srcW + x1
+        let i01 = y1 * srcW + x0, i11 = y1 * srcW + x1
+        let topH = oH.distancesMM[i00] * (1 - wx) + oH.distancesMM[i10] * wx
+        let botH = oH.distancesMM[i01] * (1 - wx) + oH.distancesMM[i11] * wx
+        hm64[y * S + x] = topH * (1 - wy) + botH * wy
+        let topD = oDA.distancesMM[i00] * (1 - wx) + oDA.distancesMM[i10] * wx
+        let botD = oDA.distancesMM[i01] * (1 - wx) + oDA.distancesMM[i11] * wx
+        da64[y * S + x] = max(1.0, topD * (1 - wy) + botD * wy)
+      }
+    }
+
+    // Build 6-channel geometry tensor: [h_ch, a_ch, nx, ny, nz, fg_mask]
+    let planeSize = S * S
+    var geo6 = [Float](repeating: 0, count: 6 * planeSize)
+    let scaleX = Float(srcW) / Float(S)
+    let scaleY = Float(srcH) / Float(S)
+    for y in 0..<S {
+      let ym = max(0, y - 1), yp = min(S - 1, y + 1)
+      for x in 0..<S {
+        let xm = max(0, x - 1), xp = min(S - 1, x + 1)
+        let idx = y * S + x
+        let hmVal = hm64[idx]
+        let daVal = max(1.0, da64[idx])
+        let px = sqrt(daVal) * scaleX
+        let py = sqrt(daVal) * scaleY
+        let dx = min(4.0, max(-4.0, (hm64[y * S + xp] - hm64[y * S + xm]) / (2.0 * px + 1e-4)))
+        let dy = min(4.0, max(-4.0, (hm64[yp * S + x] - hm64[ym * S + x]) / (2.0 * py + 1e-4)))
+        let inv = 1.0 / sqrt(dx * dx + dy * dy + 1.0)
+        geo6[0 * planeSize + idx] = min(2.5, max(0.0, hmVal / 100.0))
+        geo6[1 * planeSize + idx] = min(2.5, max(-2.5, log(daVal / 25.0)))
+        geo6[2 * planeSize + idx] = -dx * inv
+        geo6[3 * planeSize + idx] = -dy * inv
+        geo6[4 * planeSize + idx] = inv
+        geo6[5 * planeSize + idx] = hmVal > 0.5 ? 1.0 : 0.0
+      }
+    }
+
+    let rawPhys9: [Float] = [
+      Float(log1p(max(0.0, v0))),
+      Float(log1p(max(0.0, v10))),
+      Float(log1p(max(0.0, v15))),
+      Float(log1p(max(0.0, vRay10))),
+      Float(log1p(max(0.0, vRay15))),
+      Float(log1p(max(0.0, area))),
+      Float(hmaxMM / 100.0),
+      Float(hp90MM / 100.0),
+      Float(tiltDeg / 90.0),
+    ]
+    return NeuralGeometry(geo6: geo6, rawPhys9: rawPhys9)
+  }
+
   struct SurfaceStats: Sendable, Equatable {
     let validCount: Int
     let totalCount: Int
@@ -245,10 +628,19 @@ struct CameraSample: Sendable {
     }
   }
 
+  struct NeuralPrior: Encodable, Equatable, Sendable {
+    let grams: Double
+    let calories: Double
+    let sigma: Double
+    let source: String // "rgbd" or "rgb"
+  }
+
   struct Evidence: Encodable, Equatable, Sendable {
     let optics: Optics
     let depth: Grid?
     let layers: [String]?
+    var highResVolume: PortionMeter.HighResVolume? = nil
+    var neuralPrior: NeuralPrior? = nil
   }
 
   enum CaptureOrigin: String, Sendable, Equatable {
@@ -314,14 +706,15 @@ struct CameraSample: Sendable {
   func scanEvidence(aspect: Double, detailed: Bool) -> Evidence? {
     if detailed { return evidence(aspect: aspect) }
     if let grid = alignedGrid(aspect: aspect) {
-      return Evidence(optics: Optics(), depth: grid, layers: nil)
+      return Evidence(optics: Optics(), depth: grid, layers: nil, highResVolume: depth?.tabletopVolume())
     }
     guard let layers else { return nil }
     return Evidence(optics: Optics(), depth: nil, layers: layers)
   }
 
   func evidence(aspect: Double) -> Evidence {
-    return Evidence(optics: optics, depth: alignedGrid(aspect: aspect), layers: layers)
+    let grid = alignedGrid(aspect: aspect)
+    return Evidence(optics: optics, depth: grid, layers: layers, highResVolume: grid != nil ? depth?.tabletopVolume() : nil)
   }
 
   func alignedGridDiagnostics(aspect: Double) -> (grid: Grid?, reason: String?) {

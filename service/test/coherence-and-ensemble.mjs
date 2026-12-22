@@ -169,3 +169,118 @@ test("Accurate mode with Cloudflare Images launches cost-cut Astra peer in paral
   // 0.50*500 + 0.50*600 = 550 kcal
   assert.equal(res.food.calories.amount, 550);
 });
+
+test("camera-geometry computes 3D tabletop volume and validates highResVolume + neuralPrior bounds", async () => {
+  const { captureEvidence } = await import("../camera-geometry.mjs");
+  const w = 16, h = 12, fx = 13.5, fy = 13.5;
+  // Synthetic flat table at 450mm with a 65mm tall central food mound
+  const zMM = Array.from({ length: w * h }, (_, i) => {
+    const c = i % w, r = Math.floor(i / w);
+    const d2 = ((c - 7.5) / 3.2) ** 2 + ((r - 5.5) / 2.6) ** 2;
+    const hFood = d2 < 1 ? 65 * (1 - d2) : 0;
+    return Math.round((450 - hFood) / 5) * 5;
+  });
+  const ev = captureEvidence({ mode: "accurate", image, cameraEvidence: { depth: { columns: w, rows: h, fx, fy, zMM } } });
+  assert.ok(ev.info.subjectFootprintAreaCM2 > 40);
+  assert.ok(ev.info.subjectVolumeAbove10mmCM3 > ev.info.subjectVolumeAbove15mmCM3);
+  assert.ok(ev.info.subjectVolumeAbove15mmCM3 > 30);
+  const box = ev.measure({ left: 25, top: 20, right: 75, bottom: 80 });
+  assert.ok(box.volumeAbove10mmCM3 > 30);
+  assert.ok(box.volumeAbove15mmCM3 > 20);
+
+  // highResVolume overrides coarse grid volume when valid; malformed values are ignored
+  const evHi = captureEvidence({
+    mode: "fast",
+    image,
+    cameraEvidence: {
+      depth: { columns: w, rows: h, fx, fy, zMM },
+      highResVolume: { areaCM2: 240, volAbove10mmCM3: 520, volAbove15mmCM3: 390, maxHeightMM: 68 },
+      neuralPrior: { grams: 310, calories: 520, sigma: 0.24, source: "rgbd" },
+    },
+  });
+  assert.equal(evHi.info.subjectVolumeAbove15mmCM3, 390);
+  assert.equal(evHi.neuralPrior.grams, 310);
+  assert.equal(evHi.neuralPrior.source, "rgbd");
+
+  // Physically impossible neuralPrior (e.g., 5000 kcal in 10g) is rejected cleanly
+  const evBad = captureEvidence({
+    mode: "fast",
+    image,
+    cameraEvidence: {
+      neuralPrior: { grams: 10, calories: 5000, sigma: 0.2, source: "rgb" },
+    },
+  });
+  assert.equal(evBad, undefined);
+});
+
+test("reconcileMealWithNeuralAndPhysics fuses RGB-only and LiDAR+USDA signals and skips labels", async () => {
+  const { reconcileMealWithNeuralAndPhysics, extractMealPhysicsFeatures } = await import("../usda-physics.mjs");
+  const makeFood = (name, kcal, grams, p, c, f) => ({
+    name,
+    calories: { amount: kcal, unit: "kcal" },
+    proteins: { amount: p, unit: "g" },
+    carbohydrates: { amount: c, unit: "g" },
+    fats: { amount: f, unit: "g" },
+    fiber: { amount: 2, unit: "g" },
+    ingredients: [{ name, grams }],
+  });
+  const scale = (food, targetK) => {
+    const r = targetK / food.calories.amount;
+    food.calories.amount = Math.round(targetK);
+    food.proteins.amount = Math.round(food.proteins.amount * r);
+    food.carbohydrates.amount = Math.round(food.carbohydrates.amount * r);
+    food.fats.amount = Math.round(food.fats.amount * r);
+    food.ingredients[0].grams = Math.round(food.ingredients[0].grams * r);
+  };
+
+  // 1. Printed nutrition label is NEVER altered by neural reconciliation
+  const labeled = makeFood("Protein bar", 210, 60, 20, 22, 7);
+  const skipped = reconcileMealWithNeuralAndPhysics(
+    labeled,
+    { info: {}, neuralPrior: { grams: 120, calories: 480, sigma: 0.2, source: "rgb" } },
+    "fast",
+    scale,
+    "label",
+  );
+  assert.equal(skipped, null);
+  assert.equal(labeled.calories.amount, 210);
+
+  // 2. Fluffy pizza toast with LiDAR volume activates Guard 1 (bulkDensity ~0.40) and prevents NN bloat
+  const toast = makeFood("Pizza toast", 290, 120, 12, 34, 11);
+  const feats = extractMealPhysicsFeatures(toast, {
+    frameWidthHeightMM: [400, 300],
+    subjectHeightP50P90MM: [18, 26],
+    subjectVolumeAbove10mmCM3: 320,
+    subjectVolumeAbove15mmCM3: 180,
+  });
+  assert.equal(feats.bulkDensity, 0.4);
+  const toastRes = reconcileMealWithNeuralAndPhysics(
+    toast,
+    {
+      info: {
+        frameWidthHeightMM: [400, 300],
+        subjectHeightP50P90MM: [18, 26],
+        subjectVolumeAbove10mmCM3: 320,
+        subjectVolumeAbove15mmCM3: 180,
+      },
+      neuralPrior: { grams: 240, calories: 560, sigma: 0.25, source: "rgbd" },
+    },
+    "accurate",
+    scale,
+    "components",
+  );
+  assert.ok(toastRes.targetKcal < 430, `expected fluffy toast guard < 430, got ${toastRes.targetKcal}`);
+  assert.equal(toast.calories.amount, toastRes.targetKcal);
+
+  // 3. RGB-only meal (no LiDAR) reconciles smoothly toward neuralPrior + VLM and preserves ingredient scaling
+  const rgbMeal = makeFood("Chicken teriyaki rice bowl", 420, 280, 26, 54, 10);
+  const rgbRes = reconcileMealWithNeuralAndPhysics(
+    rgbMeal,
+    { info: {}, neuralPrior: { grams: 390, calories: 640, sigma: 0.26, source: "rgb" } },
+    "fast",
+    scale,
+    "components",
+  );
+  assert.ok(rgbRes.targetKcal > 540 && rgbRes.targetKcal < 690);
+  assert.ok(rgbMeal.ingredients[0].grams > 340);
+});

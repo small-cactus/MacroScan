@@ -16,6 +16,7 @@ import {
 } from "./menu.mjs";
 import { namingInstructions } from "./naming.mjs";
 import { captureEvidence, cameraGuidance, depthGuidance, layerGuidance, measureTool } from "./camera-geometry.mjs";
+import { reconcileMealWithNeuralAndPhysics } from "./usda-physics.mjs";
 import {
   picturedPortion,
   planPhoto,
@@ -1106,6 +1107,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   const peerOverlayImage = peerRuler ?? (zoomIsRuler ? zoom : undefined);
   const peerOverlayIsRuler = Boolean(peerOverlayImage);
   if (depthTrace && zoomIsRuler) depthTrace.rulerOverlayUsed = true;
+  const hasCamInfo = Boolean(camera && Object.keys(camera.info).length);
   const recentMatch = allowPhoto ? recentScanContext(input.recentScan) : undefined;
   const content = [
     {
@@ -1116,7 +1118,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         hint,
         product,
         usda: seed,
-        camera: camera?.info,
+        camera: hasCamInfo ? camera.info : undefined,
         ...(recentMatch ? { recentMatch } : {}),
         photo: image ? (zoom ? (zoomIsRuler ? "full view + calibrated 2cm metric ruler overlay" : "full view + center zoom") : images ? "crop available" : input.tiles ? "quadrants available" : "full view") : undefined,
       }),
@@ -1168,7 +1170,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       compactPortionRequest(body);
       body.input[0].content[0].text = JSON.stringify({
         photo: zoom ? (zoomIsRuler ? "full view + calibrated 2cm metric ruler overlay" : "full view + center zoom") : "full view",
-        camera: camera?.info,
+        camera: hasCamInfo ? camera.info : undefined,
         ...(recentMatch ? { recentMatch } : {}),
       });
       if (camera?.info.frameWidthHeightMM) body.instructions += "\n" + depthGuidance;
@@ -1254,6 +1256,9 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     ...(camera.info.subjectWidthHeightMM ? { subjectWidthHeightMM: camera.info.subjectWidthHeightMM } : {}),
     ...(camera.info.subjectTableFootprintMM ? { subjectTableFootprintMM: camera.info.subjectTableFootprintMM } : {}),
     ...(camera.info.subjectHeightP50P90MM ? { subjectHeightP50P90MM: camera.info.subjectHeightP50P90MM } : {}),
+    ...(camera.info.subjectFootprintAreaCM2 ? { subjectFootprintAreaCM2: camera.info.subjectFootprintAreaCM2 } : {}),
+    ...(camera.info.subjectVolumeAbove10mmCM3 ? { subjectVolumeAbove10mmCM3: camera.info.subjectVolumeAbove10mmCM3 } : {}),
+    ...(camera.info.subjectVolumeAbove15mmCM3 ? { subjectVolumeAbove15mmCM3: camera.info.subjectVolumeAbove15mmCM3 } : {}),
   } : null;
   // Fast mode: Sol:medium + 2cm metric ruler (~$0.0085, ~7.5s — zero negative-bias peer drag!).
   // Accurate mode: 0.50*Sol-USDA(medium) + 0.50*Astra(medium, 2-img 512px full-cm3, ~$0.013) = ~$0.024, ~12s, zero-bias balance!
@@ -1297,7 +1302,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
             store: false,
             instructions: [
               planPhoto,
-              camera && (camera.info.frameWidthHeightMM ? depthGuidance : cameraGuidance),
+              hasCamInfo && (camera.info.frameWidthHeightMM ? depthGuidance : cameraGuidance),
               camera?.info.relativeDepthRows && layerGuidance,
             ].filter(Boolean).join("\n"),
             input: [{ role: "user", content: indContent }],
@@ -1340,7 +1345,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
             store: false,
             instructions: [
               detailedPhotoPrompt(true),
-              camera && (camera.info.frameWidthHeightMM ? depthGuidance : cameraGuidance),
+              hasCamInfo && (camera.info.frameWidthHeightMM ? depthGuidance : cameraGuidance),
               camera?.info.relativeDepthRows && layerGuidance,
             ].filter(Boolean).join("\n"),
             input: pMsgs,
@@ -1426,7 +1431,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       store: false,
       instructions: [
         photoPlan ? planPhoto : prompt,
-        camera && !fast && (camera.info.frameWidthHeightMM ? depthGuidance : cameraGuidance),
+        hasCamInfo && !fast && (camera.info.frameWidthHeightMM ? depthGuidance : cameraGuidance),
         !fast && camera?.info.relativeDepthRows && layerGuidance,
         !allowPhoto && (batch ? batchPrompt : mode === "search" && reconcilePrompt),
       ].filter(Boolean).join("\n"),
@@ -1536,6 +1541,19 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
             scaleFoodToCalories(formatted.food, targetK);
           }
         }
+      }
+      // All-Signal Multimodal Reconciliation: fuse on-device MacroNet-2026 neural prior +
+      // USDA bulk-density x VLM-masked 3D LiDAR volume with the VLM+USDA estimate (skips labels/edits/barcodes).
+      if (allowPhoto && formatted.food && camera?.neuralPrior) {
+        const recTrace = reconcileMealWithNeuralAndPhysics(
+          formatted.food,
+          camera,
+          mode,
+          scaleFoodToCalories,
+          data.basis,
+          lastMeasures,
+        );
+        if (depthTrace && recTrace) depthTrace.neuralReconcile = recTrace;
       }
       // Re-Scan Coherence anchor for visually matched saved meals scanned from another angle.
       if (allowPhoto && formatted.food && input.recentScan) {
