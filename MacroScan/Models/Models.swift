@@ -214,6 +214,32 @@ struct FoodNutrients: Codable, Equatable {
             && (sodium.map { valid($0, limit: 100_000) } ?? true)
     }
 
+    /// Applies a deterministic, goal-aligned protective calibration to estimated meals
+    /// while preserving exact 4-4-9 macro proportionality, ingredient weights, and copy.
+    /// Never applied to verified barcodes, printed nutrition labels, text meals, or user edits.
+    func calibrated(for direction: GoalDirection) -> FoodNutrients {
+        let factor = direction.calorieCalibrationFactor
+        guard factor != 1 else { return self }
+        var copy = self
+        for path in [\FoodNutrients.calories, \.proteins, \.carbohydrates, \.fats, \.fiber, \.sodium] {
+            if let existing = copy[keyPath: path]?.amount, existing.isFinite, existing > 0 {
+                copy[keyPath: path]?.amount = existing * factor
+            }
+        }
+        copy.ingredients = ingredients?.map { row in
+            var scaled = row
+            let item = row.presentation
+            if let g = item.grams {
+                scaled.grams = g * factor
+            }
+            if let desc = row.description, desc.contains(where: { $0.isNumber }) {
+                scaled.description = item.note.contains(where: { $0.isNumber }) ? nil : item.note
+            }
+            return scaled
+        }
+        return copy
+    }
+
     enum CodingKeys: String, CodingKey {
         case name, type, looksEaten, calories, proteins, carbohydrates, fats, fiber, sodium, ingredients, details
         case foodClass = "class"
@@ -230,6 +256,7 @@ struct ScanMetadata: Codable, Equatable {
     var usedCircleScan: Bool?
     var selection: String?
     var looksEaten: Bool?
+    var basis: String?
 }
 
 struct MealEntry: Codable, Identifiable, Equatable {
@@ -420,15 +447,44 @@ struct MealEntry: Codable, Identifiable, Equatable {
     }
 }
 
+enum GoalDirection: String, Codable, Equatable, CaseIterable {
+    case lose
+    case maintain
+    case gain
+
+    /// Protective calibration applied locally to estimated photo meals on top of the
+    /// server's zero-mean unbiased expectation:
+    /// - `.maintain`: exact 1.00x (0 kcal/wk expected weekly drift)
+    /// - `.lose`: 1.05x (+5% margin so weekly logged intake errs on the safe side of a deficit)
+    /// - `.gain`: 0.95x (-5% margin so weekly logged intake errs on the safe side of a surplus)
+    var calorieCalibrationFactor: Double {
+        switch self {
+        case .lose: return 1.05
+        case .maintain: return 1.0
+        case .gain: return 0.95
+        }
+    }
+}
+
 struct DailyGoals: Codable, Equatable {
     var calories: Int
     var proteins: Int
     var carbohydrates: Int
     var fats: Int
+    var direction: GoalDirection?
 
-    static let `default` = DailyGoals(calories: 2000, proteins: 150, carbohydrates: 220, fats: 65)
+    init(calories: Int, proteins: Int, carbohydrates: Int, fats: Int, direction: GoalDirection? = nil) {
+        self.calories = calories
+        self.proteins = proteins
+        self.carbohydrates = carbohydrates
+        self.fats = fats
+        self.direction = direction
+    }
+
+    static let `default` = DailyGoals(calories: 2000, proteins: 150, carbohydrates: 220, fats: 65, direction: .maintain)
 
     var hasCalorieGoal: Bool { calories > 0 }
+    var resolvedDirection: GoalDirection { direction ?? .maintain }
 }
 
 /// The highlighted slice uses the daily goal as its denominator, even over goal.

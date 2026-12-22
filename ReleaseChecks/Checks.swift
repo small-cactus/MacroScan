@@ -1324,4 +1324,46 @@ final class Checks: XCTestCase {
     XCTAssertTrue(DebugCaptureStore.shared.storedFiles(for: scanId).isEmpty)
     XCTAssertFalse(DebugCaptureStore.shared.hasRawCapture(for: scanId))
   }
+
+  func testGoalDirectionCalibrationAndLegacyDecoding() throws {
+    // Legacy DailyGoals JSON without `direction` decodes cleanly and defaults to `.maintain`
+    let legacyJSON = #"{"calories":2100,"proteins":160,"carbohydrates":230,"fats":60}"#
+    let legacy = try JSONDecoder().decode(DailyGoals.self, from: Data(legacyJSON.utf8))
+    XCTAssertNil(legacy.direction)
+    XCTAssertEqual(legacy.resolvedDirection, .maintain)
+
+    // Explicit direction round-trips through Codable
+    let cut = DailyGoals(calories: 1800, proteins: 150, carbohydrates: 175, fats: 55, direction: .lose)
+    let decodedCut = try JSONDecoder().decode(DailyGoals.self, from: JSONEncoder().encode(cut))
+    XCTAssertEqual(decodedCut.resolvedDirection, .lose)
+
+    // Proportional calibration preserves 4-4-9 macro integrity and summary/clues copy
+    let baseFood = FoodNutrients(
+      name: "Chicken Rice Bowl",
+      calories: .init(amount: 600),
+      proteins: .init(amount: 40),
+      carbohydrates: .init(amount: 65),
+      fats: .init(amount: 20),
+      fiber: .init(amount: 6),
+      sodium: .init(amount: 700),
+      ingredients: [MealIngredient(name: "Grilled chicken", description: "grilled", grams: 160)],
+      details: MealDetails(summary: "Balanced bowl", editClues: ["Sauce on side"])
+    )
+    let maintainFood = baseFood.calibrated(for: .maintain)
+    XCTAssertEqual(maintainFood, baseFood)
+
+    let loseFood = baseFood.calibrated(for: .lose)
+    XCTAssertEqual(try XCTUnwrap(loseFood.calories?.amount), 630, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(loseFood.proteins?.amount), 42, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(loseFood.carbohydrates?.amount), 68.25, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(loseFood.fats?.amount), 21, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(loseFood.ingredients?.first?.grams), 168, accuracy: 0.01)
+    XCTAssertEqual(loseFood.details?.summary, "Balanced bowl")
+    XCTAssertEqual(loseFood.details?.editClues, ["Sauce on side"])
+
+    let gainFood = baseFood.calibrated(for: .gain)
+    XCTAssertEqual(try XCTUnwrap(gainFood.calories?.amount), 570, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(gainFood.proteins?.amount), 38, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(gainFood.ingredients?.first?.grams), 152, accuracy: 0.01)
+  }
 }

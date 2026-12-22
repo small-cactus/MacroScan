@@ -918,12 +918,15 @@ struct DailyGoalsPanel: View {
     @State private var carbsText: String
     @State private var fatText: String
 
+    @State private var direction: GoalDirection?
+
     init(initialGoals: DailyGoals, onSave: @escaping (DailyGoals) -> Void) {
         self.onSave = onSave
         _caloriesText = State(initialValue: "\(max(0, initialGoals.calories))")
         _proteinText = State(initialValue: "\(max(0, initialGoals.proteins))")
         _carbsText = State(initialValue: "\(max(0, initialGoals.carbohydrates))")
         _fatText = State(initialValue: "\(max(0, initialGoals.fats))")
+        _direction = State(initialValue: initialGoals.direction)
     }
 
     private var parsedGoals: DailyGoals {
@@ -931,7 +934,8 @@ struct DailyGoalsPanel: View {
             calories: max(0, Int(caloriesText.filter(\.isNumber)) ?? 0),
             proteins: max(0, Int(proteinText.filter(\.isNumber)) ?? 0),
             carbohydrates: max(0, Int(carbsText.filter(\.isNumber)) ?? 0),
-            fats: max(0, Int(fatText.filter(\.isNumber)) ?? 0)
+            fats: max(0, Int(fatText.filter(\.isNumber)) ?? 0),
+            direction: direction
         )
     }
 
@@ -1017,10 +1021,10 @@ struct DailyGoalsPanel: View {
                                     }
                                     Divider()
                                 }
-                                preset(String(localized: "Cut"), DailyGoals(calories: 1800, proteins: 150, carbohydrates: 175, fats: 55))
+                                preset(String(localized: "Cut"), DailyGoals(calories: 1800, proteins: 150, carbohydrates: 175, fats: 55, direction: .lose))
                                 preset(String(localized: "Maintain"), .default)
-                                preset(String(localized: "Active"), DailyGoals(calories: 2400, proteins: 175, carbohydrates: 270, fats: 70))
-                                preset(String(localized: "Bulk"), DailyGoals(calories: 2800, proteins: 190, carbohydrates: 340, fats: 75))
+                                preset(String(localized: "Active"), DailyGoals(calories: 2400, proteins: 175, carbohydrates: 270, fats: 70, direction: .maintain))
+                                preset(String(localized: "Bulk"), DailyGoals(calories: 2800, proteins: 190, carbohydrates: 340, fats: 75, direction: .gain))
                             } label: {
                                 HStack(spacing: 4) {
                                     Text("Presets")
@@ -1097,6 +1101,7 @@ struct DailyGoalsPanel: View {
             proteinText = String(goals.proteins)
             carbsText = String(goals.carbohydrates)
             fatText = String(goals.fats)
+            direction = goals.direction
         }
     }
 }

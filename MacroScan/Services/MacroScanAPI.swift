@@ -68,6 +68,7 @@ struct ScanAPIResponse: Decodable {
     let model: String?
     let profile: String?
     let tools: [String]?
+    let basis: String?
     let looksEaten: Bool?
     let depthDebug: DepthModelDebug?
 

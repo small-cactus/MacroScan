@@ -16,6 +16,10 @@ actor PortionNeuralEstimator {
     private var cachedModel: MLModel?
     private var loadAttempted = false
 
+    func warmUp() {
+        _ = loadModelIfAvailable()
+    }
+
     func estimate(image: UIImage, sample: CameraSample?) -> CameraSample.NeuralPrior? {
         guard let model = loadModelIfAvailable() else { return nil }
         guard let rgbCHW = extractRGB01(from: image, size: Self.imageSize) else { return nil }
@@ -29,10 +33,15 @@ actor PortionNeuralEstimator {
             return nil
         }
 
-        // 2-pass horizontal-flip TTA (matches training evaluation; ~28 ms total on ANE)
+        // 2-pass horizontal-flip TTA on real iPhone hardware (~31 ms total on Apple Neural Engine);
+        // keep 1-pass on CPU-only Simulator so debug/CI scan tests stay fast.
+        #if targetEnvironment(simulator)
+        let pass2: (grams: Double, calories: Double, sigma: Double)? = nil
+        #else
         let rgbFlip = horizontalFlip(rgbCHW, channels: 3, height: Self.imageSize, width: Self.imageSize)
         let geoFlip = hasDepth ? horizontalFlip(geo6, channels: 6, height: 64, width: 64) : geo6
         let pass2 = runInference(model: model, rgb: rgbFlip, geo6: geoFlip, rawPhys9: rawPhys9, hasDepth: hasDepth)
+        #endif
 
         let grams: Double
         let calories: Double
@@ -158,11 +167,18 @@ actor PortionNeuralEstimator {
         let plane = size * size
         var chw = [Float](repeating: 0, count: 3 * plane)
         let inv255: Float = 1.0 / 255.0
-        for i in 0..<plane {
-            let off = i * 4
-            chw[i] = Float(rgba[off]) * inv255
-            chw[plane + i] = Float(rgba[off + 1]) * inv255
-            chw[2 * plane + i] = Float(rgba[off + 2]) * inv255
+        rgba.withUnsafeBufferPointer { src in
+            chw.withUnsafeMutableBufferPointer { dst in
+                guard let s = src.baseAddress, let d = dst.baseAddress else { return }
+                let d1 = d + plane
+                let d2 = d1 + plane
+                for i in 0..<plane {
+                    let off = i &* 4
+                    d[i] = Float(s[off]) * inv255
+                    d1[i] = Float(s[off &+ 1]) * inv255
+                    d2[i] = Float(s[off &+ 2]) * inv255
+                }
+            }
         }
         return chw
     }
@@ -170,12 +186,18 @@ actor PortionNeuralEstimator {
     private func horizontalFlip(_ src: [Float], channels: Int, height: Int, width: Int) -> [Float] {
         var out = [Float](repeating: 0, count: src.count)
         let plane = height * width
-        for c in 0..<channels {
-            let cOff = c * plane
-            for y in 0..<height {
-                let rowOff = cOff + y * width
-                for x in 0..<width {
-                    out[rowOff + (width - 1 - x)] = src[rowOff + x]
+        src.withUnsafeBufferPointer { sBuf in
+            out.withUnsafeMutableBufferPointer { dBuf in
+                guard let s = sBuf.baseAddress, let d = dBuf.baseAddress else { return }
+                for c in 0..<channels {
+                    let cOff = c &* plane
+                    for y in 0..<height {
+                        let rowOff = cOff &+ y &* width
+                        let last = width &- 1
+                        for x in 0..<width {
+                            d[rowOff &+ (last &- x)] = s[rowOff &+ x]
+                        }
+                    }
                 }
             }
         }

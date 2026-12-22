@@ -896,6 +896,14 @@ final class JournalStore: ObservableObject {
             // Even legacy responses can't infer consumption from a photo or skip its review.
             let looksEaten = !repeating && preparedBase64 == nil && input.barcode == nil && result.alreadyEaten
             var updatedFood = food
+            let isEstimatedPhotoMeal = preparedBase64 != nil
+                && (input.barcode ?? "").isEmpty
+                && original == nil
+                && !repeating
+                && result.basis != "label"
+            if isEstimatedPhotoMeal, let direction = goals?.resolvedDirection, direction != .maintain {
+                updatedFood = updatedFood.calibrated(for: direction)
+            }
             updatedFood.looksEaten = looksEaten
             if updatedFood.details == nil { updatedFood.details = MealDetails() }
             updatedFood.details?.isTextDescription = (preparedBase64 == nil && !(input.description ?? "").isEmpty)
@@ -928,7 +936,8 @@ final class JournalStore: ObservableObject {
                     modelUsed: result.model,
                     usedCircleScan: input.selection != "all",
                     selection: input.selection,
-                    looksEaten: looksEaten
+                    looksEaten: looksEaten,
+                    basis: result.basis
                 )
             )
 

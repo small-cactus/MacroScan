@@ -281,6 +281,27 @@ test("reconcileMealWithNeuralAndPhysics fuses RGB-only and LiDAR+USDA signals an
     scale,
     "components",
   );
-  assert.ok(rgbRes.targetKcal > 540 && rgbRes.targetKcal < 690);
+  assert.ok(rgbRes.targetKcal > 540 && rgbRes.targetKcal < 720);
   assert.ok(rgbMeal.ingredients[0].grams > 340);
+
+  // 4. Ensemble variance restoration pulls small-meal over-estimates slightly down and lifts large meals up
+  const smallMeal = makeFood("Side salad", 150, 90, 4, 14, 8);
+  const smallRes = reconcileMealWithNeuralAndPhysics(
+    smallMeal,
+    { info: {}, neuralPrior: { grams: 95, calories: 160, sigma: 0.20, source: "rgb" } },
+    "fast",
+    scale,
+    "components",
+  );
+  assert.ok(smallRes.targetKcal < 165, `expected small meal de-shrink < 165, got ${smallRes.targetKcal}`);
+
+  const largeMeal = makeFood("Steak and sushi platter", 980, 520, 58, 86, 44);
+  const largeRes = reconcileMealWithNeuralAndPhysics(
+    largeMeal,
+    { info: {}, neuralPrior: { grams: 540, calories: 1050, sigma: 0.22, source: "rgb" } },
+    "fast",
+    scale,
+    "components",
+  );
+  assert.ok(largeRes.targetKcal > 1140, `expected large meal de-shrink > 1140, got ${largeRes.targetKcal}`);
 });

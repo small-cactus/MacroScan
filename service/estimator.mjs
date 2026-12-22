@@ -1581,6 +1581,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         ...formatted,
         profile: profile.version + (allowPhoto ? "-subject1" : batch ? "-batch1" : "-portion3"),
         tools: trace,
+        ...(data.basis ? { basis: data.basis } : {}),
         ...(depthTrace ? { depthDebug: depthTrace } : {}),
       };
     }

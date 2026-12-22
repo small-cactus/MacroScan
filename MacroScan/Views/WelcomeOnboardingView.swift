@@ -234,7 +234,12 @@ struct WelcomeOnboardingView: View {
         let proteins = Int(round((Double(calories) * 0.30) / 4.0))
         let fats = Int(round((Double(calories) * 0.27) / 9.0))
         let carbs = max(40, Int(round((Double(calories) - Double(proteins * 4) - Double(fats * 9)) / 4.0)))
-        return DailyGoals(calories: calories, proteins: proteins, carbohydrates: carbs, fats: fats)
+        let direction: GoalDirection = switch goal {
+        case .lose: .lose
+        case .gain: .gain
+        case .maintain, nil: .maintain
+        }
+        return DailyGoals(calories: calories, proteins: proteins, carbohydrates: carbs, fats: fats, direction: direction)
     }
 
     private var canContinueCurrentStep: Bool {
