@@ -164,9 +164,18 @@ final class CameraSessionController: NSObject, ObservableObject {
 
     private var active = false
     private var requestingAccess = false
+    private var liveDepthStreamDisabled = false
+    private var liveVideoStreamDisabled = false
+    private var runtimeErrorObserver: NSObjectProtocol?
     var isBarcodeModeActive = false {
         didSet {
             if oldValue != isBarcodeModeActive { clearBarcode() }
+        }
+    }
+
+    deinit {
+        if let observer = runtimeErrorObserver {
+            NotificationCenter.default.removeObserver(observer)
         }
     }
 
@@ -248,9 +257,59 @@ final class CameraSessionController: NSObject, ObservableObject {
                 }
                 self.isConfigured = true
             }
-            if !self.session.isRunning {
-                self.session.startRunning()
+            self.startSessionWithFallbackLocked()
+        }
+    }
+
+    private func installRuntimeErrorObserverIfNeeded() {
+        guard runtimeErrorObserver == nil else { return }
+        runtimeErrorObserver = NotificationCenter.default.addObserver(
+            forName: .AVCaptureSessionRuntimeError,
+            object: session,
+            queue: nil
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.sessionQueue.async { [weak self] in
+                guard let self, self.active else { return }
+                self.recoverFromSessionErrorLocked()
             }
+        }
+    }
+
+    private func startSessionWithFallbackLocked() {
+        guard active else { return }
+        if !session.isRunning {
+            session.startRunning()
+        }
+        // Self-heal immediately if an unsupported auxiliary output prevented the session from starting
+        if !session.isRunning {
+            recoverFromSessionErrorLocked()
+        }
+    }
+
+    private func recoverFromSessionErrorLocked() {
+        if session.outputs.contains(depthDataOutput) {
+            liveDepthStreamDisabled = true
+            session.beginConfiguration()
+            session.removeOutput(depthDataOutput)
+            session.commitConfiguration()
+            bufferLock.withLock {
+                latestLiveElevationMM = nil
+                latestLiveDepthTime = 0
+            }
+            if !session.isRunning { session.startRunning() }
+            if session.isRunning { return }
+        }
+        if session.outputs.contains(videoDataOutput) {
+            liveVideoStreamDisabled = true
+            session.beginConfiguration()
+            session.removeOutput(videoDataOutput)
+            session.commitConfiguration()
+            if !session.isRunning { session.startRunning() }
+            if session.isRunning { return }
+        }
+        if !session.isRunning {
+            session.startRunning()
         }
     }
 
@@ -263,6 +322,8 @@ final class CameraSessionController: NSObject, ObservableObject {
         guard let device = discovery.devices.first ?? AVCaptureDevice.default(for: .video) else {
             return false
         }
+
+        installRuntimeErrorObserverIfNeeded()
 
         session.beginConfiguration()
         session.sessionPreset = .photo
@@ -288,9 +349,11 @@ final class CameraSessionController: NSObject, ObservableObject {
         }
         session.addOutput(photoOutput)
 
-        if session.canAddOutput(metadataOutput) {
+        // Barcode metadata output is only needed in barcode mode; keeping it detached during
+        // LiDAR food scanning avoids AVFoundation ISP conflicts with depth streaming.
+        metadataOutput.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
+        if !foodMode && session.canAddOutput(metadataOutput) {
             session.addOutput(metadataOutput)
-            metadataOutput.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
             let desired: [AVMetadataObject.ObjectType] = [.ean8, .ean13, .upce, .code128]
             let supported = desired.filter { metadataOutput.availableMetadataObjectTypes.contains($0) }
             metadataOutput.metadataObjectTypes = supported
@@ -298,17 +361,16 @@ final class CameraSessionController: NSObject, ObservableObject {
 
         videoDataOutput.alwaysDiscardsLateVideoFrames = true
         videoDataOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-        if session.canAddOutput(videoDataOutput) {
+        if !liveVideoStreamDisabled && session.canAddOutput(videoDataOutput) {
             session.addOutput(videoDataOutput)
             videoDataOutput.setSampleBufferDelegate(self, queue: perceptionQueue)
         }
 
+        // Depth data output is attached dynamically inside selectLensLocked() ONLY when
+        // builtInLiDARDepthCamera is active in food mode, never during initial session bring-up.
         depthDataOutput.isFilteringEnabled = true
         depthDataOutput.alwaysDiscardsLateDepthData = true
-        if session.canAddOutput(depthDataOutput) {
-            session.addOutput(depthDataOutput)
-            depthDataOutput.setDelegate(self, callbackQueue: perceptionQueue)
-        }
+        depthDataOutput.setDelegate(self, callbackQueue: perceptionQueue)
 
         session.commitConfiguration()
 
@@ -365,8 +427,21 @@ final class CameraSessionController: NSObject, ObservableObject {
         let target = foodMode && currentPreset == 1 ? depthInput ?? standardInput : standardInput
         let wantsStereoDepth = depthInput == nil && foodMode && currentPreset == 1 &&
             Self.isMultiCameraStereoDevice(target.device)
+        let wantsLiveLiDAR = !liveDepthStreamDisabled && target === depthInput && foodMode && currentPreset == 1
+        let wantsMetadata = !foodMode
+
+        session.beginConfiguration()
+
+        // Detach depthDataOutput BEFORE swapping inputs so AVFoundation never sees an orphaned depth connection
+        if !wantsLiveLiDAR && session.outputs.contains(depthDataOutput) {
+            session.removeOutput(depthDataOutput)
+        }
+        // Detach barcode metadata output in food mode so LiDAR depth streaming doesn't hit ISP output limits
+        if !wantsMetadata && session.outputs.contains(metadataOutput) {
+            session.removeOutput(metadataOutput)
+        }
+
         if current !== target {
-            session.beginConfiguration()
             if photoOutput.isDepthDataDeliveryEnabled { photoOutput.isDepthDataDeliveryEnabled = false }
             session.removeInput(current)
             if session.canAddInput(target) {
@@ -381,20 +456,68 @@ final class CameraSessionController: NSObject, ObservableObject {
             if session.inputs.contains(where: { $0 === depthInput }), photoOutput.isDepthDataDeliverySupported {
                 photoOutput.isDepthDataDeliveryEnabled = true
             }
-            session.commitConfiguration()
         } else if depthInput == nil {
             let shouldEnable = wantsStereoDepth && photoOutput.isDepthDataDeliverySupported
             if photoOutput.isDepthDataDeliveryEnabled != shouldEnable {
-                session.beginConfiguration()
                 photoOutput.isDepthDataDeliveryEnabled = shouldEnable
-                session.commitConfiguration()
             }
         }
-        guard let activeInput = session.inputs.first as? AVCaptureDeviceInput else { return }
-        videoDevice = activeInput.device
-        let isLiDAR = activeInput.device.deviceType == .builtInLiDARDepthCamera && photoOutput.isDepthDataDeliveryEnabled
-        DispatchQueue.main.async { self.lidarActive = isLiDAR }
-        applyZoomFactorLocked(device: activeInput.device, displayPreset: currentPreset)
+
+        // Re-attach barcode metadata output when in barcode/circle mode
+        if wantsMetadata && !session.outputs.contains(metadataOutput) && session.canAddOutput(metadataOutput) {
+            session.addOutput(metadataOutput)
+            let desired: [AVMetadataObject.ObjectType] = [.ean8, .ean13, .upce, .code128]
+            let supported = desired.filter { metadataOutput.availableMetadataObjectTypes.contains($0) }
+            metadataOutput.metadataObjectTypes = supported
+        }
+
+        // Attach live depthDataOutput ONLY on active builtInLiDARDepthCamera with a lightweight compatible depth format
+        let hasActiveLiDARInput = session.inputs.contains(where: { $0 === depthInput })
+        if wantsLiveLiDAR && hasActiveLiDARInput {
+            if let lidarDevice = depthInput?.device {
+                Self.configureLightweightDepthFormat(for: lidarDevice)
+            }
+            if !session.outputs.contains(depthDataOutput) && session.canAddOutput(depthDataOutput) {
+                session.addOutput(depthDataOutput)
+                depthDataOutput.connection(with: .depthData)?.isEnabled = true
+            }
+        }
+
+        session.commitConfiguration()
+
+        if let activeInput = session.inputs.first as? AVCaptureDeviceInput {
+            videoDevice = activeInput.device
+            let isLiDAR = activeInput.device.deviceType == .builtInLiDARDepthCamera && photoOutput.isDepthDataDeliveryEnabled
+            DispatchQueue.main.async { self.lidarActive = isLiDAR }
+            applyZoomFactorLocked(device: activeInput.device, displayPreset: currentPreset)
+        }
+    }
+
+    private static func configureLightweightDepthFormat(for device: AVCaptureDevice) {
+        let preferredTypes: [OSType] = [
+            kCVPixelFormatType_DepthFloat32,
+            kCVPixelFormatType_DepthFloat16,
+            kCVPixelFormatType_DisparityFloat32,
+            kCVPixelFormatType_DisparityFloat16
+        ]
+        let formats = device.activeFormat.supportedDepthDataFormats
+        guard !formats.isEmpty else { return }
+        let chosen = formats.min { a, b in
+            let pa = preferredTypes.firstIndex(of: CMFormatDescriptionGetMediaSubType(a.formatDescription)) ?? 99
+            let pb = preferredTypes.firstIndex(of: CMFormatDescriptionGetMediaSubType(b.formatDescription)) ?? 99
+            if pa != pb { return pa < pb }
+            let wa = CMVideoFormatDescriptionGetDimensions(a.formatDescription).width
+            let wb = CMVideoFormatDescriptionGetDimensions(b.formatDescription).width
+            return wa < wb
+        }
+        guard let chosen else { return }
+        do {
+            try device.lockForConfiguration()
+            device.activeDepthDataFormat = chosen
+            device.unlockForConfiguration()
+        } catch {
+            // Keep default active depth format if lock fails
+        }
     }
 
     func setZoomPreset(_ preset: Double) {

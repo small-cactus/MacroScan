@@ -106,7 +106,7 @@ actor MacroScanAPI {
     // and every other build stay on the shared service regardless of plan.
     nonisolated static func scanEndpoint(build: String?) -> URL {
         #if MACROSCAN_BETA_ACCESS
-        if build == "29" || build == "30" || build == "31" || build == "32" || build == "33" || build == "34" { return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")! }
+        if build == "29" || build == "30" || build == "31" || build == "32" || build == "33" || build == "34" || build == "35" { return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")! }
         #endif
         return URL(string: "https://macroscan-service.antmannacho.workers.dev")!
     }
