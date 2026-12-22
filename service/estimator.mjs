@@ -16,7 +16,7 @@ import {
 } from "./menu.mjs";
 import { namingInstructions } from "./naming.mjs";
 import { captureEvidence, cameraGuidance, depthGuidance, layerGuidance, measureTool } from "./camera-geometry.mjs";
-import { reconcileMealWithNeuralAndPhysics } from "./usda-physics.mjs";
+import { reconcileMealWithNeuralAndPhysics, assessMealConfidence } from "./usda-physics.mjs";
 import {
   picturedPortion,
   planPhoto,
@@ -1544,8 +1544,9 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       }
       // All-Signal Multimodal Reconciliation: fuse on-device MacroNet-2026 neural prior +
       // USDA bulk-density x VLM-masked 3D LiDAR volume with the VLM+USDA estimate (skips labels/edits/barcodes).
+      let recTrace = null;
       if (allowPhoto && formatted.food && camera?.neuralPrior) {
-        const recTrace = reconcileMealWithNeuralAndPhysics(
+        recTrace = reconcileMealWithNeuralAndPhysics(
           formatted.food,
           camera,
           mode,
@@ -1577,11 +1578,22 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         }
       }
       if (formatted.food && !formatted.menuPhoto) formatted.menuCrop = thumbnailBox(display);
+      const isDocumentedMenu = Boolean(formatted.menuPhoto || (match && (!input.region || input.region === "US")) || menu);
+      const confidenceCheck = allowPhoto && formatted.food
+        ? assessMealConfidence(formatted.food, camera, recTrace, {
+            basis: data.basis,
+            hadBarcode: Boolean(input.barcode),
+            isDocumentedMenu,
+            isEdit: Boolean(input.hint),
+            isTextOnly: !allowPhoto,
+          })
+        : null;
       return {
         ...formatted,
         profile: profile.version + (allowPhoto ? "-subject1" : batch ? "-batch1" : "-portion3"),
         tools: trace,
         ...(data.basis ? { basis: data.basis } : {}),
+        ...(confidenceCheck ? { confidenceCheck } : {}),
         ...(depthTrace ? { depthDebug: depthTrace } : {}),
       };
     }

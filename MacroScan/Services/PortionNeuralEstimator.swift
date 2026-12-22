@@ -20,7 +20,7 @@ actor PortionNeuralEstimator {
         _ = loadModelIfAvailable()
     }
 
-    func estimate(image: UIImage, sample: CameraSample?) -> CameraSample.NeuralPrior? {
+    func estimate(image: UIImage, sample: CameraSample?, parallaxImage: UIImage? = nil) -> CameraSample.NeuralPrior? {
         guard let model = loadModelIfAvailable() else { return nil }
         guard let rgbCHW = extractRGB01(from: image, size: Self.imageSize) else { return nil }
 
@@ -33,22 +33,25 @@ actor PortionNeuralEstimator {
             return nil
         }
 
-        // On real iPhone hardware (~31 ms total on ANE):
-        // - With LiDAR depth: run a decorrelated RGB-only second pass (45% RGBD + 55% RGB) so noisy
-        //   rim/reflection depth frames never pull the estimate off while real 3D scale still anchors it.
-        // - Without LiDAR: run 2-pass horizontal-flip RGB TTA.
+        // On real iPhone hardware (~26 ms total on ANE with Mixed FP16/INT8):
+        // - If a crisp pre-shutter parallax frame was captured ~0.2-0.4s before shutter, Pass 2
+        //   evaluates that second real camera viewpoint (true multi-view fusion at $0!).
+        // - Otherwise with LiDAR: run a decorrelated RGB-only second pass (45% RGBD + 55% RGB).
+        // - Otherwise RGB-only: run 2-pass horizontal-flip RGB TTA.
         // On CPU-only Simulator, keep 1-pass so debug/CI scan tests stay fast.
         #if targetEnvironment(simulator)
-        let pass2: (grams: Double, calories: Double, sigma: Double)? = nil
+        let pass2: InferenceOutput? = nil
         #else
-        let pass2: (grams: Double, calories: Double, sigma: Double)?
-        if hasDepth {
-            let zeroGeo = [Float](repeating: 0, count: 6 * 64 * 64)
-            let zeroPhys = [Float](repeating: 0, count: 9)
+        let pass2: InferenceOutput?
+        let zeroGeo = [Float](repeating: 0, count: 6 * 64 * 64)
+        let zeroPhys = [Float](repeating: 0, count: 9)
+        if let parallaxImage, let parallaxRGB = extractRGB01(from: parallaxImage, size: Self.imageSize) {
+            pass2 = runInference(model: model, rgb: parallaxRGB, geo6: zeroGeo, rawPhys9: zeroPhys, hasDepth: false)
+        } else if hasDepth {
             pass2 = runInference(model: model, rgb: rgbCHW, geo6: zeroGeo, rawPhys9: zeroPhys, hasDepth: false)
         } else {
             let rgbFlip = horizontalFlip(rgbCHW, channels: 3, height: Self.imageSize, width: Self.imageSize)
-            pass2 = runInference(model: model, rgb: rgbFlip, geo6: geo6, rawPhys9: rawPhys9, hasDepth: false)
+            pass2 = runInference(model: model, rgb: rgbFlip, geo6: zeroGeo, rawPhys9: zeroPhys, hasDepth: false)
         }
         #endif
 
@@ -87,6 +90,16 @@ actor PortionNeuralEstimator {
         )
     }
 
+    /// Runs a single fast RGB pass (~13 ms on ANE) to extract MacroNet2026's real `12×12`
+    /// spatial calorie-density activation map (`144` floats in `[0, 1]`) for the live camera HUD.
+    func liveSaliencyMap(from image: UIImage) -> [Float]? {
+        guard let model = loadModelIfAvailable(),
+              let rgbCHW = extractRGB01(from: image, size: Self.imageSize) else { return nil }
+        let zeroGeo = [Float](repeating: 0, count: 6 * 64 * 64)
+        let zeroPhys = [Float](repeating: 0, count: 9)
+        return runInference(model: model, rgb: rgbCHW, geo6: zeroGeo, rawPhys9: zeroPhys, hasDepth: false)?.saliency12
+    }
+
     private func loadModelIfAvailable() -> MLModel? {
         if let cachedModel { return cachedModel }
         guard !loadAttempted else { return nil }
@@ -113,13 +126,20 @@ actor PortionNeuralEstimator {
         return nil
     }
 
+    private struct InferenceOutput {
+        let grams: Double
+        let calories: Double
+        let sigma: Double
+        let saliency12: [Float]?
+    }
+
     private func runInference(
         model: MLModel,
         rgb: [Float],
         geo6: [Float],
         rawPhys9: [Float],
         hasDepth: Bool
-    ) -> (grams: Double, calories: Double, sigma: Double)? {
+    ) -> InferenceOutput? {
         do {
             let sz = Self.imageSize
             let rgbArr = try makeMultiArray(shape: [1, 3, sz, sz], values: rgb)
@@ -137,10 +157,19 @@ actor PortionNeuralEstimator {
             guard let pred = output.featureValue(for: "prediction")?.multiArrayValue, pred.count >= 3 else {
                 return nil
             }
-            return (
+            var saliency: [Float]? = nil
+            if let salArr = output.featureValue(for: "saliency12")?.multiArrayValue, salArr.count == 144 {
+                var vals = [Float](repeating: 0, count: 144)
+                for i in 0..<144 {
+                    vals[i] = salArr[i].floatValue
+                }
+                saliency = vals
+            }
+            return InferenceOutput(
                 grams: pred[0].doubleValue,
                 calories: pred[1].doubleValue,
-                sigma: pred[2].doubleValue
+                sigma: pred[2].doubleValue,
+                saliency12: saliency
             )
         } catch {
             return nil

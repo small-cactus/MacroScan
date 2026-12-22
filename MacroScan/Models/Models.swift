@@ -264,6 +264,71 @@ struct ScanMetadata: Codable, Equatable {
     var basis: String?
 }
 
+struct MealConfidenceCheck: Codable, Equatable {
+    enum Status: String, Codable, Equatable {
+        case pending
+        case answered
+        case dismissed
+    }
+
+    var riskScore: Double
+    var headline: String
+    var disclaimer: String
+    var question: String
+    var ingredient: String
+    var unit: String
+    var quickAmounts: [String]
+    var noHint: String
+    var yesHintTemplate: String
+    var isLikelyRestaurant: Bool
+    var status: Status = .pending
+
+    enum CodingKeys: String, CodingKey {
+        case riskScore, headline, disclaimer, question, ingredient, unit, quickAmounts, noHint, yesHintTemplate, isLikelyRestaurant, status
+    }
+
+    init(
+        riskScore: Double,
+        headline: String,
+        disclaimer: String,
+        question: String,
+        ingredient: String,
+        unit: String,
+        quickAmounts: [String],
+        noHint: String,
+        yesHintTemplate: String,
+        isLikelyRestaurant: Bool,
+        status: Status = .pending
+    ) {
+        self.riskScore = riskScore
+        self.headline = headline
+        self.disclaimer = disclaimer
+        self.question = question
+        self.ingredient = ingredient
+        self.unit = unit
+        self.quickAmounts = quickAmounts
+        self.noHint = noHint
+        self.yesHintTemplate = yesHintTemplate
+        self.isLikelyRestaurant = isLikelyRestaurant
+        self.status = status
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        riskScore = try c.decodeIfPresent(Double.self, forKey: .riskScore) ?? 0.3
+        headline = try c.decodeIfPresent(String.self, forKey: .headline) ?? "Hidden ingredients could shift this total"
+        disclaimer = try c.decodeIfPresent(String.self, forKey: .disclaimer) ?? ""
+        question = try c.decodeIfPresent(String.self, forKey: .question) ?? ""
+        ingredient = try c.decodeIfPresent(String.self, forKey: .ingredient) ?? "hidden oil or sauce"
+        unit = try c.decodeIfPresent(String.self, forKey: .unit) ?? "tbsp"
+        quickAmounts = try c.decodeIfPresent([String].self, forKey: .quickAmounts) ?? ["1 tsp", "1 tbsp", "2 tbsp"]
+        noHint = try c.decodeIfPresent(String.self, forKey: .noHint) ?? "No added oil or sauce"
+        yesHintTemplate = try c.decodeIfPresent(String.self, forKey: .yesHintTemplate) ?? "Includes {amount} of added oil or sauce"
+        isLikelyRestaurant = try c.decodeIfPresent(Bool.self, forKey: .isLikelyRestaurant) ?? false
+        status = try c.decodeIfPresent(Status.self, forKey: .status) ?? .pending
+    }
+}
+
 struct MealEntry: Codable, Identifiable, Equatable {
     var scanId: String
     var date: String
@@ -278,6 +343,7 @@ struct MealEntry: Codable, Identifiable, Equatable {
     var sources: [MealSource]?
     var isWebSearch: Bool?
     var scanMetadata: ScanMetadata?
+    var confidenceCheck: MealConfidenceCheck?
 
     // Keep the unrounded scan for reversible portion edits, even after relaunch.
     // Never duplicate the image or chain fractions of a previously scaled meal.
@@ -580,6 +646,7 @@ struct UsageCounts: Codable, Equatable {
 struct MealPhoto: Sendable {
     let image: UIImage
     var measurement: CameraSample?
+    var parallaxImage: UIImage?
     var fromGallery = false
 
     func input(mode: ScanMode, preview: Bool, barcode: String? = nil,
@@ -587,7 +654,9 @@ struct MealPhoto: Sendable {
         let whole = selection == "all"
         return ScanInput(image: image, base64JPEG: whole ? nil : flattened, barcode: barcode,
                          selection: selection, mode: mode, preview: preview,
-                         measurement: whole && barcode == nil ? measurement : nil, fromGallery: fromGallery)
+                         measurement: whole && barcode == nil ? measurement : nil,
+                         parallaxImage: whole && barcode == nil ? parallaxImage : nil,
+                         fromGallery: fromGallery)
     }
 }
 
@@ -601,6 +670,7 @@ struct ScanInput {
     var mode: ScanMode = .fast
     var preview: Bool = true
     var measurement: CameraSample?
+    var parallaxImage: UIImage?
     var fromGallery = false
     var editMeasurement: EditMeasurement?
     var rescanPortion: (scale: Double, label: String)?

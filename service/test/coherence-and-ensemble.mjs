@@ -305,3 +305,40 @@ test("reconcileMealWithNeuralAndPhysics fuses RGB-only and LiDAR+USDA signals an
   );
   assert.ok(largeRes.targetKcal > 1140, `expected large meal de-shrink > 1140, got ${largeRes.targetKcal}`);
 });
+
+test("assessMealConfidence suppresses labels/menus/simple foods and generates non-assuming prompts for hidden-calorie dishes", async () => {
+  const { assessMealConfidence } = await import("../usda-physics.mjs");
+  const mk = (name, kcal, ings) => ({
+    name,
+    calories: { amount: kcal },
+    ingredients: ings.map((n) => ({ name: n, grams: 150 })),
+  });
+  const curry = mk("Chicken curry with rice", 950, ["Cooked white rice", "Chicken curry"]);
+  assert.equal(assessMealConfidence(curry, null, null, { basis: "label" }), null);
+  assert.equal(assessMealConfidence(curry, null, null, { hadBarcode: true }), null);
+  assert.equal(assessMealConfidence(curry, null, null, { isDocumentedMenu: true }), null);
+  assert.equal(assessMealConfidence(curry, null, null, { isEdit: true }), null);
+  assert.equal(assessMealConfidence(mk("Apple", 95, ["Apple"]), null, null, {}), null);
+  assert.equal(assessMealConfidence(mk("Banana", 210, ["Banana"]), { neuralPrior: { calories: 205 } }, { vlmKcal: 210, neuralKcal: 205 }, {}), null);
+
+  const curryCheck = assessMealConfidence(
+    curry,
+    { info: { frameWidthHeightMM: [400, 300] }, neuralPrior: { calories: 640 } },
+    { vlmKcal: 980, neuralKcal: 640 },
+    {},
+  );
+  assert.ok(curryCheck, "expected curry dish to trigger confidenceCheck");
+  assert.match(curryCheck.question, /^Was this cooked with oil, butter, or cream\?$/);
+  assert.equal(curryCheck.quickAmounts.includes("1 tbsp"), true);
+  assert.equal(curryCheck.isLikelyRestaurant, false);
+
+  const sandwich = mk("Chicken club sandwich", 740, ["Bread", "Chicken breast", "Mayonnaise", "Cheese"]);
+  const sandCheck = assessMealConfidence(
+    sandwich,
+    { info: {}, neuralPrior: { calories: 620 } },
+    { vlmKcal: 740, neuralKcal: 620 },
+    {},
+  );
+  assert.ok(sandCheck, "expected club sandwich to trigger confidenceCheck");
+  assert.match(sandCheck.question, /^Is there mayo or creamy dressing in this dish\?$/);
+});

@@ -128,10 +128,15 @@ final class CameraSessionController: NSObject, ObservableObject {
     @Published var detectedBarcode: String?
     @Published var lidarAvailable: Bool = false
     @Published var lidarActive: Bool = false
+    @Published var realityFrame: RealityPerceptionFrame = RealityPerceptionFrame()
 
     private let sessionQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.session")
+    private let perceptionQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.perception", qos: .utility)
     private let photoOutput = AVCapturePhotoOutput()
     private let metadataOutput = AVCaptureMetadataOutput()
+    private let videoDataOutput = AVCaptureVideoDataOutput()
+    private let depthDataOutput = AVCaptureDepthDataOutput()
+    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private var videoDevice: AVCaptureDevice?
     private var standardInput: AVCaptureDeviceInput?
     private var depthInput: AVCaptureDeviceInput?
@@ -142,10 +147,18 @@ final class CameraSessionController: NSObject, ObservableObject {
     private var switchOverZoom: CGFloat = 1.0
     // Only accessed on sessionQueue. The terminal delegate may be the only
     // callback on an interrupted capture.
-    private var pendingPhoto: (id: Int64, completion: (UIImage?, CameraSample?) -> Void)?
+    private var pendingPhoto: (id: Int64, completion: (UIImage?, CameraSample?, UIImage?) -> Void)?
     private var pendingDepthNote: String?
     private var captureHighResDebugDepth = false
     private var barcodeResetWorkItem: DispatchWorkItem?
+    // Pre-shutter multi-frame ring buffer & live pixel-locked perception state (accessed on perceptionQueue)
+    private let bufferLock = NSLock()
+    private var preShutterFrames: [(time: TimeInterval, image: UIImage)] = []
+    private var lastPerceptionTime: TimeInterval = 0
+    private var perceptionInFlight = false
+    private var smoothedSaliency: [Float] = []
+    private var latestLiveElevationMM: [Float]?
+    private var latestLiveDepthTime: TimeInterval = 0
 
     private var active = false
     private var requestingAccess = false
@@ -194,10 +207,33 @@ final class CameraSessionController: NSObject, ObservableObject {
     func stop() {
         active = false
         clearBarcode()
+        resetPerceptionBuffer()
         sessionQueue.async { [weak self] in
             guard let self, self.session.isRunning else { return }
             self.session.stopRunning()
         }
+    }
+
+    private func resetPerceptionBuffer() {
+        bufferLock.lock()
+        preShutterFrames.removeAll()
+        smoothedSaliency.removeAll()
+        latestLiveElevationMM = nil
+        latestLiveDepthTime = 0
+        bufferLock.unlock()
+        DispatchQueue.main.async {
+            self.realityFrame = RealityPerceptionFrame()
+        }
+    }
+
+    private func bestParallaxFrame() -> UIImage? {
+        let now = CACurrentMediaTime()
+        bufferLock.lock()
+        defer { bufferLock.unlock() }
+        // Pick the sharpest recent pre-shutter frame captured 0.16s-0.75s before shutter tap
+        // so natural hand micro-movement provides genuine multi-view parallax.
+        let eligible = preShutterFrames.filter { (now - $0.time) >= 0.16 && (now - $0.time) <= 0.75 }
+        return eligible.first?.image ?? preShutterFrames.first?.image
     }
 
     private func configureAndRun() {
@@ -256,6 +292,20 @@ final class CameraSessionController: NSObject, ObservableObject {
             let desired: [AVMetadataObject.ObjectType] = [.ean8, .ean13, .upce, .code128]
             let supported = desired.filter { metadataOutput.availableMetadataObjectTypes.contains($0) }
             metadataOutput.metadataObjectTypes = supported
+        }
+
+        videoDataOutput.alwaysDiscardsLateVideoFrames = true
+        videoDataOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+        if session.canAddOutput(videoDataOutput) {
+            session.addOutput(videoDataOutput)
+            videoDataOutput.setSampleBufferDelegate(self, queue: perceptionQueue)
+        }
+
+        depthDataOutput.isFilteringEnabled = true
+        depthDataOutput.alwaysDiscardsLateDepthData = true
+        if session.canAddOutput(depthDataOutput) {
+            session.addOutput(depthDataOutput)
+            depthDataOutput.setDelegate(self, callbackQueue: perceptionQueue)
         }
 
         session.commitConfiguration()
@@ -377,7 +427,7 @@ final class CameraSessionController: NSObject, ObservableObject {
         flashSetting = flashSetting.next
     }
 
-    func capturePhoto(captureHighResDebug: Bool = false, completion: @escaping (UIImage?, CameraSample?) -> Void) {
+    func capturePhoto(captureHighResDebug: Bool = false, completion: @escaping (UIImage?, CameraSample?, UIImage?) -> Void) {
         guard !isCapturing else { return }
         isCapturing = true
         let requestedFlash = flashSetting.avFlashMode
@@ -386,7 +436,7 @@ final class CameraSessionController: NSObject, ObservableObject {
             guard let self else { return }
             self.captureHighResDebugDepth = captureHighResDebug
             guard self.isConfigured, self.session.isRunning else {
-                DispatchQueue.main.async { self.isCapturing = false; completion(nil, nil) }
+                DispatchQueue.main.async { self.isCapturing = false; completion(nil, nil, nil) }
                 return
             }
             let settings = AVCapturePhotoSettings()
@@ -504,12 +554,271 @@ extension CameraSessionController: AVCapturePhotoCaptureDelegate {
                 }
             }
             if self.lensChangePending { self.selectLensLocked() }
+            let parallax = self.bestParallaxFrame()
             Task { @MainActor in
                 let image: UIImage? = if let data { await MacroScanAPI.decodePhoto(data) } else { nil }
                 self.isCapturing = false
-                pending.completion(image, finalMeasurement)
+                pending.completion(image, finalMeasurement, parallax)
             }
         }
+    }
+}
+
+extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate {
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didOutput sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        guard active, !isBarcodeModeActive else { return }
+        let now = CACurrentMediaTime()
+        // Throttle to ~3.5 Hz: zero preview lag, minimal thermal impact, populates 2-slot parallax buffer
+        guard now - lastPerceptionTime >= 0.28 else { return }
+        lastPerceptionTime = now
+
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let ciImage = CIImage(cvPixelBuffer: pixelBuffer).oriented(.right)
+        let extent = ciImage.extent
+        guard extent.width > 0, extent.height > 0 else { return }
+        // Keep full frame for multi-view neural parallax, and aspect-match a portrait viewfinder
+        // crop for saliency12 so contours align pixel-for-pixel with resizeAspectFill preview.
+        let scale = 384.0 / max(extent.width, extent.height)
+        let scaled = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        guard let cg = ciContext.createCGImage(scaled, from: scaled.extent) else { return }
+        let frameImage = UIImage(cgImage: cg)
+
+        let targetAspect: CGFloat = 9.0 / 19.5
+        let currentAspect = extent.width / extent.height
+        let viewCropped: CIImage
+        if currentAspect > targetAspect {
+            let cropW = extent.height * targetAspect
+            let cropX = extent.minX + (extent.width - cropW) * 0.5
+            viewCropped = ciImage.cropped(to: CGRect(x: cropX, y: extent.minY, width: cropW, height: extent.height))
+        } else {
+            viewCropped = ciImage
+        }
+        let vScale = 480.0 / max(viewCropped.extent.width, viewCropped.extent.height)
+        let vScaled = viewCropped.transformed(by: CGAffineTransform(scaleX: vScale, y: vScale))
+        let hudImage = ciContext.createCGImage(vScaled, from: vScaled.extent).map { UIImage(cgImage: $0) } ?? frameImage
+        let guideField = Self.extractRGBGuideField(from: hudImage, width: 360, height: 480)
+
+        bufferLock.lock()
+        preShutterFrames.append((time: now, image: frameImage))
+        preShutterFrames = preShutterFrames.filter { now - $0.time <= 0.85 }
+        if preShutterFrames.count > 3 {
+            preShutterFrames.removeFirst(preShutterFrames.count - 3)
+        }
+        let lockStrength = min(1.0, Double(preShutterFrames.count) / 2.0)
+        let busy = perceptionInFlight
+        if !busy { perceptionInFlight = true }
+        bufferLock.unlock()
+
+        guard !busy else { return }
+        Task.detached(priority: .utility) { [weak self] in
+            async let saliencyTask = PortionNeuralEstimator.shared.liveSaliencyMap(from: hudImage)
+            async let maskTask = Self.extractVisionMask(from: hudImage, width: 360, height: 480)
+            let (rawSaliency, visionMask) = await (saliencyTask, maskTask)
+            guard let self else { return }
+
+            self.bufferLock.lock()
+            self.perceptionInFlight = false
+            var blended: [Float]? = nil
+            if let rawSaliency, rawSaliency.count == 144 {
+                if self.smoothedSaliency.count == 144 {
+                    blended = zip(self.smoothedSaliency, rawSaliency).map { 0.62 * $0 + 0.38 * $1 }
+                } else {
+                    blended = rawSaliency
+                }
+                self.smoothedSaliency = blended ?? []
+            }
+            let liveElev = (CACurrentMediaTime() - self.latestLiveDepthTime <= 0.85) ? self.latestLiveElevationMM : nil
+            self.bufferLock.unlock()
+
+            let frame = RealityPerceptionFrame.renderOverlay(
+                width: 360,
+                height: 480,
+                guideField: guideField,
+                visionMask: visionMask,
+                elevationMM: liveElev,
+                saliency12: blended,
+                lockStrength: lockStrength
+            )
+            await MainActor.run {
+                if self.active && !self.isBarcodeModeActive {
+                    self.realityFrame = frame
+                }
+            }
+        }
+    }
+
+    private static func extractRGBGuideField(from image: UIImage, width: Int, height: Int) -> [Float]? {
+        guard let cg = image.cgImage else { return nil }
+        let bytesPerRow = width * 4
+        var rgba = [UInt8](repeating: 0, count: height * bytesPerRow)
+        guard let ctx = CGContext(
+            data: &rgba,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        let count = width * height
+        var guide = [Float](repeating: 0, count: count)
+        let inv255: Float = 1.0 / 255.0
+        rgba.withUnsafeBufferPointer { src in
+            guide.withUnsafeMutableBufferPointer { dst in
+                guard let s = src.baseAddress, let d = dst.baseAddress else { return }
+                for i in 0..<count {
+                    let off = i &* 4
+                    let r = Float(s[off]) * inv255
+                    let g = Float(s[off &+ 1]) * inv255
+                    let b = Float(s[off &+ 2]) * inv255
+                    let luma = 0.299 * r + 0.587 * g + 0.114 * b
+                    let chroma = max(r, max(g, b)) - min(r, min(g, b))
+                    d[i] = 0.72 * luma + 0.28 * chroma
+                }
+            }
+        }
+        return guide
+    }
+
+    private static func extractVisionMask(from image: UIImage, width: Int, height: Int) -> [Float]? {
+        guard #available(iOS 17.0, *), let cg = image.cgImage else { return nil }
+        let req = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+        do {
+            try handler.perform([req])
+            guard let obs = req.results?.first, !obs.allInstances.isEmpty else { return nil }
+            let maskBuf = try obs.generateScaledMaskForImage(forInstances: obs.allInstances, from: handler)
+            let ci = CIImage(cvPixelBuffer: maskBuf)
+            let sx = CGFloat(width) / max(1, ci.extent.width)
+            let sy = CGFloat(height) / max(1, ci.extent.height)
+            let scaled = ci.transformed(by: CGAffineTransform(scaleX: sx, y: sy))
+            let ctx = CIContext(options: [.useSoftwareRenderer: false])
+            var bytes = [UInt8](repeating: 0, count: width * height)
+            ctx.render(
+                scaled,
+                toBitmap: &bytes,
+                rowBytes: width,
+                bounds: CGRect(x: 0, y: 0, width: width, height: height),
+                format: .R8,
+                colorSpace: nil
+            )
+            let inv: Float = 1.0 / 255.0
+            return bytes.map { Float($0) * inv }
+        } catch {
+            return nil
+        }
+    }
+}
+
+extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
+    func depthDataOutput(
+        _ output: AVCaptureDepthDataOutput,
+        didOutput depthData: AVDepthData,
+        timestamp: CMTime,
+        connection: AVCaptureConnection
+    ) {
+        guard active, !isBarcodeModeActive else { return }
+        let now = CACurrentMediaTime()
+        bufferLock.lock()
+        let stale = (now - latestLiveDepthTime) >= 0.18
+        bufferLock.unlock()
+        guard stale else { return }
+
+        // Read FULL native Float32 AVDepthData buffer (e.g. 320×240 / 640×480 on iPhone Pro LiDAR!),
+        // rotate landscape sensor to upright portrait, fit perimeter tabletop plane, and upsample to 360×480!
+        let converted = depthData.depthDataType == kCVPixelFormatType_DepthFloat32
+            ? depthData
+            : depthData.converting(toDepthDataType: kCVPixelFormatType_DepthFloat32)
+        let map = converted.depthDataMap
+        let srcW = CVPixelBufferGetWidth(map)
+        let srcH = CVPixelBufferGetHeight(map)
+        guard srcW >= 32, srcH >= 24 else { return }
+
+        CVPixelBufferLockBaseAddress(map, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(map, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(map) else { return }
+        let strideF = CVPixelBufferGetBytesPerRow(map) / MemoryLayout<Float>.size
+        let ptr = base.assumingMemoryBound(to: Float.self)
+
+        // Rotate 90° CW (.right / EXIF 6) into upright portrait grid (rotW = srcH, rotH = srcW)
+        let rotW = srcH
+        let rotH = srcW
+        var zMM = [Float](repeating: 0, count: rotW * rotH)
+        var sXX = 0.0, sXY = 0.0, sX = 0.0, sYY = 0.0, sY = 0.0, sN = 0.0
+        var sXZ = 0.0, sYZ = 0.0, sZ = 0.0
+        let border = max(4, min(rotW, rotH) / 10)
+        for ry in 0..<rotH {
+            let sx = ry
+            let dstRow = ry * rotW
+            for rx in 0..<rotW {
+                let sy = srcH - 1 - rx
+                let m = ptr[sy * strideF + sx]
+                guard m.isFinite, m > 0.10, m < 2.20 else { continue }
+                let mm = m * 1000.0
+                zMM[dstRow + rx] = mm
+                if ry < border || ry >= rotH - border || rx < border || rx >= rotW - border {
+                    let dx = Double(rx), dy = Double(ry), dz = Double(mm)
+                    sXX += dx * dx; sXY += dx * dy; sX += dx
+                    sYY += dy * dy; sY += dy; sN += 1.0
+                    sXZ += dx * dz; sYZ += dy * dz; sZ += dz
+                }
+            }
+        }
+        guard sN >= 24 else { return }
+
+        // Solve 3×3 normal equations for perimeter tabletop plane z_plane = a*x + b*y + c
+        let det = sXX * (sYY * sN - sY * sY) - sXY * (sXY * sN - sY * sX) + sX * (sXY * sY - sYY * sX)
+        guard abs(det) > 1e-6 else { return }
+        let a = (sXZ * (sYY * sN - sY * sY) - sXY * (sYZ * sN - sY * sZ) + sX * (sYZ * sY - sYY * sZ)) / det
+        let b = (sXX * (sYZ * sN - sY * sZ) - sXZ * (sXY * sN - sY * sX) + sX * (sXY * sZ - sYZ * sX)) / det
+        let c = (sXX * (sYY * sZ - sYZ * sY) - sXY * (sXY * sZ - sYZ * sX) + sXZ * (sXY * sY - sYY * sX)) / det
+
+        var hRot = [Float](repeating: 0, count: rotW * rotH)
+        for ry in 0..<rotH {
+            let row = ry * rotW
+            for rx in 0..<rotW {
+                let mm = zMM[row + rx]
+                guard mm > 0 else { continue }
+                let plane = Float(a * Double(rx) + b * Double(ry) + c)
+                hRot[row + rx] = max(0, min(140, plane - mm))
+            }
+        }
+
+        // Aspect-fill crop upright portrait depth to match 9:19.5 viewfinder & bilinearly upsample to 360×480
+        let targetAspect = Float(9.0 / 19.5)
+        let currentAspect = Float(rotW) / Float(rotH)
+        let cropW = currentAspect > targetAspect ? Float(rotH) * targetAspect : Float(rotW)
+        let cropX0 = (Float(rotW) - cropW) * 0.5
+        let outW = 360, outH = 480
+        var elev = [Float](repeating: 0, count: outW * outH)
+        let scaleX = (cropW - 1) / Float(outW - 1)
+        let scaleY = Float(rotH - 1) / Float(outH - 1)
+        for y in 0..<outH {
+            let gy = Float(y) * scaleY
+            let y0 = min(rotH - 1, Int(gy)), y1 = min(rotH - 1, y0 + 1)
+            let fy = gy - Float(y0)
+            let r0 = y0 * rotW, r1 = y1 * rotW
+            let dstRow = y * outW
+            for x in 0..<outW {
+                let gx = cropX0 + Float(x) * scaleX
+                let x0 = max(0, min(rotW - 1, Int(gx))), x1 = min(rotW - 1, x0 + 1)
+                let fx = gx - Float(x0)
+                let top = hRot[r0 + x0] + (hRot[r0 + x1] - hRot[r0 + x0]) * fx
+                let bot = hRot[r1 + x0] + (hRot[r1 + x1] - hRot[r1 + x0]) * fx
+                elev[dstRow + x] = top + (bot - top) * fy
+            }
+        }
+        bufferLock.lock()
+        latestLiveElevationMM = elev
+        latestLiveDepthTime = now
+        bufferLock.unlock()
     }
 }
 
@@ -597,6 +906,7 @@ struct CameraView: View {
     @State private var showTips = false
     @State private var pickedPhotoItem: PhotosPickerItem?
     @State private var shutterPressed = false
+    @State private var capturePulseToken = 0
     @State private var flashPulseOpacity: Double = 0
     @State private var isLoadingLibraryPhoto = false
     @Environment(\.scenePhase) private var scenePhase
@@ -626,6 +936,15 @@ struct CameraView: View {
             // Live viewfinder
             viewfinderLayer
                 .ignoresSafeArea()
+
+            // Minimal FSD-style continuous neural surface projection directly from MacroNet2026
+            if controller.authState == .authorized && captureStyle != .barcode {
+                RealityPerceptionHUD(
+                    frame: controller.realityFrame,
+                    capturePulseToken: capturePulseToken
+                )
+                .ignoresSafeArea()
+            }
 
             // Subtle shutter flash pulse
             Color.white
@@ -1145,6 +1464,7 @@ struct CameraView: View {
         guard canCapture else { return }
         Haptics.play(.shutter)
         shutterPressed = !reduceMotion
+        capturePulseToken += 1
         withAnimation(.easeOut(duration: 0.12)) {
             flashPulseOpacity = reduceMotion ? 0 : 0.20
         }
@@ -1159,11 +1479,11 @@ struct CameraView: View {
         let mode = selectedMode
         let useCircle = (captureStyle == .circle)
 
-        controller.capturePhoto(captureHighResDebug: subscription.scanDebugEnabled) { image, measurement in
+        controller.capturePhoto(captureHighResDebug: subscription.scanDebugEnabled) { image, measurement, parallax in
             guard visible, scenePhase != .background else { return }
             guard let image else { photoFailed = true; return }
             closeView()
-            onCapture(MealPhoto(image: image, measurement: measurement), capturedBarcode, mode, useCircle)
+            onCapture(MealPhoto(image: image, measurement: measurement, parallaxImage: parallax), capturedBarcode, mode, useCircle)
         }
     }
 

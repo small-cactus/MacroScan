@@ -69,6 +69,7 @@ struct ScanAPIResponse: Decodable {
     let profile: String?
     let tools: [String]?
     let basis: String?
+    let confidenceCheck: MealConfidenceCheck?
     let looksEaten: Bool?
     let depthDebug: DepthModelDebug?
 
@@ -105,7 +106,7 @@ actor MacroScanAPI {
     // and every other build stay on the shared service regardless of plan.
     nonisolated static func scanEndpoint(build: String?) -> URL {
         #if MACROSCAN_BETA_ACCESS
-        if build == "29" || build == "30" || build == "31" || build == "32" { return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")! }
+        if build == "29" || build == "30" || build == "31" || build == "32" || build == "33" { return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")! }
         #endif
         return URL(string: "https://macroscan-service.antmannacho.workers.dev")!
     }

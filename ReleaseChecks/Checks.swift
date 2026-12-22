@@ -1372,4 +1372,61 @@ final class Checks: XCTestCase {
     XCTAssertEqual(try XCTUnwrap(gainFood.proteins?.amount), 38.8, accuracy: 0.01)
     XCTAssertEqual(try XCTUnwrap(gainFood.ingredients?.first?.grams), 155.2, accuracy: 0.01)
   }
+
+  func testConfidenceCheckDecodingAndRealityPerceptionField() throws {
+    // Worker confidenceCheck JSON decodes cleanly with default `.pending` status
+    let json = """
+    {
+      "riskScore": 0.42,
+      "headline": "Hidden ingredients could shift this total",
+      "disclaimer": "Some ingredients can't be seen from a photo alone.",
+      "question": "Is there mayo or creamy dressing in this dish?",
+      "ingredient": "mayo or creamy dressing",
+      "unit": "tbsp",
+      "quickAmounts": ["1 tsp", "1 tbsp", "2 tbsp"],
+      "noHint": "No mayo or creamy dressing",
+      "yesHintTemplate": "Includes {amount} of mayo or creamy dressing",
+      "isLikelyRestaurant": false
+    }
+    """
+    let check = try JSONDecoder().decode(MealConfidenceCheck.self, from: Data(json.utf8))
+    XCTAssertEqual(check.status, .pending)
+    XCTAssertEqual(check.unit, "tbsp")
+    XCTAssertEqual(check.quickAmounts.count, 3)
+
+    // RealityPerceptionFrame renders transparent gradient-normalized 3D topographic projection
+    var sal = [Float](repeating: 0.1, count: 144)
+    for r in 4...7 {
+      for c in 4...7 {
+        sal[r * 12 + c] = 0.85
+      }
+    }
+    var mask = [Float](repeating: 0, count: 90 * 120)
+    var elev = [Float](repeating: 0, count: 90 * 120)
+    for y in 25..<95 {
+      for x in 20..<70 {
+        let dx = Float(x - 45) / 25.0
+        let dy = Float(y - 60) / 35.0
+        let r2 = dx * dx + dy * dy
+        if r2 < 1.0 {
+          mask[y * 90 + x] = 1.0
+          elev[y * 90 + x] = (1.0 - r2) * 48.0
+        }
+      }
+    }
+    let guide = mask.map { $0 > 0.5 ? Float(0.75) : Float(0.20) }
+    let frame = RealityPerceptionFrame.renderOverlay(
+      width: 90,
+      height: 120,
+      guideField: guide,
+      visionMask: mask,
+      elevationMM: elev,
+      saliency12: sal,
+      lockStrength: 1.0
+    )
+    XCTAssertTrue(frame.hasSignal)
+    XCTAssertNotNil(frame.overlayImage)
+    XCTAssertEqual(Int(frame.overlayImage?.size.width ?? 0), 90)
+    XCTAssertEqual(Int(frame.overlayImage?.size.height ?? 0), 120)
+  }
 }

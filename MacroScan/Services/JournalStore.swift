@@ -724,7 +724,7 @@ final class JournalStore: ObservableObject {
             let sampleForNeural = input.base64JPEG == nil ? input.measurement : nil
             async let matchTask = RecentScanCoherence.shared.extractAndMatch(image: photo)
             async let neuralTask: CameraSample.NeuralPrior? = preparedBase64 != nil
-                ? PortionNeuralEstimator.shared.estimate(image: photo, sample: sampleForNeural)
+                ? PortionNeuralEstimator.shared.estimate(image: photo, sample: sampleForNeural, parallaxImage: input.parallaxImage)
                 : nil
             let (matchResult, neuralPrior) = await (matchTask, neuralTask)
             coherenceFeatureVector = matchResult.vector
@@ -938,7 +938,8 @@ final class JournalStore: ObservableObject {
                     selection: input.selection,
                     looksEaten: looksEaten,
                     basis: result.basis
-                )
+                ),
+                confidenceCheck: isEstimatedPhotoMeal ? result.confidenceCheck : nil
             )
 
             if let reference = input.reference, let original {
@@ -1131,6 +1132,48 @@ final class JournalStore: ObservableObject {
         for task in activeTasks.values { task.cancel() }
         activeTasks.removeAll()
         jobs.removeAll()
+    }
+
+    func setConfidenceCheckStatus(
+        _ status: MealConfidenceCheck.Status,
+        scanId: String,
+        previewJobId: String? = nil
+    ) {
+        if let idx = entries.firstIndex(where: { $0.scanId == scanId }) {
+            entries[idx].confidenceCheck?.status = status
+            saveJournalToDisk()
+        }
+        let targetJobId = previewJobId ?? scanId
+        if let jIdx = jobs.firstIndex(where: { $0.id == targetJobId }),
+           case .preview(var entry) = jobs[jIdx].status {
+            entry.confidenceCheck?.status = status
+            jobs[jIdx].status = .preview(entry)
+        }
+    }
+
+    func applyConfidenceHint(
+        _ hint: String,
+        meal: MealEntry,
+        previewJobId: String? = nil,
+        subscription: SubscriptionManager
+    ) {
+        setConfidenceCheckStatus(.answered, scanId: meal.scanId, previewJobId: previewJobId)
+        let editingPreview = previewJobId != nil
+        let targetMode: ScanMode = subscription.isUnlimited ? meal.modeEnum : .fast
+        let input = ScanInput(
+            base64JPEG: meal.imageUri,
+            description: meal.correctionContext,
+            hint: hint,
+            selection: meal.scanMetadata?.selection ?? "all",
+            mode: targetMode,
+            preview: editingPreview
+        )
+        enqueueMeal(
+            input,
+            subscription: subscription,
+            replacesId: editingPreview ? nil : meal.scanId,
+            correctingPreviewID: previewJobId
+        )
     }
 
     func removeMeal(_ meal: MealEntry) {

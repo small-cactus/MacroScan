@@ -27,6 +27,9 @@ struct MealDetailSheet: View {
     @State private var decodedHeroImage: UIImage?
     @State private var selectedArtwork: Bool?
     @State private var showDebugInspector = false
+    @State private var showConfidenceCheck = false
+    @State private var confidenceCheckAutoTriggered = false
+    @State private var localConfidenceStatus: MealConfidenceCheck.Status?
     @State private var isExportingDebugZip = false
     @State private var exportedDebugZipURL: URL? = nil
     @State private var exportDebugError: String? = nil
@@ -44,6 +47,12 @@ struct MealDetailSheet: View {
     private var canExportDebugHistoryScan: Bool {
         subscription.scanDebugEnabled && practiceGoals == nil
     }
+    private var activeConfidenceCheck: MealConfidenceCheck? {
+        guard practiceGoals == nil, var check = meal.confidenceCheck else { return nil }
+        if let localConfidenceStatus { check.status = localConfidenceStatus }
+        return check
+    }
+
     private var displayedMeal: MealEntry {
         var copy = meal
         if let selectedArtwork { copy.artwork?.selected = selectedArtwork }
@@ -160,6 +169,18 @@ struct MealDetailSheet: View {
                     .presentationDragIndicator(.visible)
                     .presentationCornerRadius(32)
             }
+        }
+        .sheet(isPresented: $showConfidenceCheck) {
+            confidenceSheetView
+        }
+        .task(id: meal.scanId) {
+            guard !confidenceCheckAutoTriggered,
+                  let check = activeConfidenceCheck,
+                  check.status == .pending else { return }
+            confidenceCheckAutoTriggered = true
+            try? await Task.sleep(for: .milliseconds(380))
+            guard !Task.isCancelled, activeConfidenceCheck?.status == .pending else { return }
+            showConfidenceCheck = true
         }
         .sheet(isPresented: Binding(
             get: { exportedDebugZipURL != nil },
@@ -452,7 +473,76 @@ struct MealDetailSheet: View {
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 4)
             }
+
+            if let check = activeConfidenceCheck, check.status != .answered {
+                confidenceDisclaimerCard(check)
+            }
         }
+    }
+
+    @ViewBuilder
+    private var confidenceSheetView: some View {
+        if let check = activeConfidenceCheck {
+            ConfidenceCheckSheet(
+                mealName: meal.displayTitle,
+                check: check,
+                onApplyHint: { hint in
+                    localConfidenceStatus = .answered
+                    journal.applyConfidenceHint(
+                        hint,
+                        meal: meal,
+                        previewJobId: isPreview ? (previewJobId ?? meal.scanId) : nil,
+                        subscription: subscription
+                    )
+                    dismiss()
+                },
+                onDismissWithDisclaimer: {
+                    localConfidenceStatus = .dismissed
+                    journal.setConfidenceCheckStatus(
+                        .dismissed,
+                        scanId: meal.scanId,
+                        previewJobId: isPreview ? (previewJobId ?? meal.scanId) : nil
+                    )
+                }
+            )
+            .macroPanel([.height(370), .medium])
+        }
+    }
+
+    private func confidenceDisclaimerCard(_ check: MealConfidenceCheck) -> some View {
+        HStack(alignment: .top, spacing: 11) {
+            Image(systemName: "info.circle.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(MacroPalette.carbs)
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(check.headline)
+                    .roundedFont(14, weight: .bold)
+                    .foregroundStyle(.primary)
+                Text(check.disclaimer)
+                    .font(.footnote)
+                    .foregroundStyle(MacroPalette.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 6)
+
+            Button {
+                Haptics.tick()
+                showConfidenceCheck = true
+            } label: {
+                Text(String(localized: "Refine"))
+                    .roundedFont(13, weight: .bold)
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 34)
+                    .background(Color.primary.opacity(0.08), in: Capsule())
+            }
+            .buttonStyle(ResponsivePress())
+        }
+        .padding(14)
+        .macroCard(20)
     }
 
     private func nutrientTile(_ title: String, value: String, icon: String, color: Color) -> some View {
