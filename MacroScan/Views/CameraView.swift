@@ -158,7 +158,9 @@ final class CameraSessionController: NSObject, ObservableObject {
     private var perceptionInFlight = false
     private var smoothedSaliency: [Float] = []
     private var latestLiveElevationMM: [Float]?
+    private var latestLiveDepthSize: (w: Int, h: Int) = (360, 480)
     private var latestLiveDepthTime: TimeInterval = 0
+    private var latestOverlaySize: (w: Int, h: Int) = (360, 480)
 
     private var active = false
     private var requestingAccess = false
@@ -396,8 +398,14 @@ final class CameraSessionController: NSObject, ObservableObject {
     }
 
     func setZoomPreset(_ preset: Double) {
+        bufferLock.withLock {
+            latestLiveElevationMM = nil
+            latestLiveDepthTime = 0
+            smoothedSaliency.removeAll()
+        }
         DispatchQueue.main.async {
             self.activeZoomPreset = preset
+            self.realityFrame = RealityPerceptionFrame()
         }
         sessionQueue.async { [weak self] in
             guard let self else { return }
@@ -572,71 +580,81 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
     ) {
         guard active, !isBarcodeModeActive else { return }
         let now = CACurrentMediaTime()
-        // Throttle to ~3.5 Hz: zero preview lag, minimal thermal impact, populates 2-slot parallax buffer
-        guard now - lastPerceptionTime >= 0.28 else { return }
+        let hasFreshLiDAR = bufferLock.withLock { (now - latestLiveDepthTime) <= 0.85 }
+        // Fast ~9 Hz tracking with LiDAR (0 ANE load) or ~5.5 Hz on RGB-only iPhones for minimal hand-motion lag
+        let minInterval: TimeInterval = hasFreshLiDAR ? 0.11 : 0.18
+        guard now - lastPerceptionTime >= minInterval else { return }
         lastPerceptionTime = now
 
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer).oriented(.right)
         let extent = ciImage.extent
         guard extent.width > 0, extent.height > 0 else { return }
-        // Keep full frame for multi-view neural parallax, and aspect-match a portrait viewfinder
-        // crop for saliency12 so contours align pixel-for-pixel with resizeAspectFill preview.
+
+        // Keep full upright camera sensor frame with exact square pixels (ZERO hardcoded screen crop!)
+        // so RealityPerceptionHUD (.aspectRatio(.fill)) matches AVCaptureVideoPreviewLayer (.resizeAspectFill) 1:1
+        // on every iPhone screen aspect ratio and zoom level!
+        let overlayW = 360
+        let overlayH = max(240, min(720, Int((Double(overlayW) * Double(extent.height) / Double(extent.width)).rounded())))
+
         let scale = 384.0 / max(extent.width, extent.height)
         let scaled = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         guard let cg = ciContext.createCGImage(scaled, from: scaled.extent) else { return }
         let frameImage = UIImage(cgImage: cg)
 
-        let targetAspect: CGFloat = 9.0 / 19.5
-        let currentAspect = extent.width / extent.height
-        let viewCropped: CIImage
-        if currentAspect > targetAspect {
-            let cropW = extent.height * targetAspect
-            let cropX = extent.minX + (extent.width - cropW) * 0.5
-            viewCropped = ciImage.cropped(to: CGRect(x: cropX, y: extent.minY, width: cropW, height: extent.height))
-        } else {
-            viewCropped = ciImage
-        }
-        let vScale = 480.0 / max(viewCropped.extent.width, viewCropped.extent.height)
-        let vScaled = viewCropped.transformed(by: CGAffineTransform(scaleX: vScale, y: vScale))
-        let hudImage = ciContext.createCGImage(vScaled, from: vScaled.extent).map { UIImage(cgImage: $0) } ?? frameImage
-        let guideField = Self.extractRGBGuideField(from: hudImage, width: 360, height: 480)
+        let sx = CGFloat(overlayW) / extent.width
+        let sy = CGFloat(overlayH) / extent.height
+        let vScaled = ciImage.transformed(by: CGAffineTransform(scaleX: sx, y: sy))
+        let hudImage = ciContext.createCGImage(vScaled, from: CGRect(x: 0, y: 0, width: overlayW, height: overlayH)).map { UIImage(cgImage: $0) } ?? frameImage
+        let guideField = Self.extractRGBGuideField(from: hudImage, width: overlayW, height: overlayH)
 
-        bufferLock.lock()
-        preShutterFrames.append((time: now, image: frameImage))
-        preShutterFrames = preShutterFrames.filter { now - $0.time <= 0.85 }
-        if preShutterFrames.count > 3 {
-            preShutterFrames.removeFirst(preShutterFrames.count - 3)
+        let (lockStrength, busy, skipSaliency): (Double, Bool, Bool) = bufferLock.withLock {
+            latestOverlaySize = (overlayW, overlayH)
+            preShutterFrames.append((time: now, image: frameImage))
+            preShutterFrames = preShutterFrames.filter { now - $0.time <= 0.85 }
+            if preShutterFrames.count > 3 {
+                preShutterFrames.removeFirst(preShutterFrames.count - 3)
+            }
+            let lock = min(1.0, Double(preShutterFrames.count) / 2.0)
+            let isBusy = perceptionInFlight
+            if !isBusy { perceptionInFlight = true }
+            let freshDepth = (now - latestLiveDepthTime <= 0.85) && latestLiveElevationMM != nil && latestLiveDepthSize == (overlayW, overlayH)
+            return (lock, isBusy, freshDepth)
         }
-        let lockStrength = min(1.0, Double(preShutterFrames.count) / 2.0)
-        let busy = perceptionInFlight
-        if !busy { perceptionInFlight = true }
-        bufferLock.unlock()
 
         guard !busy else { return }
         Task.detached(priority: .utility) { [weak self] in
-            async let saliencyTask = PortionNeuralEstimator.shared.liveSaliencyMap(from: hudImage)
-            async let maskTask = Self.extractVisionMask(from: hudImage, width: 360, height: 480)
-            let (rawSaliency, visionMask) = await (saliencyTask, maskTask)
+            async let maskTask = Self.extractVisionMask(from: hudImage, width: overlayW, height: overlayH)
+            let rawSaliency: [Float]?
+            if skipSaliency {
+                rawSaliency = nil
+            } else {
+                rawSaliency = await PortionNeuralEstimator.shared.liveSaliencyMap(from: hudImage)
+            }
+            let visionMask = await maskTask
             guard let self else { return }
 
-            self.bufferLock.lock()
-            self.perceptionInFlight = false
-            var blended: [Float]? = nil
-            if let rawSaliency, rawSaliency.count == 144 {
-                if self.smoothedSaliency.count == 144 {
-                    blended = zip(self.smoothedSaliency, rawSaliency).map { 0.62 * $0 + 0.38 * $1 }
-                } else {
-                    blended = rawSaliency
+            let (blended, liveElev): ([Float]?, [Float]?) = self.bufferLock.withLock {
+                self.perceptionInFlight = false
+                var sal: [Float]? = nil
+                if let rawSaliency, rawSaliency.count == 144 {
+                    if self.smoothedSaliency.count == 144 {
+                        sal = zip(self.smoothedSaliency, rawSaliency).map { 0.62 * $0 + 0.38 * $1 }
+                    } else {
+                        sal = rawSaliency
+                    }
+                    self.smoothedSaliency = sal ?? []
                 }
-                self.smoothedSaliency = blended ?? []
+                let elev: [Float]? = (CACurrentMediaTime() - self.latestLiveDepthTime <= 0.85 &&
+                                      self.latestLiveDepthSize == (overlayW, overlayH))
+                    ? self.latestLiveElevationMM
+                    : nil
+                return (sal, elev)
             }
-            let liveElev = (CACurrentMediaTime() - self.latestLiveDepthTime <= 0.85) ? self.latestLiveElevationMM : nil
-            self.bufferLock.unlock()
 
             let frame = RealityPerceptionFrame.renderOverlay(
-                width: 360,
-                height: 480,
+                width: overlayW,
+                height: overlayH,
                 guideField: guideField,
                 visionMask: visionMask,
                 elevationMM: liveElev,
@@ -726,13 +744,14 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
     ) {
         guard active, !isBarcodeModeActive else { return }
         let now = CACurrentMediaTime()
-        bufferLock.lock()
-        let stale = (now - latestLiveDepthTime) >= 0.18
-        bufferLock.unlock()
+        let (stale, targetSize): (Bool, (w: Int, h: Int)) = bufferLock.withLock {
+            ((now - latestLiveDepthTime) >= 0.10, latestOverlaySize)
+        }
         guard stale else { return }
 
         // Read FULL native Float32 AVDepthData buffer (e.g. 320×240 / 640×480 on iPhone Pro LiDAR!),
-        // rotate landscape sensor to upright portrait, fit perimeter tabletop plane, and upsample to 360×480!
+        // rotate landscape sensor 90° CW into upright portrait, fit a RANSAC tabletop plane, and
+        // resample 1:1 into the exact live camera frame grid (targetSize.w × targetSize.h).
         let converted = depthData.depthDataType == kCVPixelFormatType_DepthFloat32
             ? depthData
             : depthData.converting(toDepthDataType: kCVPixelFormatType_DepthFloat32)
@@ -751,9 +770,6 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
         let rotW = srcH
         let rotH = srcW
         var zMM = [Float](repeating: 0, count: rotW * rotH)
-        var sXX = 0.0, sXY = 0.0, sX = 0.0, sYY = 0.0, sY = 0.0, sN = 0.0
-        var sXZ = 0.0, sYZ = 0.0, sZ = 0.0
-        let border = max(4, min(rotW, rotH) / 10)
         for ry in 0..<rotH {
             let sx = ry
             let dstRow = ry * rotW
@@ -761,24 +777,70 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
                 let sy = srcH - 1 - rx
                 let m = ptr[sy * strideF + sx]
                 guard m.isFinite, m > 0.10, m < 2.20 else { continue }
-                let mm = m * 1000.0
-                zMM[dstRow + rx] = mm
-                if ry < border || ry >= rotH - border || rx < border || rx >= rotW - border {
-                    let dx = Double(rx), dy = Double(ry), dz = Double(mm)
-                    sXX += dx * dx; sXY += dx * dy; sX += dx
-                    sYY += dy * dy; sY += dy; sN += 1.0
-                    sXZ += dx * dz; sYZ += dy * dz; sZ += dz
+                zMM[dstRow + rx] = m * 1000.0
+            }
+        }
+
+        // Subsample outer perimeter ring & run 36-triplet deterministic RANSAC + 2-pass IRLS
+        // so the tabletop plane locks cleanly onto flat tables even right at a restaurant table edge!
+        let borderX = max(6, rotW / 8), borderY = max(6, rotH / 8)
+        let step = max(1, min(rotW, rotH) / 48)
+        var bPts = [(x: Double, y: Double, z: Double)]()
+        bPts.reserveCapacity(600)
+        for ry in stride(from: 0, to: rotH, by: step) {
+            let isBY = ry < borderY || ry >= rotH - borderY
+            let row = ry * rotW
+            for rx in stride(from: 0, to: rotW, by: step) {
+                if !isBY && rx >= borderX && rx < rotW - borderX { continue }
+                let mm = zMM[row + rx]
+                if mm >= 150.0 && mm <= 1200.0 {
+                    bPts.append((Double(rx), Double(ry), Double(mm)))
                 }
             }
         }
-        guard sN >= 24 else { return }
+        guard bPts.count >= 24 else { return }
 
-        // Solve 3×3 normal equations for perimeter tabletop plane z_plane = a*x + b*y + c
-        let det = sXX * (sYY * sN - sY * sY) - sXY * (sXY * sN - sY * sX) + sX * (sXY * sY - sYY * sX)
-        guard abs(det) > 1e-6 else { return }
-        let a = (sXZ * (sYY * sN - sY * sY) - sXY * (sYZ * sN - sY * sZ) + sX * (sYZ * sY - sYY * sZ)) / det
-        let b = (sXX * (sYZ * sN - sY * sZ) - sXZ * (sXY * sN - sY * sX) + sX * (sXY * sZ - sYZ * sX)) / det
-        let c = (sXX * (sYY * sZ - sYZ * sY) - sXY * (sXY * sZ - sYZ * sX) + sXZ * (sXY * sY - sYY * sX)) / det
+        func solveLivePlane(_ pts: [(x: Double, y: Double, z: Double)], filter: ((Double, Double, Double) -> Bool)? = nil) -> (Double, Double, Double)? {
+            var sXX = 0.0, sXY = 0.0, sX = 0.0, sYY = 0.0, sY = 0.0, sN = 0.0
+            var sXZ = 0.0, sYZ = 0.0, sZ = 0.0
+            for p in pts {
+                if let filter, !filter(p.x, p.y, p.z) { continue }
+                sXX += p.x * p.x; sXY += p.x * p.y; sX += p.x
+                sYY += p.y * p.y; sY += p.y; sN += 1.0
+                sXZ += p.x * p.z; sYZ += p.y * p.z; sZ += p.z
+            }
+            guard sN >= 3 else { return nil }
+            let det = sXX * (sYY * sN - sY * sY) - sXY * (sXY * sN - sY * sX) + sX * (sXY * sY - sYY * sX)
+            guard abs(det) > 1e-6 else { return nil }
+            let a = (sXZ * (sYY * sN - sY * sY) - sXY * (sYZ * sN - sY * sZ) + sX * (sYZ * sY - sYY * sZ)) / det
+            let b = (sXX * (sYZ * sN - sY * sZ) - sXZ * (sXY * sN - sY * sX) + sX * (sXY * sZ - sYZ * sX)) / det
+            let c = (sXX * (sYY * sZ - sYZ * sY) - sXY * (sXY * sZ - sYZ * sX) + sXZ * (sXY * sY - sYY * sX)) / det
+            return (a, b, c)
+        }
+
+        var bestPlane: (Double, Double, Double)? = nil
+        var bestInliers = 0
+        var rng: UInt64 = 0x5EED_CAFE_1234_5678
+        let nB = bPts.count
+        for _ in 0..<36 {
+            rng = rng &* 6364136223846793005 &+ 1442695040888963407
+            let i0 = Int((rng >> 33) % UInt64(nB))
+            rng = rng &* 6364136223846793005 &+ 1442695040888963407
+            let i1 = Int((rng >> 33) % UInt64(nB))
+            rng = rng &* 6364136223846793005 &+ 1442695040888963407
+            let i2 = Int((rng >> 33) % UInt64(nB))
+            if i0 == i1 || i1 == i2 || i0 == i2 { continue }
+            guard let cand = solveLivePlane([bPts[i0], bPts[i1], bPts[i2]]) else { continue }
+            var inl = 0
+            for p in bPts where abs((cand.0 * p.x + cand.1 * p.y + cand.2) - p.z) <= 16.0 { inl += 1 }
+            if inl > bestInliers { bestInliers = inl; bestPlane = cand }
+        }
+        guard var (a, b, c) = bestPlane ?? solveLivePlane(bPts) else { return }
+        for _ in 0..<2 {
+            if let refined = solveLivePlane(bPts, filter: { x, y, z in abs((a * x + b * y + c) - z) <= 18.0 }) {
+                (a, b, c) = refined
+            }
+        }
 
         var hRot = [Float](repeating: 0, count: rotW * rotH)
         for ry in 0..<rotH {
@@ -787,22 +849,40 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
                 let mm = zMM[row + rx]
                 guard mm > 0 else { continue }
                 let plane = Float(a * Double(rx) + b * Double(ry) + c)
-                hRot[row + rx] = max(0, min(140, plane - mm))
+                hRot[row + rx] = max(0, min(220, plane - mm))
             }
         }
 
-        // Aspect-fill crop upright portrait depth to match 9:19.5 viewfinder & bilinearly upsample to 360×480
-        let targetAspect = Float(9.0 / 19.5)
+        // Aspect-match upright depth 1:1 to the exact live video stream dimensions (NO 9:19.5 distortion!)
+        let outW = targetSize.w, outH = targetSize.h
+        let targetAspect = Float(outW) / Float(max(1, outH))
         let currentAspect = Float(rotW) / Float(rotH)
-        let cropW = currentAspect > targetAspect ? Float(rotH) * targetAspect : Float(rotW)
-        let cropX0 = (Float(rotW) - cropW) * 0.5
-        let outW = 360, outH = 480
+        let cropW: Float
+        let cropH: Float
+        let cropX0: Float
+        let cropY0: Float
+        if currentAspect > targetAspect + 0.005 {
+            cropH = Float(rotH)
+            cropW = cropH * targetAspect
+            cropX0 = (Float(rotW) - cropW) * 0.5
+            cropY0 = 0
+        } else if targetAspect > currentAspect + 0.005 {
+            cropW = Float(rotW)
+            cropH = cropW / targetAspect
+            cropX0 = 0
+            cropY0 = (Float(rotH) - cropH) * 0.5
+        } else {
+            cropW = Float(rotW)
+            cropH = Float(rotH)
+            cropX0 = 0
+            cropY0 = 0
+        }
         var elev = [Float](repeating: 0, count: outW * outH)
-        let scaleX = (cropW - 1) / Float(outW - 1)
-        let scaleY = Float(rotH - 1) / Float(outH - 1)
+        let scaleX = (cropW - 1) / Float(max(1, outW - 1))
+        let scaleY = (cropH - 1) / Float(max(1, outH - 1))
         for y in 0..<outH {
-            let gy = Float(y) * scaleY
-            let y0 = min(rotH - 1, Int(gy)), y1 = min(rotH - 1, y0 + 1)
+            let gy = cropY0 + Float(y) * scaleY
+            let y0 = max(0, min(rotH - 1, Int(gy))), y1 = min(rotH - 1, y0 + 1)
             let fy = gy - Float(y0)
             let r0 = y0 * rotW, r1 = y1 * rotW
             let dstRow = y * outW
@@ -815,10 +895,11 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
                 elev[dstRow + x] = top + (bot - top) * fy
             }
         }
-        bufferLock.lock()
-        latestLiveElevationMM = elev
-        latestLiveDepthTime = now
-        bufferLock.unlock()
+        bufferLock.withLock {
+            latestLiveElevationMM = elev
+            latestLiveDepthSize = (outW, outH)
+            latestLiveDepthTime = now
+        }
     }
 }
 

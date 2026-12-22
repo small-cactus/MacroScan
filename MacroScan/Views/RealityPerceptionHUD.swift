@@ -51,7 +51,7 @@ struct RealityPerceptionFrame: Equatable, Sendable {
                 hGuided = boxMean(rawElev, width: width, height: height, radius: 2)
             }
             for i in 0..<count {
-                hGuided[i] = max(0, min(140, hGuided[i]))
+                hGuided[i] = max(0, min(220, hGuided[i]))
             }
         } else {
             // Non-LiDAR single-camera fallback: Vision silhouette dome modulated by MacroNet2026 saliency
@@ -74,7 +74,7 @@ struct RealityPerceptionFrame: Equatable, Sendable {
         let hFloor: Float
         if insideFloor.count >= 40 {
             insideFloor.sort()
-            hFloor = insideFloor[Int(Float(insideFloor.count - 1) * 0.18)]
+            hFloor = insideFloor[Int(Float(insideFloor.count - 1) * 0.12)]
         } else {
             hFloor = 0
         }
@@ -85,7 +85,7 @@ struct RealityPerceptionFrame: Equatable, Sendable {
         insideAbove.reserveCapacity(count / 8)
         var foodPixels = 0
         for i in 0..<count {
-            let h = max(0, min(130, hGuided[i] - hFloor * 0.90))
+            let h = max(0, min(160, hGuided[i] - hFloor * 0.88))
             hAbove[i] = h
             let gate = max(0, min(1, (h - 3.5) / 6.5))
             let mf = mObj[i] * gate
@@ -373,12 +373,14 @@ struct RealityPerceptionHUD: View {
     @State private var pulseBoost: Double = 0
 
     var body: some View {
-        ZStack {
+        GeometryReader { geo in
             if frame.hasSignal, let image = frame.overlayImage {
                 Image(uiImage: image)
                     .resizable()
                     .interpolation(.high)
-                    .scaledToFill()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
                     .opacity(min(1.0, (0.48 + 0.52 * frame.lockStrength) + pulseBoost))
                     .transition(.opacity)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: frame.hasSignal)

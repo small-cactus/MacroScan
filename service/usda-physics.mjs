@@ -142,6 +142,19 @@ export function extractMealPhysicsFeatures(food, cameraInfo = null, measuredRegi
   };
 }
 
+const DOCUMENTED_CHAIN_RE = /\b(raising cane['’]?s?|chick[- ]?fil[- ]?a|chipotle|mcdonald['’]?s?|wendy['’]?s?|burger king|taco bell|popeyes|kfc|kentucky fried chicken|five guys|in[- ]n[- ]out|shake shack|panera(?: bread)?|subway|panda express|starbucks|dunkin['’]?|jersey mike['’]?s?|jimmy john['’]?s?|sweetgreen|cava|domino['’]?s?|pizza hut|papa john['’]?s?|little caesars|wingstop|zaxby['’]?s?|culver['’]?s?|whataburger|jack in the box|arby['’]?s?|sonic drive[- ]?in|bojangles|el pollo loco|qdoba|moe['’]?s southwest|firehouse subs|potbelly|portillo['’]?s?|cheesecake factory|chili['’]?s|olive garden|applebee['’]?s?|texas roadhouse|outback steakhouse|buffalo wild wings|ihop|denny['’]?s?|waffle house|cracker barrel|noodles & company|del taco|carl['’]?s jr\.?|hardee['’]?s?|white castle|cook out|freddy['’]?s|smashburger|habit burger|dave['’]?s hot chicken|slim chickens|church['’]?s chicken|jollibee|torchy['’]?s|crumbl|krispy kreme|tim hortons|pret a manger|nando['’]?s?|wagamama|greggs)\b/i;
+
+/**
+ * True when the meal is from a documented national restaurant / fast-food chain with published
+ * standardized nutrition (either matched via menu catalog or recognized by brand name).
+ */
+export function isDocumentedChainMeal(food, opts = {}) {
+  if (opts?.isDocumentedMenu) return true;
+  if (!food) return false;
+  const text = `${food.name || ""} ${food.details?.summary || ""} ${food.details?.summaryText || ""}`;
+  return DOCUMENTED_CHAIN_RE.test(text);
+}
+
 /**
  * All-Signal Unified Multimodal Reconciler (0.05 ms in Cloudflare Worker):
  * Fuses 3 orthogonal physical & learned signals without dataset memorization:
@@ -154,7 +167,7 @@ export function extractMealPhysicsFeatures(food, cameraInfo = null, measuredRegi
  * and user edits. Scales all macros and ingredient weights proportionally via scaleFoodFn
  * so 4-4-9 macro integrity is always preserved.
  */
-export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodFn, basis = "components", measuredRegions = null) {
+export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodFn, basis = "components", measuredRegions = null, opts = {}) {
   if (!food || basis === "label" || !camera?.neuralPrior || typeof scaleFoodFn !== "function") return null;
   const vlmKcal = Number(food.calories?.amount);
   if (!(vlmKcal > 0)) return null;
@@ -165,6 +178,7 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
   const np = camera.neuralPrior;
   const hasDepth = Boolean(camera.info?.frameWidthHeightMM);
   const hasVol = hasDepth && feats.usdaVolumeKcal != null && feats.usdaVolumeMassG != null;
+  const documentedChain = isDocumentedChainMeal(food, opts);
 
   // Exact log-normal expectation correction (Jensen's inequality: E[exp(X)] = exp(mu + 0.5*sigma^2))
   // capped conservatively at +8% so neural log-space predictions stay unbiased over 21-meal weeks.
@@ -172,6 +186,29 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
   const jensenFactor = Math.exp(0.5 * sigCapped * sigCapped);
   const nnKcal = np.calories * jensenFactor;
   const nnGrams = np.grams * jensenFactor;
+
+  // Documented national chains already have published standardized recipes/calories that the VLM
+  // knows directly. Never stack visual under-estimation bias or unbranded de-shrinkage on top of
+  // published chain menu nutrition; only apply a gentle neural sanity nudge when it agrees closely.
+  if (documentedChain) {
+    const ratio = nnKcal / Math.max(vlmKcal, 1);
+    const useGentleBlend = ratio >= 0.65 && ratio <= 1.45;
+    const targetKcal = useGentleBlend ? (0.85 * vlmKcal + 0.15 * nnKcal) : vlmKcal;
+    if (Math.abs(targetKcal - vlmKcal) >= 2) {
+      scaleFoodFn(food, targetKcal);
+    }
+    return {
+      vlmKcal: Math.round(vlmKcal),
+      neuralKcal: Math.round(nnKcal),
+      neuralGrams: Math.round(nnGrams),
+      usdaVolKcal: hasVol ? Math.round(feats.usdaVolumeKcal) : null,
+      targetKcal: Math.round(targetKcal),
+      bulkDensity: feats.bulkDensity,
+      sigma: np.sigma,
+      source: np.source,
+      documentedChain: true,
+    };
+  }
 
   // Mild dev-calibrated VLM under-estimation correction (higher for RGB-only without LiDAR scale,
   // and slightly higher for Accurate/Ultra LiDAR where multi-round / median-of-3 votes trim tails).
@@ -294,7 +331,7 @@ const QUESTION_TEMPLATES = [
  * user edits, text-only meals, and low-risk unambiguous dishes.
  */
 export function assessMealConfidence(food, camera, recTrace = null, opts = {}) {
-  if (!food || opts.basis === "label" || opts.hadBarcode || opts.isDocumentedMenu || opts.isEdit || opts.isTextOnly) {
+  if (!food || opts.basis === "label" || opts.hadBarcode || isDocumentedChainMeal(food, opts) || opts.isEdit || opts.isTextOnly) {
     return null;
   }
   const kcal = Number(food.calories?.amount ?? food.calories) || 0;

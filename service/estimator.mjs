@@ -1542,6 +1542,8 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
           }
         }
       }
+      const match = photoMatch(display);
+      const isDocumentedMenuHint = Boolean(menu || (match && (!input.region || input.region === "US")));
       // All-Signal Multimodal Reconciliation: fuse on-device MacroNet-2026 neural prior +
       // USDA bulk-density x VLM-masked 3D LiDAR volume with the VLM+USDA estimate (skips labels/edits/barcodes).
       let recTrace = null;
@@ -1553,6 +1555,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
           scaleFoodToCalories,
           data.basis,
           lastMeasures,
+          { isDocumentedMenu: isDocumentedMenuHint },
         );
         if (depthTrace && recTrace) depthTrace.neuralReconcile = recTrace;
       }
@@ -1569,7 +1572,6 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
           !/[\u0000-\u001f<>@\u202a-\u202e]|https?:|www\./iu.test(x)).map(x => x.trim()).filter(Boolean);
         formatted.food.details.editClues = [...new Set(clues)].slice(0, 2);
       }
-      const match = photoMatch(display);
       if (formatted.food && display?.scene === "order") formatted.orderScreenshot = true;
       if (formatted.food && match) {
         const agrees = fast || menu === match.record;
@@ -1578,7 +1580,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         }
       }
       if (formatted.food && !formatted.menuPhoto) formatted.menuCrop = thumbnailBox(display);
-      const isDocumentedMenu = Boolean(formatted.menuPhoto || (match && (!input.region || input.region === "US")) || menu);
+      const isDocumentedMenu = Boolean(formatted.menuPhoto || isDocumentedMenuHint);
       const confidenceCheck = allowPhoto && formatted.food
         ? assessMealConfidence(formatted.food, camera, recTrace, {
             basis: data.basis,

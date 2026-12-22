@@ -49,16 +49,54 @@ struct PortionMeter: Sendable {
     let maxHeightMM: Int
   }
 
-  /// Pure-physics 3D tabletop heightfield volume integration directly from the full 80×60 1mm calibrated depth frame.
-  /// Fits an inverse-depth support plane (1/Z = a*rx + b*ry + c) via IRLS on outer border samples, projects raised
-  /// 3D points onto the orthonormal tabletop axes, and integrates volume above 10mm and 15mm plate baselines.
-  func tabletopVolume() -> HighResVolume? {
-    let w = Self.width, h = Self.height
-    guard distances.count == w * h, horizontalSpan.isFinite, (0.8...1.9).contains(horizontalSpan) else { return nil }
-    let fx = Double(w) / Double(horizontalSpan)
-    let fy = verticalSpan.map { Double(h) / Double($0) } ?? fx
-    guard fx > 10, fy > 10 else { return nil }
+  private struct TabletopPlane {
+    let a: Double
+    let b: Double
+    let c: Double
+    let norm: Double
+    let tiltDeg: Double
+    let inlierRatio: Double
+  }
 
+  private static func solveInverseDepthPlane(_ pts: [(rx: Double, ry: Double, z: Double)], mask: [Bool]? = nil) -> (a: Double, b: Double, c: Double, norm: Double)? {
+    var sXX = 0.0, sXY = 0.0, sX = 0.0, sYY = 0.0, sY = 0.0, s1 = 0.0
+    var sXZ = 0.0, sYZ = 0.0, sZ = 0.0
+    for i in 0..<pts.count {
+      if let mask, !mask[i] { continue }
+      let p = pts[i]
+      let inv = 1.0 / p.z
+      sXX += p.rx * p.rx; sXY += p.rx * p.ry; sX += p.rx
+      sYY += p.ry * p.ry; sY += p.ry; s1 += 1.0
+      sXZ += p.rx * inv; sYZ += p.ry * inv; sZ += inv
+    }
+    guard s1 >= 3 else { return nil }
+    var m = [
+      [sXX, sXY, sX, sXZ],
+      [sXY, sYY, sY, sYZ],
+      [sX,  sY,  s1, sZ],
+    ]
+    for col in 0..<3 {
+      var piv = col
+      for r in (col + 1)..<3 where abs(m[r][col]) > abs(m[piv][col]) { piv = r }
+      if piv != col { m.swapAt(col, piv) }
+      guard abs(m[col][col]) > 1e-12 else { return nil }
+      for r in (col + 1)..<3 {
+        let f = m[r][col] / m[col][col]
+        for k in col..<4 { m[r][k] -= f * m[col][k] }
+      }
+    }
+    let c = m[2][3] / m[2][2]
+    let b = (m[1][3] - m[1][2] * c) / m[1][1]
+    let a = (m[0][3] - m[0][1] * b - m[0][2] * c) / m[0][0]
+    let norm = sqrt(a * a + b * b + c * c)
+    guard a.isFinite, b.isFinite, c.isFinite, norm > 1e-9 else { return nil }
+    return (a, b, c, norm)
+  }
+
+  /// Deterministic RANSAC + IRLS tabletop plane fitter that rejects restaurant floor/background drop-offs
+  /// when a dish sits near the edge of a table.
+  private func fitTabletopPlane(fx: Double, fy: Double, maxTiltDeg: Double = 52.0, minInlierRatio: Double = 0.45) -> TabletopPlane? {
+    let w = Self.width, h = Self.height
     var border = [(rx: Double, ry: Double, z: Double)]()
     border.reserveCapacity(1400)
     let yMinB = h * 16 / 100, yMaxB = h * 84 / 100
@@ -70,67 +108,92 @@ struct PortionMeter: Sendable {
         if inMidY && x >= xMinB && x < xMaxB { continue }
         let z = Double(distances[y * w + x])
         if z.isFinite, (150.0...1200.0).contains(z) {
-          let rx = (Double(x) + 0.5 - Double(w) * 0.5) / fx
-          border.append((rx, ry, z))
+          border.append(((Double(x) + 0.5 - Double(w) * 0.5) / fx, ry, z))
         }
       }
     }
     guard border.count >= 40 else { return nil }
 
-    var weights = [Double](repeating: 1.0, count: border.count)
-    var a = 0.0, b = 0.0, c = 1.0 / 450.0
-    for _ in 0..<5 {
-      var sXX = 0.0, sXY = 0.0, sX = 0.0, sYY = 0.0, sY = 0.0, s1 = 0.0
-      var sXZ = 0.0, sYZ = 0.0, sZ = 0.0
-      for i in 0..<border.count where weights[i] > 0 {
-        let p = border[i]
-        let inv = 1.0 / p.z
-        sXX += p.rx * p.rx; sXY += p.rx * p.ry; sX += p.rx
-        sYY += p.ry * p.ry; sY += p.ry; s1 += 1.0
-        sXZ += p.rx * inv; sYZ += p.ry * inv; sZ += inv
+    var bestPlane: (a: Double, b: Double, c: Double, norm: Double)? = nil
+    var bestInliers = 0
+    var bestTilt = 90.0
+
+    func evaluate(_ candidate: (a: Double, b: Double, c: Double, norm: Double)) {
+      let tilt = acos(min(1.0, abs(candidate.c) / candidate.norm)) * 180.0 / .pi
+      guard tilt <= maxTiltDeg else { return }
+      var inl = 0
+      for p in border {
+        let hMM = (1.0 - (candidate.a * p.rx + candidate.b * p.ry + candidate.c) * p.z) / candidate.norm
+        if hMM >= -14.0 && hMM <= 14.0 { inl += 1 }
       }
-      guard s1 >= 24 else { break }
-      var m = [
-        [sXX, sXY, sX, sXZ],
-        [sXY, sYY, sY, sYZ],
-        [sX,  sY,  s1, sZ],
-      ]
-      var ok = true
-      for col in 0..<3 {
-        var piv = col
-        for r in (col + 1)..<3 where abs(m[r][col]) > abs(m[piv][col]) { piv = r }
-        if piv != col { m.swapAt(col, piv) }
-        guard abs(m[col][col]) > 1e-12 else { ok = false; break }
-        for r in (col + 1)..<3 {
-          let f = m[r][col] / m[col][col]
-          for k in col..<4 { m[r][k] -= f * m[col][k] }
-        }
+      if inl > bestInliers || (inl == bestInliers && tilt < bestTilt) {
+        bestInliers = inl
+        bestTilt = tilt
+        bestPlane = candidate
       }
-      guard ok else { return nil }
-      c = m[2][3] / m[2][2]
-      b = (m[1][3] - m[1][2] * c) / m[1][1]
-      a = (m[0][3] - m[0][1] * b - m[0][2] * c) / m[0][0]
-      let norm = sqrt(a * a + b * b + c * c)
-      guard norm > 1e-9 else { return nil }
-      var kept = 0
-      for i in 0..<border.count {
-        let p = border[i]
-        let hMM = (1.0 - (a * p.rx + b * p.ry + c) * p.z) / norm
-        let keep = hMM >= -18.0 && hMM <= 8.0
-        weights[i] = keep ? 1.0 : 0.0
-        if keep { kept += 1 }
-      }
-      if kept < 24 { break }
     }
 
-    let norm = sqrt(a * a + b * b + c * c)
-    guard norm > 1e-9 else { return nil }
-    var inliers = 0
-    for p in border {
-      let hMM = (1.0 - (a * p.rx + b * p.ry + c) * p.z) / norm
-      if abs(hMM) <= 12.0 { inliers += 1 }
+    if let full = Self.solveInverseDepthPlane(border) {
+      evaluate(full)
     }
-    guard Double(inliers) / Double(border.count) >= 0.55 else { return nil }
+
+    // 48 deterministic 3-point RANSAC hypotheses (handles 50%+ floor/background drop-off at table edges)
+    var rng: UInt64 = 0x5EED_CAFE_1234_5678
+    let n = border.count
+    for _ in 0..<48 {
+      rng = rng &* 6364136223846793005 &+ 1442695040888963407
+      let i0 = Int((rng >> 33) % UInt64(n))
+      rng = rng &* 6364136223846793005 &+ 1442695040888963407
+      let i1 = Int((rng >> 33) % UInt64(n))
+      rng = rng &* 6364136223846793005 &+ 1442695040888963407
+      let i2 = Int((rng >> 33) % UInt64(n))
+      if i0 == i1 || i1 == i2 || i0 == i2 { continue }
+      if let cand = Self.solveInverseDepthPlane([border[i0], border[i1], border[i2]]) {
+        evaluate(cand)
+      }
+    }
+
+    guard var cur = bestPlane, bestInliers >= 24 else { return nil }
+
+    // 4-step IRLS refinement locked to the winning tabletop consensus cluster
+    var mask = [Bool](repeating: false, count: n)
+    for _ in 0..<4 {
+      var kept = 0
+      for i in 0..<n {
+        let p = border[i]
+        let hMM = (1.0 - (cur.a * p.rx + cur.b * p.ry + cur.c) * p.z) / cur.norm
+        let keep = hMM >= -16.0 && hMM <= 10.0
+        mask[i] = keep
+        if keep { kept += 1 }
+      }
+      guard kept >= 24, let refined = Self.solveInverseDepthPlane(border, mask: mask) else { break }
+      cur = refined
+    }
+
+    let finalTilt = acos(min(1.0, abs(cur.c) / cur.norm)) * 180.0 / .pi
+    guard finalTilt <= maxTiltDeg else { return nil }
+    var finalInliers = 0
+    for p in border {
+      let hMM = (1.0 - (cur.a * p.rx + cur.b * p.ry + cur.c) * p.z) / cur.norm
+      if abs(hMM) <= 14.0 { finalInliers += 1 }
+    }
+    let ratio = Double(finalInliers) / Double(n)
+    guard finalInliers >= 28, ratio >= minInlierRatio else { return nil }
+    return TabletopPlane(a: cur.a, b: cur.b, c: cur.c, norm: cur.norm, tiltDeg: finalTilt, inlierRatio: ratio)
+  }
+
+  /// Pure-physics 3D tabletop heightfield volume integration directly from the full 80×60 1mm calibrated depth frame.
+  /// Fits an inverse-depth support plane (1/Z = a*rx + b*ry + c) via deterministic RANSAC + IRLS on outer border
+  /// samples, projects raised 3D points onto orthonormal tabletop axes, and integrates volume above 10mm and 15mm.
+  func tabletopVolume() -> HighResVolume? {
+    let w = Self.width, h = Self.height
+    guard distances.count == w * h, horizontalSpan.isFinite, (0.8...1.9).contains(horizontalSpan) else { return nil }
+    let fx = Double(w) / Double(horizontalSpan)
+    let fy = verticalSpan.map { Double(h) / Double($0) } ?? fx
+    guard fx > 10, fy > 10 else { return nil }
+
+    guard let plane = fitTabletopPlane(fx: fx, fy: fy, maxTiltDeg: 52.0, minInlierRatio: 0.50) else { return nil }
+    let a = plane.a, b = plane.b, c = plane.c, norm = plane.norm
 
     let nx = -a / norm, ny = -b / norm, nz = -c / norm
     let ux0 = 1.0 - nx * nx, uy0 = -nx * ny, uz0 = -nx * nz
@@ -185,7 +248,7 @@ struct PortionMeter: Sendable {
       if hm > 10.0 { vol10 += ((hm - 10.0) / 10.0) * cellCM2 }
       if hm > 15.0 { vol15 += ((hm - 15.0) / 10.0) * cellCM2 }
     }
-    guard vol10 >= 10.0 else { return nil }
+    guard vol10 >= 10.0, vol10 <= 2400.0, maxH <= 180.0 else { return nil }
     return HighResVolume(
       areaCM2: Int(area.rounded()),
       volAbove10mmCM3: Int(vol10.rounded()),
@@ -209,72 +272,9 @@ struct PortionMeter: Sendable {
     let fy = verticalSpan.map { Double(h) / Double($0) } ?? fx
     guard fx > 10, fy > 10 else { return nil }
 
-    var border = [(rx: Double, ry: Double, z: Double)]()
-    border.reserveCapacity(1400)
-    let yMinB = h * 16 / 100, yMaxB = h * 84 / 100
-    let xMinB = w * 16 / 100, xMaxB = w * 84 / 100
-    for y in 0..<h {
-      let inMidY = y >= yMinB && y < yMaxB
-      let ry = (Double(y) + 0.5 - Double(h) * 0.5) / fy
-      for x in 0..<w {
-        if inMidY && x >= xMinB && x < xMaxB { continue }
-        let z = Double(distances[y * w + x])
-        if z.isFinite, (150.0...1200.0).contains(z) {
-          border.append(((Double(x) + 0.5 - Double(w) * 0.5) / fx, ry, z))
-        }
-      }
-    }
-    guard border.count >= 40 else { return nil }
-
-    var weights = [Double](repeating: 1.0, count: border.count)
-    var a = 0.0, b = 0.0, c = 1.0 / 450.0
-    for _ in 0..<5 {
-      var sXX = 0.0, sXY = 0.0, sX = 0.0, sYY = 0.0, sY = 0.0, s1 = 0.0
-      var sXZ = 0.0, sYZ = 0.0, sZ = 0.0
-      for i in 0..<border.count where weights[i] > 0 {
-        let p = border[i]
-        let inv = 1.0 / p.z
-        sXX += p.rx * p.rx; sXY += p.rx * p.ry; sX += p.rx
-        sYY += p.ry * p.ry; sY += p.ry; s1 += 1.0
-        sXZ += p.rx * inv; sYZ += p.ry * inv; sZ += inv
-      }
-      guard s1 >= 24 else { break }
-      var m = [
-        [sXX, sXY, sX, sXZ],
-        [sXY, sYY, sY, sYZ],
-        [sX,  sY,  s1, sZ],
-      ]
-      var ok = true
-      for col in 0..<3 {
-        var piv = col
-        for r in (col + 1)..<3 where abs(m[r][col]) > abs(m[piv][col]) { piv = r }
-        if piv != col { m.swapAt(col, piv) }
-        guard abs(m[col][col]) > 1e-12 else { ok = false; break }
-        for r in (col + 1)..<3 {
-          let f = m[r][col] / m[col][col]
-          for k in col..<4 { m[r][k] -= f * m[col][k] }
-        }
-      }
-      guard ok else { return nil }
-      c = m[2][3] / m[2][2]
-      b = (m[1][3] - m[1][2] * c) / m[1][1]
-      a = (m[0][3] - m[0][1] * b - m[0][2] * c) / m[0][0]
-      let norm = sqrt(a * a + b * b + c * c)
-      guard norm > 1e-9 else { return nil }
-      var kept = 0
-      for i in 0..<border.count {
-        let p = border[i]
-        let hMM = (1.0 - (a * p.rx + b * p.ry + c) * p.z) / norm
-        let keep = hMM >= -18.0 && hMM <= 8.0
-        weights[i] = keep ? 1.0 : 0.0
-        if keep { kept += 1 }
-      }
-      if kept < 24 { break }
-    }
-
-    let norm = sqrt(a * a + b * b + c * c)
-    guard norm > 1e-9 else { return nil }
-    let tiltDeg = acos(min(1.0, abs(c) / norm)) * 180.0 / .pi
+    guard let plane = fitTabletopPlane(fx: fx, fy: fy, maxTiltDeg: 50.0, minInlierRatio: 0.45) else { return nil }
+    let a = plane.a, b = plane.b, c = plane.c, norm = plane.norm
+    let tiltDeg = plane.tiltDeg
 
     // Per-pixel height above table (mm) & physical cell area (mm^2) in sensor space
     var hSensor = [Float](repeating: 0, count: w * h)
@@ -354,7 +354,9 @@ struct PortionMeter: Sendable {
         }
       }
     }
-    guard v10 >= 5.0 || vRay10 >= 5.0 else { return nil }
+    // Reject out-of-distribution 3D volumes (e.g. tall curled takeout baskets/paper liners or residual
+    // table-edge drop-offs) so PortionNeuralEstimator cleanly falls back to its calibrated RGB Flip-TTA pass.
+    guard (v10 >= 5.0 || vRay10 >= 5.0), v10 <= 2200.0, vRay10 <= 2400.0, hmaxMM <= 175.0 else { return nil }
 
     guard let oH = CameraSample.orientGrid(width: w, height: h, values: hSensor, orientation: orientation),
           let oDA = CameraSample.orientGrid(width: w, height: h, values: daSensor, orientation: orientation) else {

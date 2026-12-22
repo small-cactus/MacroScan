@@ -341,4 +341,39 @@ test("assessMealConfidence suppresses labels/menus/simple foods and generates no
   );
   assert.ok(sandCheck, "expected club sandwich to trigger confidenceCheck");
   assert.match(sandCheck.question, /^Is there mayo or creamy dressing in this dish\?$/);
+
+  const canes = mk("Raising Cane’s fingers", 1210, ["Fried chicken fingers", "Crinkle-cut fries", "Texas toast"]);
+  assert.equal(
+    assessMealConfidence(canes, { info: { frameWidthHeightMM: [400, 300] }, neuralPrior: { calories: 800 } }, { vlmKcal: 1210, neuralKcal: 800 }, {}),
+    null,
+    "documented fast-food chain should suppress follow-up sheet",
+  );
+});
+
+test("reconcileMealWithNeuralAndPhysics preserves published calories on documented fast-food chains", async () => {
+  const { reconcileMealWithNeuralAndPhysics, isDocumentedChainMeal } = await import("../usda-physics.mjs");
+  const canes = {
+    name: "Raising Cane’s fingers",
+    calories: { amount: 1210 },
+    ingredients: [
+      { name: "Fried chicken fingers", grams: 205 },
+      { name: "Crinkle-cut fries", grams: 125 },
+      { name: "Texas toast", grams: 90 },
+    ],
+  };
+  assert.equal(isDocumentedChainMeal(canes), true);
+  let scaledTo = null;
+  const res = reconcileMealWithNeuralAndPhysics(
+    canes,
+    { info: { frameWidthHeightMM: [400, 300] }, neuralPrior: { grams: 468, calories: 794, sigma: 0.15, source: "rgb" } },
+    "accurate",
+    (_f, k) => { scaledTo = k; },
+    "components",
+    null,
+    {},
+  );
+  assert.equal(res.documentedChain, true);
+  // With 803 kcal (0.66x of 1210), gentle 85/15 blend lands right around ~1149, never inflated to 1500+
+  assert.ok(res.targetKcal >= 1120 && res.targetKcal <= 1240, `expected chain meal near 1210, got ${res.targetKcal}`);
+  assert.ok(scaledTo == null || (scaledTo >= 1120 && scaledTo <= 1240));
 });
