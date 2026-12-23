@@ -95,11 +95,9 @@ export function recentScanContext(recent) {
   if (recent.status === "saved") {
     return {
       status: "saved",
-      note: "Recently saved visually matching meal scanned from another angle. Keep meal naming and portion scale consistent unless the visible amount clearly changed (e.g., partially eaten or different items).",
+      note: "Recently saved visually matching meal scanned from another angle. Keep meal naming consistent unless it is a different dish, but ALWAYS re-measure the visible portion independently from the current photo and depth (do NOT copy prior numbers if the angle is clearer or part was eaten).",
       name: recent.name.trim().slice(0, 80),
-      grams: Math.round(recent.grams),
-      calories: Math.round(recent.calories),
-      ingredients: cleanIngredients,
+      ingredients: cleanIngredients.map((i) => ({ name: i.name })),
     };
   }
   return {

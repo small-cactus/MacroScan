@@ -99,9 +99,13 @@ test("Saved recentScan tightly anchors same-scale re-scans, skips genuine portio
     ingredients: [{ name: "Grilled chicken", grams: 180 }],
   };
 
-  // Same-scale angle drift (fresh 560 vs saved 500 -> +12%): tight 88% lock -> ~507 kcal
+  // Same-scale angle drift (fresh 560 vs saved 500 -> +12%): symmetric 62/38 precision blend -> ~523 kcal (never 88% blind lock-in!)
   const locked = await analyze({ mode: "fast", image, recentScan: priorSaved }, "", async () => completed(makeFood(560)));
-  assert.ok(Math.abs(locked.food.calories.amount - 507) <= 2, `expected ~507, got ${locked.food.calories.amount}`);
+  assert.ok(Math.abs(locked.food.calories.amount - 523) <= 2, `expected ~523, got ${locked.food.calories.amount}`);
+
+  // 25% partial consumption (fresh 375 vs saved 500 -> 0.75x < 0.85): MUST NOT suppress real portion reduction -> stays 375 kcal
+  const quarterEaten = await analyze({ mode: "fast", image, recentScan: priorSaved }, "", async () => completed(makeFood(375)));
+  assert.equal(quarterEaten.food.calories.amount, 375);
 
   // Genuine half-eaten plate (fresh 240 vs saved 500 -> 0.48x): NO anchor -> stays 240 kcal
   const halfEaten = await analyze({ mode: "fast", image, recentScan: priorSaved }, "", async () => completed(makeFood(240)));
@@ -376,4 +380,48 @@ test("reconcileMealWithNeuralAndPhysics preserves published calories on document
   // With 803 kcal (0.66x of 1210), gentle 85/15 blend lands right around ~1149, never inflated to 1500+
   assert.ok(res.targetKcal >= 1120 && res.targetKcal <= 1240, `expected chain meal near 1210, got ${res.targetKcal}`);
   assert.ok(scaledTo == null || (scaledTo >= 1120 && scaledTo <= 1240));
+});
+
+test("reconcileMealWithNeuralAndPhysics calibrates sigma, activates Guard 3, and protects salad mass from 2.6x blowup", async () => {
+  const { reconcileMealWithNeuralAndPhysics, assessMealConfidence, calibratedNeuralSigma } = await import("../usda-physics.mjs");
+  const salad = {
+    name: "Lettuce tomato salad",
+    calories: { amount: 34 },
+    proteins: { amount: 2.0 },
+    carbohydrates: { amount: 6.5 },
+    fats: { amount: 0.4 },
+    fiber: { amount: 2.5 },
+    sodium: { amount: 30 },
+    ingredients: [
+      { name: "Romaine lettuce", grams: 120 },
+      { name: "Tomato", grams: 60 },
+    ],
+  };
+  const scaleFn = (f, targetK) => {
+    const sc = targetK / f.calories.amount;
+    f.calories.amount = Math.round(f.calories.amount * sc);
+    f.proteins.amount = +(f.proteins.amount * sc).toFixed(1);
+    f.carbohydrates.amount = +(f.carbohydrates.amount * sc).toFixed(1);
+    f.fats.amount = +(f.fats.amount * sc).toFixed(1);
+    f.ingredients.forEach((i) => { i.grams = Math.max(1, Math.round(i.grams * sc)); });
+  };
+  const rec = reconcileMealWithNeuralAndPhysics(
+    salad,
+    { info: { frameWidthHeightMM: [400, 300], subjectVolumeAbove10mmCM3: 180, subjectVolumeAbove15mmCM3: 150, subjectHeightP50P90MM: [20, 42] }, neuralPrior: { grams: 185, calories: 204, sigma: 0.19, source: "rgbd" } },
+    "accurate",
+    scaleFn,
+    "components",
+  );
+  assert.equal(rec.massProtected, true, "expected low-density salad mass protection");
+  assert.equal(rec.guard3Active, true, "expected calibrated sigma Guard 3 to activate on high disagreement");
+  assert.ok(rec.calSigma > 0.48, `expected calSigma > 0.48, got ${rec.calSigma}`);
+  const totalG = salad.ingredients.reduce((s, i) => s + i.grams, 0);
+  assert.ok(totalG <= 230, `expected salad mass capped near ~185g instead of 507g blowup, got ${totalG}g`);
+  assert.ok(salad.fats.amount >= 2.0, `expected hidden dressing fat attribution, got ${salad.fats.amount}g fat`);
+
+  // Small dressed salad (~88 kcal < 180) must NOW be eligible for the Quick Accuracy Check!
+  const check = assessMealConfidence(salad, { info: { frameWidthHeightMM: [400, 300] }, neuralPrior: { calories: 204 } }, rec, {});
+  assert.ok(check, "expected small low-density dressed salad to trigger Quick Accuracy Check");
+  assert.match(check.question, /mayo or creamy dressing/i);
+  assert.ok(calibratedNeuralSigma(0.15, 400, 400, 0) >= 0.22);
 });

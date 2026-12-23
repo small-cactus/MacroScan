@@ -64,6 +64,7 @@ Keep migration support for existing users. Keep the client, Apple products and s
 
 Follow these non-negotiable rules for every update to the scanning pipeline (on-device models, depth/geometry, prompts, routing, USDA lookup, physics reconciliation, coherence, hidden-calorie checks, or dense heatmaps):
 
+0. **Maximum real-world generality is mandatory across EVERY part of the scanning pipeline.** Models, geometry, prompts, reconciliation, coherence, and heatmaps must **never** assume a single plate type, container shape, table/background surface, lighting condition, camera angle, cuisine, portion size, capture format, or user eating pattern. Avoid dataset-specific shortcuts, brittle single-format heuristics, or narrow calibration hacks. Train, augment, and design every component to generalize seamlessly across home cooking, restaurants, fast food, takeout boxes, bowls, plates, cutting boards, handheld items, partial leftovers, dark/patterned/reflective surfaces, and any phone angle or sensor availability.
 1. **Test against ALL affected metrics on every update.** Never report a single headline number. Log and verify every metric impacted by the change:
    - Calorie accuracy: MAE, MedAE, MAPE, MedAPE, Within ±15% / ±20% / ±25%, mean signed bias, tail errors (`p90`, `p95`, `max`), and Monte Carlo 21-meal weekly drift (`mean`, `SD`, `P10–P90`).
    - Mass & macro accuracy: Mass MAE / `p90` / `max`, plus Protein / Carbs / Fat / Fiber MAE and signed bias.

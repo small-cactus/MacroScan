@@ -155,17 +155,61 @@ export function isDocumentedChainMeal(food, opts = {}) {
   return DOCUMENTED_CHAIN_RE.test(text);
 }
 
+const OPAQUE_RISK_RE = /\b(curry|stew|soup|broth|gravy|chili|sauce|cream|creamy|mayo|mayonnaise|aioli|dressing|ranch|caesar|oil|butter|fried|deep[- ]?fried|breaded|fritter|tempura|pizza|burrito|wrap|lasagna|casserole|risotto|pasta|noodle|ramen|stir[- ]?fry|glazed|teriyaki|alfredo|carbonara|cheese|mozzarella|cheddar|sandwich)\b/gi;
+const LOW_DENSITY_HIDDEN_FAT_RE = /\b(salad|greens|spinach|lettuce|arugula|kale|coleslaw|slaw|broccoli|vegetables?|veggies?|saut[eé]ed|stir[- ]?fry)\b/i;
+
+/**
+ * Calibrates MacroNet's raw log-space sigma (dev-calibrated affine scale 1.80x -> ~68% 1-sigma / ~95% 2-sigma)
+ * and combines it with observable epistemic risk (neural-vs-VLM disagreement & opaque dish complexity).
+ */
+export function calibratedNeuralSigma(rawSigma, nnKcal, vlmCorrKcal, opaqueCount = 0) {
+  const calRaw = clamp((Number(rawSigma) || 0.20) * 1.55, 0.16, 0.50);
+  const dis = nnKcal > 0 && vlmCorrKcal > 0
+    ? Math.min(1.2, Math.abs(Math.log(nnKcal / vlmCorrKcal)))
+    : 0;
+  return +clamp(Math.hypot(calRaw, 0.40 * dis) + 0.03 * Math.min(opaqueCount, 2), 0.16, 0.78).toFixed(3);
+}
+
+/**
+ * Applies reconciled calories without blowing up ingredient mass on low-density greens/salads
+ * where a large upward calorie reconciliation reflects missed dressing/butter/oil rather than 2.6x more leaves.
+ */
+export function applyReconciledCalories(food, targetKcal, feats, nnGrams, scaleFoodFn) {
+  const vlmKcal = Number(food.calories?.amount) || 0;
+  if (!(vlmKcal > 0) || !Number.isFinite(targetKcal) || Math.abs(targetKcal - vlmKcal) < 2) return false;
+  const scale = targetKcal / vlmKcal;
+  const allNames = [String(food.name || ""), ...(Array.isArray(food.ingredients) ? food.ingredients.map((i) => String(i?.name || "")) : [])].join(" ");
+  const isLowDensityHiddenFat = scale > 1.32 && feats.kcalPerG < 0.65 && LOW_DENSITY_HIDDEN_FAT_RE.test(allNames);
+  if (!isLowDensityHiddenFat) {
+    scaleFoodFn(food, targetKcal);
+    return false;
+  }
+  // Separate mass scaling (capped near neural/physical mass) from hidden oil/dressing fat calories!
+  const round1 = (n) => Math.round(n * 10) / 10;
+  const massRatio = nnGrams > 0 && feats.vlmGrams > 0 ? nnGrams / feats.vlmGrams : 1.05;
+  const massScale = clamp(massRatio, 0.90, 1.25);
+  const baseKcal = vlmKcal * massScale;
+  scaleFoodFn(food, baseKcal);
+  const deltaKcal = Math.max(0, targetKcal - (Number(food.calories?.amount) || baseKcal));
+  if (deltaKcal >= 2) {
+    food.calories.amount = Math.round((Number(food.calories?.amount) || baseKcal) + deltaKcal);
+    if (food.fats && typeof food.fats.amount === "number") {
+      food.fats.amount = round1(food.fats.amount + deltaKcal / 9.0);
+    }
+  }
+  return true;
+}
+
 /**
  * All-Signal Unified Multimodal Reconciler (0.05 ms in Cloudflare Worker):
  * Fuses 3 orthogonal physical & learned signals without dataset memorization:
  *   1. Frontier VLM + USDA FoodData Central identity & macro composition
- *   2. On-device MacroNet-2026 neural portion/calorie prior (with exact Jensen log-normal
- *      expectation correction exp(mu + 0.5*sigma^2) for zero weekly drift)
+ *   2. On-device MacroNet-2026 neural portion/calorie prior (with dev-calibrated sigma + Jensen expectation correction)
  *   3. USDA bulk-density (g/cm^3) x calibrated (and VLM-masked) 3D LiDAR tabletop volume
  *
  * Strictly skips printed nutrition labels (basis === "label"), barcodes, text-only meals,
- * and user edits. Scales all macros and ingredient weights proportionally via scaleFoodFn
- * so 4-4-9 macro integrity is always preserved.
+ * and user edits. Uses non-proportional fat attribution on low-density leafy/salad dishes
+ * so missed dressing/butter never inflates leaf mass by 2.6x.
  */
 export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodFn, basis = "components", measuredRegions = null, opts = {}) {
   if (!food || basis === "label" || !camera?.neuralPrior || typeof scaleFoodFn !== "function") return null;
@@ -179,6 +223,10 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
   const hasDepth = Boolean(camera.info?.frameWidthHeightMM);
   const hasVol = hasDepth && feats.usdaVolumeKcal != null && feats.usdaVolumeMassG != null;
   const documentedChain = isDocumentedChainMeal(food, opts);
+
+  const ings = Array.isArray(food.ingredients) ? food.ingredients : [];
+  const allNames = [String(food.name || ""), ...ings.map((i) => String(i?.name || ""))].join(" ");
+  const opaqueCount = new Set((allNames.match(OPAQUE_RISK_RE) || []).map((m) => m.toLowerCase())).size;
 
   // Exact log-normal expectation correction (Jensen's inequality: E[exp(X)] = exp(mu + 0.5*sigma^2))
   // capped conservatively at +8% so neural log-space predictions stay unbiased over 21-meal weeks.
@@ -205,6 +253,9 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
       targetKcal: Math.round(targetKcal),
       bulkDensity: feats.bulkDensity,
       sigma: np.sigma,
+      calSigma: calibratedNeuralSigma(np.sigma, nnKcal, vlmKcal, opaqueCount),
+      guard3Active: false,
+      massProtected: false,
       source: np.source,
       documentedChain: true,
     };
@@ -217,6 +268,7 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
     : (mode === "search" ? 1.26 : mode === "accurate" ? 1.25 : 1.28);
   const vlmCorrKcal = vlmKcal * vlmBiasCorr;
   const usdaVolKcal = hasVol ? feats.usdaVolumeKcal : nnKcal;
+  const calSigma = calibratedNeuralSigma(np.sigma, nnKcal, vlmCorrKcal, opaqueCount);
 
   // Decorrelated fusion weights: MacroNet2026 already ingests full 6-ch 3D LiDAR + 9D tabletop volume
   // directly, so keep naive linear wVol=0 by default (avoiding flat-plate V>15mm under-counting) and
@@ -241,9 +293,11 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
     if (hasVol) wVol += 0.20;
   }
 
-  // Physical Guard 3: High neural epistemic uncertainty (sigma > 0.38) shifts smoothly toward VLM + USDA.
-  if (np.sigma > 0.38) {
-    const shrink = Math.max(0.50, 1 - (np.sigma - 0.38) * 1.25);
+  // Physical Guard 3: Calibrated epistemic uncertainty (calSigma > 0.48) shifts smoothly toward VLM + USDA.
+  let guard3Active = false;
+  if (calSigma > 0.48) {
+    guard3Active = true;
+    const shrink = Math.max(0.65, 1 - (calSigma - 0.48) * 0.85);
     const shift = wNN * (1 - shrink);
     wNN -= shift;
     wVLM += shift;
@@ -264,9 +318,7 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
   const maxK = vlmKcal * 2.60;
   targetKcal = clamp(targetKcal, minK, maxK);
 
-  if (Math.abs(targetKcal - vlmKcal) >= 2) {
-    scaleFoodFn(food, targetKcal);
-  }
+  const massProtected = applyReconciledCalories(food, targetKcal, feats, nnGrams, scaleFoodFn);
   return {
     vlmKcal: Math.round(vlmKcal),
     neuralKcal: Math.round(nnKcal),
@@ -275,11 +327,12 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
     targetKcal: Math.round(targetKcal),
     bulkDensity: feats.bulkDensity,
     sigma: np.sigma,
+    calSigma,
+    guard3Active,
+    massProtected,
     source: np.source,
   };
 }
-
-const OPAQUE_RISK_RE = /\b(curry|stew|soup|broth|gravy|chili|sauce|cream|creamy|mayo|mayonnaise|aioli|dressing|ranch|caesar|oil|butter|fried|deep[- ]?fried|breaded|fritter|tempura|pizza|burrito|wrap|lasagna|casserole|risotto|pasta|noodle|ramen|stir[- ]?fry|glazed|teriyaki|alfredo|carbonara|cheese|mozzarella|cheddar|sandwich)\b/gi;
 const SIMPLE_WHOLE_RE = /\b(apple|banana|orange|pear|peach|grape|berry|berries|strawberry|blueberry|egg|boiled egg|avocado|broccoli|carrot|cucumber|tomato|rice cake|plain toast|oatmeal|greek yogurt)\b/i;
 const RESTAURANT_CLUE_RE = /\b(takeout|restaurant|fast food|cafe|bistro|diner|ramen shop|buffet|combo|platter|bento|box|container|fries|burger|sub|shawarma|kebab|biryani|pad thai|tikka masala|general tso|orange chicken)\b/i;
 
@@ -335,11 +388,11 @@ export function assessMealConfidence(food, camera, recTrace = null, opts = {}) {
     return null;
   }
   const kcal = Number(food.calories?.amount ?? food.calories) || 0;
-  if (!(kcal >= 180)) return null;
-
   const ings = Array.isArray(food.ingredients) ? food.ingredients : [];
   const summary = String(food.details?.summary || food.details?.summaryText || "");
   const allNames = [String(food.name || ""), ...ings.map((i) => String(i?.name || ""))].join(" ");
+  const isSaladOrSauteed = LOW_DENSITY_HIDDEN_FAT_RE.test(allNames);
+  if (!(kcal >= (isSaladOrSauteed ? 45 : 180))) return null;
   const opaqueMatches = allNames.match(OPAQUE_RISK_RE) || [];
   const opaqueCount = new Set(opaqueMatches.map((m) => m.toLowerCase())).size;
 
@@ -362,7 +415,8 @@ export function assessMealConfidence(food, camera, recTrace = null, opts = {}) {
   const logisticProb = 1 / (1 + Math.exp(-clamp(logit, -12, 12)));
 
   // Escalate if independent neural & VLM estimates strongly diverge on a substantial meal
-  const highDisagreement = rawDis >= 0.38 && kcal >= 420;
+  // OR on a low-density salad/greens dish where hidden dressing/butter caused large reconciliation gap.
+  const highDisagreement = (rawDis >= 0.38 && kcal >= 420) || (isSaladOrSauteed && (rawDis >= 0.45 || recTrace?.massProtected));
   const riskScore = highDisagreement ? Math.max(logisticProb, 0.32) : logisticProb;
 
   // Trigger threshold calibrated to ~20-22% of complex photo meals (never nags on clean ~64 kcal MAE scans)

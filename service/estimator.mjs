@@ -32,9 +32,9 @@ import { findFoods, publicResearch, researchTool } from "./evidence.mjs";
 
 // "search" is the existing quota, persistence and wire key for Ultra Accurate.
 export const limits = {
-  fast: { ms: 42000, rounds: 0, web: 0, reserve: 0 },
-  accurate: { ms: 50000, rounds: 1, web: 1, reserve: 14000 },
-  search: { ms: 65000, rounds: 3, web: 3, reserve: 20000 },
+  fast: { ms: 28000, rounds: 0, web: 0, reserve: 0 },
+  accurate: { ms: 42000, rounds: 1, web: 1, reserve: 12000 },
+  search: { ms: 44000, rounds: 3, web: 3, reserve: 12000 },
 };
 
 // Only map unambiguous preparations. Never select the first fuzzy match (e.g.
@@ -948,16 +948,23 @@ function blendCaloriePeers(primaryK, peers, primaryWeight = 0.35) {
   return active.reduce((s, v) => s + v.weight * v.kcal, 0) / wSum;
 }
 
-function applyRecentScanCoherence(food, recentScan, basis) {
+export function applyRecentScanCoherence(food, recentScan, basis, camera = null) {
   if (!food || !recentScan || recentScan.status !== "saved" || basis === "label") return;
   const priorK = Number(recentScan.calories);
   const freshK = Number(food.calories?.amount);
   if (!(priorK > 0) || !(freshK > 0)) return;
   const ratio = freshK / priorK;
-  // Only anchor when fresh estimate confirms same portion scale (not half-eaten or swapped meal).
-  if (ratio < 0.65 || ratio > 1.54) return;
-  const tight = recentScan.similarity >= 0.85 && ratio >= 0.80 && ratio <= 1.25;
-  const priorWeight = tight ? 0.88 : 0.72;
+  // Scale-consistency band [0.78, 1.28]: preserves real >=25% partial consumption or refills
+  // while smoothing genuine ±20% multi-angle variance symmetrically!
+  if (ratio < 0.78 || ratio > 1.28) return;
+  // Quality-aware symmetric precision blending (never 88% blind lock-in to a noisy first scan):
+  // Clean overhead LiDAR views (tilt < 30 deg) receive ~55% weight so better angles correct poor initial scans.
+  const hasMetric = Boolean(camera?.info?.frameWidthHeightMM);
+  const tiltDeg = Number(camera?.plane?.tiltDeg ?? camera?.info?.cameraTiltDeg);
+  const isCleanOverhead = hasMetric && (!Number.isFinite(tiltDeg) || tiltDeg < 30);
+  const tight = recentScan.similarity >= 0.88 && ratio >= 0.86 && ratio <= 1.16;
+  let priorWeight = tight ? 0.62 : 0.50;
+  if (isCleanOverhead) priorWeight = Math.min(priorWeight, 0.45);
   const targetK = priorWeight * priorK + (1 - priorWeight) * freshK;
   scaleFoodToCalories(food, targetK);
 }
@@ -1356,7 +1363,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
             _noStream: true,
             text: { format: { type: "json_schema", name: "meal", strict: true, schema } },
           },
-          22000,
+          16000,
           0,
         );
         const pText = pSynth.output.flatMap((o) => o.content ?? []).find((c) => c.type === "output_text")?.text;
@@ -1388,7 +1395,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         });
         if (camera?.info?.frameWidthHeightMM) peerBody.instructions += "\n" + depthGuidance;
         if (camera?.info?.relativeDepthRows) peerBody.instructions += "\n" + layerGuidance;
-        const pRes = await request(peerBody, 24000, 0);
+        const pRes = await request(peerBody, 18000, 0);
         const pText = pRes.output.flatMap((o) => o.content ?? []).find((c) => c.type === "output_text")?.text;
         if (!pText) return null;
         const pParsed = JSON.parse(pText);
@@ -1420,7 +1427,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     const roundEffort = input._evalEffort && !isPlanRound
       ? input._evalEffort
       : fast
-        ? (allowPhoto ? "medium" : route.effort)
+        ? route.effort
         : batch && photoPlan
           ? profile.routes.fastText.effort
           : isPlanRound
@@ -1453,7 +1460,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     try {
       result = await request(
         synthBody,
-        fast ? 40000 : mode === "search" ? 38000 : 38000,
+        fast ? 22000 : mode === "search" ? 26000 : 30000,
         tools.length ? budget.reserve : 0,
       );
     } catch (error) {
@@ -1563,7 +1570,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       }
       // Re-Scan Coherence anchor for visually matched saved meals scanned from another angle.
       if (allowPhoto && formatted.food && input.recentScan) {
-        applyRecentScanCoherence(formatted.food, input.recentScan, data.basis);
+        applyRecentScanCoherence(formatted.food, input.recentScan, data.basis, camera);
       }
       if (withClues && formatted.food?.details && (input.selection ?? "all") === "all") {
         const batch = sharedServings(data.batch);
