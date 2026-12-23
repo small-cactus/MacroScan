@@ -407,13 +407,13 @@ test("reconcileMealWithNeuralAndPhysics calibrates sigma, activates Guard 3, and
   };
   const rec = reconcileMealWithNeuralAndPhysics(
     salad,
-    { info: { frameWidthHeightMM: [400, 300], subjectVolumeAbove10mmCM3: 180, subjectVolumeAbove15mmCM3: 150, subjectHeightP50P90MM: [20, 42] }, neuralPrior: { grams: 185, calories: 204, sigma: 0.19, source: "rgbd" } },
+    { info: { frameWidthHeightMM: [400, 300], subjectVolumeAbove10mmCM3: 180, subjectVolumeAbove15mmCM3: 150, subjectHeightP50P90MM: [20, 42] }, neuralPrior: { grams: 185, calories: 204, sigma: 0.25, source: "rgbd" } },
     "accurate",
     scaleFn,
     "components",
   );
   assert.equal(rec.massProtected, true, "expected low-density salad mass protection");
-  assert.equal(rec.guard3Active, true, "expected calibrated sigma Guard 3 to activate on high disagreement");
+  assert.equal(rec.guard3Active, true, "expected calibrated sigma Guard 3 to activate on high intrinsic uncertainty");
   assert.ok(rec.calSigma > 0.48, `expected calSigma > 0.48, got ${rec.calSigma}`);
   const totalG = salad.ingredients.reduce((s, i) => s + i.grams, 0);
   assert.ok(totalG <= 230, `expected salad mass capped near ~185g instead of 507g blowup, got ${totalG}g`);

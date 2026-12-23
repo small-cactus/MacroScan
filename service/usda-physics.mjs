@@ -293,11 +293,14 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
     if (hasVol) wVol += 0.20;
   }
 
-  // Physical Guard 3: Calibrated epistemic uncertainty (calSigma > 0.48) shifts smoothly toward VLM + USDA.
+  // Physical Guard 3: Intrinsic neural uncertainty (calRaw > 0.34) OR downward-biased neural failure
+  // shifts weight smoothly toward VLM + USDA. Never penalize NN solely because VLM collapsed 3-4x below NN!
+  const calRaw = clamp((Number(np.sigma) || 0.20) * 1.55, 0.16, 0.50);
   let guard3Active = false;
-  if (calSigma > 0.48) {
+  if (calRaw > 0.34 || (calSigma > 0.52 && nnKcal < vlmCorrKcal)) {
     guard3Active = true;
-    const shrink = Math.max(0.65, 1 - (calSigma - 0.48) * 0.85);
+    const excess = Math.max(calRaw - 0.34, nnKcal < vlmCorrKcal ? calSigma - 0.52 : 0);
+    const shrink = Math.max(0.65, 1 - excess * 0.90);
     const shift = wNN * (1 - shrink);
     wNN -= shift;
     wVLM += shift;
