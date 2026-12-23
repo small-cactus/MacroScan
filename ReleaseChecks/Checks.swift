@@ -1,3 +1,4 @@
+import Metal
 import StoreKit
 import StoreKitTest
 import SwiftUI
@@ -1456,5 +1457,194 @@ final class Checks: XCTestCase {
     XCTAssertNotNil(frame.overlayImage)
     XCTAssertEqual(Int(frame.overlayImage?.size.width ?? 0), 90)
     XCTAssertEqual(Int(frame.overlayImage?.size.height ?? 0), 120)
+  }
+
+  func testMetalRealityPipelineAndLiveDepthClusterer() throws {
+    // 1. Verify Metal shader compilation, pipeline creation, and end-to-end 420f + DepthFloat16 GPU render
+    let maybeRenderer: MetalRealityRenderer? = MTLCreateSystemDefaultDevice() != nil ? MetalRealityRenderer() : nil
+    if MTLCreateSystemDefaultDevice() != nil {
+      XCTAssertNotNil(maybeRenderer, "MetalRealityRenderer failed to compile MSL shaders or create pipelines")
+    }
+
+    // 2. Verify exact 90° CW upright -> landscape sensor UV mapping on all 4 corners
+    let tl = LiveDepthClusterer.uprightToLandscapeCW(u: 0, v: 0)
+    XCTAssertEqual(tl.srcU, 0, accuracy: 1e-5); XCTAssertEqual(tl.srcV, 1, accuracy: 1e-5)
+    let tr = LiveDepthClusterer.uprightToLandscapeCW(u: 1, v: 0)
+    XCTAssertEqual(tr.srcU, 0, accuracy: 1e-5); XCTAssertEqual(tr.srcV, 0, accuracy: 1e-5)
+    let bl = LiveDepthClusterer.uprightToLandscapeCW(u: 0, v: 1)
+    XCTAssertEqual(bl.srcU, 1, accuracy: 1e-5); XCTAssertEqual(bl.srcV, 1, accuracy: 1e-5)
+    let br = LiveDepthClusterer.uprightToLandscapeCW(u: 1, v: 1)
+    XCTAssertEqual(br.srcU, 1, accuracy: 1e-5); XCTAssertEqual(br.srcV, 0, accuracy: 1e-5)
+
+    // 3. Verify resizeAspectFill UV mapping matches AVCaptureVideoPreviewLayer on iPhone Pro Max (1290×2796, 3:4 video)
+    let viewAspect: Float = 1290.0 / 2796.0
+    let videoAspect: Float = 0.75
+    let centerUV = LiveDepthClusterer.aspectFillUV(screenU: 0.5, screenV: 0.5, viewAspect: viewAspect, videoAspect: videoAspect)
+    XCTAssertEqual(centerUV.u, 0.5, accuracy: 1e-5)
+    XCTAssertEqual(centerUV.v, 0.5, accuracy: 1e-5)
+    let leftUV = LiveDepthClusterer.aspectFillUV(screenU: 0.0, screenV: 0.25, viewAspect: viewAspect, videoAspect: videoAspect)
+    let expectedHalfSpan = 0.5 * (viewAspect / videoAspect)
+    XCTAssertEqual(leftUV.u, 0.5 - expectedHalfSpan, accuracy: 1e-4)
+    XCTAssertEqual(leftUV.v, 0.25, accuracy: 1e-5)
+
+    // 4. Tabletop food bowl + background chair/monitor rejection on raw 320×240 landscape LiDAR depth
+    let clusterer = LiveDepthClusterer()
+    let srcW = 320, srcH = 240 // rotW = 240, rotH = 320
+    var landscapeMM = [Float](repeating: 0, count: srcW * srcH)
+    for ry in 0..<320 {
+      let v = Float(ry) / 319.0
+      for rx in 0..<240 {
+        let u = Float(rx) / 239.0
+        // Tilted tabletop plane: closer at bottom (460 mm), farther at top (580 mm)
+        var z = 580.0 - 120.0 * v
+        // Far background wall/chair in top band (v < 0.14): 1,450 mm
+        if v < 0.14 {
+          z = 1450.0
+        }
+        // Central food bowl rising 52 mm above table
+        let dx = (u - 0.50) / 0.20
+        let dy = (v - 0.54) / 0.15
+        let r2 = dx * dx + dy * dy
+        if r2 < 1.0 {
+          z -= 52.0 * (1.0 - r2)
+        }
+        // Far background cup perched off to the top-right (880 mm) — should be rejected!
+        if u > 0.78 && v > 0.14 && v < 0.24 {
+          z = 880.0
+        }
+        let sx = ry
+        let sy = srcH - 1 - rx
+        landscapeMM[sy * srcW + sx] = z
+      }
+    }
+
+    let analysis = clusterer.analyzeRaw(srcW: srcW, srcH: srcH, videoUprightAspect: 0.75) { sx, sy in
+      landscapeMM[sy * srcW + sx]
+    }
+    XCTAssertTrue(analysis.hasSignal, "Central bowl on tilted table should lock cleanly")
+    XCTAssertTrue(analysis.depthRotatedCW)
+    let mw = LiveDepthAnalysis.maskWidth
+    let mh = LiveDepthAnalysis.maskHeight
+    // Center of bowl must be strongly active
+    XCTAssertGreaterThan(clusterer.featheredMask[(mh / 2) * mw + (mw / 2)], 200)
+    // Top background band and far side object must be strictly 0
+    XCTAssertEqual(clusterer.featheredMask[1 * mw + (mw / 2)], 0)
+    XCTAssertEqual(clusterer.featheredMask[(mh * 18 / 100) * mw + (mw * 85 / 100)], 0)
+
+    // 5. Empty room (> 1.3 m everywhere) must produce zero overlay signal immediately
+    let room = clusterer.analyzeRaw(srcW: srcW, srcH: srcH, videoUprightAspect: 0.75) { _, _ in 1650.0 }
+    XCTAssertFalse(room.hasSignal, "Empty far room must never trigger foreground overlay")
+    XCTAssertTrue(clusterer.featheredMask.allSatisfy { $0 == 0 })
+
+    // 6. Handheld food in mid-air against far room background (1,900 mm wall, 390 mm center burrito)
+    clusterer.reset()
+    let handheld = clusterer.analyzeRaw(srcW: srcW, srcH: srcH, videoUprightAspect: 0.75) { sx, sy in
+      let rx = srcH - 1 - sy
+      let ry = sx
+      let u = Float(rx) / 239.0
+      let v = Float(ry) / 319.0
+      let dx = (u - 0.5) / 0.18
+      let dy = (v - 0.52) / 0.20
+      return (dx * dx + dy * dy < 1.0) ? (390.0 - 28.0 * (1.0 - (dx * dx + dy * dy))) : 1900.0
+    }
+    XCTAssertTrue(handheld.hasSignal, "Handheld food against distant room wall should get 3D relief")
+    XCTAssertGreaterThan(clusterer.featheredMask[(mh / 2) * mw + (mw / 2)], 200)
+    XCTAssertEqual(clusterer.featheredMask[0], 0)
+
+    // 7. End-to-end zero-copy 420f video + DepthFloat32 + MacroNet2026 density Metal point-cloud GPU render test
+    if let renderer = maybeRenderer {
+      clusterer.reset()
+      let tableAnalysis = clusterer.analyzeRaw(srcW: srcW, srcH: srcH, videoUprightAspect: 0.75) { sx, sy in
+        landscapeMM[sy * srcW + sx]
+      }
+      var depthPB: CVPixelBuffer?
+      CVPixelBufferCreate(
+        kCFAllocatorDefault, srcW, srcH, kCVPixelFormatType_DepthFloat32,
+        [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary, &depthPB
+      )
+      var videoPB: CVPixelBuffer?
+      CVPixelBufferCreate(
+        kCFAllocatorDefault, 640, 480, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+        [kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary, &videoPB
+      )
+      if let depthPB, let videoPB {
+        CVPixelBufferLockBaseAddress(depthPB, [])
+        if let base = CVPixelBufferGetBaseAddress(depthPB) {
+          let strideF = CVPixelBufferGetBytesPerRow(depthPB) / MemoryLayout<Float>.size
+          let dst = base.assumingMemoryBound(to: Float.self)
+          for sy in 0..<srcH {
+            for sx in 0..<srcW {
+              dst[sy * strideF + sx] = landscapeMM[sy * srcW + sx] / 1000.0
+            }
+          }
+        }
+        CVPixelBufferUnlockBaseAddress(depthPB, [])
+
+        CVPixelBufferLockBaseAddress(videoPB, [])
+        if let yBase = CVPixelBufferGetBaseAddressOfPlane(videoPB, 0),
+           let cBase = CVPixelBufferGetBaseAddressOfPlane(videoPB, 1) {
+          let yBPR = CVPixelBufferGetBytesPerRowOfPlane(videoPB, 0)
+          let cBPR = CVPixelBufferGetBytesPerRowOfPlane(videoPB, 1)
+          let yPtr = yBase.assumingMemoryBound(to: UInt8.self)
+          let cPtr = cBase.assumingMemoryBound(to: UInt8.self)
+          for y in 0..<480 {
+            for x in 0..<640 {
+              let cx = Float(x - 320) / 120.0, cy = Float(y - 240) / 96.0
+              yPtr[y * yBPR + x] = (cx * cx + cy * cy < 1.0) ? 210 : 75
+            }
+          }
+          for y in 0..<240 {
+            for x in 0..<320 {
+              cPtr[y * cBPR + x * 2] = 110
+              cPtr[y * cBPR + x * 2 + 1] = 165
+            }
+          }
+        }
+        CVPixelBufferUnlockBaseAddress(videoPB, [])
+
+        let t0 = CACurrentMediaTime()
+        renderer.updateLiveDepth(
+          pixelBuffer: depthPB,
+          pixelFormat: kCVPixelFormatType_DepthFloat32,
+          analysis: tableAnalysis,
+          clusterMask: clusterer.featheredMask,
+          timestamp: t0
+        )
+        // Feed synthetic MacroNet2026 12×12 calorie-density map (hot calorie-dense peak in center)
+        var sal12 = [Float](repeating: 0.15, count: 144)
+        for y in 4...8 {
+          for x in 4...7 { sal12[y * 12 + x] = 0.92 }
+        }
+        renderer.updateLiveSaliency(sal12, timestamp: t0)
+
+        let bgra = renderer.renderOffscreenForTesting(videoPixelBuffer: videoPB, outWidth: 390, outHeight: 844, displayScale: 3.0, now: t0)
+        XCTAssertNotNil(bgra, "End-to-end Metal 420f + LiDAR + MacroNet2026 density point-cloud render must succeed")
+        if let bgra {
+          // Center of food bowl must have luminous point-cloud dots with warm high-density red/amber tint
+          var brightPoints = 0
+          var warmPoints = 0
+          for y in 380..<520 {
+            for x in 140..<250 {
+              let off = (y * 390 + x) * 4
+              let b = bgra[off], r = bgra[off + 2], a = bgra[off + 3]
+              if a > 120 {
+                brightPoints += 1
+                if r > b { warmPoints += 1 }
+              }
+            }
+          }
+          XCTAssertGreaterThan(brightPoints, 120, "Foreground food bowl must render crisp Retina point-cloud particles")
+          XCTAssertGreaterThan(warmPoints, 80, "High MacroNet2026 calorie-density center must shift point cloud to warm amber/coral")
+          // Top background band (y < 40) must remain completely transparent (zero background lock!)
+          var topLit = 0
+          for y in 0..<40 {
+            for x in 0..<390 {
+              if bgra[(y * 390 + x) * 4 + 3] > 4 { topLit += 1 }
+            }
+          }
+          XCTAssertEqual(topLit, 0, "Background top band must be strictly transparent (zero background lock)")
+        }
+      }
+    }
   }
 }

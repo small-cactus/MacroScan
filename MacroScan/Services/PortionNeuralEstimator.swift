@@ -15,6 +15,11 @@ actor PortionNeuralEstimator {
 
     private var cachedModel: MLModel?
     private var loadAttempted = false
+    private var cachedZeroGeo: MLMultiArray?
+    private var cachedZeroPhys: MLMultiArray?
+    private var cachedHasDepthFalse: MLMultiArray?
+    private var cachedLiveRGB: MLMultiArray?
+    private var liveRGBBytes = [UInt8](repeating: 0, count: 384 * 384 * 4)
 
     func warmUp() {
         _ = loadModelIfAvailable()
@@ -90,14 +95,70 @@ actor PortionNeuralEstimator {
         )
     }
 
-    /// Runs a single fast RGB pass (~13 ms on ANE) to extract MacroNet2026's real `12×12`
-    /// spatial calorie-density activation map (`144` floats in `[0, 1]`) for the live camera HUD.
+    /// Runs a single fast RGB pass (~13 ms on ANE) using preallocated CoreML tensors and zero UIKit
+    /// offscreen renderers to extract MacroNet2026's real `12×12` spatial calorie-density map (`144` floats in `[0, 1]`).
     func liveSaliencyMap(from image: UIImage) -> [Float]? {
         guard let model = loadModelIfAvailable(),
-              let rgbCHW = extractRGB01(from: image, size: Self.imageSize) else { return nil }
-        let zeroGeo = [Float](repeating: 0, count: 6 * 64 * 64)
-        let zeroPhys = [Float](repeating: 0, count: 9)
-        return runInference(model: model, rgb: rgbCHW, geo6: zeroGeo, rawPhys9: zeroPhys, hasDepth: false)?.saliency12
+              let cg = image.cgImage else { return nil }
+        let sz = Self.imageSize
+        if cachedZeroGeo == nil {
+            cachedZeroGeo = try? makeMultiArray(shape: [1, 6, 64, 64], values: [Float](repeating: 0, count: 6 * 64 * 64))
+            cachedZeroPhys = try? makeMultiArray(shape: [1, 9], values: [Float](repeating: 0, count: 9))
+            cachedHasDepthFalse = try? makeMultiArray(shape: [1], values: [0.0])
+            cachedLiveRGB = try? MLMultiArray(shape: [1, 3, NSNumber(value: sz), NSNumber(value: sz)], dataType: .float32)
+        }
+        guard let rgbArr = cachedLiveRGB,
+              let geoArr = cachedZeroGeo,
+              let phArr = cachedZeroPhys,
+              let hdArr = cachedHasDepthFalse else { return nil }
+
+        let bytesPerRow = sz * 4
+        guard let ctx = CGContext(
+            data: &liveRGBBytes,
+            width: sz,
+            height: sz,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .low
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: sz, height: sz))
+
+        let plane = sz * sz
+        let inv255: Float = 1.0 / 255.0
+        let dst = rgbArr.dataPointer.bindMemory(to: Float.self, capacity: 3 * plane)
+        let d1 = dst + plane
+        let d2 = d1 + plane
+        liveRGBBytes.withUnsafeBufferPointer { src in
+            guard let s = src.baseAddress else { return }
+            for i in 0..<plane {
+                let off = i &* 4
+                dst[i] = Float(s[off]) * inv255
+                d1[i] = Float(s[off &+ 1]) * inv255
+                d2[i] = Float(s[off &+ 2]) * inv255
+            }
+        }
+
+        do {
+            let provider = try MLDictionaryFeatureProvider(dictionary: [
+                "rgb01": MLFeatureValue(multiArray: rgbArr),
+                "geo6": MLFeatureValue(multiArray: geoArr),
+                "raw_phys9": MLFeatureValue(multiArray: phArr),
+                "has_depth": MLFeatureValue(multiArray: hdArr),
+            ])
+            let output = try model.prediction(from: provider)
+            guard let salArr = output.featureValue(for: "saliency12")?.multiArrayValue, salArr.count == 144 else {
+                return nil
+            }
+            var vals = [Float](repeating: 0, count: 144)
+            for i in 0..<144 {
+                vals[i] = salArr[i].floatValue
+            }
+            return vals
+        } catch {
+            return nil
+        }
     }
 
     private func loadModelIfAvailable() -> MLModel? {
