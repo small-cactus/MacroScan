@@ -2025,9 +2025,8 @@ final class Checks: XCTestCase {
           clusterMask: clusterer.featheredMask,
           timestamp: tLR
         )
-        let arYaw45 = atan2(arColF.x, arColF.z) // π (facing -Z_world)
         if let lrHUD = renderer.renderSplatOffscreenForTesting(
-          videoPixelBuffer: bottleVideoPB, size: 224, yawRad: arYaw45, pitchRad: arPitch45, now: tLR
+          videoPixelBuffer: bottleVideoPB, size: 224, yawRad: 0.0, pitchRad: arPitch45, now: tLR
         ) {
           var leftRed = 0, leftBlue = 0, rightRed = 0, rightBlue = 0
           for y in 0..<224 {

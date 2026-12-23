@@ -1,6 +1,9 @@
+import Metal
 import PhotosUI
+import QuartzCore
 import SwiftUI
 import UIKit
+import simd
 
 /// Visual, TestFlight-only Spatial & Neural Telemetry Inspector showing ONLY the live signals
 /// powering MacroScan's 2026 pipeline: RGB-guided 3D LiDAR topography, on-device MacroNet-2026
@@ -21,6 +24,7 @@ struct ScanDebugSheet: View {
     }
 
     private enum SpatialLayer: String, CaseIterable, Identifiable {
+        case model3D = "3D Model"
         case topo = "3D Topo"
         case macroNet = "MacroNet"
         case lidar = "LiDAR"
@@ -29,6 +33,7 @@ struct ScanDebugSheet: View {
 
         var icon: String {
             switch self {
+            case .model3D: return "cube.fill"
             case .topo: return "mountain.2.fill"
             case .macroNet: return "brain.head.profile"
             case .lidar: return "cube.transparent.fill"
@@ -38,6 +43,7 @@ struct ScanDebugSheet: View {
 
         var accent: Color {
             switch self {
+            case .model3D: return Color(red: 0.28, green: 0.72, blue: 1.00)
             case .topo: return Color(red: 0.22, green: 0.85, blue: 0.96)
             case .macroNet: return Color(red: 0.98, green: 0.56, blue: 0.22)
             case .lidar: return Color(red: 0.30, green: 0.78, blue: 0.54)
@@ -54,11 +60,16 @@ struct ScanDebugSheet: View {
 
     @State private var activeRecordID: String
     @State private var selectedTab: DebugTab = .spatial
-    @State private var activeLayer: SpatialLayer = .topo
+    @State private var activeLayer: SpatialLayer = .model3D
     @State private var inspectMode: InspectMode = .overlay
     @State private var overlayOpacity: Double = 0.88
     @State private var splitPosition: CGFloat = 0.52
     @State private var showMeasuredBoxes = true
+    @State private var show3DTable = true
+    @State private var orbitYaw: Float = 0
+    @State private var orbitPitch: Float = 0
+    @State private var dragStartYaw: Float = 0
+    @State private var dragStartPitch: Float = 0
     @State private var probePoint: CGPoint? = nil
     @State private var copiedPayload = false
 
@@ -83,6 +94,9 @@ struct ScanDebugSheet: View {
 
     private func availableLayers(for rec: ScanDebugRecord) -> [SpatialLayer] {
         var list: [SpatialLayer] = []
+        if rec.photoImage != nil && rec.activeDepthMap != nil {
+            list.append(.model3D)
+        }
         if rec.photoImage != nil {
             list.append(.topo)
             list.append(.macroNet)
@@ -144,6 +158,8 @@ struct ScanDebugSheet: View {
                     }
                     .onChange(of: activeRecordID) { _ in
                         probePoint = nil
+                        orbitYaw = 0; orbitPitch = 0
+                        dragStartYaw = 0; dragStartPitch = 0
                         if let current = self.record {
                             configureInitialLayer(for: current)
                         }
@@ -429,6 +445,7 @@ struct ScanDebugSheet: View {
 
     private func overlayImage(for layer: SpatialLayer, in rec: ScanDebugRecord) -> UIImage? {
         switch layer {
+        case .model3D: return nil
         case .topo: return rec.realityOverlayImage
         case .macroNet: return rec.saliencyHeatmapImage
         case .lidar: return rec.hiResHeatmapImage ?? rec.depthHeatmapImage
@@ -456,14 +473,35 @@ struct ScanDebugSheet: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                Picker("View", selection: $inspectMode) {
-                    ForEach(InspectMode.allCases) { m in
-                        Text(verbatim: m.rawValue).tag(m)
+                if activeLayer == .model3D {
+                    Button {
+                        Haptics.tick()
+                        orbitYaw = 0
+                        orbitPitch = 0
+                        dragStartYaw = 0
+                        dragStartPitch = 0
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "scope")
+                                .font(.system(size: 11, weight: .bold))
+                            Text(verbatim: "Phone POV")
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.primary.opacity(0.08), in: Capsule())
                     }
+                    .buttonStyle(.plain)
+                } else {
+                    Picker("View", selection: $inspectMode) {
+                        ForEach(InspectMode.allCases) { m in
+                            Text(verbatim: m.rawValue).tag(m)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 146)
+                    .onChange(of: inspectMode) { _ in Haptics.tick() }
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 146)
-                .onChange(of: inspectMode) { _ in Haptics.tick() }
             }
 
             // Layer chips
@@ -503,14 +541,79 @@ struct ScanDebugSheet: View {
             }
 
             // Interactive Spatial Canvas
-            ZStack {
-                Color.black
+            if activeLayer == .model3D, let photo = rec.photoImage, let depth = rec.activeDepthMap {
+                ZStack {
+                    LinearGradient(
+                        colors: [Color(red: 0.05, green: 0.06, blue: 0.09), Color(red: 0.02, green: 0.02, blue: 0.04)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
 
-                if let photo = rec.photoImage {
-                    Image(uiImage: photo)
-                        .resizable()
-                        .scaledToFill()
+                    Debug3DMetalView(
+                        recordID: rec.id,
+                        photo: photo,
+                        depth: depth,
+                        yaw: orbitYaw,
+                        pitch: orbitPitch,
+                        showTable: show3DTable
+                    )
+                    .gesture(
+                        DragGesture(minimumDistance: 1)
+                            .onChanged { value in
+                                orbitYaw = dragStartYaw + Float(value.translation.width) * 0.011
+                                orbitPitch = max(-1.15, min(1.15, dragStartPitch + Float(value.translation.height) * 0.011))
+                            }
+                            .onEnded { _ in
+                                dragStartYaw = orbitYaw
+                                dragStartPitch = orbitPitch
+                            }
+                    )
+                    .onTapGesture(count: 2) {
+                        Haptics.tick()
+                        orbitYaw = 0; orbitPitch = 0
+                        dragStartYaw = 0; dragStartPitch = 0
+                    }
+
+                    VStack {
+                        Spacer()
+                        HStack {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(activeLayer.accent)
+                                    .frame(width: 6, height: 6)
+                                Text(verbatim: "3D LiDAR · Drag to orbit · Double-tap POV")
+                                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.black.opacity(0.62), in: Capsule())
+                            .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.75))
+                            Spacer()
+                        }
+                        .padding(10)
+                    }
+                    .allowsHitTesting(false)
                 }
+                .aspectRatio(aspect, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(activeLayer.accent.opacity(0.32), lineWidth: 1)
+                )
+
+                Toggle("Show Tabletop Surface in 3D", isOn: $show3DTable)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .tint(activeLayer.accent)
+            } else {
+                ZStack {
+                    Color.black
+
+                    if let photo = rec.photoImage {
+                        Image(uiImage: photo)
+                            .resizable()
+                            .scaledToFill()
+                    }
 
                 if let overlay = currentOverlay {
                     if inspectMode == .overlay {
@@ -680,11 +783,12 @@ struct ScanDebugSheet: View {
                     .foregroundStyle(.secondary)
             }
 
-            if activeLayer == .grid, !(rec.outcome.depthDebug?.measuredRegions ?? []).isEmpty {
+            if activeLayer != .model3D && activeLayer == .grid, !(rec.outcome.depthDebug?.measuredRegions ?? []).isEmpty {
                 Toggle("Show VLM Measured Region Boxes", isOn: $showMeasuredBoxes)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .tint(activeLayer.accent)
             }
+            } // end else non-3D canvas
         }
         .padding(15)
         .macroCard(24)
@@ -692,6 +796,11 @@ struct ScanDebugSheet: View {
 
     private func layerSubtitle(_ layer: SpatialLayer, for rec: ScanDebugRecord) -> String {
         switch layer {
+        case .model3D:
+            if let d = rec.activeDepthMap {
+                return "Phone-POV 3D LiDAR food + tabletop (\(d.width)×\(d.height))"
+            }
+            return "Phone-POV 3D reconstruction"
         case .topo:
             if let d = rec.activeDepthMap {
                 return "RGB-guided LiDAR \(d.width)×\(d.height) · 10mm / 5mm contours"
@@ -1153,4 +1262,381 @@ struct ScanDebugSheet: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+}
+
+// MARK: - Interactive Metal 3D Recreation Viewer (Food + Tabletop from Phone POV)
+
+private struct Debug3DMetalView: UIViewRepresentable {
+    let recordID: String
+    let photo: UIImage
+    let depth: UprightDepthMap
+    let yaw: Float
+    let pitch: Float
+    let showTable: Bool
+
+    final class Coordinator {
+        var renderer: Debug3DSplatRenderer?
+        var loadedRecordID: String = ""
+        var loadedShowTable: Bool = true
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> Debug3DMetalUIView {
+        let view = Debug3DMetalUIView()
+        let renderer = Debug3DSplatRenderer(layer: view.metalLayer)
+        context.coordinator.renderer = renderer
+        context.coordinator.loadedRecordID = recordID
+        context.coordinator.loadedShowTable = showTable
+        renderer?.load(photo: photo, depth: depth, showTable: showTable)
+        view.onLayout = { [weak renderer] in
+            renderer?.render(yaw: yaw, pitch: pitch)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: Debug3DMetalUIView, context: Context) {
+        guard let renderer = context.coordinator.renderer else { return }
+        if context.coordinator.loadedRecordID != recordID || context.coordinator.loadedShowTable != showTable {
+            context.coordinator.loadedRecordID = recordID
+            context.coordinator.loadedShowTable = showTable
+            renderer.load(photo: photo, depth: depth, showTable: showTable)
+        }
+        uiView.onLayout = { [weak renderer] in
+            renderer?.render(yaw: yaw, pitch: pitch)
+        }
+        renderer.render(yaw: yaw, pitch: pitch)
+    }
+}
+
+private final class Debug3DMetalUIView: UIView {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+    var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
+    var onLayout: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        backgroundColor = .clear
+        metalLayer.isOpaque = false
+        metalLayer.backgroundColor = UIColor.clear.cgColor
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let scale = max(1.0, window?.screen.scale ?? traitCollection.displayScale)
+        metalLayer.contentsScale = scale
+        let target = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+        if metalLayer.drawableSize != target {
+            metalLayer.drawableSize = target
+        }
+        onLayout?()
+    }
+}
+
+private final class Debug3DSplatRenderer {
+    private struct Splat {
+        var posRadius: SIMD4<Float>
+        var colorElev: SIMD4<Float>
+    }
+
+    private struct Uniforms {
+        var rotRow0: SIMD4<Float> // (r0, camDistMM)
+        var rotRow1: SIMD4<Float> // (r1, focalPx)
+        var rotRow2: SIMD4<Float> // (r2, 0)
+        var viewSize: SIMD4<Float>
+    }
+
+    private let device: MTLDevice
+    private let queue: MTLCommandQueue
+    private let pipeline: MTLRenderPipelineState
+    private let depthState: MTLDepthStencilState
+    private weak var layer: CAMetalLayer?
+    private var splatBuffer: MTLBuffer?
+    private var splatCount = 0
+    private var extentMM: Float = 160
+    private var depthTex: MTLTexture?
+
+    init?(layer: CAMetalLayer) {
+        guard let dev = MTLCreateSystemDefaultDevice(),
+              let q = dev.makeCommandQueue(),
+              let lib = try? dev.makeLibrary(source: Self.shaderSource, options: nil),
+              let vf = lib.makeFunction(name: "vDebugSplat"),
+              let ff = lib.makeFunction(name: "fDebugSplat") else { return nil }
+        let desc = MTLRenderPipelineDescriptor()
+        desc.vertexFunction = vf
+        desc.fragmentFunction = ff
+        desc.colorAttachments[0].pixelFormat = .bgra8Unorm
+        desc.colorAttachments[0].isBlendingEnabled = true
+        desc.colorAttachments[0].sourceRGBBlendFactor = .one
+        desc.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+        desc.colorAttachments[0].sourceAlphaBlendFactor = .one
+        desc.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        desc.depthAttachmentPixelFormat = .depth32Float
+        let dsDesc = MTLDepthStencilDescriptor()
+        dsDesc.depthCompareFunction = .lessEqual
+        dsDesc.isDepthWriteEnabled = true
+        guard let pso = try? dev.makeRenderPipelineState(descriptor: desc),
+              let ds = dev.makeDepthStencilState(descriptor: dsDesc) else { return nil }
+        self.device = dev
+        self.queue = q
+        self.pipeline = pso
+        self.depthState = ds
+        self.layer = layer
+        layer.device = dev
+        layer.pixelFormat = .bgra8Unorm
+        layer.maximumDrawableCount = 3
+    }
+
+    func load(photo: UIImage, depth: UprightDepthMap, showTable: Bool) {
+        guard let cg = photo.cgImage, depth.width > 4, depth.height > 4 else {
+            splatCount = 0
+            return
+        }
+        let gridN = 96
+        let aspect = Float(cg.width) / Float(max(1, cg.height))
+        let outW = gridN
+        let outH = max(48, min(128, Int((Float(gridN) / max(0.45, aspect)).rounded())))
+        var rgba = [UInt8](repeating: 0, count: outW * outH * 4)
+        guard let ctx = CGContext(
+            data: &rgba,
+            width: outW,
+            height: outH,
+            bitsPerComponent: 8,
+            bytesPerRow: outW * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        ) else { return }
+        ctx.interpolationQuality = .high
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: outW, height: outH))
+
+        let dw = depth.width, dh = depth.height
+        let tanY: Float = 0.72
+        let tanX: Float = tanY * max(0.45, aspect)
+
+        // Fit tabletop plane on outer border so we can cleanly separate food & tabletop with 5 cm gridlines
+        var borderPts: [(u: Double, v: Double, z: Double)] = []
+        for y in 0..<outH where y < outH / 6 || y >= outH - outH / 6 {
+            let v = (Double(y) + 0.5) / Double(outH)
+            let dy = min(dh - 1, Int(v * Double(dh)))
+            for x in stride(from: 0, to: outW, by: 2) {
+                let u = (Double(x) + 0.5) / Double(outW)
+                let dx = min(dw - 1, Int(u * Double(dw)))
+                let z = depth.distancesMM[dy * dw + dx]
+                if z.isFinite && z >= 150 && z <= 1200 { borderPts.append((u, v, Double(z))) }
+            }
+        }
+        var pa = 0.0, pb = 0.0, pc = Double(depth.medianMM)
+        if borderPts.count >= 12 {
+            var sXX = 0.0, sXY = 0.0, sX = 0.0, sYY = 0.0, sY = 0.0, sN = 0.0
+            var sXZ = 0.0, sYZ = 0.0, sZ = 0.0
+            for p in borderPts {
+                sXX += p.u * p.u; sXY += p.u * p.v; sX += p.u
+                sYY += p.v * p.v; sY += p.v; sN += 1.0
+                sXZ += p.u * p.z; sYZ += p.v * p.z; sZ += p.z
+            }
+            let det = sXX * (sYY * sN - sY * sY) - sXY * (sXY * sN - sY * sX) + sX * (sXY * sY - sYY * sX)
+            if abs(det) > 1e-6 {
+                pa = (sXZ * (sYY * sN - sY * sY) - sXY * (sYZ * sN - sY * sZ) + sX * (sYZ * sY - sYY * sZ)) / det
+                pb = (sXX * (sYZ * sN - sY * sZ) - sXZ * (sXY * sN - sY * sX) + sX * (sXY * sZ - sYZ * sX)) / det
+                pc = (sXX * (sYY * sZ - sYZ * sY) - sXY * (sXY * sZ - sYZ * sX) + sXZ * (sXY * sY - sYY * sX)) / det
+            }
+        }
+
+        // First pass: collect 3D points in camera POV coordinates (+X right, +Y up, +Z toward camera)
+        struct RawPt {
+            var p: SIMD3<Float>
+            var rgb: SIMD3<Float>
+            var elev: Float
+            var rad: Float
+            var isTable: Bool
+        }
+        var pts: [RawPt] = []
+        pts.reserveCapacity(outW * outH)
+        var centerSum = SIMD3<Float>.zero
+        var centerCount: Float = 0
+        let maxZ = min(Float(1200.0), depth.p05MM + 420.0)
+
+        for y in 0..<outH {
+            let v = (Float(y) + 0.5) / Float(outH)
+            let dy = min(dh - 1, Int(v * Float(dh)))
+            for x in 0..<outW {
+                let u = (Float(x) + 0.5) / Float(outW)
+                let dx = min(dw - 1, Int(u * Float(dw)))
+                let z = depth.distancesMM[dy * dw + dx]
+                guard z.isFinite, z >= 130, z <= maxZ else { continue }
+                let planeZ = Float(pa * Double(u) + pb * Double(v) + pc)
+                let elev = planeZ - z
+                let isFood = elev >= 6.0 && elev <= 420.0
+                let isTable = !isFood && abs(elev) <= 22.0
+                guard isFood || (showTable && isTable) else { continue }
+
+                // Phone POV 3D coordinates: +X right, +Y up, +Z toward phone (front)
+                let px = (2.0 * u - 1.0) * tanX * z
+                let py = -(2.0 * v - 1.0) * tanY * z
+                let pz = -z
+                let off = (y * outW + x) * 4
+                var rgb = SIMD3<Float>(Float(rgba[off]) / 255.0, Float(rgba[off + 1]) / 255.0, Float(rgba[off + 2]) / 255.0)
+                if isTable {
+                    let gx = abs((px / 50.0 + 0.5).truncatingRemainder(dividingBy: 1.0))
+                    let gy = abs((py / 50.0 + 0.5).truncatingRemainder(dividingBy: 1.0))
+                    let dG = min(min(gx, 1.0 - gx), min(gy, 1.0 - gy))
+                    if dG < 0.045 {
+                        rgb = rgb * 0.72 + SIMD3<Float>(0.82, 0.96, 1.0) * 0.28
+                    }
+                }
+                let stepMM = (2.0 * z * max(tanX / Float(outW), tanY / Float(outH))) * 1.25
+                let p = SIMD3<Float>(px, py, pz)
+                pts.append(RawPt(p: p, rgb: rgb, elev: max(0, elev), rad: max(1.8, min(8.5, stepMM)), isTable: isTable))
+                if isFood || (u >= 0.25 && u <= 0.75 && v >= 0.25 && v <= 0.75) {
+                    let w: Float = isFood ? 3.0 : 0.4
+                    centerSum += p * w
+                    centerCount += w
+                }
+            }
+        }
+        guard !pts.isEmpty else { splatCount = 0; return }
+        let center = centerCount > 0 ? (centerSum / centerCount) : pts[pts.count / 2].p
+
+        var minP = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
+        var maxP = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
+        var outSplats: [Splat] = []
+        outSplats.reserveCapacity(pts.count)
+        for pt in pts {
+            let local = pt.p - center
+            let dist = simd_length(local)
+            if pt.isTable && dist > 280.0 { continue }
+            minP = simd_min(minP, local)
+            maxP = simd_max(maxP, local)
+            let edgeMul: Float = pt.isTable ? max(0.25, min(1.0, (280.0 - dist) / 55.0)) : 1.0
+            outSplats.append(Splat(
+                posRadius: SIMD4<Float>(local.x, local.y, local.z, pt.rad * edgeMul),
+                colorElev: SIMD4<Float>(pt.rgb.x, pt.rgb.y, pt.rgb.z, pt.isTable ? 0 : pt.elev)
+            ))
+        }
+        let span = maxP - minP
+        extentMM = max(75.0, min(280.0, max(span.x, max(span.y, span.z)) * 0.56))
+        splatCount = outSplats.count
+        splatBuffer = device.makeBuffer(bytes: outSplats, length: outSplats.count * MemoryLayout<Splat>.stride, options: .storageModeShared)
+    }
+
+    func render(yaw: Float, pitch: Float) {
+        guard let layer, splatCount > 0, let buf = splatBuffer else { return }
+        let w = Int(layer.drawableSize.width.rounded())
+        let h = Int(layer.drawableSize.height.rounded())
+        guard w >= 16, h >= 16 else { return }
+        if depthTex == nil || depthTex?.width != w || depthTex?.height != h {
+            let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: w, height: h, mipmapped: false)
+            td.storageMode = .private
+            td.usage = [.renderTarget]
+            depthTex = device.makeTexture(descriptor: td)
+        }
+        guard let dTex = depthTex, let drawable = layer.nextDrawable(), let cmd = queue.makeCommandBuffer() else { return }
+
+        // Orbit around Phone POV (yaw=0, pitch=0 = exact captured phone lens POV!)
+        let cy = cos(yaw), sy = sin(yaw)
+        let cp = cos(pitch), sp = sin(pitch)
+        let r0 = SIMD3<Float>(cy, 0, -sy)
+        let r1 = SIMD3<Float>(sp * sy, cp, sp * cy)
+        let r2 = SIMD3<Float>(cp * sy, -sp, cp * cy)
+
+        let fW = Float(w), fH = Float(h)
+        let camDist = extentMM * 2.55
+        var u = Uniforms(
+            rotRow0: SIMD4<Float>(r0.x, r0.y, r0.z, camDist),
+            rotRow1: SIMD4<Float>(r1.x, r1.y, r1.z, min(fW, fH) * 1.15),
+            rotRow2: SIMD4<Float>(r2.x, r2.y, r2.z, 0),
+            viewSize: SIMD4<Float>(fW, fH, 0, 0)
+        )
+
+        let rp = MTLRenderPassDescriptor()
+        rp.colorAttachments[0].texture = drawable.texture
+        rp.colorAttachments[0].loadAction = .clear
+        rp.colorAttachments[0].storeAction = .store
+        rp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        rp.depthAttachment.texture = dTex
+        rp.depthAttachment.loadAction = .clear
+        rp.depthAttachment.storeAction = .dontCare
+        rp.depthAttachment.clearDepth = 1.0
+
+        if let enc = cmd.makeRenderCommandEncoder(descriptor: rp) {
+            enc.setRenderPipelineState(pipeline)
+            enc.setDepthStencilState(depthState)
+            enc.setVertexBuffer(buf, offset: 0, index: 0)
+            enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: splatCount)
+            enc.endEncoding()
+        }
+        cmd.present(drawable)
+        cmd.commit()
+    }
+
+    private static let shaderSource = """
+    #include <metal_stdlib>
+    using namespace metal;
+
+    struct Splat {
+        float4 posRadius;
+        float4 colorElev;
+    };
+
+    struct Uniforms {
+        float4 rotRow0;
+        float4 rotRow1;
+        float4 rotRow2;
+        float4 viewSize;
+    };
+
+    struct VSOut {
+        float4 pos [[position]];
+        float2 quadUV;
+        float3 color;
+    };
+
+    vertex VSOut vDebugSplat(
+        uint vid [[vertex_id]],
+        uint iid [[instance_id]],
+        const device Splat* splats [[buffer(0)]],
+        constant Uniforms& u [[buffer(1)]]
+    ) {
+        VSOut o;
+        o.quadUV = float2(0.0f);
+        o.color = float3(0.0f);
+        float4 pr = splats[iid].posRadius;
+        float4 ce = splats[iid].colorElev;
+        float3 p = pr.xyz;
+        float vx = dot(p, u.rotRow0.xyz);
+        float vy = dot(p, u.rotRow1.xyz);
+        float vz = u.rotRow0.w - dot(p, u.rotRow2.xyz);
+        if (vz < 40.0f || vz > 1600.0f) {
+            o.pos = float4(0.0f, 0.0f, 2.0f, 1.0f);
+            return o;
+        }
+        const float2 corners[6] = {
+            float2(-1.0f, -1.0f), float2( 1.0f, -1.0f), float2( 1.0f,  1.0f),
+            float2(-1.0f, -1.0f), float2( 1.0f,  1.0f), float2(-1.0f,  1.0f)
+        };
+        float2 c = corners[vid];
+        float rPx = clamp((pr.w * u.rotRow1.w) / vz, 2.0f, 11.0f);
+        float ndcX = (vx * u.rotRow1.w / vz + c.x * rPx) / max(1.0f, u.viewSize.x * 0.5f);
+        float ndcY = (vy * u.rotRow1.w / vz + c.y * rPx) / max(1.0f, u.viewSize.y * 0.5f);
+        float depth = clamp((vz - 40.0f) / 1560.0f, 0.0f, 0.999f);
+        float lift = 0.90f + 0.14f * clamp(ce.w / 100.0f, 0.0f, 1.0f);
+        o.pos = float4(ndcX, ndcY, depth, 1.0f);
+        o.quadUV = c;
+        o.color = clamp(ce.rgb * lift, 0.0f, 1.0f);
+        return o;
+    }
+
+    fragment half4 fDebugSplat(VSOut in [[stage_in]]) {
+        float r2 = dot(in.quadUV, in.quadUV);
+        if (r2 > 1.0f) { discard_fragment(); }
+        float g = exp(-2.15f * r2);
+        float a = clamp(smoothstep(0.10f, 0.40f, g), 0.0f, 1.0f);
+        if (a < 0.04f) { discard_fragment(); }
+        return half4(half3(in.color * a), half(a));
+    }
+    """
 }

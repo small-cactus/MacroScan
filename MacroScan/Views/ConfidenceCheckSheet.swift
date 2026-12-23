@@ -275,10 +275,10 @@ struct ConfidenceCheckSheet: View {
                 } label: {
                     Text(String(localized: "Apply"))
                         .roundedFont(15, weight: .bold)
-                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 16)
                         .frame(height: 46)
-                        .background(Color.primary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(MacroPalette.protein, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(ResponsivePress())
                 .disabled(formattedCustomAmount == nil)
@@ -334,14 +334,19 @@ struct ConfidenceCheckSheet: View {
                 Text(title)
                     .roundedFont(16, weight: .bold)
             }
-            .foregroundStyle(emphasized ? Color(uiColor: .systemBackground) : Color.primary)
+            .foregroundStyle(emphasized ? Color.white : Color.primary)
             .frame(maxWidth: .infinity, minHeight: 50)
             .background {
                 if emphasized {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(MacroPalette.protein)
                 } else {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.primary.opacity(0.08))
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+                        )
                 }
             }
         }
@@ -359,18 +364,21 @@ struct ConfidenceCheckSheet: View {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(tint)
+                    .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
-                    .background(tint.opacity(0.14), in: Circle())
+                    .background(Color.white.opacity(0.22), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).roundedFont(16, weight: .bold).foregroundStyle(.primary)
-                    Text(subtitle).font(.caption).foregroundStyle(MacroPalette.caption)
+                    Text(title).roundedFont(16, weight: .bold).foregroundStyle(.white)
+                    Text(subtitle).font(.caption).foregroundStyle(Color.white.opacity(0.88))
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.white.opacity(0.85))
             }
             .padding(14)
-            .macroSurface(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(tint)
+            )
         }
         .buttonStyle(ResponsivePress())
     }
