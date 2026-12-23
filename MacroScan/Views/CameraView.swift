@@ -144,8 +144,8 @@ final class CameraSessionController: NSObject, ObservableObject {
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private static let sharedVisionCIContext = CIContext(options: [.useSoftwareRenderer: false])
     private let depthClusterer = LiveDepthClusterer()
+    private let odometry = VisualInertialOdometry()
     private let motionManager = CMMotionManager()
-    private var smoothedCameraUp: SIMD3<Float>?
     private var videoDevice: AVCaptureDevice?
     private var standardInput: AVCaptureDeviceInput?
     private var depthInput: AVCaptureDeviceInput?
@@ -170,6 +170,8 @@ final class CameraSessionController: NSObject, ObservableObject {
     private var visionFallbackInFlight = false
     private var latestLiveDepthTime: TimeInterval = 0
     private var latestVideoUprightAspect: Float = 0.75
+    private var latestDepthGridZ: [Float]?
+    private var latestTanHalfFOV = SIMD2<Float>(0.555, 0.74)
     private var prevMotionSig = [UInt8](repeating: 0, count: 16 * 12)
     private var hasMotionSig = false
 
@@ -213,7 +215,7 @@ final class CameraSessionController: NSObject, ObservableObject {
         realityRenderer?.setPaused(false)
         if motionManager.isDeviceMotionAvailable && !motionManager.isDeviceMotionActive {
             motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
-            motionManager.startDeviceMotionUpdates()
+            motionManager.startDeviceMotionUpdates(using: .xArbitraryZVertical)
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
@@ -257,13 +259,29 @@ final class CameraSessionController: NSObject, ObservableObject {
         bufferLock.lock()
         preShutterFrames.removeAll()
         latestLiveDepthTime = 0
+        latestDepthGridZ = nil
         lastSaliencyTime = 0
         hasMotionSig = false
         bufferLock.unlock()
         depthQueue.async { [weak self] in
             self?.depthClusterer.reset()
         }
+        videoQueue.async { [weak self] in
+            self?.odometry.reset()
+        }
         realityRenderer?.resetState(clearDrawable: true)
+    }
+
+    /// Reads the live 3-DoF world-fixed orthonormal camera basis (yaw + pitch + roll locked!) directly
+    /// from hardware `CMDeviceMotion.attitude` without extra queue overhead.
+    private func currentWorldBasis() -> (r: SIMD3<Float>, u: SIMD3<Float>, f: SIMD3<Float>)? {
+        guard let dm = motionManager.deviceMotion else { return nil }
+        let g = dm.gravity
+        let gDev = SIMD3<Float>(Float(g.x), Float(g.y), Float(g.z))
+        guard simd_length(gDev) > 0.5 else { return nil }
+        let q = dm.attitude.quaternion
+        let quat = simd_quatf(ix: Float(q.x), iy: Float(q.y), iz: Float(q.z), r: Float(q.w))
+        return LiveDepthClusterer.worldBasis(attitudeQuat: quat, gravityDev: gDev)
     }
 
     private func bestParallaxFrame() -> UIImage? {
@@ -563,9 +581,11 @@ final class CameraSessionController: NSObject, ObservableObject {
     func setZoomPreset(_ preset: Double) {
         bufferLock.withLock {
             latestLiveDepthTime = 0
+            latestDepthGridZ = nil
             hasMotionSig = false
         }
         depthQueue.async { [weak self] in self?.depthClusterer.reset() }
+        videoQueue.async { [weak self] in self?.odometry.reset() }
         realityRenderer?.resetState(clearDrawable: true)
         DispatchQueue.main.async {
             self.activeZoomPreset = preset
@@ -752,8 +772,33 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
             ? Float(rawH) / Float(rawW)
             : Float(rawW) / Float(rawH)
 
-        // 1. Zero-copy native-Retina Metal overlay render directly on live camera frame (~0.5-0.8 ms GPU, 0% main thread!)
-        realityRenderer?.renderFrame(videoPixelBuffer: pixelBuffer, now: now)
+        // 1. Live 6-DoF world pose (3-DoF hardware gyro attitude + 0.07 ms derotated visual-LiDAR translation)
+        //    so 3D points stay physically locked onto static objects with zero texture sliding!
+        let liveBasis = currentWorldBasis()
+        let (depthSnap, tanSnap): ([Float]?, SIMD2<Float>) = bufferLock.withLock {
+            (latestDepthGridZ, latestTanHalfFOV)
+        }
+        let camPosW: SIMD3<Float>
+        if let liveBasis {
+            camPosW = odometry.update(
+                videoPixelBuffer: pixelBuffer,
+                worldBasis: liveBasis,
+                tanHalfFOV: tanSnap,
+                depthGridZ: depthSnap,
+                depthGridW: LiveDepthAnalysis.maskWidth,
+                depthGridH: LiveDepthAnalysis.maskHeight
+            )
+        } else {
+            camPosW = .zero
+        }
+
+        // 2. Zero-copy native-Retina Metal overlay render directly on live camera frame (~0.5 ms GPU, 0% main thread!)
+        realityRenderer?.renderFrame(
+            videoPixelBuffer: pixelBuffer,
+            now: now,
+            liveWorldBasis: liveBasis,
+            cameraPosWorld: camPosW
+        )
 
         // 2. Check if parallax snapshot (2.5 Hz), motion-gated MacroNet2026 density (0.4-1.3 Hz),
         //    or RGB-only Vision fallback is due
@@ -1094,25 +1139,10 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
         let videoAspect = bufferLock.withLock { latestVideoUprightAspect }
 
         // Direct native-format analysis (< 0.08 ms CPU, ZERO depthData.converting, ZERO full-buffer rotation):
-        // gravity-leveled horizontal tabletop detection (100% immune to vertical walls!) + 48×64 3D BFS foreground lock!
+        // full 3-DoF world-fixed horizontal tabletop detection + tight 64×84 3D BFS foreground lock!
         let fmt = depthData.depthDataType
         let map = depthData.depthDataMap
-
-        // Pull zero-callback CoreMotion hardware gravity vector -> upright camera space (+X right, +Y down, +Z forward)
-        var camUp: SIMD3<Float>? = nil
-        if let g = motionManager.deviceMotion?.gravity {
-            let rawUp = SIMD3<Float>(Float(-g.x), Float(g.y), Float(g.z))
-            let len = simd_length(rawUp)
-            if len > 0.5 {
-                let norm = rawUp / len
-                if let prev = smoothedCameraUp {
-                    smoothedCameraUp = simd_normalize(prev * 0.78 + norm * 0.22)
-                } else {
-                    smoothedCameraUp = norm
-                }
-            }
-            camUp = smoothedCameraUp
-        }
+        let worldBasis = currentWorldBasis()
 
         // Exact half-FOV tangents from AVDepthData intrinsics (rotated 90° CW for upright portrait)
         var tanHalfFOV: SIMD2<Float>? = nil
@@ -1135,7 +1165,7 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
             pixelBuffer: map,
             pixelFormat: fmt,
             videoUprightAspect: videoAspect,
-            cameraUp: camUp,
+            worldBasis: worldBasis,
             tanHalfFOV: tanHalfFOV
         ) else { return }
 
@@ -1146,8 +1176,11 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
             clusterMask: depthClusterer.featheredMask,
             timestamp: now
         )
+        let depthGridCopy = depthClusterer.gridZ
         bufferLock.withLock {
             latestLiveDepthTime = now
+            latestDepthGridZ = depthGridCopy
+            if let tanHalfFOV { latestTanHalfFOV = tanHalfFOV }
         }
     }
 }

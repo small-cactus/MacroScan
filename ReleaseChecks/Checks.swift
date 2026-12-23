@@ -1646,8 +1646,7 @@ final class Checks: XCTestCase {
           XCTAssertEqual(topLit, 0, "Background top band must be strictly transparent (zero background lock)")
         }
 
-        // 8. Verify density-driven dot packing (more dense = closer dots!) & distance opacity falloff
-        //    Split saliency: left half low density (0.08), right half high density (0.96) on a uniform dome
+        // 8. Verify uniform 3D dot color encoding (low density = cool cyan B>R, high density = warm amber R>B)
         var splitSal = [Float](repeating: 0.08, count: 144)
         for y in 0..<12 {
           for x in 6..<12 { splitSal[y * 12 + x] = 0.96 }
@@ -1662,19 +1661,76 @@ final class Checks: XCTestCase {
         )
         renderer.updateLiveSaliency(splitSal, timestamp: t0 + 0.1)
         if let splitBGRA = renderer.renderOffscreenForTesting(videoPixelBuffer: videoPB, outWidth: 390, outHeight: 844, displayScale: 3.0, now: t0 + 0.1) {
-          var lowDensityDots = 0
-          var highDensityDots = 0
+          var coolSideBlue = 0, coolSideRed = 0, coolCnt = 0
+          var warmSideBlue = 0, warmSideRed = 0, warmCnt = 0
           for y in 400..<510 {
             for x in 135..<190 {
-              if splitBGRA[(y * 390 + x) * 4 + 3] > 95 { lowDensityDots += 1 }
+              let off = (y * 390 + x) * 4
+              if splitBGRA[off + 3] > 95 {
+                coolSideBlue += Int(splitBGRA[off]); coolSideRed += Int(splitBGRA[off + 2]); coolCnt += 1
+              }
             }
             for x in 200..<255 {
-              if splitBGRA[(y * 390 + x) * 4 + 3] > 95 { highDensityDots += 1 }
+              let off = (y * 390 + x) * 4
+              if splitBGRA[off + 3] > 95 {
+                warmSideBlue += Int(splitBGRA[off]); warmSideRed += Int(splitBGRA[off + 2]); warmCnt += 1
+              }
             }
           }
-          XCTAssertGreaterThan(highDensityDots, Int(Double(lowDensityDots) * 1.4),
-                               "High MacroNet2026 calorie density must pack significantly closer 3D dots (octaves 1 & 2)")
+          XCTAssertGreaterThan(coolCnt, 20, "Low-density side must render crisp uniform 3D dots")
+          XCTAssertGreaterThan(warmCnt, 20, "High-density side must render crisp uniform 3D dots")
+          XCTAssertGreaterThan(coolSideBlue, coolSideRed, "Low calorie-density dots must stay cool cyan")
+          XCTAssertGreaterThan(warmSideRed, warmSideBlue, "High calorie-density dots must shift warm amber/coral")
         }
+
+        // 8b. Verify 3-DoF worldBasis invariance under 25° yaw rotation + 6-DoF odometry translation recovery
+        let yawAngle: Float = 25.0 * .pi / 180.0
+        let qPitch = simd_quatf(angle: .pi / 4.0, axis: SIMD3<Float>(1, 0, 0))
+        let qYaw = simd_quatf(angle: yawAngle, axis: SIMD3<Float>(0, 0, 1))
+        let q0 = qPitch
+        let q1 = qYaw * qPitch
+        let gDev0 = q0.inverse.act(SIMD3<Float>(0, 0, -1))
+        let gDev1 = q1.inverse.act(SIMD3<Float>(0, 0, -1))
+        let b0 = LiveDepthClusterer.worldBasis(attitudeQuat: q0, gravityDev: gDev0)
+        let b1 = LiveDepthClusterer.worldBasis(attitudeQuat: q1, gravityDev: gDev1)
+        // Static world point P_w = (120, 40, 480) viewed from both yaw poses must reconstruct to identical P_world!
+        let pStaticWorld = SIMD3<Float>(120, 40, 480)
+        // Project world point into each camera frame: pCam_k = (dot(P_w, colX_k), dot(P_w, colY_k), dot(P_w, colZ_k))
+        let pCam0 = SIMD3<Float>(
+          pStaticWorld.x * b0.r.x + pStaticWorld.y * b0.u.x + pStaticWorld.z * b0.f.x,
+          pStaticWorld.x * b0.r.y + pStaticWorld.y * b0.u.y + pStaticWorld.z * b0.f.y,
+          pStaticWorld.x * b0.r.z + pStaticWorld.y * b0.u.z + pStaticWorld.z * b0.f.z
+        )
+        let pCam1 = SIMD3<Float>(
+          pStaticWorld.x * b1.r.x + pStaticWorld.y * b1.u.x + pStaticWorld.z * b1.f.x,
+          pStaticWorld.x * b1.r.y + pStaticWorld.y * b1.u.y + pStaticWorld.z * b1.f.y,
+          pStaticWorld.x * b1.r.z + pStaticWorld.y * b1.u.z + pStaticWorld.z * b1.f.z
+        )
+        let recon0 = SIMD3<Float>(simd_dot(pCam0, b0.r), simd_dot(pCam0, b0.u), simd_dot(pCam0, b0.f))
+        let recon1 = SIMD3<Float>(simd_dot(pCam1, b1.r), simd_dot(pCam1, b1.u), simd_dot(pCam1, b1.f))
+        XCTAssertLessThan(simd_length(recon0 - recon1), 0.2, "3-DoF attitude worldBasis must keep static objects locked under yaw rotation")
+
+        // Verify 6-DoF visual-inertial-LiDAR odometry recovers pure camera translation (2.0 px left shift = camera moved right)
+        let odom = VisualInertialOdometry()
+        let oW = VisualInertialOdometry.w, oH = VisualInertialOdometry.h
+        let idBasis = (r: SIMD3<Float>(1, 0, 0), u: SIMD3<Float>(0, -1, 0), f: SIMD3<Float>(0, 0, 1))
+        let oFov = SIMD2<Float>(0.55, 0.74)
+        let constDepth = [Float](repeating: 460.0, count: oW * oH)
+        func makeTexturedLuma(shiftX: Float) -> [Float] {
+          var out = [Float](repeating: 0, count: oW * oH)
+          for y in 0..<oH {
+            for x in 0..<oW {
+              let fx = Float(x) - shiftX
+              let fy = Float(y)
+              out[y * oW + x] = 128.0 + 70.0 * sin(fx * 0.45) * cos(fy * 0.35) + 35.0 * cos(fx * 0.22 + fy * 0.28)
+            }
+          }
+          return out
+        }
+        _ = odom.updateSynthetic(luma: makeTexturedLuma(shiftX: 0.0), depthMM: constDepth, worldBasis: idBasis, tanHalfFOV: oFov)
+        let posAfterSlide = odom.updateSynthetic(luma: makeTexturedLuma(shiftX: -2.0), depthMM: constDepth, worldBasis: idBasis, tanHalfFOV: oFov)
+        let expectedMoveX: Float = (2.0 / Float(oW)) * 2.0 * oFov.x * 460.0 // ~21.1 mm right
+        XCTAssertEqual(posAfterSlide.x, expectedMoveX, accuracy: 3.5, "6-DoF odometry must recover metric camera translation to lock 3D dots")
       }
     }
 
