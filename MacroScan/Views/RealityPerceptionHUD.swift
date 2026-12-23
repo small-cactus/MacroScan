@@ -1854,11 +1854,11 @@ final class MetalRealityRenderer {
     }
 
     private struct SplatRenderUniforms {
-        var rotRow0: SIMD4<Float>     // 3x3 view rotation row 0, w = camDistMM
-        var rotRow1: SIMD4<Float>     // 3x3 view rotation row 1, w = focalPx
-        var rotRow2: SIMD4<Float>     // 3x3 view rotation row 2, w = floorOffsetYMM (tabletop offset below center)
-        var params: SIMD4<Float>      // (viewW, viewH, alpha, extentMM)
-        var modelOffset: SIMD4<Float> // (offsetX, offsetY, offsetZ, 0) — aligns anchored world splats to live center!
+        var rotRow0: SIMD4<Float>     // (colX.x, colX.y, colX.z, 0) — transforms ARKit world -> live camera X
+        var rotRow1: SIMD4<Float>     // (colY.x, colY.y, colY.z, focalPx) — transforms ARKit world -> live camera Y
+        var rotRow2: SIMD4<Float>     // (colZ.x, colZ.y, colZ.z, yawTestRad) — transforms ARKit world -> live camera Z
+        var params: SIMD4<Float>      // (viewW, viewH, alpha, 0)
+        var modelOffset: SIMD4<Float> // (camPosWorld.x, camPosWorld.y, camPosWorld.z, isWorldSpaceFlag)
     }
 
     private static let maxLiveSplats = 4096      // 64×64 instant raw-LiDAR layer (12× lower GPU overdraw!)
@@ -2417,9 +2417,9 @@ final class MetalRealityRenderer {
         let fadeRate: Float = wantVisible ? min(1.0, dt * 24.0) : min(1.0, dt * 14.0)
         signalAlpha += (targetAlpha - signalAlpha) * fadeRate
 
-        // Zero-blink Style B Frameless 3D Gaussian Splat HUD visibility:
-        // shows BOTH food + tabletop (or empty table plane!) with 0.38s grace hold & silky fade-out!
-        let has3DScene = depthFresh && (hasFoodSignal || hasTablePlane)
+        // 100% ABSOLUTE Style B Top-Left 3D LiDAR Viewfinder visibility:
+        // Active whenever live LiDAR depth is streaming (zero detection-based hiding, zero arbitrary re-centering!)
+        let has3DScene = depthFresh
         if has3DScene {
             lastFoodSignalTime = now
         }
@@ -2506,65 +2506,20 @@ final class MetalRealityRenderer {
         let bUPre = liveWorldBasis?.u ?? depthAnalysis?.basisU ?? defBasisPre.u
         let bFPre = liveWorldBasis?.f ?? depthAnalysis?.basisF ?? defBasisPre.f
 
-        // Instant adaptive 3D subject centering & framing (tracks food + tabletop + hands waved in front!)
-        if has3DScene, let da = depthAnalysis {
-            let targetCenter = da.subjectCenterRelXYZ
-            let targetExtent = da.subjectExtentMM
-            if hasSplatCenter {
-                let delta = simd_length(targetCenter - splatSmoothCenterRel)
-                let tMove = max(Float(0.0), min(Float(1.0), (delta - 8.0) / 28.0))
-                let alphaPos = 0.45 + 0.49 * tMove
-                splatSmoothCenterRel += (targetCenter - splatSmoothCenterRel) * alphaPos
-                splatSmoothExtentMM += (targetExtent - splatSmoothExtentMM) * 0.45
-            } else {
-                splatSmoothCenterRel = targetCenter
-                splatSmoothExtentMM = targetExtent
-                hasSplatCenter = true
-            }
+        // 100% ABSOLUTE fixed screen UV window (exact visible portrait screen, ZERO detection-based centering or zooming!)
+        let viewAspect = viewW / max(1.0, viewH)
+        let videoAspect = Float(uprightW) / max(1.0, Float(uprightH))
+        let visibleScreenUV: SIMD4<Float>
+        if videoAspect > viewAspect {
+            let sx = viewAspect / videoAspect
+            visibleScreenUV = SIMD4<Float>(0.5 - 0.5 * sx, 0.06, sx, 0.88)
+        } else {
+            let sy = videoAspect / viewAspect
+            visibleScreenUV = SIMD4<Float>(0.04, 0.5 - 0.5 * sy, 0.92, sy)
         }
-        let curSplatCenterRel = splatSmoothCenterRel
-        let curSplatExtentMM = splatSmoothExtentMM
-
-        // Sub-millimeter ARKit fixed world anchor for occluded-side multi-view 3D Gaussian memory
-        var doAnchoredReset = splatAnchoredNeedsReset
-        if hasExactSpatialAnchors && depthFresh && hasFoodSignal, let da = depthAnalysis {
-            let worldYAnchor = da.gravityPlaneActive
-                ? (cameraPosWorld.y + da.tableYMM + curSplatCenterRel.y)
-                : (cameraPosWorld.y + curSplatCenterRel.y)
-            let measWorld = SIMD3<Float>(
-                cameraPosWorld.x + da.subjectCenterRelXYZ.x,
-                worldYAnchor,
-                cameraPosWorld.z + da.subjectCenterRelXYZ.z
-            )
-            if hasSplatAnchorWorld {
-                if simd_length(measWorld - splatAnchorWorld) > 380.0 {
-                    splatAnchorWorld = measWorld
-                    doAnchoredReset = true
-                }
-            } else {
-                splatAnchorWorld = measWorld
-                hasSplatAnchorWorld = true
-                doAnchoredReset = true
-            }
-        }
+        let doAnchoredReset = splatAnchoredNeedsReset
         splatAnchoredNeedsReset = false
-        let curSplatAnchorWorld = splatAnchorWorld
-        let curLiveCenterWorld = SIMD3<Float>(
-            cameraPosWorld.x + curSplatCenterRel.x,
-            (depthAnalysis?.gravityPlaneActive == true)
-                ? (cameraPosWorld.y + (depthAnalysis?.tableYMM ?? 0) + curSplatCenterRel.y)
-                : (cameraPosWorld.y + curSplatCenterRel.y),
-            cameraPosWorld.z + curSplatCenterRel.z
-        )
-        let anchoredToLiveOffset = curSplatAnchorWorld - curLiveCenterWorld
-        let curSubjectUV = depthAnalysis?.subjectUVRect ?? SIMD4<Float>(0.15, 0.15, 0.70, 0.70)
-        let maxAnchorRadiusMM = max(Float(135.0), curSplatExtentMM * 1.55)
-
-        // Exact live Phone-POV 6-DoF view basis (transpose of worldFromCam: exact roll + pitch + yaw, ZERO gimbal lock or mirroring!)
-        let povRightW = SIMD3<Float>(bRPre.x, bUPre.x, bFPre.x)
-        let povUpW    = SIMD3<Float>(-bRPre.y, -bUPre.y, -bFPre.y)
-        let povToCamW = SIMD3<Float>(-bRPre.z, -bUPre.z, -bFPre.z)
-        _ = (splatSmoothYaw, splatSmoothPitch, hasSplatSmoothPose)
+        _ = (bRPre, bUPre, bFPre, splatSmoothCenterRel, splatSmoothExtentMM, hasSplatCenter, splatAnchorWorld, hasSplatAnchorWorld, splatSmoothYaw, splatSmoothPitch, hasSplatSmoothPose)
 
         var curSplatDepthTex: MTLTexture? = nil
         // Gate HUD smoothly on curSplatAlpha (never hard-clearing on a single dropped depth frame!)
@@ -2798,12 +2753,7 @@ final class MetalRealityRenderer {
                 }
 
                 var buildU = SplatBuildUniforms(
-                    centerTable: SIMD4<Float>(
-                        curSplatCenterRel.x,
-                        curSplatCenterRel.y,
-                        curSplatCenterRel.z,
-                        depthAnalysis?.tableYMM ?? 0.0
-                    ),
+                    centerTable: SIMD4<Float>(0, 0, 0, depthAnalysis?.tableYMM ?? 0.0),
                     depthCrop: SIMD4<Float>(
                         depthAnalysis?.cropX0 ?? 0,
                         depthAnalysis?.cropY0 ?? 0,
@@ -2818,30 +2768,20 @@ final class MetalRealityRenderer {
                     ),
                     fovFlags: SIMD4<Float>(tanX, tanY, videoRotatedCW ? 1.0 : 0.0, Float(isBGRAVideo)),
                     limits: SIMD4<Float>(
-                        depthAnalysis?.maxSubjectZMM ?? 940.0,
+                        1250.0,
                         (depthAnalysis?.gravityPlaneActive == true) ? 1.0 : 0.0,
-                        hasFoodSignal ? 1.0 : 0.0,
+                        depthFresh ? 1.0 : 0.0,
                         (depthAnalysis?.depthRotatedCW ?? true) ? 1.0 : 0.0
                     ),
-                    anchorWorld: SIMD4<Float>(
-                        curSplatAnchorWorld.x,
-                        curSplatAnchorWorld.y,
-                        curSplatAnchorWorld.z,
-                        doAnchoredReset ? 1.0 : 0.0
-                    ),
+                    anchorWorld: SIMD4<Float>(0, 0, 0, doAnchoredReset ? 1.0 : 0.0),
                     camPosWorld: SIMD4<Float>(
                         cameraPosWorld.x,
                         cameraPosWorld.y,
                         cameraPosWorld.z,
                         hasExactSpatialAnchors ? 1.0 : 0.0
                     ),
-                    subjectUV: curSubjectUV,
-                    liveWorldAndRad: SIMD4<Float>(
-                        curLiveCenterWorld.x,
-                        curLiveCenterWorld.y,
-                        curLiveCenterWorld.z,
-                        maxAnchorRadiusMM
-                    ),
+                    subjectUV: visibleScreenUV,
+                    liveWorldAndRad: SIMD4<Float>(cameraPosWorld.x, cameraPosWorld.y, cameraPosWorld.z, 1300.0),
                     basisR: SIMD4<Float>(bR.x, bR.y, bR.z, 0),
                     basisU: SIMD4<Float>(bU.x, bU.y, bU.z, 0),
                     basisF: SIMD4<Float>(bF.x, bF.y, bF.z, 0)
@@ -2868,7 +2808,7 @@ final class MetalRealityRenderer {
                         cEnc.setBytes(&buildU, length: MemoryLayout<SplatBuildUniforms>.stride, index: 1)
                         cEnc.dispatchThreadgroups(MTLSize(width: (Self.maxAnchoredSplats + 63) / 64, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 64, height: 1, depth: 1))
 
-                        if wantSplatRender && hasFoodSignal && hasExactSpatialAnchors {
+                        if wantSplatRender && has3DScene && hasExactSpatialAnchors {
                             cEnc.setComputePipelineState(splatFusePipeline)
                             cEnc.setTexture(yTex, index: 0)
                             cEnc.setTexture(cbcrTex, index: 1)
@@ -2893,45 +2833,43 @@ final class MetalRealityRenderer {
                     sRP.depthAttachment.storeAction = .dontCare
                     sRP.depthAttachment.clearDepth = 1.0
 
-                    // Exact live Phone-POV camera (matches what LiDAR sees from the phone's 6-DoF lens 1:1!)
-                    let r0 = povRightW
-                    let r1 = povUpW
-                    let r2 = povToCamW
+                    // 100% ABSOLUTE fixed rigid 3D rig bolted to the iPhone lens (ZERO arbitrary centering or scaling!)
+                    let colX = SIMD3<Float>(bR.x, bU.x, bF.x)
+                    let colY = SIMD3<Float>(bR.y, bU.y, bF.y)
+                    let colZ = SIMD3<Float>(bR.z, bU.z, bF.z)
                     let fSW = Float(sDraw.texture.width)
                     let fSH = Float(sDraw.texture.height)
-                    let focalPx = min(fSW, fSH) * 1.15
-                    let camDistMM = max(Float(145.0), min(Float(580.0), curSplatExtentMM * 2.55))
-                    let floorOffsetY = min(Float(110.0), max(Float(14.0), curSplatCenterRel.y))
+                    let focalPx = min(fSW, fSH) * 0.88
                     _ = curSplatReduceMotion
-                    var splatU = SplatRenderUniforms(
-                        rotRow0: SIMD4<Float>(r0.x, r0.y, r0.z, camDistMM),
-                        rotRow1: SIMD4<Float>(r1.x, r1.y, r1.z, focalPx),
-                        rotRow2: SIMD4<Float>(r2.x, r2.y, r2.z, floorOffsetY),
-                        params: SIMD4<Float>(fSW, fSH, curSplatAlpha, curSplatExtentMM),
-                        modelOffset: .zero
+                    var liveU = SplatRenderUniforms(
+                        rotRow0: SIMD4<Float>(colX.x, colX.y, colX.z, 0),
+                        rotRow1: SIMD4<Float>(colY.x, colY.y, colY.z, focalPx),
+                        rotRow2: SIMD4<Float>(colZ.x, colZ.y, colZ.z, 0),
+                        params: SIMD4<Float>(fSW, fSH, curSplatAlpha, 0),
+                        modelOffset: SIMD4<Float>(cameraPosWorld.x, cameraPosWorld.y, cameraPosWorld.z, 0)
                     )
 
                     if let sEnc = splatCmdBuf.makeRenderCommandEncoder(descriptor: sRP) {
                         sEnc.setRenderPipelineState(splatTurntablePipeline)
                         sEnc.setDepthStencilState(splatDepthStateNoWrite)
-                        sEnc.setVertexBytes(&splatU, length: MemoryLayout<SplatRenderUniforms>.stride, index: 0)
-                        sEnc.setFragmentBytes(&splatU, length: MemoryLayout<SplatRenderUniforms>.stride, index: 0)
+                        sEnc.setVertexBytes(&liveU, length: MemoryLayout<SplatRenderUniforms>.stride, index: 0)
+                        sEnc.setFragmentBytes(&liveU, length: MemoryLayout<SplatRenderUniforms>.stride, index: 0)
                         sEnc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
 
-                        // Buffer 1: Instant 64×64 live raw-LiDAR 3D Gaussian Splats (0-lag hand/meal response!)
+                        // Buffer 1: 100% absolute live raw-LiDAR 3D point cloud directly in camera millimeters!
                         sEnc.setRenderPipelineState(splatRenderPipeline)
                         sEnc.setDepthStencilState(splatDepthStateWrite)
                         sEnc.setVertexBuffer(splatBuffer, offset: 0, index: 0)
-                        sEnc.setVertexBytes(&splatU, length: MemoryLayout<SplatRenderUniforms>.stride, index: 1)
-                        sEnc.setFragmentBytes(&splatU, length: MemoryLayout<SplatRenderUniforms>.stride, index: 0)
+                        sEnc.setVertexBytes(&liveU, length: MemoryLayout<SplatRenderUniforms>.stride, index: 1)
+                        sEnc.setFragmentBytes(&liveU, length: MemoryLayout<SplatRenderUniforms>.stride, index: 0)
                         sEnc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: Self.maxLiveSplats)
 
-                        // Buffer 2: ARKit 6-DoF world-anchored multi-view side-fill splats (ray-carved, zero blur!)
+                        // Buffer 2: 100% absolute ARKit 6-DoF world-anchored splats projected via exact live ARCamera.transform!
                         if hasExactSpatialAnchors {
-                            var anchoredU = splatU
-                            anchoredU.modelOffset = SIMD4<Float>(anchoredToLiveOffset.x, anchoredToLiveOffset.y, anchoredToLiveOffset.z, 0)
+                            var worldU = liveU
+                            worldU.modelOffset.w = 1.0
                             sEnc.setVertexBuffer(anchoredSplatBuffer, offset: 0, index: 0)
-                            sEnc.setVertexBytes(&anchoredU, length: MemoryLayout<SplatRenderUniforms>.stride, index: 1)
+                            sEnc.setVertexBytes(&worldU, length: MemoryLayout<SplatRenderUniforms>.stride, index: 1)
                             sEnc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: Self.maxAnchoredSplats)
                         }
                         sEnc.endEncoding()
@@ -3191,19 +3129,16 @@ final class MetalRealityRenderer {
         let bF = depthAnalysis?.basisF ?? defBasis.f
         let tanX = depthAnalysis?.tanHalfFOV.x ?? (0.74 * Float(uprightW) / Float(max(1, uprightH)))
         let tanY = depthAnalysis?.tanHalfFOV.y ?? 0.74
-        let centerRel = depthAnalysis?.subjectCenterRelXYZ ?? SIMD3<Float>(0, 35, 450)
-        let extentMM = depthAnalysis?.subjectExtentMM ?? 140.0
-        let subjUV = depthAnalysis?.subjectUVRect ?? SIMD4<Float>(0.15, 0.15, 0.70, 0.70)
         var buildU = SplatBuildUniforms(
-            centerTable: SIMD4<Float>(centerRel.x, centerRel.y, centerRel.z, depthAnalysis?.tableYMM ?? 0),
+            centerTable: SIMD4<Float>(0, 0, 0, depthAnalysis?.tableYMM ?? 0),
             depthCrop: SIMD4<Float>(depthAnalysis?.cropX0 ?? 0, depthAnalysis?.cropY0 ?? 0, depthAnalysis?.cropW ?? 1, depthAnalysis?.cropH ?? 1),
             planeABC: SIMD4<Float>(depthAnalysis?.planeA ?? 0, depthAnalysis?.planeB ?? 0, depthAnalysis?.planeC ?? 0, (depthAnalysis?.isDisparity == true) ? 1.0 : 0.0),
             fovFlags: SIMD4<Float>(tanX, tanY, videoRotatedCW ? 1.0 : 0.0, Float(isBGRAVideo)),
-            limits: SIMD4<Float>(depthAnalysis?.maxSubjectZMM ?? 940.0, (depthAnalysis?.gravityPlaneActive == true) ? 1.0 : 0.0, (depthAnalysis?.hasSignal == true) ? 1.0 : 0.0, (depthAnalysis?.depthRotatedCW ?? true) ? 1.0 : 0.0),
-            anchorWorld: SIMD4<Float>(cameraPosWorld.x + centerRel.x, cameraPosWorld.y + centerRel.y, cameraPosWorld.z + centerRel.z, 1.0),
+            limits: SIMD4<Float>(1250.0, (depthAnalysis?.gravityPlaneActive == true) ? 1.0 : 0.0, depthFresh ? 1.0 : 0.0, (depthAnalysis?.depthRotatedCW ?? true) ? 1.0 : 0.0),
+            anchorWorld: SIMD4<Float>(0, 0, 0, 1.0),
             camPosWorld: SIMD4<Float>(cameraPosWorld.x, cameraPosWorld.y, cameraPosWorld.z, 0.0),
-            subjectUV: subjUV,
-            liveWorldAndRad: SIMD4<Float>(cameraPosWorld.x + centerRel.x, cameraPosWorld.y + centerRel.y, cameraPosWorld.z + centerRel.z, max(135.0, extentMM * 1.55)),
+            subjectUV: SIMD4<Float>(0.10, 0.06, 0.80, 0.88),
+            liveWorldAndRad: SIMD4<Float>(cameraPosWorld.x, cameraPosWorld.y, cameraPosWorld.z, 1300.0),
             basisR: SIMD4<Float>(bR.x, bR.y, bR.z, 0),
             basisU: SIMD4<Float>(bU.x, bU.y, bU.z, 0),
             basisF: SIMD4<Float>(bF.x, bF.y, bF.z, 0)
@@ -3230,25 +3165,16 @@ final class MetalRealityRenderer {
         sRP.depthAttachment.storeAction = .dontCare
         sRP.depthAttachment.clearDepth = 1.0
 
-        // Exact phone-POV basis (optionally rotated around world-Y by `yawRad` for multi-angle unit tests!)
-        let baseR = SIMD3<Float>(bR.x, bU.x, bF.x)
-        let baseU = SIMD3<Float>(-bR.y, -bU.y, -bF.y)
-        let baseT = SIMD3<Float>(-bR.z, -bU.z, -bF.z)
-        let cy = cos(yawRad), sy = sin(yawRad)
-        func rotY(_ v: SIMD3<Float>) -> SIMD3<Float> {
-            SIMD3<Float>(v.x * cy + v.z * sy, v.y, -v.x * sy + v.z * cy)
-        }
-        let r0 = rotY(baseR)
-        let r1 = rotY(baseU)
-        let r2 = rotY(baseT)
+        let colX = SIMD3<Float>(bR.x, bU.x, bF.x)
+        let colY = SIMD3<Float>(bR.y, bU.y, bF.y)
+        let colZ = SIMD3<Float>(bR.z, bU.z, bF.z)
         _ = pitchRad
-        let camDistMM = max(Float(145.0), min(Float(580.0), extentMM * 2.55))
         var splatU = SplatRenderUniforms(
-            rotRow0: SIMD4<Float>(r0.x, r0.y, r0.z, camDistMM),
-            rotRow1: SIMD4<Float>(r1.x, r1.y, r1.z, Float(size) * 1.15),
-            rotRow2: SIMD4<Float>(r2.x, r2.y, r2.z, min(Float(110.0), max(Float(14.0), centerRel.y))),
-            params: SIMD4<Float>(Float(size), Float(size), 1.0, extentMM),
-            modelOffset: .zero
+            rotRow0: SIMD4<Float>(colX.x, colX.y, colX.z, 0),
+            rotRow1: SIMD4<Float>(colY.x, colY.y, colY.z, Float(size) * 0.88),
+            rotRow2: SIMD4<Float>(colZ.x, colZ.y, colZ.z, yawRad),
+            params: SIMD4<Float>(Float(size), Float(size), 1.0, 0),
+            modelOffset: SIMD4<Float>(cameraPosWorld.x, cameraPosWorld.y, cameraPosWorld.z, 0)
         )
         if let sEnc = cmdBuf.makeRenderCommandEncoder(descriptor: sRP) {
             sEnc.setRenderPipelineState(splatTurntablePipeline)
@@ -4052,13 +3978,15 @@ final class MetalRealityRenderer {
     };
 
     struct SplatRenderUniforms {
-        float4 rotRow0;     // povRightW (right on screen), w = camDistMM
-        float4 rotRow1;     // povUpW (up on screen), w = focalPx
-        float4 rotRow2;     // povToCamW (toward iPhone lens), w = floorOffsetYMM
-        float4 params;      // (viewW, viewH, alpha, extentMM)
-        float4 modelOffset; // offset aligning anchored world splats to current live center
+        float4 rotRow0;     // (colX.x, colX.y, colX.z, 0)
+        float4 rotRow1;     // (colY.x, colY.y, colY.z, focalPx)
+        float4 rotRow2;     // (colZ.x, colZ.y, colZ.z, yawTestRad)
+        float4 params;      // (viewW, viewH, alpha, 0)
+        float4 modelOffset; // (camPosWorld.x, camPosWorld.y, camPosWorld.z, isWorldSpaceFlag)
     };
 
+    // 100% ABSOLUTE Live Raw-LiDAR 3D Point Cloud in exact iPhone camera millimeters (food + table + hand!)
+    // Zero arbitrary centering, zero dynamic zooming, zero mask dropouts!
     kernel void kBuildLiveSplats(
         texture2d<half, access::sample> yTex [[texture(0)]],
         texture2d<half, access::sample> cbcrTex [[texture(1)]],
@@ -4069,60 +3997,31 @@ final class MetalRealityRenderer {
         uint2 gid [[thread_position_in_grid]]
     ) {
         if (gid.x >= 64u || gid.y >= 64u) return;
-        bool hasFood = u.limits.z > 0.5f;
-        bool hasGravTable = u.limits.y > 0.5f;
-        if (!hasFood && !hasGravTable) return; // Hold last clean live splats during brief dropout grace window
+        if (u.limits.z < 0.5f) return;
         uint idx = gid.y * 64u + gid.x;
+        (void)maskTex;
 
-        // Pack ALL 4,096 live splats tightly inside the food + surrounding tabletop UV rect!
+        // Fixed visible portrait screen UV grid (never shifts or zooms with detections!)
         float2 uv = u.subjectUV.xy + float2((float(gid.x) + 0.5f) / 64.0f, (float(gid.y) + 0.5f) / 64.0f) * u.subjectUV.zw;
-        float mask = float(maskTex.sample(linClamp, uv).r);
-
         float2 dUV = u.depthCrop.xy + uv * u.depthCrop.zw;
         float2 rawDepthUV = (u.limits.w > 0.5f) ? float2(dUV.y, 1.0f - dUV.x) : dUV;
         float zMM = sampleValidDepthMM(depthTex, rawDepthUV, u.planeABC.w > 0.5f);
-        float zMaxFood = min(980.0f, u.limits.x + 120.0f);
-        float zMaxTable = min(1180.0f, u.limits.x + 360.0f);
-        if (zMM < 120.0f || zMM > zMaxTable) {
+        if (zMM < 120.0f || zMM > u.limits.x) {
             splats[idx].posRadius = float4(0.0f);
             splats[idx].colorElev = float4(0.0f);
             return;
         }
 
-        float3 pRelCam = unprojectWorld(uv, zMM, u.fovFlags.xy, u.basisR.xyz, u.basisU.xyz, u.basisF.xyz);
-        float elevMM;
-        if (hasGravTable) {
-            elevMM = pRelCam.y - u.centerTable.w;
-        } else {
-            float planeZ = u.planeABC.x * dUV.x + u.planeABC.y * dUV.y + u.planeABC.z;
-            elevMM = planeZ - zMM;
-        }
-
-        float horizDist = length(pRelCam.xz - u.centerTable.xz);
-        float tableRad = clamp(u.liveWorldAndRad.w, 125.0f, 235.0f);
-        bool isFood = hasFood && (mask >= 0.20f) && (zMM <= zMaxFood) && (elevMM >= 5.0f) && (elevMM <= 450.0f);
-        bool isTable = !isFood && hasGravTable && (abs(elevMM) <= 18.0f) && (horizDist <= tableRad);
-
-        if (!isFood && !isTable) {
-            splats[idx].posRadius = float4(0.0f);
-            splats[idx].colorElev = float4(0.0f);
-            return;
-        }
-
-        float3 pLocal = float3(
-            pRelCam.x - u.centerTable.x,
-            (isTable ? clamp(elevMM, -6.0f, 6.0f) : elevMM) - u.centerTable.y,
-            pRelCam.z - u.centerTable.z
+        // Exact absolute camera-space 3D point in millimeters (+X right, +Y down, +Z forward)
+        float3 pCam = float3(
+            (2.0f * uv.x - 1.0f) * u.fovFlags.x * zMM,
+            (2.0f * uv.y - 1.0f) * u.fovFlags.y * zMM,
+            zMM
         );
-        if (length(pLocal) > 420.0f) {
-            splats[idx].posRadius = float4(0.0f);
-            splats[idx].colorElev = float4(0.0f);
-            return;
-        }
 
         float stepX = (2.0f * zMM * u.fovFlags.x * u.subjectUV.z) / 64.0f;
         float stepY = (2.0f * zMM * u.fovFlags.y * u.subjectUV.w) / 64.0f;
-        float baseRad = clamp(max(stepX, stepY) * 1.18f, 1.4f, 6.4f);
+        float worldRadMM = clamp(max(stepX, stepY) * 1.18f, 1.5f, 8.0f);
 
         bool rotCW = u.fovFlags.z > 0.5f;
         bool isBGRA = u.fovFlags.w > 0.5f;
@@ -4130,25 +4029,25 @@ final class MetalRealityRenderer {
         float luma = dot(rgb, float3(0.299f, 0.587f, 0.114f));
         rgb = clamp(mix(float3(luma), rgb, 1.12f) * 1.03f, 0.0f, 1.0f);
 
-        float worldRadMM = baseRad;
-        if (isTable) {
-            // Smooth circular tabletop disc edge + subtle 50 mm world-locked reference grid lines on the 3D table!
-            float edgeTaper = smoothstep(tableRad, tableRad * 0.78f, horizDist);
-            worldRadMM = baseRad * (0.25f + 0.85f * edgeTaper);
-            float2 wxz = u.camPosWorld.xz + pRelCam.xz;
-            float gx = abs(fract(wxz.x / 50.0f + 0.5f) - 0.5f) * 50.0f;
-            float gz = abs(fract(wxz.y / 50.0f + 0.5f) - 0.5f) * 50.0f;
-            float gridLine = max(smoothstep(2.4f, 0.9f, gx), smoothstep(2.4f, 0.9f, gz));
-            rgb = mix(rgb * 0.92f, float3(0.84f, 0.96f, 1.00f), gridLine * 0.28f * edgeTaper);
+        // Subtle 50 mm world-locked reference grid lines ONLY on the detected horizontal tabletop
+        float elevMM = 0.0f;
+        if (u.limits.y > 0.5f) {
+            float3 pRelW = float3(dot(pCam, u.basisR.xyz), dot(pCam, u.basisU.xyz), dot(pCam, u.basisF.xyz));
+            elevMM = pRelW.y - u.centerTable.w;
+            if (abs(elevMM) <= 16.0f) {
+                float2 wxz = u.camPosWorld.xz + pRelW.xz;
+                float gx = abs(fract(wxz.x / 50.0f + 0.5f) - 0.5f) * 50.0f;
+                float gz = abs(fract(wxz.y / 50.0f + 0.5f) - 0.5f) * 50.0f;
+                float gridLine = max(smoothstep(2.4f, 0.9f, gx), smoothstep(2.4f, 0.9f, gz));
+                rgb = mix(rgb * 0.94f, float3(0.84f, 0.96f, 1.00f), gridLine * 0.28f);
+            }
         }
 
-        splats[idx].posRadius = float4(pLocal, worldRadMM);
-        splats[idx].colorElev = float4(rgb, isTable ? 0.0f : elevMM);
+        splats[idx].posRadius = float4(pCam, worldRadMM);
+        splats[idx].colorElev = float4(rgb, clamp(elevMM, 0.0f, 300.0f));
     }
 
-    // 4-Way 1-Frame Carving on ARKit World-Anchored Splats:
-    // Erases IMMEDIATELY if: (1) free-space ray passes through it, (2) currently visible surface is non-food
-    // (cutting board / knife / box), (3) below current tabletop plane, or (4) outside tight food radius!
+    // 1-Frame Free-Space Ray Carving on Absolute ARKit World-Space Splats
     kernel void kCarveAnchoredSplats(
         texture2d<float, access::read> rawDepthTex [[texture(0)]],
         texture2d<half, access::sample> maskTex [[texture(1)]],
@@ -4157,6 +4056,7 @@ final class MetalRealityRenderer {
         uint gid [[thread_position_in_grid]]
     ) {
         if (gid >= 8192u) return;
+        (void)maskTex;
         if (u.anchorWorld.w > 0.5f) {
             anchored[gid].posRadius = float4(0.0f);
             anchored[gid].colorElev = float4(0.0f);
@@ -4166,27 +4066,13 @@ final class MetalRealityRenderer {
         float4 pr = anchored[gid].posRadius;
         if (pr.w <= 0.1f) return;
 
-        float3 pWorld = u.anchorWorld.xyz + pr.xyz;
-
-        // 1. Tight subject radius check (never keep stray counter/packaging splats far from the food!)
-        if (length(pWorld - u.liveWorldAndRad.xyz) > u.liveWorldAndRad.w) {
+        // Transform absolute ARKit world position -> current live camera space
+        float3 dW = pr.xyz - u.camPosWorld.xyz;
+        if (length(dW) > u.liveWorldAndRad.w) {
             anchored[gid].posRadius = float4(0.0f);
             anchored[gid].colorElev = float4(0.0f);
             return;
         }
-
-        // 2. Current tabletop height check (erases cutting board immediately if tableY refined upward!)
-        if (u.limits.y > 0.5f) {
-            float curTableWorldY = u.camPosWorld.y + u.centerTable.w;
-            if ((pWorld.y - curTableWorldY) < 7.0f) {
-                anchored[gid].posRadius = float4(0.0f);
-                anchored[gid].colorElev = float4(0.0f);
-                return;
-            }
-        }
-
-        // Project anchored splat back into live ARKit camera
-        float3 dW = pWorld - u.camPosWorld.xyz;
         float3 colX = float3(u.basisR.x, u.basisU.x, u.basisF.x);
         float3 colY = float3(u.basisR.y, u.basisU.y, u.basisF.y);
         float3 colZ = float3(u.basisR.z, u.basisU.z, u.basisF.z);
@@ -4202,20 +4088,14 @@ final class MetalRealityRenderer {
         float2 dUV = u.depthCrop.xy + uv * u.depthCrop.zw;
         float2 rawDepthUV = (u.limits.w > 0.5f) ? float2(dUV.y, 1.0f - dUV.x) : dUV;
         float zLive = sampleValidDepthMM(rawDepthTex, rawDepthUV, u.planeABC.w > 0.5f);
-        if (zLive >= 120.0f) {
-            // 3. Free-space ray carving (moved hand/object leaves ZERO ghosts!)
-            bool carvedAir = (pCam.z < zLive - 18.0f);
-            // 4. Visible non-food mask carving (erases cutting board, knife, paper towel, box on frame 1!)
-            float mLive = float(maskTex.sample(linClamp, uv).r);
-            bool carvedNonFood = (abs(pCam.z - zLive) < 42.0f && mLive < 0.25f);
-            if (carvedAir || carvedNonFood) {
-                anchored[gid].posRadius = float4(0.0f);
-                anchored[gid].colorElev = float4(0.0f);
-            }
+        if (zLive >= 120.0f && pCam.z < zLive - 18.0f) {
+            // Free-space carved: live camera sees clear air where a moved hand/object used to be -> erase on frame 1!
+            anchored[gid].posRadius = float4(0.0f);
+            anchored[gid].colorElev = float4(0.0f);
         }
     }
 
-    // Sub-Millimeter ARKit World-Anchored Side-Fill Fusion (tightly scoped to subjectUV + interior mask!)
+    // Absolute ARKit 6-DoF World-Space Splat Fusion (5.0 mm world voxels, zero arbitrary anchor center!)
     kernel void kFuseAnchoredSplats(
         texture2d<half, access::sample> yTex [[texture(0)]],
         texture2d<half, access::sample> cbcrTex [[texture(1)]],
@@ -4226,29 +4106,23 @@ final class MetalRealityRenderer {
         uint2 gid [[thread_position_in_grid]]
     ) {
         if (gid.x >= 64u || gid.y >= 64u || u.limits.z < 0.5f || u.camPosWorld.w < 0.5f) return;
+        (void)maskTex;
         float2 uv = u.subjectUV.xy + float2((float(gid.x) + 0.5f) / 64.0f, (float(gid.y) + 0.5f) / 64.0f) * u.subjectUV.zw;
-        if (float(maskTex.sample(linClamp, uv).r) < 0.42f) return;
 
         float2 dUV = u.depthCrop.xy + uv * u.depthCrop.zw;
         float2 rawDepthUV = (u.limits.w > 0.5f) ? float2(dUV.y, 1.0f - dUV.x) : dUV;
         float zMM = sampleValidDepthMM(rawDepthTex, rawDepthUV, u.planeABC.w > 0.5f);
-        if (zMM < 120.0f || zMM > min(980.0f, u.limits.x + 120.0f)) return;
+        if (zMM < 120.0f || zMM > 1150.0f) return;
 
-        float3 pRelCam = unprojectWorld(uv, zMM, u.fovFlags.xy, u.basisR.xyz, u.basisU.xyz, u.basisF.xyz);
-        float elevMM = (u.limits.y > 0.5f) ? (pRelCam.y - u.centerTable.w) : (u.planeABC.x * dUV.x + u.planeABC.y * dUV.y + u.planeABC.z - zMM);
-        if (elevMM < 8.0f || elevMM > 400.0f) return;
+        float3 pRelW = unprojectWorld(uv, zMM, u.fovFlags.xy, u.basisR.xyz, u.basisU.xyz, u.basisF.xyz);
+        float3 pWorld = u.camPosWorld.xyz + pRelW;
 
-        float3 pWorld = u.camPosWorld.xyz + pRelCam;
-        if (length(pWorld - u.liveWorldAndRad.xyz) > u.liveWorldAndRad.w) return;
-        float3 pAnchorRel = pWorld - u.anchorWorld.xyz;
-
-        // Hash into 3.5 mm ARKit world-space voxel table with adaptive radius matching live splats!
-        int3 vc = int3(floor(pAnchorRel / 3.5f));
+        int3 vc = int3(floor(pWorld / 5.0f));
         uint h = (uint(vc.x * 73856093) ^ uint(vc.y * 19349663) ^ uint(vc.z * 83492791)) & 8191u;
 
         float stepX = (2.0f * zMM * u.fovFlags.x * u.subjectUV.z) / 64.0f;
         float stepY = (2.0f * zMM * u.fovFlags.y * u.subjectUV.w) / 64.0f;
-        float radMM = clamp(max(stepX, stepY) * 1.10f, 1.5f, 5.2f);
+        float radMM = clamp(max(stepX, stepY) * 1.10f, 1.8f, 6.8f);
 
         bool rotCW = u.fovFlags.z > 0.5f;
         bool isBGRA = u.fovFlags.w > 0.5f;
@@ -4256,14 +4130,22 @@ final class MetalRealityRenderer {
         float luma = dot(rgb, float3(0.299f, 0.587f, 0.114f));
         rgb = clamp(mix(float3(luma), rgb, 1.12f) * 1.03f, 0.0f, 1.0f);
 
+        float elevMM = (u.limits.y > 0.5f) ? (pRelW.y - u.centerTable.w) : 0.0f;
+        if (u.limits.y > 0.5f && abs(elevMM) <= 16.0f) {
+            float gx = abs(fract(pWorld.x / 50.0f + 0.5f) - 0.5f) * 50.0f;
+            float gz = abs(fract(pWorld.z / 50.0f + 0.5f) - 0.5f) * 50.0f;
+            float gridLine = max(smoothstep(2.4f, 0.9f, gx), smoothstep(2.4f, 0.9f, gz));
+            rgb = mix(rgb * 0.94f, float3(0.84f, 0.96f, 1.00f), gridLine * 0.28f);
+        }
+
         float4 ex = anchored[h].posRadius;
         float4 exCol = anchored[h].colorElev;
-        if (ex.w <= 0.1f || length(ex.xyz - pAnchorRel) > 10.0f) {
-            anchored[h].posRadius = float4(pAnchorRel, radMM);
-            anchored[h].colorElev = float4(rgb, elevMM);
+        if (ex.w <= 0.1f || length(ex.xyz - pWorld) > 12.0f) {
+            anchored[h].posRadius = float4(pWorld, radMM);
+            anchored[h].colorElev = float4(rgb, clamp(elevMM, 0.0f, 300.0f));
         } else {
-            anchored[h].posRadius = float4(mix(ex.xyz, pAnchorRel, 0.80f), radMM);
-            anchored[h].colorElev = float4(mix(exCol.rgb, rgb, 0.80f), elevMM);
+            anchored[h].posRadius = float4(mix(ex.xyz, pWorld, 0.80f), radMM);
+            anchored[h].colorElev = float4(mix(exCol.rgb, rgb, 0.80f), clamp(elevMM, 0.0f, 300.0f));
         }
     }
 
@@ -4272,7 +4154,7 @@ final class MetalRealityRenderer {
         float2 localXZ;
     };
 
-    // Subtle frameless radial ambient-occlusion depth halo behind the phone-POV 3D model (NO tilted ring or card!)
+    // Subtle frameless radial ambient-occlusion depth halo behind the absolute Phone-POV 3D view
     vertex TurntableVSOut vTurntable(
         uint vid [[vertex_id]],
         constant SplatRenderUniforms& u [[buffer(0)]]
@@ -4284,7 +4166,7 @@ final class MetalRealityRenderer {
         float2 c = corners[vid];
         (void)u;
         TurntableVSOut o;
-        o.pos = float4(c * 0.96f, 0.999f, 1.0f);
+        o.pos = float4(c * 0.98f, 0.999f, 1.0f);
         o.localXZ = c;
         return o;
     }
@@ -4295,8 +4177,7 @@ final class MetalRealityRenderer {
     ) {
         float r = length(in.localXZ);
         if (r > 1.0f) return half4(0.0h);
-        // Whisper-soft neutral depth shadow behind the floating 3D object so it reads cleanly over busy counters
-        float shadowA = exp(-r * r * 3.2f) * 0.28f * u.params.z;
+        float shadowA = exp(-r * r * 3.0f) * 0.26f * u.params.z;
         return half4(0.0h, 0.0h, 0.0h, half(shadowA));
     }
 
@@ -4307,6 +4188,7 @@ final class MetalRealityRenderer {
         float alphaMul;
     };
 
+    // Fixed Rigid Phone-POV 3D Rig Projection (ZERO arbitrary centering or detection-driven zooming!)
     vertex SplatVSOut vGaussianSplat(
         uint vid [[vertex_id]],
         uint iid [[instance_id]],
@@ -4329,11 +4211,33 @@ final class MetalRealityRenderer {
         }
         float4 ce = splats[iid].colorElev;
 
-        float3 p = pr.xyz + u.modelOffset.xyz;
-        float vx = dot(p, u.rotRow0.xyz);
-        float vy = dot(p, u.rotRow1.xyz);
-        float vz = u.rotRow0.w - dot(p, u.rotRow2.xyz);
-        if (vz < 40.0f || vz > 1400.0f) {
+        // Convert to absolute live iPhone camera coordinates (+X right, +Y down, +Z forward)
+        float3 pCam;
+        if (u.modelOffset.w > 0.5f) {
+            float3 dW = pr.xyz - u.modelOffset.xyz;
+            pCam = float3(dot(dW, u.rotRow0.xyz), dot(dW, u.rotRow1.xyz), dot(dW, u.rotRow2.xyz));
+        } else {
+            pCam = pr.xyz;
+        }
+
+        // Optional fixed yaw offset around absolute optical axis z = 480 mm (0 at runtime; non-zero only in rotation unit test)
+        if (abs(u.rotRow2.w) > 1e-4f) {
+            float cy = cos(u.rotRow2.w), sy = sin(u.rotRow2.w);
+            float rx = pCam.x;
+            float rz = pCam.z - 480.0f;
+            pCam.x = rx * cy + rz * sy;
+            pCam.z = 480.0f - rx * sy + rz * cy;
+        }
+
+        // Rigid constant 3D rig bolted 70 mm above & 135 mm behind the iPhone lens (tilted 8.5° down toward optical axis)
+        float3 d = pCam - float3(0.0f, -70.0f, -135.0f);
+        const float cosT = 0.989016f;
+        const float sinT = 0.147809f;
+        float vx = d.x;
+        float vy = -d.y * cosT + d.z * sinT;
+        float vz =  d.y * sinT + d.z * cosT;
+
+        if (vz < 80.0f || vz > 1650.0f) {
             o.pos = float4(0.0f, 0.0f, 2.0f, 1.0f);
             return o;
         }
@@ -4343,17 +4247,25 @@ final class MetalRealityRenderer {
             float2(-1.0f, -1.0f), float2( 1.0f,  1.0f), float2(-1.0f,  1.0f)
         };
         float2 c = corners[vid];
-        float rPx = clamp((pr.w * u.rotRow1.w) / vz, 1.8f, 8.0f);
+        float rPx = clamp((pr.w * u.rotRow1.w) / vz, 1.8f, 8.2f);
 
-        float ndcX = (vx * u.rotRow1.w / vz + c.x * rPx) / max(1.0f, u.params.x * 0.5f);
-        float ndcY = (vy * u.rotRow1.w / vz + c.y * rPx) / max(1.0f, u.params.y * 0.5f);
-        float depth = clamp((vz - 40.0f) / 1360.0f, 0.0f, 0.999f);
+        float centerNdcX = (vx * u.rotRow1.w / vz) / max(1.0f, u.params.x * 0.5f);
+        float centerNdcY = (vy * u.rotRow1.w / vz) / max(1.0f, u.params.y * 0.5f);
+        float hudEdgeFade = smoothstep(1.04f, 0.82f, length(float2(centerNdcX, centerNdcY)));
+        if (hudEdgeFade < 0.03f) {
+            o.pos = float4(0.0f, 0.0f, 2.0f, 1.0f);
+            return o;
+        }
 
-        float elevLift = 0.88f + 0.16f * clamp(ce.w / 100.0f, 0.0f, 1.0f);
+        float ndcX = centerNdcX + (c.x * rPx) / max(1.0f, u.params.x * 0.5f);
+        float ndcY = centerNdcY + (c.y * rPx) / max(1.0f, u.params.y * 0.5f);
+        float depth = clamp((vz - 80.0f) / 1570.0f, 0.0f, 0.999f);
+
+        float elevLift = 0.90f + 0.14f * clamp(ce.w / 100.0f, 0.0f, 1.0f);
         o.pos = float4(ndcX, ndcY, depth, 1.0f);
         o.quadUV = c;
         o.color = clamp(ce.rgb * elevLift, 0.0f, 1.0f);
-        o.alphaMul = u.params.z;
+        o.alphaMul = u.params.z * hudEdgeFade;
         return o;
     }
 

@@ -1087,13 +1087,21 @@ actor RecentScanCoherence {
     let now = Date()
     prune(now: now)
     records.removeAll { $0.id == id }
-    let cleanName = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
-    guard !cleanName.isEmpty else { return }
-    let cleanIngredients = Array(ingredients.prefix(8)).map {
-      RecentScanContext.Ingredient(
-        name: String($0.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64)),
-        grams: $0.grams.map { ($0 * 10).rounded() / 10 }
-      )
+    let cleanName = Self.sanitizeCoherenceText(name, maxLength: 80)
+    guard !cleanName.isEmpty, calories.isFinite, calories > 0, calories <= 10_000 else { return }
+    let cleanIngredients: [RecentScanContext.Ingredient] = ingredients.prefix(8).compactMap { item in
+      let n = Self.sanitizeCoherenceText(item.name, maxLength: 64)
+      guard !n.isEmpty else { return nil }
+      let g: Double? = item.grams.flatMap { val in
+        guard val.isFinite else { return nil }
+        let rounded = (val * 10).rounded() / 10
+        return (rounded > 0 && rounded <= 10_000) ? rounded : nil
+      }
+      return RecentScanContext.Ingredient(name: n, grams: g)
+    }
+    func boundedMacro(_ v: Double, max: Double) -> Double {
+      guard v.isFinite else { return 0 }
+      return min(max, Swift.max(0, (v * 10).rounded() / 10))
     }
     records.append(Record(
       id: id,
@@ -1101,11 +1109,11 @@ actor RecentScanCoherence {
       timestamp: now,
       status: status,
       name: cleanName,
-      grams: (grams * 10).rounded() / 10,
-      calories: (calories * 10).rounded() / 10,
-      protein: (protein * 10).rounded() / 10,
-      carbs: (carbs * 10).rounded() / 10,
-      fat: (fat * 10).rounded() / 10,
+      grams: boundedMacro(grams, max: 10_000),
+      calories: boundedMacro(calories, max: 10_000),
+      protein: boundedMacro(protein, max: 1_000),
+      carbs: boundedMacro(carbs, max: 1_000),
+      fat: boundedMacro(fat, max: 1_000),
       ingredients: cleanIngredients
     ))
     if records.count > maxRecords {
@@ -1131,6 +1139,16 @@ actor RecentScanCoherence {
 
   private func prune(now: Date) {
     records.removeAll { now.timeIntervalSince($0.timestamp) > ttlSeconds }
+  }
+
+  /// Strips characters rejected by `validRecentScan` on the Worker so a saved brand/label
+  /// (e.g. containing `@` or control chars) can never cause a 400 `invalid_input` on re-scan.
+  private static func sanitizeCoherenceText(_ raw: String, maxLength: Int) -> String {
+    let stripped = raw
+      .replacingOccurrences(of: #"(?i)https?:|www\."#, with: "", options: .regularExpression)
+      .replacingOccurrences(of: #"[\u0000-\u001f\u007f<>@\u202a-\u202e]"#, with: " ", options: .regularExpression)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    return String(stripped.prefix(maxLength)).trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   private static func featureVector(from image: UIImage) -> [Float]? {

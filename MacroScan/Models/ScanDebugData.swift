@@ -56,7 +56,7 @@ struct UprightDepthMap: Equatable, Sendable {
 
     init?(width: Int, height: Int, distancesMM: [Float]) {
         guard width > 0, height > 0, distancesMM.count == width * height else { return nil }
-        let valid = distancesMM.filter { $0.isFinite && (150...1200).contains($0) }.sorted()
+        let valid = distancesMM.filter { $0.isFinite && (120...2800).contains($0) }.sorted()
         guard let first = valid.first, let last = valid.last else { return nil }
         self.width = width
         self.height = height
@@ -73,7 +73,7 @@ struct UprightDepthMap: Equatable, Sendable {
         let col = min(width - 1, max(0, Int((normalizedX * CGFloat(width)).rounded(.down))))
         let row = min(height - 1, max(0, Int((normalizedY * CGFloat(height)).rounded(.down))))
         let z = distancesMM[row * width + col]
-        let valid = z.isFinite && (150...1200).contains(z)
+        let valid = z.isFinite && (120...2800).contains(z)
         return (col, row, valid ? z : nil)
     }
 
@@ -86,7 +86,7 @@ struct UprightDepthMap: Equatable, Sendable {
         for i in 0..<(width * height) {
             let z = distancesMM[i]
             let offset = i * 4
-            if z.isFinite && (150...1200).contains(z) {
+            if z.isFinite && (120...2800).contains(z) {
                 let norm = (z - low) / span
                 let (r, g, b) = DepthColorMap.rgb(for: norm)
                 pixels[offset] = r

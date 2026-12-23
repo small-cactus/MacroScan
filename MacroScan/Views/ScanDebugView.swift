@@ -553,6 +553,7 @@ struct ScanDebugSheet: View {
                         recordID: rec.id,
                         photo: photo,
                         depth: depth,
+                        fovDegreesXY: rec.serverGrid.map { ($0.fovDegreesXY.x, $0.fovDegreesXY.y) },
                         yaw: orbitYaw,
                         pitch: orbitPitch,
                         showTable: show3DTable
@@ -602,7 +603,7 @@ struct ScanDebugSheet: View {
                         .strokeBorder(activeLayer.accent.opacity(0.32), lineWidth: 1)
                 )
 
-                Toggle("Show Tabletop Surface in 3D", isOn: $show3DTable)
+                Toggle("Show 5 cm Metric Grid in 3D", isOn: $show3DTable)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .tint(activeLayer.accent)
             } else {
@@ -1264,48 +1265,49 @@ struct ScanDebugSheet: View {
     }
 }
 
-// MARK: - Interactive Metal 3D Recreation Viewer (Food + Tabletop from Phone POV)
+// MARK: - Interactive Metal 3D Textured Mesh Viewer (Absolute Phone-POV LiDAR + Full-Res Photo)
 
 private struct Debug3DMetalView: UIViewRepresentable {
     let recordID: String
     let photo: UIImage
     let depth: UprightDepthMap
+    let fovDegreesXY: (x: Int, y: Int)?
     let yaw: Float
     let pitch: Float
     let showTable: Bool
 
     final class Coordinator {
-        var renderer: Debug3DSplatRenderer?
+        var renderer: Debug3DMeshRenderer?
         var loadedRecordID: String = ""
-        var loadedShowTable: Bool = true
+        var loadedDepthCount: Int = 0
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> Debug3DMetalUIView {
         let view = Debug3DMetalUIView()
-        let renderer = Debug3DSplatRenderer(layer: view.metalLayer)
+        let renderer = Debug3DMeshRenderer(layer: view.metalLayer)
         context.coordinator.renderer = renderer
         context.coordinator.loadedRecordID = recordID
-        context.coordinator.loadedShowTable = showTable
-        renderer?.load(photo: photo, depth: depth, showTable: showTable)
+        context.coordinator.loadedDepthCount = depth.distancesMM.count
+        renderer?.load(photo: photo, depth: depth, fovDegreesXY: fovDegreesXY)
         view.onLayout = { [weak renderer] in
-            renderer?.render(yaw: yaw, pitch: pitch)
+            renderer?.render(yaw: yaw, pitch: pitch, showGrid: showTable)
         }
         return view
     }
 
     func updateUIView(_ uiView: Debug3DMetalUIView, context: Context) {
         guard let renderer = context.coordinator.renderer else { return }
-        if context.coordinator.loadedRecordID != recordID || context.coordinator.loadedShowTable != showTable {
+        if context.coordinator.loadedRecordID != recordID || context.coordinator.loadedDepthCount != depth.distancesMM.count {
             context.coordinator.loadedRecordID = recordID
-            context.coordinator.loadedShowTable = showTable
-            renderer.load(photo: photo, depth: depth, showTable: showTable)
+            context.coordinator.loadedDepthCount = depth.distancesMM.count
+            renderer.load(photo: photo, depth: depth, fovDegreesXY: fovDegreesXY)
         }
         uiView.onLayout = { [weak renderer] in
-            renderer?.render(yaw: yaw, pitch: pitch)
+            renderer?.render(yaw: yaw, pitch: pitch, showGrid: showTable)
         }
-        renderer.render(yaw: yaw, pitch: pitch)
+        renderer.render(yaw: yaw, pitch: pitch, showGrid: showTable)
     }
 }
 
@@ -1336,17 +1338,18 @@ private final class Debug3DMetalUIView: UIView {
     }
 }
 
-private final class Debug3DSplatRenderer {
-    private struct Splat {
-        var posRadius: SIMD4<Float>
-        var colorElev: SIMD4<Float>
+private final class Debug3DMeshRenderer {
+    private struct MeshVertex {
+        var posZ: SIMD4<Float>     // xyz = local 3D pos around optical pivot (mm), w = absolute depth z (mm)
+        var normalElev: SIMD4<Float> // xyz = unit surface normal, w = table-grid mask (0..1)
+        var uvGrid: SIMD4<Float>   // xy = upright photo UV (0..1), zw = absolute camera (px, py) in mm
     }
 
     private struct Uniforms {
-        var rotRow0: SIMD4<Float> // (r0, camDistMM)
-        var rotRow1: SIMD4<Float> // (r1, focalPx)
-        var rotRow2: SIMD4<Float> // (r2, 0)
-        var viewSize: SIMD4<Float>
+        var rotRow0: SIMD4<Float>  // (r0.xyz, camDistMM)
+        var rotRow1: SIMD4<Float>  // (r1.xyz, focalPx)
+        var rotRow2: SIMD4<Float>  // (r2.xyz, showGrid)
+        var viewSize: SIMD4<Float> // (viewW, viewH, pivotZMM, 0)
     }
 
     private let device: MTLDevice
@@ -1354,26 +1357,26 @@ private final class Debug3DSplatRenderer {
     private let pipeline: MTLRenderPipelineState
     private let depthState: MTLDepthStencilState
     private weak var layer: CAMetalLayer?
-    private var splatBuffer: MTLBuffer?
-    private var splatCount = 0
-    private var extentMM: Float = 160
+    private var vertexBuffer: MTLBuffer?
+    private var indexBuffer: MTLBuffer?
+    private var indexCount = 0
+    private var photoTexture: MTLTexture?
     private var depthTex: MTLTexture?
+    private var pivotZMM: Float = 480
+    private var tanHalfY: Float = 0.72
+    private var tanHalfX: Float = 0.54
 
     init?(layer: CAMetalLayer) {
         guard let dev = MTLCreateSystemDefaultDevice(),
               let q = dev.makeCommandQueue(),
               let lib = try? dev.makeLibrary(source: Self.shaderSource, options: nil),
-              let vf = lib.makeFunction(name: "vDebugSplat"),
-              let ff = lib.makeFunction(name: "fDebugSplat") else { return nil }
+              let vf = lib.makeFunction(name: "vDebugMesh"),
+              let ff = lib.makeFunction(name: "fDebugMesh") else { return nil }
         let desc = MTLRenderPipelineDescriptor()
         desc.vertexFunction = vf
         desc.fragmentFunction = ff
         desc.colorAttachments[0].pixelFormat = .bgra8Unorm
-        desc.colorAttachments[0].isBlendingEnabled = true
-        desc.colorAttachments[0].sourceRGBBlendFactor = .one
-        desc.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-        desc.colorAttachments[0].sourceAlphaBlendFactor = .one
-        desc.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        desc.colorAttachments[0].isBlendingEnabled = false
         desc.depthAttachmentPixelFormat = .depth32Float
         let dsDesc = MTLDepthStencilDescriptor()
         dsDesc.depthCompareFunction = .lessEqual
@@ -1390,140 +1393,237 @@ private final class Debug3DSplatRenderer {
         layer.maximumDrawableCount = 3
     }
 
-    func load(photo: UIImage, depth: UprightDepthMap, showTable: Bool) {
-        guard let cg = photo.cgImage, depth.width > 4, depth.height > 4 else {
-            splatCount = 0
+    func load(photo: UIImage, depth: UprightDepthMap, fovDegreesXY: (x: Int, y: Int)?) {
+        guard depth.width > 4, depth.height > 4, photo.size.width > 0, photo.size.height > 0 else {
+            indexCount = 0
             return
         }
-        let gridN = 96
-        let aspect = Float(cg.width) / Float(max(1, cg.height))
-        let outW = gridN
-        let outH = max(48, min(128, Int((Float(gridN) / max(0.45, aspect)).rounded())))
-        var rgba = [UInt8](repeating: 0, count: outW * outH * 4)
-        guard let ctx = CGContext(
-            data: &rgba,
-            width: outW,
-            height: outH,
-            bitsPerComponent: 8,
-            bytesPerRow: outW * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-        ) else { return }
-        ctx.interpolationQuality = .high
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: outW, height: outH))
 
+        // 1. Render full-resolution upright photo into an RGBA8 MTLTexture (respects UIImage.imageOrientation!)
+        let maxTexSide: CGFloat = 1024
+        let photoAspect = Float(photo.size.width / max(1, photo.size.height))
+        let texW: Int
+        let texH: Int
+        if photo.size.width >= photo.size.height {
+            texW = max(64, min(Int(maxTexSide), Int(photo.size.width.rounded())))
+            texH = max(64, Int((CGFloat(texW) / max(0.35, photo.size.width / photo.size.height)).rounded()))
+        } else {
+            texH = max(64, min(Int(maxTexSide), Int(photo.size.height.rounded())))
+            texW = max(64, Int((CGFloat(texH) * max(0.35, photo.size.width / photo.size.height)).rounded()))
+        }
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        fmt.opaque = true
+        let uprightImg = UIGraphicsImageRenderer(size: CGSize(width: texW, height: texH), format: fmt).image { _ in
+            photo.draw(in: CGRect(x: 0, y: 0, width: texW, height: texH))
+        }
+        if let cg = uprightImg.cgImage {
+            var rgba = [UInt8](repeating: 0, count: texW * texH * 4)
+            if let ctx = CGContext(
+                data: &rgba,
+                width: texW,
+                height: texH,
+                bitsPerComponent: 8,
+                bytesPerRow: texW * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            ) {
+                ctx.interpolationQuality = .high
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: texW, height: texH))
+                let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: texW, height: texH, mipmapped: false)
+                td.usage = [.shaderRead]
+                td.storageMode = .shared
+                if let tex = device.makeTexture(descriptor: td) {
+                    tex.replace(
+                        region: MTLRegionMake2D(0, 0, texW, texH),
+                        mipmapLevel: 0,
+                        withBytes: rgba,
+                        bytesPerRow: texW * 4
+                    )
+                    photoTexture = tex
+                }
+            }
+        }
+
+        // 2. Calibrated camera FOV (exact lens optics when available, else aspect-matched iPhone 1× wide)
+        if let fov = fovDegreesXY, fov.x >= 25, fov.x <= 110, fov.y >= 25, fov.y <= 110 {
+            tanHalfX = tan(Float(fov.x) * .pi / 360.0)
+            tanHalfY = tan(Float(fov.y) * .pi / 360.0)
+        } else {
+            tanHalfY = 0.72
+            tanHalfX = tanHalfY * max(0.45, photoAspect)
+        }
+
+        // 3. Build dense continuous 3D mesh grid (up to 160×214 vertices) with edge-preserving bilinear LiDAR sampling
         let dw = depth.width, dh = depth.height
-        let tanY: Float = 0.72
-        let tanX: Float = tanY * max(0.45, aspect)
+        let meshW = max(96, min(160, max(dw, 140)))
+        let meshH = max(96, min(214, Int((Float(meshW) / max(0.45, photoAspect)).rounded())))
+        let minZ: Float = 120.0
+        let maxZ: Float = 2600.0
 
-        // Fit tabletop plane on outer border so we can cleanly separate food & tabletop with 5 cm gridlines
-        var borderPts: [(u: Double, v: Double, z: Double)] = []
-        for y in 0..<outH where y < outH / 6 || y >= outH - outH / 6 {
-            let v = (Double(y) + 0.5) / Double(outH)
-            let dy = min(dh - 1, Int(v * Double(dh)))
-            for x in stride(from: 0, to: outW, by: 2) {
-                let u = (Double(x) + 0.5) / Double(outW)
-                let dx = min(dw - 1, Int(u * Double(dw)))
-                let z = depth.distancesMM[dy * dw + dx]
-                if z.isFinite && z >= 150 && z <= 1200 { borderPts.append((u, v, Double(z))) }
-            }
-        }
-        var pa = 0.0, pb = 0.0, pc = Double(depth.medianMM)
-        if borderPts.count >= 12 {
-            var sXX = 0.0, sXY = 0.0, sX = 0.0, sYY = 0.0, sY = 0.0, sN = 0.0
-            var sXZ = 0.0, sYZ = 0.0, sZ = 0.0
-            for p in borderPts {
-                sXX += p.u * p.u; sXY += p.u * p.v; sX += p.u
-                sYY += p.v * p.v; sY += p.v; sN += 1.0
-                sXZ += p.u * p.z; sYZ += p.v * p.z; sZ += p.z
-            }
-            let det = sXX * (sYY * sN - sY * sY) - sXY * (sXY * sN - sY * sX) + sX * (sXY * sY - sYY * sX)
-            if abs(det) > 1e-6 {
-                pa = (sXZ * (sYY * sN - sY * sY) - sXY * (sYZ * sN - sY * sZ) + sX * (sYZ * sY - sYY * sZ)) / det
-                pb = (sXX * (sYZ * sN - sY * sZ) - sXZ * (sXY * sN - sY * sX) + sX * (sXY * sZ - sYZ * sX)) / det
-                pc = (sXX * (sYY * sZ - sYZ * sY) - sXY * (sXY * sZ - sYZ * sX) + sXZ * (sXY * sY - sYY * sX)) / det
-            }
-        }
+        // Sample edge-preserving depth at every mesh vertex
+        var zGrid = [Float](repeating: 0, count: meshW * meshH)
+        var validGrid = [Bool](repeating: false, count: meshW * meshH)
 
-        // First pass: collect 3D points in camera POV coordinates (+X right, +Y up, +Z toward camera)
-        struct RawPt {
-            var p: SIMD3<Float>
-            var rgb: SIMD3<Float>
-            var elev: Float
-            var rad: Float
-            var isTable: Bool
-        }
-        var pts: [RawPt] = []
-        pts.reserveCapacity(outW * outH)
-        var centerSum = SIMD3<Float>.zero
-        var centerCount: Float = 0
-        let maxZ = min(Float(1200.0), depth.p05MM + 420.0)
+        for y in 0..<meshH {
+            let v = (Float(y) + 0.5) / Float(meshH)
+            let fy = v * Float(dh) - 0.5
+            let y0 = max(0, min(dh - 1, Int(floor(fy))))
+            let y1 = min(dh - 1, y0 + 1)
+            let wy = max(0, min(1, fy - Float(y0)))
+            for x in 0..<meshW {
+                let u = (Float(x) + 0.5) / Float(meshW)
+                let fx = u * Float(dw) - 0.5
+                let x0 = max(0, min(dw - 1, Int(floor(fx))))
+                let x1 = min(dw - 1, x0 + 1)
+                let wx = max(0, min(1, fx - Float(x0)))
 
-        for y in 0..<outH {
-            let v = (Float(y) + 0.5) / Float(outH)
-            let dy = min(dh - 1, Int(v * Float(dh)))
-            for x in 0..<outW {
-                let u = (Float(x) + 0.5) / Float(outW)
-                let dx = min(dw - 1, Int(u * Float(dw)))
-                let z = depth.distancesMM[dy * dw + dx]
-                guard z.isFinite, z >= 130, z <= maxZ else { continue }
-                let planeZ = Float(pa * Double(u) + pb * Double(v) + pc)
-                let elev = planeZ - z
-                let isFood = elev >= 6.0 && elev <= 420.0
-                let isTable = !isFood && abs(elev) <= 22.0
-                guard isFood || (showTable && isTable) else { continue }
+                let z00 = depth.distancesMM[y0 * dw + x0]
+                let z10 = depth.distancesMM[y0 * dw + x1]
+                let z01 = depth.distancesMM[y1 * dw + x0]
+                let z11 = depth.distancesMM[y1 * dw + x1]
+                let v00 = z00.isFinite && z00 >= minZ && z00 <= maxZ
+                let v10 = z10.isFinite && z10 >= minZ && z10 <= maxZ
+                let v01 = z01.isFinite && z01 >= minZ && z01 <= maxZ
+                let v11 = z11.isFinite && z11 >= minZ && z11 <= maxZ
 
-                // Phone POV 3D coordinates: +X right, +Y up, +Z toward phone (front)
-                let px = (2.0 * u - 1.0) * tanX * z
-                let py = -(2.0 * v - 1.0) * tanY * z
-                let pz = -z
-                let off = (y * outW + x) * 4
-                var rgb = SIMD3<Float>(Float(rgba[off]) / 255.0, Float(rgba[off + 1]) / 255.0, Float(rgba[off + 2]) / 255.0)
-                if isTable {
-                    let gx = abs((px / 50.0 + 0.5).truncatingRemainder(dividingBy: 1.0))
-                    let gy = abs((py / 50.0 + 0.5).truncatingRemainder(dividingBy: 1.0))
-                    let dG = min(min(gx, 1.0 - gx), min(gy, 1.0 - gy))
-                    if dG < 0.045 {
-                        rgb = rgb * 0.72 + SIMD3<Float>(0.82, 0.96, 1.0) * 0.28
+                var zLo: Float = 1e9, zHi: Float = 0
+                var wSum: Float = 0, zSum: Float = 0
+                let w00 = (1 - wx) * (1 - wy), w10 = wx * (1 - wy), w01 = (1 - wx) * wy, w11 = wx * wy
+                if v00 { zLo = min(zLo, z00); zHi = max(zHi, z00); wSum += w00; zSum += w00 * z00 }
+                if v10 { zLo = min(zLo, z10); zHi = max(zHi, z10); wSum += w10; zSum += w10 * z10 }
+                if v01 { zLo = min(zLo, z01); zHi = max(zHi, z01); wSum += w01; zSum += w01 * z01 }
+                if v11 { zLo = min(zLo, z11); zHi = max(zHi, z11); wSum += w11; zSum += w11 * z11 }
+                guard wSum > 1e-4 else { continue }
+
+                let idx = y * meshW + x
+                if (zHi - zLo) <= max(52.0, zLo * 0.11) {
+                    // Continuous surface -> silky bilinear depth interpolation
+                    zGrid[idx] = zSum / wSum
+                    validGrid[idx] = true
+                } else {
+                    // Sharp depth cliff (bottle/hand/food silhouette) -> snap cleanly to nearest valid texel
+                    let nx = wx < 0.5 ? x0 : x1
+                    let ny = wy < 0.5 ? y0 : y1
+                    let zn = depth.distancesMM[ny * dw + nx]
+                    if zn.isFinite && zn >= minZ && zn <= maxZ {
+                        zGrid[idx] = zn
+                        validGrid[idx] = true
+                    } else {
+                        zGrid[idx] = zLo
+                        validGrid[idx] = true
                     }
                 }
-                let stepMM = (2.0 * z * max(tanX / Float(outW), tanY / Float(outH))) * 1.25
-                let p = SIMD3<Float>(px, py, pz)
-                pts.append(RawPt(p: p, rgb: rgb, elev: max(0, elev), rad: max(1.8, min(8.5, stepMM)), isTable: isTable))
-                if isFood || (u >= 0.25 && u <= 0.75 && v >= 0.25 && v <= 0.75) {
-                    let w: Float = isFood ? 3.0 : 0.4
-                    centerSum += p * w
-                    centerCount += w
-                }
             }
         }
-        guard !pts.isEmpty else { splatCount = 0; return }
-        let center = centerCount > 0 ? (centerSum / centerCount) : pts[pts.count / 2].p
 
-        var minP = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
-        var maxP = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
-        var outSplats: [Splat] = []
-        outSplats.reserveCapacity(pts.count)
-        for pt in pts {
-            let local = pt.p - center
-            let dist = simd_length(local)
-            if pt.isTable && dist > 280.0 { continue }
-            minP = simd_min(minP, local)
-            maxP = simd_max(maxP, local)
-            let edgeMul: Float = pt.isTable ? max(0.25, min(1.0, (280.0 - dist) / 55.0)) : 1.0
-            outSplats.append(Splat(
-                posRadius: SIMD4<Float>(local.x, local.y, local.z, pt.rad * edgeMul),
-                colorElev: SIMD4<Float>(pt.rgb.x, pt.rgb.y, pt.rgb.z, pt.isTable ? 0 : pt.elev)
-            ))
+        // 1-pass edge-preserving bilateral smooth (eliminates 60×80 stair-stepping while preserving crisp 3D silhouettes)
+        var zSmooth = zGrid
+        let sigmaZ: Float = 24.0
+        let inv2Sig2: Float = 1.0 / (2.0 * sigmaZ * sigmaZ)
+        for y in 1..<(meshH - 1) {
+            for x in 1..<(meshW - 1) {
+                let idx = y * meshW + x
+                guard validGrid[idx] else { continue }
+                let zc = zGrid[idx]
+                var acc: Float = zc * 2.0
+                var wAcc: Float = 2.0
+                let neighbors = [idx - 1, idx + 1, idx - meshW, idx + meshW]
+                for ni in neighbors where validGrid[ni] {
+                    let dz = zGrid[ni] - zc
+                    if abs(dz) <= 45.0 {
+                        let w = exp(-(dz * dz) * inv2Sig2)
+                        acc += zGrid[ni] * w
+                        wAcc += w
+                    }
+                }
+                zSmooth[idx] = acc / wAcc
+            }
         }
-        let span = maxP - minP
-        extentMM = max(75.0, min(280.0, max(span.x, max(span.y, span.z)) * 0.56))
-        splatCount = outSplats.count
-        splatBuffer = device.makeBuffer(bytes: outSplats, length: outSplats.count * MemoryLayout<Splat>.stride, options: .storageModeShared)
+
+        // 4. Unproject into 100% ABSOLUTE camera coordinates (+X right, +Y up, +Z toward phone),
+        //    pivoting strictly around the absolute optical center `(0, 0, -pivotZMM)`.
+        pivotZMM = max(240.0, min(900.0, depth.medianMM))
+        var pos3 = [SIMD3<Float>](repeating: .zero, count: meshW * meshH)
+        var camXY = [SIMD2<Float>](repeating: .zero, count: meshW * meshH)
+        for y in 0..<meshH {
+            let v = (Float(y) + 0.5) / Float(meshH)
+            for x in 0..<meshW {
+                let idx = y * meshW + x
+                guard validGrid[idx] else { continue }
+                let u = (Float(x) + 0.5) / Float(meshW)
+                let z = zSmooth[idx]
+                let px = (2.0 * u - 1.0) * tanHalfX * z
+                let py = -(2.0 * v - 1.0) * tanHalfY * z
+                camXY[idx] = SIMD2<Float>(px, py)
+                pos3[idx] = SIMD3<Float>(px, py, -z + pivotZMM)
+            }
+        }
+
+        // Compute per-vertex smooth 3D normals for natural 3D depth shading (and optional metric grid hint)
+        var vertices = [MeshVertex]()
+        vertices.reserveCapacity(meshW * meshH)
+        for y in 0..<meshH {
+            let v = (Float(y) + 0.5) / Float(meshH)
+            for x in 0..<meshW {
+                let idx = y * meshW + x
+                let u = (Float(x) + 0.5) / Float(meshW)
+                guard validGrid[idx] else {
+                    vertices.append(MeshVertex(posZ: .zero, normalElev: SIMD4<Float>(0, 0, 1, 0), uvGrid: SIMD4<Float>(u, v, 0, 0)))
+                    continue
+                }
+                let p = pos3[idx]
+                let z = zSmooth[idx]
+                let il = x > 0 && validGrid[idx - 1] && abs(zSmooth[idx - 1] - z) < 48 ? idx - 1 : idx
+                let ir = x + 1 < meshW && validGrid[idx + 1] && abs(zSmooth[idx + 1] - z) < 48 ? idx + 1 : idx
+                let iu = y > 0 && validGrid[idx - meshW] && abs(zSmooth[idx - meshW] - z) < 48 ? idx - meshW : idx
+                let id = y + 1 < meshH && validGrid[idx + meshW] && abs(zSmooth[idx + meshW] - z) < 48 ? idx + meshW : idx
+                let dX = pos3[ir] - pos3[il]
+                let dY = pos3[iu] - pos3[id]
+                var n = simd_cross(dX, dY)
+                let nLen = simd_length(n)
+                n = nLen > 1e-4 ? (n / nLen) : SIMD3<Float>(0, 0, 1)
+                if n.z < 0 { n = -n }
+                // Highlight horizontal/tilted flat support surfaces smoothly when 5 cm grid toggle is ON
+                let gridMask: Float = (z >= 180 && z <= 1350) ? 1.0 : 0.0
+                let xy = camXY[idx]
+                vertices.append(MeshVertex(
+                    posZ: SIMD4<Float>(p.x, p.y, p.z, z),
+                    normalElev: SIMD4<Float>(n.x, n.y, n.z, gridMask),
+                    uvGrid: SIMD4<Float>(u, v, xy.x, xy.y)
+                ))
+            }
+        }
+
+        // 5. Emit crisp triangles for continuous quads; cleanly split depth cliffs so foreground separates in 3D!
+        var indices = [UInt32]()
+        indices.reserveCapacity((meshW - 1) * (meshH - 1) * 6)
+        for y in 0..<(meshH - 1) {
+            for x in 0..<(meshW - 1) {
+                let i00 = y * meshW + x
+                let i10 = i00 + 1
+                let i01 = i00 + meshW
+                let i11 = i01 + 1
+                guard validGrid[i00], validGrid[i10], validGrid[i01], validGrid[i11] else { continue }
+                let z00 = zSmooth[i00], z10 = zSmooth[i10], z01 = zSmooth[i01], z11 = zSmooth[i11]
+                let zLo = min(min(z00, z10), min(z01, z11))
+                let zHi = max(max(z00, z10), max(z01, z11))
+                // Skip stretched rubber-sheet triangles across foreground/background depth jumps
+                if (zHi - zLo) > max(55.0, zLo * 0.13) { continue }
+                let u00 = UInt32(i00), u10 = UInt32(i10), u01 = UInt32(i01), u11 = UInt32(i11)
+                indices.append(u00); indices.append(u01); indices.append(u10)
+                indices.append(u10); indices.append(u01); indices.append(u11)
+            }
+        }
+
+        guard !indices.isEmpty else { indexCount = 0; return }
+        indexCount = indices.count
+        vertexBuffer = device.makeBuffer(bytes: vertices, length: vertices.count * MemoryLayout<MeshVertex>.stride, options: .storageModeShared)
+        indexBuffer = device.makeBuffer(bytes: indices, length: indices.count * MemoryLayout<UInt32>.stride, options: .storageModeShared)
     }
 
-    func render(yaw: Float, pitch: Float) {
-        guard let layer, splatCount > 0, let buf = splatBuffer else { return }
+    func render(yaw: Float, pitch: Float, showGrid: Bool) {
+        guard let layer, indexCount > 0, let vBuf = vertexBuffer, let iBuf = indexBuffer, let pTex = photoTexture else { return }
         let w = Int(layer.drawableSize.width.rounded())
         let h = Int(layer.drawableSize.height.rounded())
         guard w >= 16, h >= 16 else { return }
@@ -1535,20 +1635,21 @@ private final class Debug3DSplatRenderer {
         }
         guard let dTex = depthTex, let drawable = layer.nextDrawable(), let cmd = queue.makeCommandBuffer() else { return }
 
-        // Orbit around Phone POV (yaw=0, pitch=0 = exact captured phone lens POV!)
+        // Orbit around exact captured Phone POV (yaw=0, pitch=0 = 1:1 exact lens POV; grab-to-orbit)
         let cy = cos(yaw), sy = sin(yaw)
         let cp = cos(pitch), sp = sin(pitch)
-        let r0 = SIMD3<Float>(cy, 0, -sy)
-        let r1 = SIMD3<Float>(sp * sy, cp, sp * cy)
-        let r2 = SIMD3<Float>(cp * sy, -sp, cp * cy)
+        let r0 = SIMD3<Float>(cy, 0, sy)
+        let r1 = SIMD3<Float>(sp * sy, cp, -sp * cy)
+        let r2 = SIMD3<Float>(-cp * sy, sp, cp * cy)
 
         let fW = Float(w), fH = Float(h)
-        let camDist = extentMM * 2.55
+        // Exact camera projection focal length matching the captured lens FOV at Phone POV
+        let focalPx = min((fH * 0.5) / max(0.25, tanHalfY), (fW * 0.5) / max(0.25, tanHalfX))
         var u = Uniforms(
-            rotRow0: SIMD4<Float>(r0.x, r0.y, r0.z, camDist),
-            rotRow1: SIMD4<Float>(r1.x, r1.y, r1.z, min(fW, fH) * 1.15),
-            rotRow2: SIMD4<Float>(r2.x, r2.y, r2.z, 0),
-            viewSize: SIMD4<Float>(fW, fH, 0, 0)
+            rotRow0: SIMD4<Float>(r0.x, r0.y, r0.z, pivotZMM),
+            rotRow1: SIMD4<Float>(r1.x, r1.y, r1.z, focalPx),
+            rotRow2: SIMD4<Float>(r2.x, r2.y, r2.z, showGrid ? 1.0 : 0.0),
+            viewSize: SIMD4<Float>(fW, fH, pivotZMM, 0)
         )
 
         let rp = MTLRenderPassDescriptor()
@@ -1564,9 +1665,17 @@ private final class Debug3DSplatRenderer {
         if let enc = cmd.makeRenderCommandEncoder(descriptor: rp) {
             enc.setRenderPipelineState(pipeline)
             enc.setDepthStencilState(depthState)
-            enc.setVertexBuffer(buf, offset: 0, index: 0)
+            enc.setVertexBuffer(vBuf, offset: 0, index: 0)
             enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
-            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: splatCount)
+            enc.setFragmentTexture(pTex, index: 0)
+            enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
+            enc.drawIndexedPrimitives(
+                type: .triangle,
+                indexCount: indexCount,
+                indexType: .uint32,
+                indexBuffer: iBuf,
+                indexBufferOffset: 0
+            )
             enc.endEncoding()
         }
         cmd.present(drawable)
@@ -1577,9 +1686,10 @@ private final class Debug3DSplatRenderer {
     #include <metal_stdlib>
     using namespace metal;
 
-    struct Splat {
-        float4 posRadius;
-        float4 colorElev;
+    struct MeshVertex {
+        float4 posZ;
+        float4 normalElev;
+        float4 uvGrid;
     };
 
     struct Uniforms {
@@ -1591,52 +1701,72 @@ private final class Debug3DSplatRenderer {
 
     struct VSOut {
         float4 pos [[position]];
-        float2 quadUV;
-        float3 color;
+        float2 uv;
+        float3 normal;
+        float3 metricPos;
+        float gridMask;
     };
 
-    vertex VSOut vDebugSplat(
+    vertex VSOut vDebugMesh(
         uint vid [[vertex_id]],
-        uint iid [[instance_id]],
-        const device Splat* splats [[buffer(0)]],
+        const device MeshVertex* verts [[buffer(0)]],
         constant Uniforms& u [[buffer(1)]]
     ) {
         VSOut o;
-        o.quadUV = float2(0.0f);
-        o.color = float3(0.0f);
-        float4 pr = splats[iid].posRadius;
-        float4 ce = splats[iid].colorElev;
-        float3 p = pr.xyz;
+        MeshVertex v = verts[vid];
+        float3 p = v.posZ.xyz;
         float vx = dot(p, u.rotRow0.xyz);
         float vy = dot(p, u.rotRow1.xyz);
         float vz = u.rotRow0.w - dot(p, u.rotRow2.xyz);
-        if (vz < 40.0f || vz > 1600.0f) {
-            o.pos = float4(0.0f, 0.0f, 2.0f, 1.0f);
-            return o;
-        }
-        const float2 corners[6] = {
-            float2(-1.0f, -1.0f), float2( 1.0f, -1.0f), float2( 1.0f,  1.0f),
-            float2(-1.0f, -1.0f), float2( 1.0f,  1.0f), float2(-1.0f,  1.0f)
-        };
-        float2 c = corners[vid];
-        float rPx = clamp((pr.w * u.rotRow1.w) / vz, 2.0f, 11.0f);
-        float ndcX = (vx * u.rotRow1.w / vz + c.x * rPx) / max(1.0f, u.viewSize.x * 0.5f);
-        float ndcY = (vy * u.rotRow1.w / vz + c.y * rPx) / max(1.0f, u.viewSize.y * 0.5f);
-        float depth = clamp((vz - 40.0f) / 1560.0f, 0.0f, 0.999f);
-        float lift = 0.90f + 0.14f * clamp(ce.w / 100.0f, 0.0f, 1.0f);
-        o.pos = float4(ndcX, ndcY, depth, 1.0f);
-        o.quadUV = c;
-        o.color = clamp(ce.rgb * lift, 0.0f, 1.0f);
+
+        // Perspective clip coordinates (w = vz so hardware interpolates UV & depth perspective-correctly!)
+        float halfW = max(1.0f, u.viewSize.x * 0.5f);
+        float halfH = max(1.0f, u.viewSize.y * 0.5f);
+        float f = u.rotRow1.w;
+        float zNear = 50.0f;
+        float zFar = 3200.0f;
+        float clipX = (vx * f) / halfW;
+        float clipY = (vy * f) / halfH;
+        float clipZ = (vz - zNear) * (zFar / (zFar - zNear));
+
+        o.pos = float4(clipX, clipY, clipZ, vz);
+        o.uv = v.uvGrid.xy;
+        o.normal = normalize(float3(
+            dot(v.normalElev.xyz, u.rotRow0.xyz),
+            dot(v.normalElev.xyz, u.rotRow1.xyz),
+            dot(v.normalElev.xyz, u.rotRow2.xyz)
+        ));
+        o.metricPos = float3(v.uvGrid.z, v.uvGrid.w, v.posZ.w);
+        o.gridMask = v.normalElev.w;
         return o;
     }
 
-    fragment half4 fDebugSplat(VSOut in [[stage_in]]) {
-        float r2 = dot(in.quadUV, in.quadUV);
-        if (r2 > 1.0f) { discard_fragment(); }
-        float g = exp(-2.15f * r2);
-        float a = clamp(smoothstep(0.10f, 0.40f, g), 0.0f, 1.0f);
-        if (a < 0.04f) { discard_fragment(); }
-        return half4(half3(in.color * a), half(a));
+    fragment half4 fDebugMesh(
+        VSOut in [[stage_in]],
+        texture2d<half, access::sample> photoTex [[texture(0)]],
+        constant Uniforms& u [[buffer(0)]]
+    ) {
+        constexpr sampler s(address::clamp_to_edge, filter::linear);
+        float3 rgb = float3(photoTex.sample(s, in.uv).rgb);
+
+        // Subtle studio 3D relief shading so geometry & depth curvature pop when orbiting
+        float3 n = normalize(in.normal);
+        float3 keyDir = normalize(float3(0.24f, 0.36f, 0.90f));
+        float ndl = clamp(abs(dot(n, keyDir)), 0.0f, 1.0f);
+        float shade = 0.90f + 0.14f * ndl;
+        rgb = clamp(rgb * shade, 0.0f, 1.0f);
+
+        // Optional anti-aliased 5 cm metric reference grid lines (toggled by Show 5 cm Metric Grid)
+        if (u.rotRow2.w > 0.5f && in.gridMask > 0.5f) {
+            float2 g = in.metricPos.xy / 50.0f;
+            float2 fw = max(fwidth(g), float2(0.002f));
+            float2 dist = abs(fract(g - 0.5f) - 0.5f) / fw;
+            float line = 1.0f - clamp(min(dist.x, dist.y), 0.0f, 1.0f);
+            float zFade = smoothstep(1400.0f, 750.0f, in.metricPos.z);
+            rgb = mix(rgb, float3(0.55f, 0.93f, 1.0f), line * 0.28f * zFade);
+        }
+
+        return half4(half3(rgb), 1.0h);
     }
     """
 }

@@ -38,6 +38,41 @@ struct ScanAPIResponse: Decodable {
             let frameWidthHeightAtMedianMM: [Int]?
             let surfaceSpansMM: [Int]?
             let error: String?
+
+            enum CodingKeys: String, CodingKey {
+                case regionPercent, depthP10MedianP90MM, frameWidthHeightAtMedianMM, surfaceSpansMM, error
+            }
+
+            init(
+                regionPercent: [Int],
+                depthP10MedianP90MM: [Int]? = nil,
+                frameWidthHeightAtMedianMM: [Int]? = nil,
+                surfaceSpansMM: [Int]? = nil,
+                error: String? = nil
+            ) {
+                self.regionPercent = regionPercent
+                self.depthP10MedianP90MM = depthP10MedianP90MM
+                self.frameWidthHeightAtMedianMM = frameWidthHeightAtMedianMM
+                self.surfaceSpansMM = surfaceSpansMM
+                self.error = error
+            }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                regionPercent = Self.decodeRoundedInts(c, forKey: .regionPercent) ?? []
+                depthP10MedianP90MM = Self.decodeRoundedInts(c, forKey: .depthP10MedianP90MM)
+                frameWidthHeightAtMedianMM = Self.decodeRoundedInts(c, forKey: .frameWidthHeightAtMedianMM)
+                surfaceSpansMM = Self.decodeRoundedInts(c, forKey: .surfaceSpansMM)
+                error = try? c.decodeIfPresent(String.self, forKey: .error)
+            }
+
+            private static func decodeRoundedInts(_ c: KeyedDecodingContainer<CodingKeys>, forKey key: CodingKeys) -> [Int]? {
+                if let ints = try? c.decodeIfPresent([Int].self, forKey: key) { return ints }
+                if let doubles = try? c.decodeIfPresent([Double].self, forKey: key) {
+                    return doubles.map { $0.isFinite ? Int($0.rounded()) : 0 }
+                }
+                return nil
+            }
         }
         struct VisualCheck: Decodable, Equatable, Sendable {
             let scene: String?
@@ -52,6 +87,26 @@ struct ScanAPIResponse: Decodable {
             let likely: Int?
             let upper: Int?
             let uncertain: String?
+
+            enum CodingKeys: String, CodingKey {
+                case scene, mainFood, grams, calories, protein, carbs, fat, kcal, lower, likely, upper, uncertain
+            }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                scene = try? c.decodeIfPresent(String.self, forKey: .scene)
+                mainFood = try? c.decodeIfPresent(String.self, forKey: .mainFood)
+                grams = try? c.decodeIfPresent(Double.self, forKey: .grams)
+                calories = try? c.decodeIfPresent(Double.self, forKey: .calories)
+                protein = try? c.decodeIfPresent(Double.self, forKey: .protein)
+                carbs = try? c.decodeIfPresent(Double.self, forKey: .carbs)
+                fat = try? c.decodeIfPresent(Double.self, forKey: .fat)
+                kcal = (try? c.decodeIfPresent(Int.self, forKey: .kcal)) ?? (try? c.decodeIfPresent(Double.self, forKey: .kcal)).map { Int($0.rounded()) }
+                lower = (try? c.decodeIfPresent(Int.self, forKey: .lower)) ?? (try? c.decodeIfPresent(Double.self, forKey: .lower)).map { Int($0.rounded()) }
+                likely = (try? c.decodeIfPresent(Int.self, forKey: .likely)) ?? (try? c.decodeIfPresent(Double.self, forKey: .likely)).map { Int($0.rounded()) }
+                upper = (try? c.decodeIfPresent(Int.self, forKey: .upper)) ?? (try? c.decodeIfPresent(Double.self, forKey: .upper)).map { Int($0.rounded()) }
+                uncertain = try? c.decodeIfPresent(String.self, forKey: .uncertain)
+            }
         }
         struct NeuralReconcile: Decodable, Equatable, Sendable {
             let vlmKcal: Int?
@@ -63,6 +118,28 @@ struct ScanAPIResponse: Decodable {
             let sigma: Double?
             let source: String?
             let documentedChain: Bool?
+
+            enum CodingKeys: String, CodingKey {
+                case vlmKcal, neuralKcal, neuralGrams, usdaVolKcal, targetKcal, bulkDensity, sigma, source, documentedChain
+            }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                func roundedInt(_ key: CodingKeys) -> Int? {
+                    if let i = try? c.decodeIfPresent(Int.self, forKey: key) { return i }
+                    if let d = try? c.decodeIfPresent(Double.self, forKey: key), d.isFinite { return Int(d.rounded()) }
+                    return nil
+                }
+                vlmKcal = roundedInt(.vlmKcal)
+                neuralKcal = roundedInt(.neuralKcal)
+                neuralGrams = roundedInt(.neuralGrams)
+                usdaVolKcal = roundedInt(.usdaVolKcal)
+                targetKcal = roundedInt(.targetKcal)
+                bulkDensity = try? c.decodeIfPresent(Double.self, forKey: .bulkDensity)
+                sigma = try? c.decodeIfPresent(Double.self, forKey: .sigma)
+                source = try? c.decodeIfPresent(String.self, forKey: .source)
+                documentedChain = try? c.decodeIfPresent(Bool.self, forKey: .documentedChain)
+            }
         }
         let fovDegreesXY: [Int]?
         let relativeDepthUsed: Bool?
@@ -84,6 +161,34 @@ struct ScanAPIResponse: Decodable {
     let confidenceCheck: MealConfidenceCheck?
     let looksEaten: Bool?
     let depthDebug: DepthModelDebug?
+
+    enum CodingKeys: String, CodingKey {
+        case menuPhoto, menuCrop, orderScreenshot, food, reused, question, model, profile, tools, basis, confidenceCheck, looksEaten, depthDebug
+    }
+
+    // Auxiliary telemetry and display fields must never discard a valid meal estimate on decode mismatch.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        food = try c.decodeIfPresent(FoodNutrients.self, forKey: .food)
+        reused = try? c.decodeIfPresent(Bool.self, forKey: .reused)
+        question = try? c.decodeIfPresent(String.self, forKey: .question)
+        model = try? c.decodeIfPresent(String.self, forKey: .model)
+        profile = try? c.decodeIfPresent(String.self, forKey: .profile)
+        tools = try? c.decodeIfPresent([String].self, forKey: .tools)
+        basis = try? c.decodeIfPresent(String.self, forKey: .basis)
+        looksEaten = try? c.decodeIfPresent(Bool.self, forKey: .looksEaten)
+        orderScreenshot = try? c.decodeIfPresent(Bool.self, forKey: .orderScreenshot)
+        menuPhoto = try? c.decodeIfPresent(MenuPhoto.self, forKey: .menuPhoto)
+        if let crop = try? c.decodeIfPresent([Int].self, forKey: .menuCrop) {
+            menuCrop = crop
+        } else if let cropD = try? c.decodeIfPresent([Double].self, forKey: .menuCrop) {
+            menuCrop = cropD.map { $0.isFinite ? Int($0.rounded()) : 0 }
+        } else {
+            menuCrop = nil
+        }
+        confidenceCheck = try? c.decodeIfPresent(MealConfidenceCheck.self, forKey: .confidenceCheck)
+        depthDebug = try? c.decodeIfPresent(DepthModelDebug.self, forKey: .depthDebug)
+    }
 
     // Legacy servers omit this signal. Keep the review step when evidence is missing.
     var alreadyEaten: Bool { looksEaten ?? food?.looksEaten ?? false }
@@ -118,7 +223,7 @@ actor MacroScanAPI {
     // and every other build stay on the shared service regardless of plan.
     nonisolated static func scanEndpoint(build: String?) -> URL {
         #if MACROSCAN_BETA_ACCESS
-        if build == "29" || build == "30" || build == "31" || build == "32" || build == "33" || build == "34" || build == "35" || build == "36" || build == "37" || build == "38" || build == "39" || build == "40" || build == "41" || build == "42" || build == "43" || build == "44" || build == "45" || build == "46" { return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")! }
+        if build == "29" || build == "30" || build == "31" || build == "32" || build == "33" || build == "34" || build == "35" || build == "36" || build == "37" || build == "38" || build == "39" || build == "40" || build == "41" || build == "42" || build == "43" || build == "44" || build == "45" || build == "46" || build == "47" { return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")! }
         #endif
         return URL(string: "https://macroscan-service.antmannacho.workers.dev")!
     }
@@ -631,7 +736,7 @@ actor MacroScanAPI {
         return nil
     }
 
-    nonisolated static func quadrantTiles(from base64JPEG: String, budget: Int = 3_400_000) -> [String]? {
+    nonisolated static func quadrantTiles(from base64JPEG: String, budget: Int = 3_150_000) -> [String]? {
         guard let data = Data(base64Encoded: base64JPEG),
               let uiImage = UIImage(data: data),
               let cg = uiImage.cgImage else { return nil }

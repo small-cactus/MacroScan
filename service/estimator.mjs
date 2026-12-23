@@ -1477,7 +1477,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const parsed = JSON.parse(text);
       const data = compact ? expandPortionResult(parsed) : parsed;
       fixComponent(data, input);
-      if (!fast && data.found && !trace.includes("lookup_foods")) throw Error("missing_tool");
+      if (!fast && data.found && !round && !trace.includes("lookup_foods")) throw Error("missing_tool");
       const display = allowPhoto && data.found ? data.display : null;
       delete data.display;
       let formatted = finalize(data, { records, refs, trace, deps, input, model });
@@ -1608,9 +1608,9 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         ...(depthTrace ? { depthDebug: depthTrace } : {}),
       };
     }
-    const [call] = calls;
+    const call = calls.find((c) => tools.some((t) => t.name === c.name)) ?? calls[0];
     if (
-      calls.length !== 1 ||
+      !call ||
       !tools.some((t) => t.name === call.name) ||
       !call.call_id ||
       previous.has(call.call_id) ||
@@ -1622,14 +1622,16 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     const args = JSON.parse(call.arguments);
     let output;
     if (call.name === "investigate") {
-      const { foods, question, view } = args;
+      const { foods: rawFoods, question, view } = args;
       if (
-        !Array.isArray(foods) ||
-        foods.length > 6 ||
-        foods.some((q) => typeof q !== "string" || !q.trim() || q.length > 100) ||
+        !Array.isArray(rawFoods) ||
         !researchTool.parameters.properties.question.enum.includes(question)
       )
         throw Error("bad_tool");
+      const foods = rawFoods
+        .filter((q) => typeof q === "string" && q.trim().length > 0)
+        .map((q) => q.trim().slice(0, 100))
+        .slice(0, 6);
       if (foods.length) progress("usda");
       const { groups, subjects } = findFoods(foods, deps.lookup, records, refs, batch ? 6 : 3);
       if (foods.length && product?.name && /^[a-zA-Z0-9 ,&%()'-]{3,75}$/.test(product.name)) {
@@ -1652,15 +1654,22 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         menu = photoMatch({ scene: "order", match: args.order.items[0] })?.record;
         if (menu) candidatePicture = fetchPicture(menu, fetcher, signal);
       }
+      const clampBox = (m) => {
+        const left = Math.max(0, Math.min(99, Math.round(m.left)));
+        const top = Math.max(0, Math.min(99, Math.round(m.top)));
+        const right = Math.max(left + 1, Math.min(100, Math.round(m.right)));
+        const bottom = Math.max(top + 1, Math.min(100, Math.round(m.bottom)));
+        return { left, top, right, bottom };
+      };
       const measureBoxes = [];
       if (Array.isArray(args.measures)) {
         for (const m of args.measures.slice(0, mode === "search" ? 5 : 4)) {
-          if (m && typeof m.left === "number" && typeof m.top === "number" && typeof m.right === "number" && typeof m.bottom === "number") {
-            measureBoxes.push({ item: typeof m.item === "string" ? m.item.slice(0, 50) : "food", box: { left: m.left, top: m.top, right: m.right, bottom: m.bottom } });
+          if (m && Number.isFinite(m.left) && Number.isFinite(m.top) && Number.isFinite(m.right) && Number.isFinite(m.bottom)) {
+            measureBoxes.push({ item: typeof m.item === "string" ? m.item.slice(0, 50) : "food", box: clampBox(m) });
           }
         }
-      } else if (args.measure && Object.keys(args.measure).length === 4) {
-        measureBoxes.push({ item: "main", box: args.measure });
+      } else if (args.measure && Number.isFinite(args.measure.left) && Number.isFinite(args.measure.top) && Number.isFinite(args.measure.right) && Number.isFinite(args.measure.bottom)) {
+        measureBoxes.push({ item: "main", box: clampBox(args.measure) });
       }
       const measuredScales = [];
       for (const entry of measureBoxes) {
@@ -1777,9 +1786,16 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     } else if (call.name === "measure_region") {
       measurements--;
       progress("inspect");
-      const scale = args && Object.keys(args).length === 4 && camera.measure(args);
+      const validBox = args && Number.isFinite(args.left) && Number.isFinite(args.top) && Number.isFinite(args.right) && Number.isFinite(args.bottom);
+      const box = validBox ? {
+        left: Math.max(0, Math.min(99, Math.round(args.left))),
+        top: Math.max(0, Math.min(99, Math.round(args.top))),
+        right: Math.max(Math.max(0, Math.min(99, Math.round(args.left))) + 1, Math.min(100, Math.round(args.right))),
+        bottom: Math.max(Math.max(0, Math.min(99, Math.round(args.top))) + 1, Math.min(100, Math.round(args.bottom))),
+      } : null;
+      const scale = box && camera.measure(box);
       if (scale) trace.push("inspect_photo");
-      if (depthTrace && args && Object.keys(args).length === 4) {
+      if (depthTrace && box) {
         depthTrace.measuredRegions.push(
           scale
             ? {
@@ -1789,7 +1805,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
                 ...(scale.surfaceSpansMM ? { surfaceSpansMM: scale.surfaceSpansMM } : {}),
               }
             : {
-                regionPercent: [args.left, args.top, args.right, args.bottom],
+                regionPercent: [box.left, box.top, box.right, box.bottom],
                 error: "No reliable depth here",
               },
         );

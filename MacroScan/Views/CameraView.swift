@@ -1536,21 +1536,51 @@ extension CameraSessionController {
             let ci = CIImage(cvPixelBuffer: pb).oriented(rawW > rawH ? .right : .up)
             let image: UIImage? = self.ciContext.createCGImage(ci, from: ci.extent).map { UIImage(cgImage: $0) }
 
-            let meter = Self.portionMeter(fromARFrame: frame)
+            let depthFrame = frame.sceneDepth != nil ? frame : (fallbackFrame ?? frame)
+            let meter = Self.portionMeter(fromARFrame: depthFrame)
             let exifOrientation = rawW > rawH ? 6 : 1
             let meta: [String: Any] = [kCGImagePropertyOrientation as String: exifOrientation]
-            let sample = CameraSample(
+            var sample = CameraSample(
                 metadata: meta,
                 depth: meter,
                 captureOrigin: meter != nil ? .lidarCamera : .none,
-                depthDiagnosticNote: meter != nil ? "ARKit LiDAR 1× absolute depth captured (80×60)" : "ARKit frame captured without LiDAR depth"
+                depthDiagnosticNote: meter != nil ? "ARKit LiDAR 1× absolute depth captured (256×192)" : "ARKit frame captured without LiDAR depth"
             )
+            sample.hiResDepth = Self.hiResDepthFrame(fromARFrame: depthFrame)
             let parallax = self.bestParallaxFrame()
             DispatchQueue.main.async {
                 self.isCapturing = false
                 completion(image, sample, parallax)
             }
         }
+    }
+
+    private static func hiResDepthFrame(fromARFrame frame: ARFrame) -> PortionMeter.HighResFrame? {
+        guard let depthPB = frame.sceneDepth?.depthMap else { return nil }
+        let srcW = CVPixelBufferGetWidth(depthPB)
+        let srcH = CVPixelBufferGetHeight(depthPB)
+        guard srcW >= 32, srcH >= 24,
+              CVPixelBufferLockBaseAddress(depthPB, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(depthPB, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(depthPB) else { return nil }
+
+        let strideF = CVPixelBufferGetBytesPerRow(depthPB) / MemoryLayout<Float>.size
+        let ptr = base.assumingMemoryBound(to: Float.self)
+        var distances = [Float](repeating: 0, count: srcW * srcH)
+        var validCount = 0
+        for y in 0..<srcH {
+            let sRow = y * strideF
+            let dRow = y * srcW
+            for x in 0..<srcW {
+                let meters = ptr[sRow + x]
+                if meters.isFinite && meters >= 0.12 && meters <= 2.80 {
+                    distances[dRow + x] = meters * 1000.0
+                    validCount += 1
+                }
+            }
+        }
+        guard validCount >= 600 else { return nil }
+        return PortionMeter.HighResFrame(width: srcW, height: srcH, distancesMM: distances)
     }
 
     private static func portionMeter(fromARFrame frame: ARFrame) -> PortionMeter? {
