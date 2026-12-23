@@ -586,7 +586,7 @@ final class JournalStore: ObservableObject {
 
     @discardableResult
     func changePortion(of original: MealEntry, previewID: String?, scale: Double, label: String) -> Bool {
-        guard scale > 0, scale <= 1 else { return false }
+        guard scale > 0, scale <= 6 else { return false }
         let meal = original.portioned(scale: scale, label: label)
         if let previewID {
             guard let index = jobs.firstIndex(where: { $0.id == previewID }),

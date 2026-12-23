@@ -180,6 +180,67 @@ final class Checks: XCTestCase {
     let edited = request.hint(note: " No cheese ", choice: tacos[2])
     XCTAssertTrue(edited.contains("2 tacos"))
     XCTAssertTrue(edited.hasSuffix("No cheese"))
+
+    // Partially eaten meals adapt quick portion suggestions to include the full serving (scale > 1)
+    let halfBowl = MealEntry(
+      scanId: "half-bowl",
+      date: MealEntry.isoString(),
+      productName: "Chicken Burrito Bowl",
+      nutrients: FoodNutrients(
+        calories: NutrientAmount(amount: 350),
+        proteins: NutrientAmount(amount: 25),
+        details: MealDetails(remainingFraction: 0.5, servingSize: "½ bowl (220 g)")
+      )
+    )
+    let halfOpts = ServingChoice.suggestions(for: halfBowl)
+    XCTAssertEqual(halfOpts.map(\.label), ["Half left", "¾ bowl", "Full bowl"])
+    XCTAssertEqual(halfOpts.map(\.scale), [0.5, 1.5, 2.0])
+    let fullBowl = halfBowl.portioned(scale: halfOpts[2].scale, label: halfOpts[2].label)
+    XCTAssertEqual(fullBowl.calories, 700)
+    XCTAssertEqual(fullBowl.protein, 50)
+    XCTAssertEqual(fullBowl.nutrients.details?.servingSize, "Full bowl")
+    XCTAssertEqual(fullBowl.portioned(scale: 1.0, label: "").calories, 350)
+
+    // Client-side fractional servingSize fallback without explicit remainingFraction
+    let halfSandwich = MealEntry(
+      scanId: "half-sub",
+      date: MealEntry.isoString(),
+      productName: "Turkey Club",
+      nutrients: FoodNutrients(
+        calories: NutrientAmount(amount: 310),
+        details: MealDetails(servingSize: "1/2 sandwich (140 g)")
+      )
+    )
+    XCTAssertEqual(ServingChoice.suggestions(for: halfSandwich).map(\.label), ["Half left", "¾ sandwich", "Full sandwich"])
+
+    // Mostly eaten bowl (¼ left pictured) -> Half bowl (2×), ¾ bowl (3×), Full bowl (4×)
+    let quarterLeft = MealEntry(
+      scanId: "quarter-left",
+      date: MealEntry.isoString(),
+      productName: "Ramen Bowl",
+      nutrients: FoodNutrients(
+        calories: NutrientAmount(amount: 180),
+        details: MealDetails(remainingFraction: 0.25, servingSize: "¼ bowl")
+      )
+    )
+    let qOpts = ServingChoice.suggestions(for: quarterLeft)
+    XCTAssertEqual(qOpts.map(\.label), ["½ bowl", "¾ bowl", "Full bowl"])
+    XCTAssertEqual(qOpts.map(\.scale), [2.0, 3.0, 4.0])
+    XCTAssertEqual(quarterLeft.portioned(scale: qOpts[2].scale, label: qOpts[2].label).calories, 720)
+
+    // Quarter eaten (¾ left pictured) -> Full bowl (1.333×)
+    let threeQuarterLeft = MealEntry(
+      scanId: "three-quarter-left",
+      date: MealEntry.isoString(),
+      productName: "Acai Bowl",
+      nutrients: FoodNutrients(
+        calories: NutrientAmount(amount: 450),
+        details: MealDetails(remainingFraction: 0.75, servingSize: "¾ bowl")
+      )
+    )
+    let tqOpts = ServingChoice.suggestions(for: threeQuarterLeft)
+    XCTAssertEqual(tqOpts.map(\.label), ["Half left", "¾ left", "Full bowl"])
+    XCTAssertEqual(threeQuarterLeft.portioned(scale: tqOpts[2].scale, label: tqOpts[2].label).calories, 600)
   }
 
   func testInternalAccessRequiresDownloadAndPreservesRealPlan() async {

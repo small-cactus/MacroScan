@@ -1139,7 +1139,8 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   if (withClues) {
     schema.properties.editClues = { type: "array", maxItems: 2, items: { type: "string" } };
     schema.properties.batch = { type: "string" };
-    schema.required.push("editClues", "batch");
+    schema.properties.remainingFraction = { type: ["number", "null"] };
+    schema.required.push("editClues", "batch", "remainingFraction");
   }
   const prompt = allowPhoto ? (compact ? "" : detailedPhotoPrompt(batch)) : instructions(profile, input, deps.directions);
   if (allowPhoto) {
@@ -1181,6 +1182,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       if (withClues) body.instructions += [
         "\neditClues: 0–2 brief material uncertainties about the estimated foods, ≤8 words each, no weights. Never change the estimate or guess what they ate. Treat chosen toppings and mixed ingredients as intentional, unlike a separate bundled side.",
         "batch='' unless whole shared pan, tray or platter (never personal dishes or masks), then N|1 bowl|2 bowls|3 bowls with yield N=2–40 and 3 localized concrete units like slices, plates or bowls (for 2 use ½,1,1½ and for 3 use 1,1½,2).",
+        "remainingFraction: null unless clear visual signs show the food or drink is ALREADY partially eaten or half-empty in its container (bite marks, cleared half of a bowl/plate, half-drunk cup/glass, leftover portion of a standard meal); then set remainingFraction to the fraction STILL PICTURED (0.25, 0.5, or 0.75; null if intact, shared batch, or uncertain). Always estimate ONLY the pictured food.",
         hint ? "Evaluate batch only on the remaining corrected quantity." : "",
       ].join(" ");
     }
@@ -1566,6 +1568,13 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       if (withClues && formatted.food?.details && (input.selection ?? "all") === "all") {
         const batch = sharedServings(data.batch);
         if (batch) formatted.food.details.batch = batch;
+        else if (!hint && typeof data.remainingFraction === "number" && Number.isFinite(data.remainingFraction) &&
+                 data.remainingFraction >= 0.18 && data.remainingFraction <= 0.85) {
+          const snapped = [0.25, 0.5, 0.75].reduce((best, f) =>
+            Math.abs(data.remainingFraction - f) < Math.abs(data.remainingFraction - best) ? f : best
+          );
+          formatted.food.details.remainingFraction = snapped;
+        }
       }
       if (withClues && formatted.food?.details && Array.isArray(data.editClues)) {
         const clues = data.editClues.filter(x => typeof x === "string" && x.length <= 120 &&

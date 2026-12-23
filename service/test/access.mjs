@@ -108,7 +108,7 @@ test("only recent sandbox downloads for the exact internal build qualify", () =>
   const expiry = Date.UTC(2027,2,21);
   assert.equal(isInternalDownload({...proof,receiptCreationDate:expiry}, expiry), false);
   for (const change of [
-    {applicationVersion:"1.0"}, {applicationVersion:"24"}, {applicationVersion:"37"},
+    {applicationVersion:"1.0"}, {applicationVersion:"24"}, {applicationVersion:"38"},
     {applicationVersion:undefined}, {appAppleId:6496864219}, {bundleId:bundleID},
     {receiptType:"Production"}, {environment:"Production"}, {receiptType:"Xcode"},
     {receiptCreationDate:undefined}, {receiptCreationDate:now+300001},

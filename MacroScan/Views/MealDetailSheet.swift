@@ -1126,6 +1126,13 @@ struct ServingChoice: Equatable {
         "meatball", "strawberry", "grape", "rib", "bar", "cracker", "drumstick"
     ]
     private static let containers: Set<String> = ["bowl", "plate", "drink", "cup", "serving"]
+    private static let partialNouns: [String] = [
+        "bowl", "plate", "sandwich", "burger", "burrito", "wrap", "pizza", "sub",
+        "drink", "smoothie", "shake", "latte", "coffee", "cup", "glass", "bottle", "can",
+        "bagel", "muffin", "donut", "croissant", "waffle", "cookie", "bar", "slice",
+        "taco", "salad", "dish", "box", "container", "serving"
+    ]
+
     private static func plural(_ noun: String) -> String {
         switch noun {
         case "sandwich": "sandwiches"
@@ -1146,6 +1153,63 @@ struct ServingChoice: Equatable {
 
     static func servingName(for meal: MealEntry) -> String? { portion(for: meal)?.name }
 
+    /// Detects when the photographed/logged meal is already partially eaten (e.g., half a bowl left),
+    /// returning the estimated fraction of the original full serving that is pictured (`0.25`, `0.5`, or `0.75`).
+    static func remainingFraction(for meal: MealEntry) -> Double? {
+        if meal.nutrients.details?.batch != nil { return nil }
+        if let raw = meal.nutrients.details?.remainingFraction, (0.18...0.85).contains(raw) {
+            return raw
+        }
+        let serving = MealCopy.clean(meal.nutrients.details?.servingSize).lowercased()
+        let summary = meal.nutrients.details?.bestSummary.lowercased() ?? ""
+        let title = meal.displayTitle.lowercased()
+        let nounPattern = "(?:" + (partialNouns + ["meal", "portion", "order", "eaten", "left", "remaining"]).joined(separator: "|") + ")"
+
+        func matchFraction(in text: String) -> Double? {
+            guard !text.isEmpty else { return nil }
+            if text.range(of: #"(?:^|\b)(?:½|1/2|0\.5|half(?:[- ](?:a|an|of a|of the|the))?)\s+(?:[\p{L}-]+\s+){0,2}"# + nounPattern + #"\b"#, options: .regularExpression) != nil ||
+               text.range(of: #"\bhalf[- ]eaten\b"#, options: .regularExpression) != nil {
+                return 0.5
+            }
+            if text.range(of: #"(?:^|\b)(?:¾|3/4|0\.75|three[- ]quarters?(?: of(?: a| the)?)?)\s+(?:[\p{L}-]+\s+){0,2}"# + nounPattern + #"\b"#, options: .regularExpression) != nil {
+                return 0.75
+            }
+            if text.range(of: #"(?:^|\b)(?:¼|1/4|0\.25|(?:one|a)[- ]quarter(?: of(?: a| the)?)?)\s+(?:[\p{L}-]+\s+){0,2}"# + nounPattern + #"\b"#, options: .regularExpression) != nil {
+                return 0.25
+            }
+            return nil
+        }
+
+        if let f = matchFraction(in: serving) { return f }
+        if let f = matchFraction(in: title) { return f }
+        // In free-text summary, only trigger on explicit consumption phrases ("half eaten", "half left", "half remaining")
+        if summary.range(of: #"\b(?:half[- ]eaten|half\s+(?:left|remaining|finished|gone)|partially[- ]eaten)\b"#, options: .regularExpression) != nil {
+            return 0.5
+        }
+        if summary.range(of: #"\b(?:three[- ]quarters?\s+(?:eaten|finished|gone)|(?:one|a)\s+quarter\s+(?:left|remaining))\b"#, options: .regularExpression) != nil {
+            return 0.25
+        }
+        if summary.range(of: #"\b(?:(?:one|a)\s+quarter\s+(?:eaten|finished|gone)|three[- ]quarters?\s+(?:left|remaining))\b"#, options: .regularExpression) != nil {
+            return 0.75
+        }
+        return nil
+    }
+
+    static func fullUnitNoun(for meal: MealEntry) -> String {
+        let candidates = [
+            MealCopy.clean(meal.nutrients.details?.servingSize).lowercased(),
+            meal.displayTitle.lowercased()
+        ]
+        for text in candidates {
+            for noun in partialNouns {
+                if text.range(of: #"\b"# + noun + #"\b"#, options: .regularExpression) != nil {
+                    return noun
+                }
+            }
+        }
+        return "meal"
+    }
+
     static func suggestions(for meal: MealEntry) -> [Self] {
         if let batch = meal.nutrients.details?.batch, (2...40).contains(batch.count),
            batch.labels.count == 3, Set(batch.labels).count == 3,
@@ -1153,6 +1217,33 @@ struct ServingChoice: Equatable {
             let sizes: [Double] = batch.count == 2 ? [0.5, 1, 1.5] : batch.count == 3 ? [1, 1.5, 2] : [1, 2, 3]
             return zip(batch.labels, sizes).map {
                 Self(label: $0, scale: $1 / Double(batch.count), isCount: true)
+            }
+        }
+        // When part of the meal is already eaten before scanning, adapt quick portion chips
+        // so the user can jump straight to the full bowl / plate / sandwich (or a partial total).
+        if let rem = remainingFraction(for: meal) {
+            let noun = fullUnitNoun(for: meal)
+            if rem <= 0.39 {
+                // ~¼ of the meal is left pictured -> offer Half, ¾, and Full (2×, 3×, 4× pictured)
+                return [
+                    Self(label: "½ \(noun)", scale: 0.5 / rem, isCount: true),
+                    Self(label: "¾ \(noun)", scale: 0.75 / rem, isCount: true),
+                    Self(label: "Full \(noun)", scale: 1.0 / rem, isCount: true),
+                ]
+            } else if rem <= 0.62 {
+                // ~½ of the meal is already eaten -> offer Half left (0.5×), ¾ bowl (1.5×), Full bowl (2×)
+                return [
+                    Self(label: String(localized: "Half left"), scale: 0.5),
+                    Self(label: "¾ \(noun)", scale: 0.75 / rem, isCount: true),
+                    Self(label: "Full \(noun)", scale: 1.0 / rem, isCount: true),
+                ]
+            } else {
+                // ~¼ already eaten (¾ left pictured) -> offer Half left (0.5×), ¾ left (0.75×), Full bowl (~1.33×)
+                return [
+                    Self(label: String(localized: "Half left"), scale: 0.5),
+                    Self(label: String(localized: "¾ left"), scale: 0.75),
+                    Self(label: "Full \(noun)", scale: 1.0 / rem, isCount: true),
+                ]
             }
         }
         // The full estimate is already selected. Larger servings require a written edit.
@@ -1328,8 +1419,8 @@ struct CorrectionEditor: View {
     }
     private var scale: Double { choice?.scale ?? 1 }
     private var canSubmit: Bool {
-        if let practicePortion { return scale != practicePortion }
-        if changes.isEmpty { return scale != (request.meal.portion?.scale ?? 1) }
+        if let practicePortion { return abs(scale - practicePortion) > 1e-6 }
+        if changes.isEmpty { return abs(scale - (request.meal.portion?.scale ?? 1)) > 1e-6 }
         return !intent.needsAnswer && clarification == nil && hint.utf16.count <= 400
     }
     private var originalScale: Double { practicePortion ?? request.meal.portion?.scale ?? 1 }
@@ -1620,7 +1711,7 @@ struct CorrectionEditor: View {
                 return
             }
             if let prior = request.meal.portion {
-                choice = ServingChoice.suggestions(for: meal).first { $0.scale == prior.scale }
+                choice = ServingChoice.suggestions(for: meal).first { abs($0.scale - prior.scale) < 0.005 }
                     ?? ServingChoice(label: request.meal.nutrients.details?.servingSize ?? "", scale: prior.scale, isCount: true)
             }
             let entry = meal
@@ -1661,8 +1752,14 @@ struct CorrectionEditor: View {
             .clipShape(Circle())
             .padding(7)
             .overlay {
+                let ringFill: Double = {
+                    if let rem = ServingChoice.remainingFraction(for: meal) {
+                        return min(1.0, max(0.04, rem * scale))
+                    }
+                    return min(1.0, max(0.0, scale))
+                }()
                 Circle().strokeBorder(.primary.opacity(0.10), lineWidth: 4)
-                Circle().trim(from: 0, to: scale)
+                Circle().trim(from: 0, to: ringFill)
                     .stroke(style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .padding(2).rotationEffect(.degrees(-90))
             }
@@ -1696,11 +1793,12 @@ struct CorrectionEditor: View {
 
     private var serving: some View {
         let options = ServingChoice.suggestions(for: meal)
+        let isPartiallyEaten = ServingChoice.remainingFraction(for: meal) != nil
         let stacked = typeSize >= .xxLarge || options.contains { $0.label.count > 14 }
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
         return VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("I only ate").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(isPartiallyEaten ? "Total eaten" : "I only ate").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if choice != nil {
                     Button {
@@ -1726,7 +1824,7 @@ struct CorrectionEditor: View {
     }
 
     private func servingButton(_ option: ServingChoice, stacked: Bool) -> some View {
-        let selected = choice == option
+        let selected = choice.map { $0.label == option.label && abs($0.scale - option.scale) < 0.005 } ?? false
         let amount = previewBase.map { Int(($0 * option.scale).rounded()).formatted() }
         let subtitle = amount.map { String(localized: "\($0) cal") }
         return Button {

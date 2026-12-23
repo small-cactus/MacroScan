@@ -168,6 +168,7 @@ struct MealDetails: Codable, Equatable {
         let labels: [String]
     }
     var batch: Batch?
+    var remainingFraction: Double? = nil
     var editClues: [String]?
     var servingSize: String?
     var prepTime: String?
@@ -176,7 +177,7 @@ struct MealDetails: Codable, Equatable {
     var isTextDescription: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case summary, summaryText, batch, editClues, servingSize, prepTime, wikipediaLink, sources
+        case summary, summaryText, batch, remainingFraction, editClues, servingSize, prepTime, wikipediaLink, sources
         case isTextDescription = "_isTextDescription"
     }
 
@@ -365,7 +366,7 @@ struct MealEntry: Codable, Identifiable, Equatable {
 
     func portioned(scale: Double, label: String) -> MealEntry {
         var meal = fullServing
-        guard scale > 0, scale < 1 else { return meal }
+        guard scale > 0, scale <= 6, abs(scale - 1) > 1e-6 else { return meal }
         meal.repeatUnit = nil
         meal.portion = Portion(original: meal.nutrients, scale: scale)
         for path in [\FoodNutrients.calories, \.proteins, \.carbohydrates, \.fats, \.fiber, \.sodium] {

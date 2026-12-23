@@ -938,10 +938,22 @@ test("Photo clues travel with the result, without a separate vision call or a sc
     const legacy = await analyze({ mode: "fast", ...input }, "", async (_, options) => {
       const body = JSON.parse(options.body);
       assert.equal(body.text.format.schema.properties.editClues, undefined);
-      return result({ editClues: clues });
+      assert.equal(body.text.format.schema.properties.remainingFraction, undefined);
+      return result({ editClues: clues, remainingFraction: 0.5 });
     });
     assert.equal(legacy.food.details.editClues, undefined);
+    assert.equal(legacy.food.details.remainingFraction, undefined);
   }
+  const halfBowl = await analyze({ mode: "fast", image, includeEditClues: true }, "", async (_, options) => {
+    const body = JSON.parse(options.body);
+    assert.ok(body.text.format.schema.required.includes("remainingFraction"));
+    return result({ name: "Chipotle bowl", serving: "½ bowl (220 g)", remainingFraction: 0.48, batch: "", editClues: [] });
+  });
+  assert.equal(halfBowl.food.details.remainingFraction, 0.5);
+  const sharedBatch = await analyze({ mode: "fast", image, includeEditClues: true }, "", async () =>
+    result({ name: "Paella", batch: "6|1 plate|2 plates|3 plates", remainingFraction: 0.5, editClues: [] })
+  );
+  assert.equal(sharedBatch.food.details.remainingFraction, undefined);
 });
 
 test("An explicit repeat entered by hand keeps the prior nutrition reference", async () => {
