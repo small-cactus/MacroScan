@@ -1929,6 +1929,128 @@ final class Checks: XCTestCase {
           simd_dot(pPortraitCam, arBasis.f)
         )
         XCTAssertLessThan(simd_length(pRecon - pWorldTarget), 0.01, "ARKit 6-DoF VIO SLAM transform must reconstruct world coordinates to sub-mm precision")
+
+        // 12. Anti-mirroring check: in ARKit's right-handed Y-up world, a bright red object on the RIGHT half
+        //     of the camera (u > 0.5) MUST project onto the RIGHT half (x > size/2) of the top-left 3D Splat HUD!
+        let arPitch45: Float = .pi / 4.0
+        let cp45 = cos(arPitch45), sp45 = sin(arPitch45)
+        // Portrait iPhone tilted down 45° facing -Z_world: col0=down(0,-cp,+sp), col1=right(+1,0,0), col2=back(0,+sp,+cp)
+        let t45 = simd_float4x4(columns: (
+          SIMD4<Float>(0, -cp45, sp45, 0),
+          SIMD4<Float>(1, 0, 0, 0),
+          SIMD4<Float>(0, sp45, cp45, 0),
+          SIMD4<Float>(0, 0.4, 0, 1)
+        ))
+        let (arBasis45, _) = LiveDepthClusterer.arKitWorldBasis(cameraTransform: t45)
+        // Verify right-handedness (colRight × colDown == colFwd)
+        let arColR = SIMD3<Float>(arBasis45.r.x, arBasis45.u.x, arBasis45.f.x)
+        let arColD = SIMD3<Float>(arBasis45.r.y, arBasis45.u.y, arBasis45.f.y)
+        let arColF = SIMD3<Float>(arBasis45.r.z, arBasis45.u.z, arBasis45.f.z)
+        XCTAssertGreaterThan(simd_dot(simd_cross(arColR, arColD), arColF), 0.99, "ARKit basis must be strictly right-handed")
+
+        // Two objects on horizontal desk: bright BLUE on LEFT (u < 0.5), bright RED on RIGHT (u > 0.5)
+        var lrDepth = [Float](repeating: 0, count: srcW * srcH)
+        for ry in 0..<320 {
+          let v = (Float(ry) + 0.5) / 320.0
+          let dy = (2.0 * v - 1.0) * tanY45
+          for rx in 0..<240 {
+            let u = (Float(rx) + 0.5) / 240.0
+            let dx = (2.0 * u - 1.0) * tanX45
+            let dirCam = SIMD3<Float>(dx, dy, 1.0)
+            let dirW = SIMD3<Float>(simd_dot(dirCam, arBasis45.r), simd_dot(dirCam, arBasis45.u), simd_dot(dirCam, arBasis45.f))
+            var bestT: Float = 2400.0
+            if dirW.y < -1e-4 {
+              let tDesk = tableY / dirW.y
+              if tDesk > 120 && tDesk < bestT { bestT = tDesk }
+            }
+            // Wide horizontal dish bar spanning left (-105 mm) to right (+105 mm) centered at z = -470 mm
+            let dz = dirW.z
+            let tMid = abs(dz) > 1e-4 ? (-470.0 / dz) : 2400.0
+            if tMid > 120 && tMid < bestT {
+              let hx = tMid * dirW.x, hy = tMid * dirW.y
+              if abs(hx) <= 115.0 && hy >= tableY && hy <= tableY + 90.0 {
+                bestT = tMid - 35.0
+              }
+            }
+            lrDepth[(srcH - 1 - rx) * srcW + ry] = bestT
+          }
+        }
+        clusterer.reset()
+        let lrAnalysis = clusterer.analyzeRaw(
+          srcW: srcW, srcH: srcH, videoUprightAspect: 0.75,
+          worldBasis: arBasis45, tanHalfFOV: SIMD2<Float>(tanX45, tanY45)
+        ) { sx, sy in lrDepth[sy * srcW + sx] }
+        XCTAssertTrue(lrAnalysis.hasSignal)
+
+        CVPixelBufferLockBaseAddress(bottleDepthPB, [])
+        if let base = CVPixelBufferGetBaseAddress(bottleDepthPB) {
+          let strideF = CVPixelBufferGetBytesPerRow(bottleDepthPB) / MemoryLayout<Float>.size
+          let dst = base.assumingMemoryBound(to: Float.self)
+          for sy in 0..<srcH {
+            for sx in 0..<srcW { dst[sy * strideF + sx] = lrDepth[sy * srcW + sx] / 1000.0 }
+          }
+        }
+        CVPixelBufferUnlockBaseAddress(bottleDepthPB, [])
+
+        // Color LEFT half (upright u < 0.5 -> landscape rawY > 240) vivid BLUE, RIGHT half (u > 0.5 -> rawY < 240) vivid RED!
+        CVPixelBufferLockBaseAddress(bottleVideoPB, [])
+        if let yBase = CVPixelBufferGetBaseAddressOfPlane(bottleVideoPB, 0),
+           let cBase = CVPixelBufferGetBaseAddressOfPlane(bottleVideoPB, 1) {
+          let yBPR = CVPixelBufferGetBytesPerRowOfPlane(bottleVideoPB, 0)
+          let cBPR = CVPixelBufferGetBytesPerRowOfPlane(bottleVideoPB, 1)
+          let yPtr = yBase.assumingMemoryBound(to: UInt8.self)
+          let cPtr = cBase.assumingMemoryBound(to: UInt8.self)
+          for y in 0..<480 {
+            for x in 0..<640 { yPtr[y * yBPR + x] = 140 }
+          }
+          for y in 0..<240 {
+            // Upright u = 1 - rawY/480 -> top half of landscape (y < 120) is RIGHT side of portrait (RED: Cb=60, Cr=235)
+            let isRightHalf = y < 120
+            let cb: UInt8 = isRightHalf ? 60 : 235
+            let cr: UInt8 = isRightHalf ? 235 : 60
+            for x in 0..<320 {
+              cPtr[y * cBPR + x * 2] = cb
+              cPtr[y * cBPR + x * 2 + 1] = cr
+            }
+          }
+        }
+        CVPixelBufferUnlockBaseAddress(bottleVideoPB, [])
+
+        let tLR = CACurrentMediaTime() + 1.0
+        renderer.resetState(clearDrawable: false)
+        renderer.updateLiveDepth(
+          pixelBuffer: bottleDepthPB,
+          pixelFormat: kCVPixelFormatType_DepthFloat32,
+          analysis: lrAnalysis,
+          clusterMask: clusterer.featheredMask,
+          timestamp: tLR
+        )
+        let arYaw45 = atan2(arColF.x, arColF.z) // π (facing -Z_world)
+        if let lrHUD = renderer.renderSplatOffscreenForTesting(
+          videoPixelBuffer: bottleVideoPB, size: 224, yawRad: arYaw45, pitchRad: arPitch45, now: tLR
+        ) {
+          var leftRed = 0, leftBlue = 0, rightRed = 0, rightBlue = 0
+          for y in 0..<224 {
+            for x in 0..<224 {
+              let off = (y * 224 + x) * 4
+              let b = Int(lrHUD[off]), r = Int(lrHUD[off + 2]), a = Int(lrHUD[off + 3])
+              guard a > 120 else { continue }
+              if x < 112 {
+                if r > b + 40 { leftRed += 1 }
+                if b > r + 40 { leftBlue += 1 }
+              } else {
+                if r > b + 40 { rightRed += 1 }
+                if b > r + 40 { rightBlue += 1 }
+              }
+            }
+          }
+          XCTAssertGreaterThan(rightRed, 150, "Red object on right of camera must appear on RIGHT of top-left 3D HUD (not mirrored!)")
+          XCTAssertGreaterThan(leftBlue, 150, "Blue object on left of camera must appear on LEFT of top-left 3D HUD (not mirrored!)")
+          XCTAssertGreaterThan(rightRed, leftRed * 3, "Right half of 3D HUD must stay red (zero horizontal mirroring)")
+          XCTAssertGreaterThan(leftBlue, rightBlue * 3, "Left half of 3D HUD must stay blue (zero horizontal mirroring)")
+        } else {
+          XCTFail("Anti-mirroring ARKit 3D HUD render must succeed")
+        }
       }
     }
   }

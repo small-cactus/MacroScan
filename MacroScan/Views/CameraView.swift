@@ -143,7 +143,11 @@ final class CameraSessionController: NSObject, ObservableObject {
     #if !targetEnvironment(simulator) && canImport(ARKit)
     private let arSession = ARSession()
     private let arQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.arkit", qos: .userInteractive)
+    private var arDisplayLink: CADisplayLink?
     private var arKitRunning = false
+    private var arRenderInFlight = false
+    private var lastARFrameTimestamp: TimeInterval = 0
+    private var arWorldTableYMM: Float?
     private var supportsARLiDAR: Bool {
         ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
     }
@@ -261,6 +265,9 @@ final class CameraSessionController: NSObject, ObservableObject {
         }
         clearBarcode()
         resetPerceptionBuffer()
+        #if !targetEnvironment(simulator) && canImport(ARKit)
+        stopARDisplayLink()
+        #endif
         sessionQueue.async { [weak self] in
             guard let self else { return }
             #if !targetEnvironment(simulator) && canImport(ARKit)
@@ -335,12 +342,19 @@ final class CameraSessionController: NSObject, ObservableObject {
     private func configureAndRun() {
         sessionQueue.async { [weak self] in
             guard let self else { return }
-            if !self.isConfigured {
-                guard self.configureSession() else {
-                    DispatchQueue.main.async { self.authState = .unavailable }
-                    return
+            // Read-only hardware capability query so UI pills know about 0.5×/flash even before AVCaptureSession opens
+            let discovery = AVCaptureDevice.DiscoverySession(
+                deviceTypes: [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera],
+                mediaType: .video,
+                position: .back
+            )
+            if let dev = discovery.devices.first ?? AVCaptureDevice.default(for: .video) {
+                let hasUW = dev.deviceType == .builtInTripleCamera || dev.deviceType == .builtInDualWideCamera
+                let hasFl = dev.hasFlash
+                DispatchQueue.main.async {
+                    self.supportsUltraWide = hasUW
+                    self.hasTorchOrFlash = hasFl
                 }
-                self.isConfigured = true
             }
             self.syncCameraEngineLocked()
         }
@@ -366,22 +380,32 @@ final class CameraSessionController: NSObject, ObservableObject {
                 } else {
                     config.frameSemantics = [.sceneDepth]
                 }
-                // Prefer high-resolution 4:3 format for crisp live viewfinder & native aspect alignment
+                // Pick crisp 1920×1440 (or 1440×1080) @ 60 fps 4:3 — NEVER 4K/12MP which starves ARKit's ARFrame pool!
                 let formats = ARWorldTrackingConfiguration.supportedVideoFormats
-                if let best = formats
-                    .filter({ $0.framesPerSecond >= 30 })
-                    .max(by: { a, b in
-                        let a43 = abs((a.imageResolution.width / max(1, a.imageResolution.height)) - (4.0 / 3.0)) < 0.08
-                        let b43 = abs((b.imageResolution.width / max(1, b.imageResolution.height)) - (4.0 / 3.0)) < 0.08
-                        if a43 != b43 { return !a43 && b43 }
-                        return (a.imageResolution.width * a.imageResolution.height) < (b.imageResolution.width * b.imageResolution.height)
-                    }) {
+                let capped = formats.filter { $0.imageResolution.width <= 1920 && $0.framesPerSecond >= 30 }
+                let pool = capped.isEmpty ? formats : capped
+                if let best = pool.max(by: { a, b in
+                    let a60 = a.framesPerSecond >= 59
+                    let b60 = b.framesPerSecond >= 59
+                    if a60 != b60 { return !a60 && b60 }
+                    let a43 = abs((a.imageResolution.width / max(1, a.imageResolution.height)) - (4.0 / 3.0)) < 0.08
+                    let b43 = abs((b.imageResolution.width / max(1, b.imageResolution.height)) - (4.0 / 3.0)) < 0.08
+                    if a43 != b43 { return !a43 && b43 }
+                    return (a.imageResolution.width * a.imageResolution.height) < (b.imageResolution.width * b.imageResolution.height)
+                }) {
                     config.videoFormat = best
                 }
-                arSession.delegate = self
-                arSession.delegateQueue = arQueue
+                bufferLock.withLock {
+                    lastARFrameTimestamp = 0
+                    arWorldTableYMM = nil
+                    arRenderInFlight = false
+                }
+                arQueue.async { [weak self] in self?.depthClusterer.reset() }
+                // Pull arSession.currentFrame from CADisplayLink (Apple's recommended zero-starvation Metal pattern)
+                arSession.delegate = nil
                 arSession.run(config, options: [.resetTracking, .removeExistingAnchors])
                 arKitRunning = true
+                startARDisplayLink()
                 DispatchQueue.main.async {
                     self.lidarAvailable = true
                     self.lidarActive = true
@@ -390,11 +414,19 @@ final class CameraSessionController: NSObject, ObservableObject {
             return
         }
         if arKitRunning {
+            stopARDisplayLink()
             arSession.pause()
             arKitRunning = false
             realityRenderer?.resetState(clearDrawable: true)
         }
         #endif
+        if !isConfigured {
+            guard configureSession() else {
+                DispatchQueue.main.async { self.authState = .unavailable }
+                return
+            }
+            isConfigured = true
+        }
         selectLensLocked()
         startSessionWithFallbackLocked()
     }
@@ -913,15 +945,17 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
         rawW: Int,
         rawH: Int,
         uprightAspect: Float,
-        now: TimeInterval
+        now: TimeInterval,
+        minParallaxInterval: TimeInterval = 0.40,
+        minSaliencyInterval: TimeInterval = 0.75
     ) {
-        // Check if parallax snapshot (2.5 Hz), motion-gated MacroNet2026 density (0.4-1.3 Hz),
+        // Check if parallax snapshot, motion-gated MacroNet2026 density,
         // or RGB-only Vision fallback is due
         let thermalOk = ProcessInfo.processInfo.thermalState != .serious &&
                         ProcessInfo.processInfo.thermalState != .critical
         let (wantParallax, wantSaliency, wantVisionFallback): (Bool, Bool, Bool) = bufferLock.withLock {
             latestVideoUprightAspect = uprightAspect
-            let needParallax = (now - lastParallaxTime) >= 0.40
+            let needParallax = (now - lastParallaxTime) >= minParallaxInterval
             if needParallax { lastParallaxTime = now }
 
             let hasFreshLiDAR = (now - latestLiveDepthTime) <= 0.85
@@ -939,10 +973,10 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
                 return moved
             }
 
-            // Real MacroNet-2026 calorie-density saliency: immediate on first frame, ~1.3 Hz moving, 0.4 Hz steady (~0.5% ANE!)
+            // Real MacroNet-2026 calorie-density saliency: immediate on first frame, ~0.8-1.3 Hz moving, 0.4 Hz steady (~0.5% ANE!)
             var needSal = false
             if thermalOk && !saliencyInFlight {
-                if lastSaliencyTime == 0 || (salElapsed >= 0.75 && checkMoved()) || salElapsed >= 2.50 {
+                if lastSaliencyTime == 0 || (salElapsed >= minSaliencyInterval && checkMoved()) || salElapsed >= 2.50 {
                     needSal = true
                     saliencyInFlight = true
                     lastSaliencyTime = now
@@ -1301,12 +1335,67 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
 }
 
 #if !targetEnvironment(simulator) && canImport(ARKit)
-extension CameraSessionController: ARSessionDelegate {
-    /// Hardware 6-DoF VIO SLAM frame callback (60 Hz): provides sub-millimeter `ARCamera.transform` spatial anchors,
-    /// hardware `ARPlaneAnchor` tabletop height, instantaneous raw `sceneDepth` (zero-lag hand tracking + free-space
-    /// ray carving), and `smoothedSceneDepth` (rock-solid 2.1 mm dots + 5 cm lined tabletop grid).
-    func session(_ session: ARSession, didUpdate frame: ARFrame) {
-        guard active, arKitRunning, !isBarcodeModeActive else { return }
+private final class WeakDisplayLinkTarget: NSObject {
+    weak var owner: CameraSessionController?
+    init(owner: CameraSessionController) { self.owner = owner }
+    @objc func tick() { owner?.arDisplayLinkTick() }
+}
+
+extension CameraSessionController {
+    private func startARDisplayLink() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.active else { return }
+            self.arDisplayLink?.invalidate()
+            let proxy = WeakDisplayLinkTarget(owner: self)
+            let link = CADisplayLink(target: proxy, selector: #selector(WeakDisplayLinkTarget.tick))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+            link.add(to: .main, forMode: .common)
+            self.arDisplayLink = link
+        }
+    }
+
+    private func stopARDisplayLink() {
+        if Thread.isMainThread {
+            arDisplayLink?.invalidate()
+            arDisplayLink = nil
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.arDisplayLink?.invalidate()
+                self?.arDisplayLink = nil
+            }
+        }
+    }
+
+    fileprivate func arDisplayLinkTick() {
+        guard active, !isBarcodeModeActive else { return }
+        let canDispatch: Bool = bufferLock.withLock {
+            if arRenderInFlight { return false }
+            arRenderInFlight = true
+            return true
+        }
+        guard canDispatch else { return }
+        arQueue.async { [weak self] in
+            guard let self else { return }
+            defer {
+                self.bufferLock.withLock { self.arRenderInFlight = false }
+            }
+            self.renderCurrentARFrameOnARQueue()
+        }
+    }
+
+    /// Vsync-locked zero-starvation ARKit render tick: pulls `arSession.currentFrame`, renders live 60 fps
+    /// viewfinder + 2.1 mm micro-dots + 5 cm tabletop grid + instant 3D Gaussian Splat HUD, and drops `ARFrame`
+    /// immediately so ARKit's camera buffer pool can never stall or freeze.
+    private func renderCurrentARFrameOnARQueue() {
+        guard active, !isBarcodeModeActive, let frame = arSession.currentFrame else { return }
+        let frameTS = frame.timestamp
+        let isNew: Bool = bufferLock.withLock {
+            if frameTS == lastARFrameTimestamp { return false }
+            lastARFrameTimestamp = frameTS
+            return true
+        }
+        guard isNew else { return }
+
         let now = CACurrentMediaTime()
         let pixelBuffer = frame.capturedImage
         let rawW = CVPixelBufferGetWidth(pixelBuffer)
@@ -1332,39 +1421,65 @@ extension CameraSessionController: ARSessionDelegate {
             }
         }
 
-        // 2. Find Apple ARKit's hardware horizontal tabletop plane anchor directly beneath the camera view
-        let camFwdWorld = SIMD3<Float>(arBasis.r.z, arBasis.u.z, arBasis.f.z)
-        let lookXZ = SIMD2<Float>(arCamPosMM.x + camFwdWorld.x * 450.0, arCamPosMM.z + camFwdWorld.z * 450.0)
-        var bestARTableRelY: Float? = nil
-        var bestPlaneDist: Float = .greatestFiniteMagnitude
-        for anchor in frame.anchors {
-            guard let plane = anchor as? ARPlaneAnchor, plane.alignment == .horizontal else { continue }
-            let planeYMM = plane.transform.columns.3.y * 1000.0
-            let relY = planeYMM - arCamPosMM.y
-            guard relY < -90.0 && relY > -1250.0 else { continue }
-            let planeXZ = SIMD2<Float>(plane.transform.columns.3.x * 1000.0, plane.transform.columns.3.z * 1000.0)
-            let d = simd_length(planeXZ - lookXZ)
-            if d < bestPlaneDist {
-                bestPlaneDist = d
-                bestARTableRelY = relY
-            }
+        // 2. Analyze clean smoothedSceneDepth for zero-blink foreground lock & tabletop detection,
+        //    while passing raw unsmoothed sceneDepth to GPU splat build & free-space ray carving for 0-lag hands!
+        let hasExactSLAM: Bool
+        if case .normal = frame.camera.trackingState {
+            hasExactSLAM = true
+        } else {
+            hasExactSLAM = false
         }
 
-        // 3. Analyze instantaneous RAW LiDAR sceneDepth (zero temporal lag so hand movement locks on frame 1!)
         if let rawDepth = frame.sceneDepth?.depthMap {
             let smoothDepth = frame.smoothedSceneDepth?.depthMap ?? rawDepth
-            let fmt = CVPixelBufferGetPixelFormatType(rawDepth)
-            if let analysis = depthClusterer.analyze(
-                pixelBuffer: rawDepth,
-                pixelFormat: fmt,
+            let smoothFmt = CVPixelBufferGetPixelFormatType(smoothDepth)
+            if var analysis = depthClusterer.analyze(
+                pixelBuffer: smoothDepth,
+                pixelFormat: smoothFmt,
                 videoUprightAspect: uprightAspect,
                 worldBasis: arBasis,
-                tanHalfFOV: tanHalfFOV,
-                overrideTableYRelCamMM: bestARTableRelY
+                tanHalfFOV: tanHalfFOV
             ) {
+                // Anchor tabletop height in ARKit's fixed world-Y coordinate (zero jump to floors or cup tops!)
+                if hasExactSLAM && analysis.gravityPlaneActive {
+                    let measuredWorldTableY = arCamPosMM.y + analysis.tableYMM
+                    var fusedWorldY = measuredWorldTableY
+                    // Gently blend a large verified horizontal ARPlaneAnchor ONLY if it agrees with LiDAR tabletop (±55 mm)
+                    let camFwdW = SIMD3<Float>(arBasis.r.z, arBasis.u.z, arBasis.f.z)
+                    let lookXZ = SIMD2<Float>(arCamPosMM.x + camFwdW.x * 450.0, arCamPosMM.z + camFwdW.z * 450.0)
+                    var bestPlaneDist: Float = .greatestFiniteMagnitude
+                    var bestPlaneY: Float? = nil
+                    for anchor in frame.anchors {
+                        guard let plane = anchor as? ARPlaneAnchor, plane.alignment == .horizontal else { continue }
+                        guard plane.planeExtent.width >= 0.20 && plane.planeExtent.height >= 0.20 else { continue }
+                        let py = plane.transform.columns.3.y * 1000.0
+                        guard abs(py - measuredWorldTableY) <= 55.0 else { continue }
+                        let pxz = SIMD2<Float>(plane.transform.columns.3.x * 1000.0, plane.transform.columns.3.z * 1000.0)
+                        let d = simd_length(pxz - lookXZ)
+                        if d < bestPlaneDist {
+                            bestPlaneDist = d
+                            bestPlaneY = py
+                        }
+                    }
+                    if let anchorY = bestPlaneY {
+                        fusedWorldY = measuredWorldTableY * 0.72 + anchorY * 0.28
+                    }
+                    let lockedWorldY: Float = bufferLock.withLock {
+                        if let prev = arWorldTableYMM, abs(fusedWorldY - prev) <= 90.0 {
+                            let next = prev * 0.85 + fusedWorldY * 0.15
+                            arWorldTableYMM = next
+                            return next
+                        } else {
+                            arWorldTableYMM = fusedWorldY
+                            return fusedWorldY
+                        }
+                    }
+                    analysis = analysis.withTableYMM(lockedWorldY - arCamPosMM.y)
+                }
+
                 realityRenderer?.updateLiveDepth(
                     pixelBuffer: smoothDepth,
-                    pixelFormat: CVPixelBufferGetPixelFormatType(smoothDepth),
+                    pixelFormat: smoothFmt,
                     analysis: analysis,
                     clusterMask: depthClusterer.featheredMask,
                     timestamp: now,
@@ -1379,14 +1494,8 @@ extension CameraSessionController: ARSessionDelegate {
             }
         }
 
-        // 4. Unified zero-copy Metal render: live camera video + 2.1 mm micro-dots + 5 cm tabletop grid
-        //    + instant 128×128 live & ray-carved ARKit world-anchored Style B 3D Gaussian Splat HUD!
-        let hasExactSLAM: Bool
-        if case .normal = frame.camera.trackingState {
-            hasExactSLAM = true
-        } else {
-            hasExactSLAM = false
-        }
+        // 3. Zero-copy 60 fps Metal render: main live camera + 2.1 mm dots + 5 cm table grid (committed FIRST),
+        //    followed by decoupled non-blocking top-left 3D Gaussian Splat HUD!
         realityRenderer?.renderFrame(
             videoPixelBuffer: pixelBuffer,
             now: now,
@@ -1396,12 +1505,15 @@ extension CameraSessionController: ARSessionDelegate {
             hasExactSpatialAnchors: hasExactSLAM
         )
 
+        // 4. Lightweight low-frequency parallax + MacroNet-2026 saliency (ONLY after frame is already presented!)
         scheduleThumbWork(
             pixelBuffer: pixelBuffer,
             rawW: rawW,
             rawH: rawH,
             uprightAspect: uprightAspect,
-            now: now
+            now: now,
+            minParallaxInterval: 0.70,
+            minSaliencyInterval: 1.25
         )
     }
 
