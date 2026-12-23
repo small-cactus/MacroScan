@@ -1618,15 +1618,15 @@ final class Checks: XCTestCase {
         }
         renderer.updateLiveSaliency(sal12, timestamp: t0)
 
-        let bgra = renderer.renderOffscreenForTesting(videoPixelBuffer: videoPB, outWidth: 390, outHeight: 844, displayScale: 3.0, now: t0)
+        let bgra = renderer.renderOffscreenForTesting(videoPixelBuffer: videoPB, outWidth: 780, outHeight: 1688, displayScale: 2.0, now: t0)
         XCTAssertNotNil(bgra, "End-to-end Metal 420f + LiDAR + MacroNet2026 density point-cloud render must succeed")
         if let bgra {
-          // Center of food bowl must have luminous point-cloud dots with warm high-density red/amber tint
+          // Center of food bowl must have luminous dense micro-dots with warm high-density amber/coral tint
           var brightPoints = 0
           var warmPoints = 0
-          for y in 380..<520 {
-            for x in 140..<250 {
-              let off = (y * 390 + x) * 4
+          for y in 760..<1040 {
+            for x in 280..<500 {
+              let off = (y * 780 + x) * 4
               let b = bgra[off], r = bgra[off + 2], a = bgra[off + 3]
               if a > 120 {
                 brightPoints += 1
@@ -1634,13 +1634,13 @@ final class Checks: XCTestCase {
               }
             }
           }
-          XCTAssertGreaterThan(brightPoints, 120, "Foreground food bowl must render crisp Retina point-cloud particles")
-          XCTAssertGreaterThan(warmPoints, 80, "High MacroNet2026 calorie-density center must shift point cloud to warm amber/coral")
-          // Top background band (y < 40) must remain completely transparent (zero background lock!)
+          XCTAssertGreaterThan(brightPoints, 250, "Foreground food bowl must render crisp dense Retina point-cloud micro-dots")
+          XCTAssertGreaterThan(warmPoints, 200, "High MacroNet2026 calorie-density center must shift point cloud to warm amber/coral")
+          // Top background band (y < 80) must remain completely transparent (zero background lock!)
           var topLit = 0
-          for y in 0..<40 {
-            for x in 0..<390 {
-              if bgra[(y * 390 + x) * 4 + 3] > 4 { topLit += 1 }
+          for y in 0..<80 {
+            for x in 0..<780 {
+              if bgra[(y * 780 + x) * 4 + 3] > 4 { topLit += 1 }
             }
           }
           XCTAssertEqual(topLit, 0, "Background top band must be strictly transparent (zero background lock)")
@@ -1660,25 +1660,25 @@ final class Checks: XCTestCase {
           timestamp: t0 + 0.1
         )
         renderer.updateLiveSaliency(splitSal, timestamp: t0 + 0.1)
-        if let splitBGRA = renderer.renderOffscreenForTesting(videoPixelBuffer: videoPB, outWidth: 390, outHeight: 844, displayScale: 3.0, now: t0 + 0.1) {
+        if let splitBGRA = renderer.renderOffscreenForTesting(videoPixelBuffer: videoPB, outWidth: 780, outHeight: 1688, displayScale: 2.0, now: t0 + 0.1) {
           var coolSideBlue = 0, coolSideRed = 0, coolCnt = 0
           var warmSideBlue = 0, warmSideRed = 0, warmCnt = 0
-          for y in 400..<510 {
-            for x in 135..<190 {
-              let off = (y * 390 + x) * 4
+          for y in 800..<1020 {
+            for x in 270..<380 {
+              let off = (y * 780 + x) * 4
               if splitBGRA[off + 3] > 95 {
                 coolSideBlue += Int(splitBGRA[off]); coolSideRed += Int(splitBGRA[off + 2]); coolCnt += 1
               }
             }
-            for x in 200..<255 {
-              let off = (y * 390 + x) * 4
+            for x in 400..<510 {
+              let off = (y * 780 + x) * 4
               if splitBGRA[off + 3] > 95 {
                 warmSideBlue += Int(splitBGRA[off]); warmSideRed += Int(splitBGRA[off + 2]); warmCnt += 1
               }
             }
           }
-          XCTAssertGreaterThan(coolCnt, 20, "Low-density side must render crisp uniform 3D dots")
-          XCTAssertGreaterThan(warmCnt, 20, "High-density side must render crisp uniform 3D dots")
+          XCTAssertGreaterThan(coolCnt, 80, "Low-density side must render crisp uniform 3D micro-dots")
+          XCTAssertGreaterThan(warmCnt, 80, "High-density side must render crisp uniform 3D micro-dots")
           XCTAssertGreaterThan(coolSideBlue, coolSideRed, "Low calorie-density dots must stay cool cyan")
           XCTAssertGreaterThan(warmSideRed, warmSideBlue, "High calorie-density dots must shift warm amber/coral")
         }
@@ -1805,5 +1805,106 @@ final class Checks: XCTestCase {
       }
     }
     XCTAssertGreaterThan(bottleLitCells, 20, "3D water bottle on desk must be strongly segmented")
+
+    // 10. End-to-end Style B 3D Gaussian Splat HUD + Lined Tabletop Reference Grid Metal GPU verification
+    if let renderer = maybeRenderer {
+      var bottleDepthPB: CVPixelBuffer?
+      CVPixelBufferCreate(
+        kCFAllocatorDefault, srcW, srcH, kCVPixelFormatType_DepthFloat32,
+        [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary, &bottleDepthPB
+      )
+      var bottleVideoPB: CVPixelBuffer?
+      CVPixelBufferCreate(
+        kCFAllocatorDefault, 640, 480, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+        [kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary, &bottleVideoPB
+      )
+      if let bottleDepthPB, let bottleVideoPB {
+        CVPixelBufferLockBaseAddress(bottleDepthPB, [])
+        if let base = CVPixelBufferGetBaseAddress(bottleDepthPB) {
+          let strideF = CVPixelBufferGetBytesPerRow(bottleDepthPB) / MemoryLayout<Float>.size
+          let dst = base.assumingMemoryBound(to: Float.self)
+          for sy in 0..<srcH {
+            for sx in 0..<srcW {
+              dst[sy * strideF + sx] = bottleSceneMM[sy * srcW + sx] / 1000.0
+            }
+          }
+        }
+        CVPixelBufferUnlockBaseAddress(bottleDepthPB, [])
+
+        CVPixelBufferLockBaseAddress(bottleVideoPB, [])
+        if let yBase = CVPixelBufferGetBaseAddressOfPlane(bottleVideoPB, 0),
+           let cBase = CVPixelBufferGetBaseAddressOfPlane(bottleVideoPB, 1) {
+          let yBPR = CVPixelBufferGetBytesPerRowOfPlane(bottleVideoPB, 0)
+          let cBPR = CVPixelBufferGetBytesPerRowOfPlane(bottleVideoPB, 1)
+          let yPtr = yBase.assumingMemoryBound(to: UInt8.self)
+          let cPtr = cBase.assumingMemoryBound(to: UInt8.self)
+          for y in 0..<480 {
+            for x in 0..<640 { yPtr[y * yBPR + x] = 185 }
+          }
+          for y in 0..<240 {
+            for x in 0..<320 {
+              cPtr[y * cBPR + x * 2] = 95      // warm golden food Cb
+              cPtr[y * cBPR + x * 2 + 1] = 172 // warm golden food Cr
+            }
+          }
+        }
+        CVPixelBufferUnlockBaseAddress(bottleVideoPB, [])
+
+        let tSplat = CACurrentMediaTime() + 0.5
+        renderer.resetState(clearDrawable: false)
+        renderer.updateLiveDepth(
+          pixelBuffer: bottleDepthPB,
+          pixelFormat: kCVPixelFormatType_DepthFloat32,
+          analysis: bottleAnalysis,
+          clusterMask: clusterer.featheredMask,
+          timestamp: tSplat
+        )
+
+        // Verify tabletop lined reference grid lights up horizontal desk at bottom while vertical wall at top stays strictly 0!
+        if let deskBGRA = renderer.renderOffscreenForTesting(videoPixelBuffer: bottleVideoPB, outWidth: 780, outHeight: 1688, displayScale: 2.0, now: tSplat) {
+          var wallLit = 0
+          for y in 60..<220 {
+            for x in 100..<680 {
+              if deskBGRA[(y * 780 + x) * 4 + 3] > 6 { wallLit += 1 }
+            }
+          }
+          XCTAssertEqual(wallLit, 0, "Vertical wall behind desk must never show tabletop grid lines")
+
+          var deskLinePx = 0
+          for y in 1320..<1580 {
+            for x in 120..<660 {
+              let off = (y * 780 + x) * 4
+              // Crisp lined tabletop reference grid pixels have cool cyan/white alpha > 60
+              if deskBGRA[off + 3] > 60 && deskBGRA[off] >= deskBGRA[off + 2] { deskLinePx += 1 }
+            }
+          }
+          XCTAssertGreaterThan(deskLinePx, 300, "Horizontal tabletop must render world-locked lined reference grid")
+        }
+
+        // Verify Style B 3D Gaussian Splat HUD renders photorealistic warm splats at 0° and rotated 35° yaw!
+        let splat0 = renderer.renderSplatOffscreenForTesting(videoPixelBuffer: bottleVideoPB, size: 224, yawRad: 0.0, pitchRad: 0.74, now: tSplat)
+        let splat35 = renderer.renderSplatOffscreenForTesting(videoPixelBuffer: bottleVideoPB, size: 224, yawRad: 0.61, pitchRad: 0.74, now: tSplat + 0.03)
+        XCTAssertNotNil(splat0, "3D Gaussian Splat HUD offscreen render must succeed")
+        XCTAssertNotNil(splat35, "3D Gaussian Splat HUD rotated render must succeed")
+        if let splat0, let splat35 {
+          var opaqueSplats = 0
+          var warmSplats = 0
+          for i in stride(from: 0, to: splat0.count, by: 4) {
+            let b = splat0[i], r = splat0[i + 2], a = splat0[i + 3]
+            if a > 140 {
+              opaqueSplats += 1
+              if r > b { warmSplats += 1 }
+            }
+          }
+          XCTAssertGreaterThan(opaqueSplats, 400, "3D Gaussian Splat HUD must render photorealistic splats of the foreground object")
+          XCTAssertGreaterThan(warmSplats, 300, "3D Gaussian Splat HUD must preserve true warm photographic camera RGB")
+          var diffPx = 0
+          for i in stride(from: 0, to: splat0.count, by: 4) {
+            if abs(Int(splat0[i + 3]) - Int(splat35[i + 3])) > 30 { diffPx += 1 }
+          }
+          XCTAssertGreaterThan(diffPx, 20, "3D Gaussian Splat HUD must visibly rotate in 3D when camera yaw changes")
+        }
+      }
+    }
   }
 }

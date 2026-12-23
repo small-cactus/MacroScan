@@ -146,6 +146,7 @@ final class CameraSessionController: NSObject, ObservableObject {
     private let depthClusterer = LiveDepthClusterer()
     private let odometry = VisualInertialOdometry()
     private let motionManager = CMMotionManager()
+    private var smoothedAttitudeQuat: simd_quatf?
     private var videoDevice: AVCaptureDevice?
     private var standardInput: AVCaptureDeviceInput?
     private var depthInput: AVCaptureDeviceInput?
@@ -262,6 +263,7 @@ final class CameraSessionController: NSObject, ObservableObject {
         latestDepthGridZ = nil
         lastSaliencyTime = 0
         hasMotionSig = false
+        smoothedAttitudeQuat = nil
         bufferLock.unlock()
         depthQueue.async { [weak self] in
             self?.depthClusterer.reset()
@@ -272,16 +274,33 @@ final class CameraSessionController: NSObject, ObservableObject {
         realityRenderer?.resetState(clearDrawable: true)
     }
 
-    /// Reads the live 3-DoF world-fixed orthonormal camera basis (yaw + pitch + roll locked!) directly
-    /// from hardware `CMDeviceMotion.attitude` without extra queue overhead.
-    private func currentWorldBasis() -> (r: SIMD3<Float>, u: SIMD3<Float>, f: SIMD3<Float>)? {
+    /// Reads the live 3-DoF world-fixed orthonormal camera basis (yaw + pitch + roll locked!) and hardware
+    /// gyro angular velocity (`rad/s`) from `CMDeviceMotion`. Applies micro hand-tremor SLERP only when steady.
+    private func currentWorldPose() -> (basis: (r: SIMD3<Float>, u: SIMD3<Float>, f: SIMD3<Float>), gyroRate: Float)? {
         guard let dm = motionManager.deviceMotion else { return nil }
         let g = dm.gravity
         let gDev = SIMD3<Float>(Float(g.x), Float(g.y), Float(g.z))
         guard simd_length(gDev) > 0.5 else { return nil }
+        let rr = dm.rotationRate
+        let gyroRate = Float(sqrt(rr.x * rr.x + rr.y * rr.y + rr.z * rr.z))
         let q = dm.attitude.quaternion
-        let quat = simd_quatf(ix: Float(q.x), iy: Float(q.y), iz: Float(q.z), r: Float(q.w))
-        return LiveDepthClusterer.worldBasis(attitudeQuat: quat, gravityDev: gDev)
+        let rawQuat = simd_normalize(simd_quatf(ix: Float(q.x), iy: Float(q.y), iz: Float(q.z), r: Float(q.w)))
+
+        let finalQuat: simd_quatf = bufferLock.withLock {
+            if let prev = smoothedAttitudeQuat {
+                // Freeze micro hand tremor when holding steady (< 0.08 rad/s); 100% instant when rotating!
+                let t = max(Float(0.0), min(Float(1.0), (gyroRate - 0.04) / 0.14))
+                let slerpFactor = 0.22 + 0.78 * t
+                let next = simd_slerp(prev, rawQuat, slerpFactor)
+                smoothedAttitudeQuat = next
+                return next
+            } else {
+                smoothedAttitudeQuat = rawQuat
+                return rawQuat
+            }
+        }
+        let basis = LiveDepthClusterer.worldBasis(attitudeQuat: finalQuat, gravityDev: gDev)
+        return (basis, gyroRate)
     }
 
     private func bestParallaxFrame() -> UIImage? {
@@ -772,21 +791,23 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
             ? Float(rawH) / Float(rawW)
             : Float(rawW) / Float(rawH)
 
-        // 1. Live 6-DoF world pose (3-DoF hardware gyro attitude + 0.07 ms derotated visual-LiDAR translation)
-        //    so 3D points stay physically locked onto static objects with zero texture sliding!
-        let liveBasis = currentWorldBasis()
+        // 1. Live 6-DoF world pose (3-DoF hardware gyro attitude + 0.07 ms gyro-gated visual-LiDAR translation)
+        //    so dense micro-dots stay physically bolted onto static objects with zero drift or sliding!
+        let pose = currentWorldPose()
+        let liveBasis = pose?.basis
         let (depthSnap, tanSnap): ([Float]?, SIMD2<Float>) = bufferLock.withLock {
             (latestDepthGridZ, latestTanHalfFOV)
         }
         let camPosW: SIMD3<Float>
-        if let liveBasis {
+        if let pose {
             camPosW = odometry.update(
                 videoPixelBuffer: pixelBuffer,
-                worldBasis: liveBasis,
+                worldBasis: pose.basis,
                 tanHalfFOV: tanSnap,
                 depthGridZ: depthSnap,
                 depthGridW: LiveDepthAnalysis.maskWidth,
-                depthGridH: LiveDepthAnalysis.maskHeight
+                depthGridH: LiveDepthAnalysis.maskHeight,
+                gyroRateMag: pose.gyroRate
             )
         } else {
             camPosW = .zero
@@ -1142,7 +1163,7 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
         // full 3-DoF world-fixed horizontal tabletop detection + tight 64×84 3D BFS foreground lock!
         let fmt = depthData.depthDataType
         let map = depthData.depthDataMap
-        let worldBasis = currentWorldBasis()
+        let worldBasis = currentWorldPose()?.basis
 
         // Exact half-FOV tangents from AVDepthData intrinsics (rotated 90° CW for upright portrait)
         var tanHalfFOV: SIMD2<Float>? = nil
@@ -1345,6 +1366,19 @@ struct CameraView: View {
                     barcodePill(barcode)
                         .padding(.top, 14)
                         .transition(motion.blurFade)
+                }
+
+                // Style B Frameless Floating Live 3D Gaussian Splat HUD (top-left below close button)
+                if controller.authState == .authorized && captureStyle != .barcode {
+                    HStack {
+                        GaussianSplatHUDView(renderer: controller.realityRenderer)
+                            .frame(width: 112, height: 112)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        Spacer()
+                    }
+                    .padding(.leading, 14)
+                    .padding(.top, 8)
                 }
 
                 Spacer()
