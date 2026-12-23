@@ -288,14 +288,60 @@ struct ScanDebugSheet: View {
         computingVisualsForID = recID
         let depthMap = rec.activeDepthMap
 
-        let sal12: [Float]? = if let existing = rec.saliency12 {
-            existing
+        let stillGeo6: [Float]? = {
+            guard let d = depthMap, d.width >= 8, d.height >= 8 else { return nil }
+            let baseZ = max(d.p95MM, d.medianMM + 30.0)
+            let heights = d.distancesMM.map { z -> Float in
+                guard z >= 120 && z <= 1500 else { return 0 }
+                return min(250.0, max(0.0, baseZ - z))
+            }
+            let fovTan: SIMD2<Float> = if let g = rec.serverGrid {
+                SIMD2<Float>(
+                    Float(tan(Double(g.fovDegreesXY.x) * .pi / 360.0)),
+                    Float(tan(Double(g.fovDegreesXY.y) * .pi / 360.0))
+                )
+            } else {
+                SIMD2<Float>(0.555, 0.74)
+            }
+            return PortionNeuralEstimator.buildGeo6(
+                uprightWidth: d.width,
+                uprightHeight: d.height,
+                heightsMM: heights,
+                zMM: d.distancesMM,
+                tanHalfFOV: fovTan
+            )
+        }()
+
+        let denseField: PortionNeuralEstimator.DenseCalorieField?
+        let sal12: [Float]?
+        if let existing = rec.denseCalorieField {
+            denseField = existing
+            sal12 = rec.saliency12 ?? existing.saliency12
+        } else if let computed = await PortionNeuralEstimator.shared.liveDenseCalorieField(from: photo, liveGeo6: stillGeo6) {
+            denseField = computed
+            sal12 = computed.saliency12
         } else {
-            await PortionNeuralEstimator.shared.liveSaliencyMap(from: photo)
+            denseField = nil
+            sal12 = if let existing = rec.saliency12 {
+                existing
+            } else {
+                await PortionNeuralEstimator.shared.liveSaliencyMap(from: photo)
+            }
         }
 
+        let photoW = max(1, Int(photo.size.width.rounded()))
+        let photoH = max(1, Int(photo.size.height.rounded()))
         let (salImg, topoImg): (UIImage?, UIImage?) = await Task.detached(priority: .userInitiated) {
-            let sImg = sal12.flatMap { RealityPerceptionFrame.renderSaliencyOverlay(saliency12: $0) }
+            let sImg: UIImage?
+            if let denseField {
+                sImg = RealityPerceptionFrame.renderDenseCalorieOverlay(
+                    field: denseField,
+                    aspectWidth: photoW,
+                    aspectHeight: photoH
+                )
+            } else {
+                sImg = sal12.flatMap { RealityPerceptionFrame.renderSaliencyOverlay(saliency12: $0) }
+            }
             let tImg = RealityPerceptionFrame.renderStillTopoOverlay(
                 photo: photo,
                 uprightDepth: depthMap,
@@ -308,6 +354,7 @@ struct ScanDebugSheet: View {
         journal.updateDebugTelemetry(
             for: recID,
             saliency12: sal12,
+            denseCalorieField: denseField,
             saliencyHeatmap: salImg,
             realityOverlay: topoImg
         )
@@ -808,10 +855,11 @@ struct ScanDebugSheet: View {
             }
             return "Vision silhouette + MacroNet-2026 contours"
         case .macroNet:
+            let gridLabel = rec.denseCalorieField.map { "\($0.width)×\($0.height) kcal/g neural field" } ?? "12×12 energy field"
             if let np = rec.neuralPrior {
-                return "MacroNet-2026 12×12 energy field · \(Int(np.calories.rounded())) kcal · \(Int(np.grams.rounded())) g"
+                return "MacroNet-2026 \(gridLabel) · \(Int(np.calories.rounded())) kcal · \(Int(np.grams.rounded())) g"
             }
-            return "MacroNet-2026 12×12 spatial calorie-density map"
+            return "MacroNet-2026 \(gridLabel)"
         case .lidar:
             if let d = rec.activeDepthMap {
                 return "\(d.width)×\(d.height) absolute depth · \(Int(d.p05MM.rounded()))–\(Int(d.p95MM.rounded())) mm"
@@ -830,7 +878,14 @@ struct ScanDebugSheet: View {
         if let d = rec.activeDepthMap, let mm = d.sample(normalizedX: pt.x, normalizedY: pt.y).mm {
             bits.append("\(Int(mm.rounded()))mm")
         }
-        if let sal = rec.saliency12, sal.count == 144 {
+        if let dense = rec.denseCalorieField {
+            let s = dense.sample(normalizedX: pt.x, normalizedY: pt.y)
+            if s.foodProb >= 0.25 {
+                bits.append(String(format: "%.2f kcal/g", s.kcalPerGram))
+            } else {
+                bits.append("Background")
+            }
+        } else if let sal = rec.saliency12, sal.count == 144 {
             let col = min(11, max(0, Int(pt.x * 12)))
             let row = min(11, max(0, Int(pt.y * 12)))
             let val = Int((sal[row * 12 + col] * 100).rounded())

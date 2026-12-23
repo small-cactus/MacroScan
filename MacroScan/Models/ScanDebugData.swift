@@ -242,6 +242,7 @@ struct ScanDebugRecord: Identifiable, Equatable {
 
     // Active on-device visual telemetry (computed lazily from MacroNet2026 & RealityPerceptionFrame)
     var saliency12: [Float]? = nil
+    var denseCalorieField: PortionNeuralEstimator.DenseCalorieField? = nil
     var saliencyHeatmapImage: UIImage? = nil
     var realityOverlayImage: UIImage? = nil
 
@@ -273,6 +274,7 @@ struct ScanDebugRecord: Identifiable, Equatable {
         lhs.outcome == rhs.outcome &&
         lhs.redactedPayloadJSON == rhs.redactedPayloadJSON &&
         lhs.saliency12 == rhs.saliency12 &&
+        lhs.denseCalorieField == rhs.denseCalorieField &&
         (lhs.realityOverlayImage === rhs.realityOverlayImage)
     }
 }

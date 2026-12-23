@@ -187,9 +187,12 @@ final class CameraSessionController: NSObject, ObservableObject {
     private var latestLiveDepthTime: TimeInterval = 0
     private var latestVideoUprightAspect: Float = 0.75
     private var latestDepthGridZ: [Float]?
+    private var latestDepthGridH: [Float]?
     private var latestTanHalfFOV = SIMD2<Float>(0.555, 0.74)
     private var prevMotionSig = [UInt8](repeating: 0, count: 16 * 12)
     private var hasMotionSig = false
+    private var lockedZoomPreset: Double = 1.0
+    private var lockedFoodMode = false
 
     private var active = false
     private var requestingAccess = false
@@ -287,6 +290,7 @@ final class CameraSessionController: NSObject, ObservableObject {
         preShutterFrames.removeAll()
         latestLiveDepthTime = 0
         latestDepthGridZ = nil
+        latestDepthGridH = nil
         lastSaliencyTime = 0
         hasMotionSig = false
         smoothedAttitudeQuat = nil
@@ -360,12 +364,12 @@ final class CameraSessionController: NSObject, ObservableObject {
         }
     }
 
-    /// Switches seamlessly between Apple ARKit 6-DoF VIO SLAM (`Food 1×` on LiDAR iPhones) and
-    /// `AVCaptureSession` (`0.5×`, `2×`, `Barcode`, `Circle`, and non-LiDAR iPhones) so only one owns the ISP.
+    /// Switches seamlessly between Apple ARKit 6-DoF VIO SLAM (`Food 1× & 2×` on LiDAR iPhones) and
+    /// `AVCaptureSession` (`0.5×` ultra-wide with unified GPU gravity-plane + 3DGS HUD, `Barcode`, `Circle`, and non-LiDAR iPhones).
     private func syncCameraEngineLocked() {
         guard active else { return }
         #if !targetEnvironment(simulator) && canImport(ARKit)
-        let wantsAR = supportsARLiDAR && foodMode && currentPreset == 1.0 && !isBarcodeModeActive
+        let wantsAR = supportsARLiDAR && foodMode && currentPreset >= 1.0 && !isBarcodeModeActive
         if wantsAR {
             if session.isRunning {
                 session.stopRunning()
@@ -565,19 +569,21 @@ final class CameraSessionController: NSObject, ObservableObject {
         DispatchQueue.main.async {
             self.supportsUltraWide = hasUltraWide
             self.hasTorchOrFlash = device.hasFlash
-            self.activeZoomPreset = 1.0
-            self.lidarAvailable = self.depthInput != nil
+            self.lidarAvailable = self.lidarAvailable || self.depthInput != nil
         }
 
         return true
     }
 
     func setFoodMode(_ enabled: Bool) {
-        if !enabled {
-            bufferLock.withLock {
+        bufferLock.withLock {
+            lockedFoodMode = enabled
+            if !enabled {
                 latestLiveDepthTime = 0
                 hasMotionSig = false
             }
+        }
+        if !enabled {
             depthQueue.async { [weak self] in self?.depthClusterer.reset() }
             realityRenderer?.resetState(clearDrawable: true)
         }
@@ -702,14 +708,23 @@ final class CameraSessionController: NSObject, ObservableObject {
     }
 
     func setZoomPreset(_ preset: Double) {
-        bufferLock.withLock {
-            latestLiveDepthTime = 0
-            latestDepthGridZ = nil
-            hasMotionSig = false
+        let (prevPreset, isFood): (Double, Bool) = bufferLock.withLock {
+            let prev = lockedZoomPreset
+            lockedZoomPreset = preset
+            return (prev, lockedFoodMode)
         }
-        depthQueue.async { [weak self] in self?.depthClusterer.reset() }
-        videoQueue.async { [weak self] in self?.odometry.reset() }
-        realityRenderer?.resetState(clearDrawable: true)
+        let staysInARKit = lidarAvailable && isFood && !isBarcodeModeActive && prevPreset >= 1.0 && preset >= 1.0
+        if !staysInARKit {
+            bufferLock.withLock {
+                latestLiveDepthTime = 0
+                latestDepthGridZ = nil
+                latestDepthGridH = nil
+                hasMotionSig = false
+            }
+            depthQueue.async { [weak self] in self?.depthClusterer.reset() }
+            videoQueue.async { [weak self] in self?.odometry.reset() }
+            realityRenderer?.resetState(clearDrawable: true)
+        }
         DispatchQueue.main.async {
             self.activeZoomPreset = preset
         }
@@ -923,12 +938,16 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
             camPosW = .zero
         }
 
-        // 2. Zero-copy native-Retina Metal overlay render directly on live camera frame (~0.5 ms GPU, 0% main thread!)
+        // 2. Zero-copy native-Retina Metal overlay + unified 3DGS HUD (synthesizes gravity-plane metric depth on 0.5×!)
+        let isUltraWide: Bool = bufferLock.withLock { lockedZoomPreset < 0.95 && lockedFoodMode }
         realityRenderer?.renderFrame(
             videoPixelBuffer: pixelBuffer,
             now: now,
             liveWorldBasis: liveBasis,
-            cameraPosWorld: camPosW
+            cameraPosWorld: camPosW,
+            zoomScale: 1.0,
+            synthesizeWideDepth: isUltraWide,
+            wideTanHalfFOV: isUltraWide ? SIMD2<Float>(0.88, 1.18) : nil
         )
 
         scheduleThumbWork(
@@ -1029,12 +1048,25 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
         }
 
         if wantSaliency {
+            let liveGeo6Snap: [Float]? = bufferLock.withLock {
+                let fresh = (now - latestLiveDepthTime) <= 0.85
+                guard fresh, let zGrid = latestDepthGridZ, let hGrid = latestDepthGridH else { return nil }
+                return PortionNeuralEstimator.buildGeo6(
+                    uprightWidth: LiveDepthAnalysis.maskWidth,
+                    uprightHeight: LiveDepthAnalysis.maskHeight,
+                    heightsMM: hGrid,
+                    zMM: zGrid,
+                    tanHalfFOV: latestTanHalfFOV
+                )
+            }
             Task.detached(priority: .utility) { [weak self] in
                 defer {
                     self?.bufferLock.withLock { self?.saliencyInFlight = false }
                 }
                 guard let self, self.active, !self.isBarcodeModeActive else { return }
-                if let sal12 = await PortionNeuralEstimator.shared.liveSaliencyMap(from: thumbImage) {
+                if let dense = await PortionNeuralEstimator.shared.liveDenseCalorieField(from: thumbImage, liveGeo6: liveGeo6Snap) {
+                    self.realityRenderer?.updateLiveDenseCalorieField(dense, timestamp: CACurrentMediaTime())
+                } else if let sal12 = await PortionNeuralEstimator.shared.liveSaliencyMap(from: thumbImage) {
                     self.realityRenderer?.updateLiveSaliency(sal12, timestamp: CACurrentMediaTime())
                 }
             }
@@ -1326,9 +1358,11 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
             timestamp: now
         )
         let depthGridCopy = depthClusterer.gridZ
+        let heightGridCopy = depthClusterer.gridH
         bufferLock.withLock {
             latestLiveDepthTime = now
             latestDepthGridZ = depthGridCopy
+            latestDepthGridH = heightGridCopy
             if let tanHalfFOV { latestTanHalfFOV = tanHalfFOV }
         }
     }
@@ -1494,15 +1528,17 @@ extension CameraSessionController {
             }
         }
 
-        // 3. Zero-copy 60 fps Metal render: main live camera + 2.1 mm dots + 5 cm table grid (committed FIRST),
-        //    followed by decoupled non-blocking top-left 3D Gaussian Splat HUD!
+        // 3. Zero-copy 60 fps Metal render: main live camera + clean tabletop plane + food micro-dots + true 3DGS HUD
+        //    Smooth GPU zoomScale keeps 1× and 2× 100% unified inside ARKit with full LiDAR & 0 ms switch latency!
+        let arZoom: Float = bufferLock.withLock { Float(max(1.0, lockedZoomPreset)) }
         realityRenderer?.renderFrame(
             videoPixelBuffer: pixelBuffer,
             now: now,
             liveWorldBasis: arBasis,
             cameraPosWorld: arCamPosMM,
             drawVideoBackground: true,
-            hasExactSpatialAnchors: hasExactSLAM
+            hasExactSpatialAnchors: hasExactSLAM,
+            zoomScale: arZoom
         )
 
         // 4. Lightweight low-frequency parallax + MacroNet-2026 saliency (ONLY after frame is already presented!)
@@ -1533,20 +1569,35 @@ extension CameraSessionController {
             let pb = frame.capturedImage
             let rawW = CVPixelBufferGetWidth(pb)
             let rawH = CVPixelBufferGetHeight(pb)
-            let ci = CIImage(cvPixelBuffer: pb).oriented(rawW > rawH ? .right : .up)
+            let zoom: Double = self.bufferLock.withLock { max(1.0, self.lockedZoomPreset) }
+            var ci = CIImage(cvPixelBuffer: pb).oriented(rawW > rawH ? .right : .up)
+            if zoom >= 1.5 {
+                let ext = ci.extent
+                let cw = ext.width / CGFloat(zoom)
+                let ch = ext.height / CGFloat(zoom)
+                let cropRect = CGRect(
+                    x: ext.midX - cw * 0.5,
+                    y: ext.midY - ch * 0.5,
+                    width: cw,
+                    height: ch
+                ).integral
+                ci = ci.cropped(to: cropRect)
+            }
             let image: UIImage? = self.ciContext.createCGImage(ci, from: ci.extent).map { UIImage(cgImage: $0) }
 
             let depthFrame = frame.sceneDepth != nil ? frame : (fallbackFrame ?? frame)
-            let meter = Self.portionMeter(fromARFrame: depthFrame)
+            let meter = zoom < 1.5 ? Self.portionMeter(fromARFrame: depthFrame) : nil
             let exifOrientation = rawW > rawH ? 6 : 1
             let meta: [String: Any] = [kCGImagePropertyOrientation as String: exifOrientation]
             var sample = CameraSample(
                 metadata: meta,
                 depth: meter,
                 captureOrigin: meter != nil ? .lidarCamera : .none,
-                depthDiagnosticNote: meter != nil ? "ARKit LiDAR 1× absolute depth captured (256×192)" : "ARKit frame captured without LiDAR depth"
+                depthDiagnosticNote: zoom >= 1.5
+                    ? "ARKit 2× optical crop + LiDAR depth captured"
+                    : (meter != nil ? "ARKit LiDAR 1× absolute depth captured (256×192)" : "ARKit frame captured without LiDAR depth")
             )
-            sample.hiResDepth = Self.hiResDepthFrame(fromARFrame: depthFrame)
+            sample.hiResDepth = Self.hiResDepthFrame(fromARFrame: depthFrame, zoom: Float(zoom))
             let parallax = self.bestParallaxFrame()
             DispatchQueue.main.async {
                 self.isCapturing = false
@@ -1555,7 +1606,7 @@ extension CameraSessionController {
         }
     }
 
-    private static func hiResDepthFrame(fromARFrame frame: ARFrame) -> PortionMeter.HighResFrame? {
+    private static func hiResDepthFrame(fromARFrame frame: ARFrame, zoom: Float = 1.0) -> PortionMeter.HighResFrame? {
         guard let depthPB = frame.sceneDepth?.depthMap else { return nil }
         let srcW = CVPixelBufferGetWidth(depthPB)
         let srcH = CVPixelBufferGetHeight(depthPB)
@@ -1566,21 +1617,26 @@ extension CameraSessionController {
 
         let strideF = CVPixelBufferGetBytesPerRow(depthPB) / MemoryLayout<Float>.size
         let ptr = base.assumingMemoryBound(to: Float.self)
-        var distances = [Float](repeating: 0, count: srcW * srcH)
+        let zScale = max(Float(1.0), zoom)
+        let cropW = max(32, Int((Float(srcW) / zScale).rounded()))
+        let cropH = max(24, Int((Float(srcH) / zScale).rounded()))
+        let x0 = (srcW - cropW) / 2
+        let y0 = (srcH - cropH) / 2
+        var distances = [Float](repeating: 0, count: cropW * cropH)
         var validCount = 0
-        for y in 0..<srcH {
-            let sRow = y * strideF
-            let dRow = y * srcW
-            for x in 0..<srcW {
-                let meters = ptr[sRow + x]
+        for y in 0..<cropH {
+            let sRow = (y0 + y) * strideF
+            let dRow = y * cropW
+            for x in 0..<cropW {
+                let meters = ptr[sRow + x0 + x]
                 if meters.isFinite && meters >= 0.12 && meters <= 2.80 {
                     distances[dRow + x] = meters * 1000.0
                     validCount += 1
                 }
             }
         }
-        guard validCount >= 600 else { return nil }
-        return PortionMeter.HighResFrame(width: srcW, height: srcH, distancesMM: distances)
+        guard validCount >= 300 else { return nil }
+        return PortionMeter.HighResFrame(width: cropW, height: cropH, distancesMM: distances)
     }
 
     private static func portionMeter(fromARFrame frame: ARFrame) -> PortionMeter? {
@@ -1788,11 +1844,11 @@ struct CameraView: View {
                         .transition(motion.blurFade)
                 }
 
-                // Style B Frameless Floating Live 3D Gaussian Splat HUD (top-left below close button)
+                // True High-Res Textured EWA 3D Gaussian Splat HUD (top-left below close button)
                 if controller.authState == .authorized && captureStyle != .barcode {
                     HStack {
                         GaussianSplatHUDView(renderer: controller.realityRenderer)
-                            .frame(width: 112, height: 112)
+                            .frame(width: 124, height: 124)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                         Spacer()
@@ -2075,21 +2131,22 @@ struct CameraView: View {
 
     private var lidarDebugStatusPill: some View {
         let ready = controller.lidarActive && captureStyle == .food &&
-            abs(controller.activeZoomPreset - 1.0) < 0.05 && controller.flashSetting == .off
+            controller.activeZoomPreset >= 0.95 && controller.flashSetting == .off
+        let wideReady = captureStyle == .food && controller.activeZoomPreset < 0.95
         let label: String = {
-            if ready { return "LiDAR 1× Ready" }
+            if ready {
+                let z = controller.activeZoomPreset.formatted(.number.precision(.fractionLength(0...1)))
+                return "LiDAR \(z)× Ready"
+            }
+            if wideReady { return "Wide 0.5× 3D Ready" }
             if !controller.lidarAvailable { return "No LiDAR Sensor" }
             if captureStyle != .food { return "LiDAR Off · \(captureStyle.rawValue)" }
-            if abs(controller.activeZoomPreset - 1.0) >= 0.05 {
-                let z = controller.activeZoomPreset.formatted(.number.precision(.fractionLength(0...1)))
-                return "LiDAR Off · \(z)× Zoom"
-            }
             if controller.flashSetting != .off { return "LiDAR Off · Flash \(controller.flashSetting == .on ? "On" : "Auto")" }
             return "LiDAR Standby"
         }()
         return HStack(spacing: 7) {
             Circle()
-                .fill(ready ? MacroPalette.protein : MacroPalette.fat)
+                .fill((ready || wideReady) ? MacroPalette.protein : MacroPalette.fat)
                 .frame(width: 7, height: 7)
             Image(systemName: "cube.transparent")
                 .font(.system(size: 11, weight: .bold))

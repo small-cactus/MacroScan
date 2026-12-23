@@ -1254,13 +1254,35 @@ final class Checks: XCTestCase {
     let uprightLiDAR = try XCTUnwrap(UprightDepthMap(width: 80, height: 60, distancesMM: lidarVals))
     XCTAssertNotNil(uprightLiDAR.renderHeatmapImage())
 
-    // 1. MacroNet-2026 12×12 saliency energy field overlay
+    // 1. MacroNet-2026 12×12 fallback & real 192×192 multimodal kcal/g dense neural field overlay
     let fakeSal = (0..<144).map { i -> Float in
       let x = Float(i % 12) - 5.5, y = Float(i / 12) - 5.5
       return max(0, 1 - hypot(x, y) / 7.5)
     }
     let salOverlay = RealityPerceptionFrame.renderSaliencyOverlay(width: 180, height: 240, saliency12: fakeSal)
     XCTAssertNotNil(salOverlay)
+
+    // Real on-device CoreML MacroNet-2026 192×192 multimodal RGB + 3D LiDAR kcal/g test
+    let rgbDense = await PortionNeuralEstimator.shared.liveDenseCalorieField(from: photo)
+    let dense = try XCTUnwrap(rgbDense, "MacroNet2026.mlpackage must output real 192×192 density192 + foodProb192")
+    XCTAssertEqual(dense.width, 192)
+    XCTAssertEqual(dense.height, 192)
+    XCTAssertEqual(dense.kcalPerGram.count, 192 * 192)
+    XCTAssertEqual(dense.foodProb.count, 192 * 192)
+    XCTAssertGreaterThan(dense.kcalPerGram.max() ?? 0, 0.4, "Dense 192×192 kcal/g field must predict realistic food calorie density")
+    XCTAssertGreaterThan(dense.foodProb.max() ?? 0, 0.5, "Dense 192×192 foodProb must detect food region")
+    let heights = uprightLiDAR.distancesMM.map { max(Float(0), 500 - $0) }
+    let geo6 = try XCTUnwrap(PortionNeuralEstimator.buildGeo6(
+      uprightWidth: uprightLiDAR.width,
+      uprightHeight: uprightLiDAR.height,
+      heightsMM: heights,
+      zMM: uprightLiDAR.distancesMM,
+      tanHalfFOV: SIMD2<Float>(0.555, 0.74)
+    ))
+    let lidarDenseOpt = await PortionNeuralEstimator.shared.liveDenseCalorieField(from: photo, liveGeo6: geo6)
+    let lidarDense = try XCTUnwrap(lidarDenseOpt)
+    XCTAssertEqual(lidarDense.kcalPerGram.count, 192 * 192)
+    XCTAssertNotNil(RealityPerceptionFrame.renderDenseCalorieOverlay(field: lidarDense, aspectWidth: 3, aspectHeight: 4))
 
     // 2. RGB-guided 3D LiDAR topographic contour overlay on still meal photo
     let topoOverlay = RealityPerceptionFrame.renderStillTopoOverlay(

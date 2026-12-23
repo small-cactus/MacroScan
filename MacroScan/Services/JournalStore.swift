@@ -109,11 +109,13 @@ final class JournalStore: ObservableObject {
     func updateDebugTelemetry(
         for id: String,
         saliency12: [Float]? = nil,
+        denseCalorieField: PortionNeuralEstimator.DenseCalorieField? = nil,
         saliencyHeatmap: UIImage? = nil,
         realityOverlay: UIImage? = nil
     ) {
         guard var rec = debugRecords[id] else { return }
         if let saliency12 { rec.saliency12 = saliency12 }
+        if let denseCalorieField { rec.denseCalorieField = denseCalorieField }
         if let saliencyHeatmap { rec.saliencyHeatmapImage = saliencyHeatmap }
         if let realityOverlay { rec.realityOverlayImage = realityOverlay }
         debugRecords[id] = rec
