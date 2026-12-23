@@ -1,8 +1,10 @@
 import AVFoundation
+import CoreMotion
 import PhotosUI
 import SwiftUI
 import UIKit
 import Vision
+import simd
 
 // MARK: - Camera Capture Style
 
@@ -142,6 +144,8 @@ final class CameraSessionController: NSObject, ObservableObject {
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private static let sharedVisionCIContext = CIContext(options: [.useSoftwareRenderer: false])
     private let depthClusterer = LiveDepthClusterer()
+    private let motionManager = CMMotionManager()
+    private var smoothedCameraUp: SIMD3<Float>?
     private var videoDevice: AVCaptureDevice?
     private var standardInput: AVCaptureDeviceInput?
     private var depthInput: AVCaptureDeviceInput?
@@ -186,6 +190,9 @@ final class CameraSessionController: NSObject, ObservableObject {
     }
 
     deinit {
+        if motionManager.isDeviceMotionActive {
+            motionManager.stopDeviceMotionUpdates()
+        }
         if let observer = runtimeErrorObserver {
             NotificationCenter.default.removeObserver(observer)
         }
@@ -204,6 +211,10 @@ final class CameraSessionController: NSObject, ObservableObject {
         #else
         active = true
         realityRenderer?.setPaused(false)
+        if motionManager.isDeviceMotionAvailable && !motionManager.isDeviceMotionActive {
+            motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
+            motionManager.startDeviceMotionUpdates()
+        }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             DispatchQueue.main.async { self.authState = .authorized }
@@ -231,6 +242,9 @@ final class CameraSessionController: NSObject, ObservableObject {
     func stop() {
         active = false
         realityRenderer?.setPaused(true)
+        if motionManager.isDeviceMotionActive {
+            motionManager.stopDeviceMotionUpdates()
+        }
         clearBarcode()
         resetPerceptionBuffer()
         sessionQueue.async { [weak self] in
@@ -1079,14 +1093,50 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
         let now = CACurrentMediaTime()
         let videoAspect = bufferLock.withLock { latestVideoUprightAspect }
 
-        // Direct native-format analysis (< 0.06 ms CPU, ZERO depthData.converting, ZERO full-buffer rotation):
-        // sparse 160-pt RANSAC tabletop plane + 48×64 depth-jump-aware 3D BFS foreground lock!
+        // Direct native-format analysis (< 0.08 ms CPU, ZERO depthData.converting, ZERO full-buffer rotation):
+        // gravity-leveled horizontal tabletop detection (100% immune to vertical walls!) + 48×64 3D BFS foreground lock!
         let fmt = depthData.depthDataType
         let map = depthData.depthDataMap
+
+        // Pull zero-callback CoreMotion hardware gravity vector -> upright camera space (+X right, +Y down, +Z forward)
+        var camUp: SIMD3<Float>? = nil
+        if let g = motionManager.deviceMotion?.gravity {
+            let rawUp = SIMD3<Float>(Float(-g.x), Float(g.y), Float(g.z))
+            let len = simd_length(rawUp)
+            if len > 0.5 {
+                let norm = rawUp / len
+                if let prev = smoothedCameraUp {
+                    smoothedCameraUp = simd_normalize(prev * 0.78 + norm * 0.22)
+                } else {
+                    smoothedCameraUp = norm
+                }
+            }
+            camUp = smoothedCameraUp
+        }
+
+        // Exact half-FOV tangents from AVDepthData intrinsics (rotated 90° CW for upright portrait)
+        var tanHalfFOV: SIMD2<Float>? = nil
+        if let cal = depthData.cameraCalibrationData {
+            let ref = cal.intrinsicMatrixReferenceDimensions
+            let fx = cal.intrinsicMatrix.columns.0.x
+            let fy = cal.intrinsicMatrix.columns.1.y
+            if ref.width > 0, ref.height > 0, fx > 1, fy > 1 {
+                let tanLandX = Float(ref.width * 0.5) / fx
+                let tanLandY = Float(ref.height * 0.5) / fy
+                let portraitTanX = ref.width > ref.height ? tanLandY : tanLandX
+                let portraitTanY = ref.width > ref.height ? tanLandX : tanLandY
+                if (0.28...1.25).contains(portraitTanX), (0.28...1.25).contains(portraitTanY) {
+                    tanHalfFOV = SIMD2<Float>(portraitTanX, portraitTanY)
+                }
+            }
+        }
+
         guard let analysis = depthClusterer.analyze(
             pixelBuffer: map,
             pixelFormat: fmt,
-            videoUprightAspect: videoAspect
+            videoUprightAspect: videoAspect,
+            cameraUp: camUp,
+            tanHalfFOV: tanHalfFOV
         ) else { return }
 
         realityRenderer?.updateLiveDepth(

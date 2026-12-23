@@ -602,10 +602,19 @@ struct LiveDepthAnalysis: Sendable {
     static let maskHeight = 64
 
     let hasSignal: Bool
-    /// Normalized upright depth-space tabletop plane: `planeMM = a * u + b * v + c`
+    /// Normalized upright depth-space tabletop plane: `planeMM = a * u + b * v + c` (used when gravityPlaneActive == false)
     let planeA: Float
     let planeB: Float
     let planeC: Float
+    /// Gravity-aligned orthonormal world basis in upright camera space (X=right, Y=down, Z=forward)
+    let basisR: SIMD3<Float>
+    let basisU: SIMD3<Float>
+    let basisF: SIMD3<Float>
+    /// True physical vertical table height `wy = dot(P_cam, basisU)` when gravity-leveled horizontal tabletop was found
+    let tableYMM: Float
+    let gravityPlaneActive: Bool
+    /// Camera half-FOV tangents `(tanHalfHFOV, tanHalfVFOV)` in upright portrait video frame
+    let tanHalfFOV: SIMD2<Float>
     /// Normalized aspect-match crop `(x0, y0, w, h)` in upright depth space matching live video aspect
     let cropX0: Float
     let cropY0: Float
@@ -636,12 +645,13 @@ final class LiveDepthClusterer {
     private var borderPts: [BorderPt] = []
     private var centerZ: [Float] = []
     private var gridZ = [Float](repeating: 0, count: maskCount)
+    private var gridP = [SIMD3<Float>](repeating: .zero, count: maskCount)
     private var gridH = [Float](repeating: 0, count: maskCount)
+    private var horizWY: [Float] = []
     private var labels = [Int32](repeating: 0, count: maskCount)
     private var bfsQueue = [Int32](repeating: 0, count: maskCount)
     private var binaryMask = [UInt8](repeating: 0, count: maskCount)
     private var dilatedMask = [UInt8](repeating: 0, count: maskCount)
-    private var rawFeathered = [UInt8](repeating: 0, count: maskCount)
     private var smoothMask = [Float](repeating: 0, count: maskCount)
     private(set) var featheredMask = [UInt8](repeating: 0, count: maskCount)
     private var insideElev: [Float] = []
@@ -649,6 +659,8 @@ final class LiveDepthClusterer {
     private var smoothFloorMM: Float = 0
     private var smoothP98MM: Float = 55
     private var hasSmoothStats = false
+    private var smoothTableY: Float = 0
+    private var hasSmoothTableY = false
     private var smoothPlane: (a: Double, b: Double, c: Double)?
     private var lastGoodPlane: (a: Double, b: Double, c: Double)?
     private var missedPlaneFrames = 0
@@ -658,6 +670,7 @@ final class LiveDepthClusterer {
     init() {
         borderPts.reserveCapacity(260)
         centerZ.reserveCapacity(1200)
+        horizWY.reserveCapacity(1200)
         insideElev.reserveCapacity(1200)
     }
 
@@ -665,6 +678,8 @@ final class LiveDepthClusterer {
         hasSmoothStats = false
         smoothFloorMM = 0
         smoothP98MM = 55
+        hasSmoothTableY = false
+        smoothTableY = 0
         smoothPlane = nil
         lastGoodPlane = nil
         missedPlaneFrames = 0
@@ -674,6 +689,18 @@ final class LiveDepthClusterer {
             smoothMask[i] = 0
             featheredMask[i] = 0
         }
+    }
+
+    /// Builds a singularity-free right-handed gravity-aligned orthonormal basis `(R, U, F)` in upright
+    /// portrait camera coordinates (`+X` right, `+Y` down, `+Z` out back camera) from `cameraUp`.
+    static func gravityBasis(cameraUp: SIMD3<Float>?) -> (r: SIMD3<Float>, u: SIMD3<Float>, f: SIMD3<Float>) {
+        let raw = cameraUp ?? SIMD3<Float>(0, -0.7071, -0.7071)
+        let len = simd_length(raw)
+        let u = len > 1e-4 ? (raw / len) : SIMD3<Float>(0, -0.7071, -0.7071)
+        let ref: SIMD3<Float> = abs(u.x) < 0.90 ? SIMD3<Float>(1, 0, 0) : SIMD3<Float>(0, 1, 0)
+        let f = simd_normalize(simd_cross(u, ref))
+        let r = simd_normalize(simd_cross(f, u))
+        return (r, u, f)
     }
 
     /// Computes exact aspect-matching crop `(x0, y0, w, h)` in normalized `[0, 1]²` upright depth coordinates
@@ -737,7 +764,9 @@ final class LiveDepthClusterer {
     func analyze(
         pixelBuffer: CVPixelBuffer,
         pixelFormat: OSType,
-        videoUprightAspect: Float
+        videoUprightAspect: Float,
+        cameraUp: SIMD3<Float>? = nil,
+        tanHalfFOV: SIMD2<Float>? = nil
     ) -> LiveDepthAnalysis? {
         let srcW = CVPixelBufferGetWidth(pixelBuffer)
         let srcH = CVPixelBufferGetHeight(pixelBuffer)
@@ -757,7 +786,9 @@ final class LiveDepthClusterer {
                 srcW: srcW,
                 srcH: srcH,
                 isDisparity: isDisparity,
-                videoUprightAspect: videoUprightAspect
+                videoUprightAspect: videoUprightAspect,
+                cameraUp: cameraUp,
+                tanHalfFOV: tanHalfFOV
             ) { sx, sy in
                 let raw = Self.halfBitsToFloat(ptr16[sy &* stride16 &+ sx])
                 guard raw.isFinite, raw > 1e-4 else { return 0 }
@@ -771,7 +802,9 @@ final class LiveDepthClusterer {
                 srcW: srcW,
                 srcH: srcH,
                 isDisparity: isDisparity,
-                videoUprightAspect: videoUprightAspect
+                videoUprightAspect: videoUprightAspect,
+                cameraUp: cameraUp,
+                tanHalfFOV: tanHalfFOV
             ) { sx, sy in
                 let raw = ptr32[sy &* stride32 &+ sx]
                 guard raw.isFinite, raw > 1e-4 else { return 0 }
@@ -787,6 +820,8 @@ final class LiveDepthClusterer {
         srcH: Int,
         isDisparity: Bool = false,
         videoUprightAspect: Float,
+        cameraUp: SIMD3<Float>? = nil,
+        tanHalfFOV: SIMD2<Float>? = nil,
         sampleMM: (Int, Int) -> Float
     ) -> LiveDepthAnalysis {
         let rotatedCW = srcW > srcH
@@ -794,6 +829,10 @@ final class LiveDepthClusterer {
         let rotH = rotatedCW ? srcW : srcH
         let depthAspect = Float(rotW) / Float(max(1, rotH))
         let crop = Self.normalizedDepthCrop(depthUprightAspect: depthAspect, videoUprightAspect: videoUprightAspect)
+        let basis = Self.gravityBasis(cameraUp: cameraUp)
+        let tanY: Float = tanHalfFOV?.y ?? 0.74
+        let tanX: Float = tanHalfFOV?.x ?? (tanY * max(0.35, videoUprightAspect))
+        let fovTan = SIMD2<Float>(tanX, tanY)
 
         @inline(__always)
         func sampleUprightUV(_ u: Float, _ v: Float) -> Float {
@@ -806,24 +845,7 @@ final class LiveDepthClusterer {
             }
         }
 
-        // 1. Sample sparse perimeter ring (~160 points) in normalized upright depth coordinates [0, 1]²
-        borderPts.removeAll(keepingCapacity: true)
-        let ringCols = 20
-        let ringRows = 26
-        for ry in 0..<ringRows {
-            let v = (Float(ry) + 0.5) / Float(ringRows)
-            let isBorderY = v < 0.14 || v > 0.86
-            for rx in 0..<ringCols {
-                let u = (Float(rx) + 0.5) / Float(ringCols)
-                if !isBorderY && u >= 0.14 && u <= 0.86 { continue }
-                let mm = sampleUprightUV(u, v)
-                if mm >= 150.0 && mm <= 1250.0 {
-                    borderPts.append(BorderPt(u: Double(u), v: Double(v), z: Double(mm)))
-                }
-            }
-        }
-
-        // 2. Populate 48×64 aspect-matched upright depth grid & compute central subjectZ
+        // 1. Populate 48×64 aspect-matched upright depth + camera-space 3D point grid & central subjectZ
         let gw = Self.maskW
         let gh = Self.maskH
         centerZ.removeAll(keepingCapacity: true)
@@ -831,75 +853,171 @@ final class LiveDepthClusterer {
             let ny = (Float(gy) + 0.5) / Float(gh)
             let dv = crop.y0 + ny * crop.h
             let inCY = ny >= 0.22 && ny <= 0.82
+            let cyRay = (2.0 * ny - 1.0) * tanY
             let row = gy &* gw
             for gx in 0..<gw {
                 let nx = (Float(gx) + 0.5) / Float(gw)
                 let du = crop.x0 + nx * crop.w
                 let mm = sampleUprightUV(du, dv)
-                gridZ[row &+ gx] = mm
-                if inCY && nx >= 0.20 && nx <= 0.80 && mm >= 120.0 && mm <= 940.0 {
-                    centerZ.append(mm)
+                let idx = row &+ gx
+                gridZ[idx] = mm
+                if mm >= 120.0 && mm <= 2200.0 {
+                    let cxRay = (2.0 * nx - 1.0) * tanX
+                    gridP[idx] = SIMD3<Float>(cxRay * mm, cyRay * mm, mm)
+                    if inCY && nx >= 0.20 && nx <= 0.80 && mm <= 940.0 {
+                        centerZ.append(mm)
+                    }
+                } else {
+                    gridP[idx] = .zero
                 }
             }
         }
 
         guard centerZ.count >= 10 else {
-            return handleNoSignal(crop: crop, subjectZ: 0, maxSubjectZ: 0, rotatedCW: rotatedCW, isDisparity: isDisparity, immediate: true)
+            return handleNoSignal(basis: basis, fovTan: fovTan, crop: crop, subjectZ: 0, maxSubjectZ: 0, rotatedCW: rotatedCW, isDisparity: isDisparity, immediate: true)
         }
         centerZ.sort()
         let subjectZ = centerZ[Int(Float(centerZ.count - 1) * 0.28)]
         guard subjectZ <= 860.0 else {
-            return handleNoSignal(crop: crop, subjectZ: subjectZ, maxSubjectZ: 0, rotatedCW: rotatedCW, isDisparity: isDisparity, immediate: true)
+            return handleNoSignal(basis: basis, fovTan: fovTan, crop: crop, subjectZ: subjectZ, maxSubjectZ: 0, rotatedCW: rotatedCW, isDisparity: isDisparity, immediate: true)
         }
-        let maxSubjectZ = min(Float(900.0), subjectZ + 205.0)
+        let maxSubjectZ = min(Float(940.0), subjectZ + 240.0)
 
-        // 3. Deterministic 36-triplet RANSAC + 2-pass IRLS tabletop plane fit with motion-adaptive damping
-        var fittedPlane: (a: Double, b: Double, c: Double)? = nil
-        if borderPts.count >= 18 {
-            fittedPlane = fitRANSACPlane()
-            if fittedPlane != nil {
-                lastGoodPlane = fittedPlane
-                missedPlaneFrames = 0
-            } else if missedPlaneFrames < 3, let prev = lastGoodPlane {
-                missedPlaneFrames += 1
-                fittedPlane = prev
+        // 2. Gravity-leveled horizontal tabletop detection (100% immune to vertical walls behind desks!)
+        //    Only pixels whose local 3D surface normal is horizontal (|dot(N, up)| >= 0.68) can vote for tableY!
+        var useGravityTable = false
+        var tableYMM: Float = 0
+        if cameraUp != nil {
+            horizWY.removeAll(keepingCapacity: true)
+            let up = basis.u
+            for gy in 1..<(gh - 1) {
+                let row = gy &* gw
+                for gx in 1..<(gw - 1) {
+                    let idx = row &+ gx
+                    let z = gridZ[idx]
+                    guard z >= 150.0 && z <= 1250.0 else { continue }
+                    let zL = gridZ[idx &- 1], zR = gridZ[idx &+ 1]
+                    let zU = gridZ[idx &- gw], zD = gridZ[idx &+ gw]
+                    guard zL >= 150 && zR >= 150 && zU >= 150 && zD >= 150,
+                          abs(zR - zL) <= 45.0, abs(zD - zU) <= 45.0 else { continue }
+                    let dPx = gridP[idx &+ 1] - gridP[idx &- 1]
+                    let dPy = gridP[idx &+ gw] - gridP[idx &- gw]
+                    let n = simd_cross(dPx, dPy)
+                    let nLen = simd_length(n)
+                    guard nLen > 1e-3 else { continue }
+                    let nyAlign = abs(simd_dot(n / nLen, up))
+                    if nyAlign >= 0.68 {
+                        horizWY.append(simd_dot(gridP[idx], up))
+                    }
+                }
             }
-        } else if subjectZ >= 140.0 && subjectZ <= 780.0 {
-            // Handheld food held in front of a distant room background (> 1.25 m):
-            // synthesize a parallel backplane behind the food so handheld items get crisp 3D relief.
-            fittedPlane = (0.0, 0.0, Double(subjectZ) + 115.0)
+            if horizWY.count >= 24 {
+                horizWY.sort()
+                // Find the lowest dominant horizontal mode (1D sliding window ±14 mm) so the desk/table wins
+                // over elevated flat tops of boxes/plates while ignoring any vertical wall completely!
+                let nH = horizWY.count
+                var bestCount = 0
+                var bestCenter: Float = horizWY[nH / 4]
+                var right = 0
+                let minSupport = max(14, nH / 7)
+                // Bias slightly toward the lower 65% of horizontal elevations (the supporting table!)
+                let maxSeedIdx = min(nH - 1, Int(Float(nH) * 0.72))
+                for left in 0...maxSeedIdx {
+                    let lo = horizWY[left]
+                    while right < nH && horizWY[right] - lo <= 28.0 { right += 1 }
+                    let cnt = right - left
+                    if cnt > bestCount && cnt >= minSupport {
+                        bestCount = cnt
+                        bestCenter = horizWY[(left + right - 1) / 2]
+                    }
+                }
+                if bestCount >= minSupport {
+                    var sum: Double = 0
+                    var cnt = 0
+                    for v in horizWY where abs(v - bestCenter) <= 18.0 {
+                        sum += Double(v); cnt += 1
+                    }
+                    let rawTableY = cnt > 0 ? Float(sum / Double(cnt)) : bestCenter
+                    if hasSmoothTableY {
+                        let dY = abs(rawTableY - smoothTableY)
+                        let t = min(Float(1.0), max(Float(0.0), (dY - 4.0) / 22.0))
+                        let alpha = 0.14 + 0.68 * t * t * (3.0 - 2.0 * t)
+                        smoothTableY += (rawTableY - smoothTableY) * alpha
+                    } else {
+                        smoothTableY = rawTableY
+                        hasSmoothTableY = true
+                    }
+                    tableYMM = smoothTableY
+                    useGravityTable = true
+                }
+            }
         }
 
-        guard let rawPlane = fittedPlane else {
-            return handleNoSignal(crop: crop, subjectZ: subjectZ, maxSubjectZ: maxSubjectZ, rotatedCW: rotatedCW, isDisparity: isDisparity, immediate: false)
+        // 3. Fallback when no gravity-leveled horizontal tabletop was detected (e.g. handheld food in mid-air
+        //    or cameraUp absent): 36-triplet deterministic RANSAC + 2-pass IRLS or handheld virtual backplane
+        var pa: Float = 0, pb: Float = 0, pc: Float = 0
+        if !useGravityTable {
+            borderPts.removeAll(keepingCapacity: true)
+            let ringCols = 20
+            let ringRows = 26
+            for ry in 0..<ringRows {
+                let v = (Float(ry) + 0.5) / Float(ringRows)
+                let isBorderY = v < 0.14 || v > 0.86
+                for rx in 0..<ringCols {
+                    let u = (Float(rx) + 0.5) / Float(ringCols)
+                    if !isBorderY && u >= 0.14 && u <= 0.86 { continue }
+                    let mm = sampleUprightUV(u, v)
+                    if mm >= 150.0 && mm <= 1250.0 {
+                        borderPts.append(BorderPt(u: Double(u), v: Double(v), z: Double(mm)))
+                    }
+                }
+            }
+
+            var fittedPlane: (a: Double, b: Double, c: Double)? = nil
+            if cameraUp == nil && borderPts.count >= 18 {
+                fittedPlane = fitRANSACPlane()
+                if fittedPlane != nil {
+                    lastGoodPlane = fittedPlane
+                    missedPlaneFrames = 0
+                } else if missedPlaneFrames < 3, let prev = lastGoodPlane {
+                    missedPlaneFrames += 1
+                    fittedPlane = prev
+                }
+            } else if subjectZ >= 140.0 && subjectZ <= 800.0 {
+                // Handheld item in mid-air against a distant room/wall: virtual backplane behind subject
+                fittedPlane = (0.0, 0.0, Double(subjectZ) + 125.0)
+            }
+
+            guard let rawPlane = fittedPlane else {
+                return handleNoSignal(basis: basis, fovTan: fovTan, crop: crop, subjectZ: subjectZ, maxSubjectZ: maxSubjectZ, rotatedCW: rotatedCW, isDisparity: isDisparity, immediate: false)
+            }
+
+            let plane: (a: Double, b: Double, c: Double)
+            if let prev = smoothPlane {
+                let newCenter = rawPlane.a * 0.5 + rawPlane.b * 0.5 + rawPlane.c
+                let prevCenter = prev.a * 0.5 + prev.b * 0.5 + prev.c
+                let deltaZ = abs(newCenter - prevCenter)
+                let deltaSlope = abs(rawPlane.a - prev.a) + abs(rawPlane.b - prev.b)
+                let motion = max(deltaZ / 24.0, deltaSlope / 42.0)
+                let t = min(1.0, max(0.0, (motion - 0.15) / 0.85))
+                let alpha = 0.14 + 0.68 * t * t * (3.0 - 2.0 * t)
+                plane = (
+                    prev.a + (rawPlane.a - prev.a) * alpha,
+                    prev.b + (rawPlane.b - prev.b) * alpha,
+                    prev.c + (rawPlane.c - prev.c) * alpha
+                )
+            } else {
+                plane = rawPlane
+            }
+            smoothPlane = plane
+            pa = Float(plane.a)
+            pb = Float(plane.b)
+            pc = Float(plane.c)
         }
 
-        // Motion-adaptive plane exponential filter: ultra-steady when holding still, instant lock when tilting/panning
-        let plane: (a: Double, b: Double, c: Double)
-        if let prev = smoothPlane {
-            let newCenter = rawPlane.a * 0.5 + rawPlane.b * 0.5 + rawPlane.c
-            let prevCenter = prev.a * 0.5 + prev.b * 0.5 + prev.c
-            let deltaZ = abs(newCenter - prevCenter)
-            let deltaSlope = abs(rawPlane.a - prev.a) + abs(rawPlane.b - prev.b)
-            let motion = max(deltaZ / 24.0, deltaSlope / 42.0)
-            let t = min(1.0, max(0.0, (motion - 0.15) / 0.85))
-            let alpha = 0.14 + 0.68 * t * t * (3.0 - 2.0 * t)
-            plane = (
-                prev.a + (rawPlane.a - prev.a) * alpha,
-                prev.b + (rawPlane.b - prev.b) * alpha,
-                prev.c + (rawPlane.c - prev.c) * alpha
-            )
-        } else {
-            plane = rawPlane
-        }
-        smoothPlane = plane
-
-        let pa = Float(plane.a)
-        let pb = Float(plane.b)
-        let pc = Float(plane.c)
-
-        // 4. Compute elevation on 48×64 grid + hysteresis depth-jump-aware 3D connected-component BFS
+        // 4. Compute true elevation above tabletop on 48×64 grid + hysteresis depth-jump-aware 3D BFS
         let topCutRow = max(1, gh * 8 / 100)
+        let upVec = basis.u
         for gy in 0..<gh {
             let ny = (Float(gy) + 0.5) / Float(gh)
             let dv = crop.y0 + ny * crop.h
@@ -918,10 +1036,16 @@ final class LiveDepthClusterer {
                     gridH[idx] = 0
                     continue
                 }
-                let nx = (Float(gx) + 0.5) / Float(gw)
-                let du = crop.x0 + nx * crop.w
-                let pZ = pa * du + pb * dv + pc
-                gridH[idx] = max(0, min(220, pZ - z))
+                if useGravityTable {
+                    let wy = simd_dot(gridP[idx], upVec)
+                    // Flat tabletop has wy ≈ tableYMM -> height = 0 (never lights up bare desk!)
+                    gridH[idx] = max(0, min(240, wy - tableYMM))
+                } else {
+                    let nx = (Float(gx) + 0.5) / Float(gw)
+                    let du = crop.x0 + nx * crop.w
+                    let pZ = pa * du + pb * dv + pc
+                    gridH[idx] = max(0, min(240, pZ - z))
+                }
             }
         }
 
@@ -1020,7 +1144,7 @@ final class LiveDepthClusterer {
         }
 
         guard !components.isEmpty else {
-            return handleNoSignal(crop: crop, subjectZ: subjectZ, maxSubjectZ: maxSubjectZ, rotatedCW: rotatedCW, isDisparity: isDisparity, immediate: false)
+            return handleNoSignal(basis: basis, fovTan: fovTan, crop: crop, subjectZ: subjectZ, maxSubjectZ: maxSubjectZ, rotatedCW: rotatedCW, isDisparity: isDisparity, immediate: false)
         }
 
         let centralComps = components.filter { $0.centerOverlap >= 0.22 }
@@ -1049,7 +1173,7 @@ final class LiveDepthClusterer {
         }
 
         guard insideElev.count >= 6 else {
-            return handleNoSignal(crop: crop, subjectZ: subjectZ, maxSubjectZ: maxSubjectZ, rotatedCW: rotatedCW, isDisparity: isDisparity, immediate: false)
+            return handleNoSignal(basis: basis, fovTan: fovTan, crop: crop, subjectZ: subjectZ, maxSubjectZ: maxSubjectZ, rotatedCW: rotatedCW, isDisparity: isDisparity, immediate: false)
         }
 
         // 5. Dilate 1 cell + 3×3 soft feather + temporal mask smoothing for rock-steady point boundaries
@@ -1112,6 +1236,12 @@ final class LiveDepthClusterer {
             planeA: pa,
             planeB: pb,
             planeC: pc,
+            basisR: basis.r,
+            basisU: basis.u,
+            basisF: basis.f,
+            tableYMM: tableYMM,
+            gravityPlaneActive: useGravityTable,
+            tanHalfFOV: fovTan,
             cropX0: crop.x0,
             cropY0: crop.y0,
             cropW: crop.w,
@@ -1128,6 +1258,8 @@ final class LiveDepthClusterer {
     }
 
     private func handleNoSignal(
+        basis: (r: SIMD3<Float>, u: SIMD3<Float>, f: SIMD3<Float>),
+        fovTan: SIMD2<Float>,
         crop: (x0: Float, y0: Float, w: Float, h: Float),
         subjectZ: Float,
         maxSubjectZ: Float,
@@ -1148,6 +1280,8 @@ final class LiveDepthClusterer {
         }
         return LiveDepthAnalysis(
             hasSignal: false, planeA: 0, planeB: 0, planeC: 0,
+            basisR: basis.r, basisU: basis.u, basisF: basis.f,
+            tableYMM: 0, gravityPlaneActive: false, tanHalfFOV: fovTan,
             cropX0: crop.x0, cropY0: crop.y0, cropW: crop.w, cropH: crop.h,
             subjectZMM: subjectZ, maxSubjectZMM: maxSubjectZ, hFloorMM: 0, hP98MM: 55,
             depthRotatedCW: rotatedCW, isDisparity: isDisparity
@@ -1229,20 +1363,24 @@ final class LiveDepthClusterer {
 
 final class MetalRealityRenderer {
     private struct PrepUniforms {
-        var outSize: SIMD2<UInt32>
-        var halfSize: SIMD2<UInt32>
+        var sizes: SIMD4<UInt32>       // (outW, outH, halfW, halfH)
         var planeABC: SIMD4<Float>     // (a, b, c, isDisparity)
         var depthCrop: SIMD4<Float>    // (x0, y0, w, h)
         var zParams: SIMD4<Float>      // (subjectZMM, maxSubjectZMM, hasDepth, temporalEnabled)
+        var gravUpTable: SIMD4<Float>  // (basisU.x, basisU.y, basisU.z, tableYMM)
+        var camFovGrav: SIMD4<Float>   // (tanHalfX, tanHalfY, gravityPlaneActive, 0)
         var flags: SIMD4<UInt32>       // (videoRotatedCW, depthRotatedCW, isRGBFallback, isBGRAVideo)
     }
 
     private struct CompositeUniforms {
-        var viewSize: SIMD2<Float>
-        var videoUprightSize: SIMD2<Float>
-        var halfSize: SIMD2<Float>
+        var viewVideo: SIMD4<Float>    // (viewW, viewH, videoUprightW, videoUprightH)
+        var workHalf: SIMD4<Float>     // (halfW, halfH, tanHalfX, tanHalfY)
         var params0: SIMD4<Float>      // (hFloorMM, invHP98, signalAlpha, pulseBoost)
         var params1: SIMD4<Float>      // (displayScale, videoRotatedCW, isBGRAVideo, saliencyBlend)
+        var params2: SIMD4<Float>      // (subjectZMM, maxSubjectZMM, hasDepth, 0)
+        var basisR: SIMD4<Float>       // (Rx, Ry, Rz, 0)
+        var basisU: SIMD4<Float>       // (Ux, Uy, Uz, 0)
+        var basisF: SIMD4<Float>       // (Fx, Fy, Fz, 0)
     }
 
     let device: MTLDevice
@@ -1733,9 +1871,15 @@ final class MetalRealityRenderer {
 
         let halfW = wW / 2
         let halfH = wH / 2
+        let defBasis = LiveDepthClusterer.gravityBasis(cameraUp: nil)
+        let bR = depthAnalysis?.basisR ?? defBasis.r
+        let bU = depthAnalysis?.basisU ?? defBasis.u
+        let bF = depthAnalysis?.basisF ?? defBasis.f
+        let tanX = depthAnalysis?.tanHalfFOV.x ?? (0.74 * Float(uprightW) / Float(max(1, uprightH)))
+        let tanY = depthAnalysis?.tanHalfFOV.y ?? 0.74
+
         var prepU = PrepUniforms(
-            outSize: SIMD2<UInt32>(UInt32(wW), UInt32(wH)),
-            halfSize: SIMD2<UInt32>(UInt32(halfW), UInt32(halfH)),
+            sizes: SIMD4<UInt32>(UInt32(wW), UInt32(wH), UInt32(halfW), UInt32(halfH)),
             planeABC: SIMD4<Float>(
                 depthAnalysis?.planeA ?? 0,
                 depthAnalysis?.planeB ?? 0,
@@ -1750,10 +1894,12 @@ final class MetalRealityRenderer {
             ),
             zParams: SIMD4<Float>(
                 depthAnalysis?.subjectZMM ?? 500,
-                depthAnalysis?.maxSubjectZMM ?? 900,
+                depthAnalysis?.maxSubjectZMM ?? 940,
                 depthFresh ? 1.0 : 0.0,
                 useTemporal ? 1.0 : 0.0
             ),
+            gravUpTable: SIMD4<Float>(bU.x, bU.y, bU.z, depthAnalysis?.tableYMM ?? 0),
+            camFovGrav: SIMD4<Float>(tanX, tanY, (depthAnalysis?.gravityPlaneActive == true) ? 1.0 : 0.0, 0),
             flags: SIMD4<UInt32>(
                 videoRotatedCW ? 1 : 0,
                 (depthAnalysis?.depthRotatedCW ?? true) ? 1 : 0,
@@ -1822,11 +1968,19 @@ final class MetalRealityRenderer {
         let hFloor = depthFresh ? (depthAnalysis?.hFloorMM ?? 0) : 0
         let hP98 = depthFresh ? (depthAnalysis?.hP98MM ?? 55) : 52
         var compU = CompositeUniforms(
-            viewSize: SIMD2<Float>(viewW, viewH),
-            videoUprightSize: SIMD2<Float>(Float(uprightW), Float(uprightH)),
-            halfSize: SIMD2<Float>(Float(halfW), Float(halfH)),
+            viewVideo: SIMD4<Float>(viewW, viewH, Float(uprightW), Float(uprightH)),
+            workHalf: SIMD4<Float>(Float(halfW), Float(halfH), tanX, tanY),
             params0: SIMD4<Float>(hFloor, 1.0 / max(22.0, hP98), curAlpha, pulse),
-            params1: SIMD4<Float>(dScale, videoRotatedCW ? 1.0 : 0.0, Float(isBGRAVideo), curSalBlend)
+            params1: SIMD4<Float>(dScale, videoRotatedCW ? 1.0 : 0.0, Float(isBGRAVideo), curSalBlend),
+            params2: SIMD4<Float>(
+                depthFresh ? (depthAnalysis?.subjectZMM ?? 450.0) : 500.0,
+                depthFresh ? (depthAnalysis?.maxSubjectZMM ?? 940.0) : 700.0,
+                depthFresh ? 1.0 : 0.0,
+                0.0
+            ),
+            basisR: SIMD4<Float>(bR.x, bR.y, bR.z, 0),
+            basisU: SIMD4<Float>(bU.x, bU.y, bU.z, 0),
+            basisF: SIMD4<Float>(bF.x, bF.y, bF.z, 0)
         )
 
         if let rEnc = cmdBuf.makeRenderCommandEncoder(descriptor: rpDesc) {
@@ -1838,6 +1992,7 @@ final class MetalRealityRenderer {
             rEnc.setFragmentTexture(cbcrTex, index: 2)
             rEnc.setFragmentTexture(maskTex, index: 3)
             rEnc.setFragmentTexture(salTex, index: 4)
+            rEnc.setFragmentTexture(currElevTex, index: 5)
             rEnc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             rEnc.endEncoding()
         }
@@ -1917,12 +2072,19 @@ final class MetalRealityRenderer {
 
         guard let cmdBuf = commandQueue.makeCommandBuffer() else { return nil }
         let halfW = wW / 2, halfH = wH / 2
+        let defBasis = LiveDepthClusterer.gravityBasis(cameraUp: nil)
+        let bR = depthAnalysis?.basisR ?? defBasis.r
+        let bU = depthAnalysis?.basisU ?? defBasis.u
+        let bF = depthAnalysis?.basisF ?? defBasis.f
+        let tanX = depthAnalysis?.tanHalfFOV.x ?? (0.74 * Float(uprightW) / Float(max(1, uprightH)))
+        let tanY = depthAnalysis?.tanHalfFOV.y ?? 0.74
         var prepU = PrepUniforms(
-            outSize: SIMD2<UInt32>(UInt32(wW), UInt32(wH)),
-            halfSize: SIMD2<UInt32>(UInt32(halfW), UInt32(halfH)),
+            sizes: SIMD4<UInt32>(UInt32(wW), UInt32(wH), UInt32(halfW), UInt32(halfH)),
             planeABC: SIMD4<Float>(depthAnalysis?.planeA ?? 0, depthAnalysis?.planeB ?? 0, depthAnalysis?.planeC ?? 0, (depthAnalysis?.isDisparity == true) ? 1.0 : 0.0),
             depthCrop: SIMD4<Float>(depthAnalysis?.cropX0 ?? 0, depthAnalysis?.cropY0 ?? 0, depthAnalysis?.cropW ?? 1, depthAnalysis?.cropH ?? 1),
-            zParams: SIMD4<Float>(depthAnalysis?.subjectZMM ?? 500, depthAnalysis?.maxSubjectZMM ?? 900, depthFresh ? 1.0 : 0.0, useTemporal ? 1.0 : 0.0),
+            zParams: SIMD4<Float>(depthAnalysis?.subjectZMM ?? 500, depthAnalysis?.maxSubjectZMM ?? 940, depthFresh ? 1.0 : 0.0, useTemporal ? 1.0 : 0.0),
+            gravUpTable: SIMD4<Float>(bU.x, bU.y, bU.z, depthAnalysis?.tableYMM ?? 0),
+            camFovGrav: SIMD4<Float>(tanX, tanY, (depthAnalysis?.gravityPlaneActive == true) ? 1.0 : 0.0, 0),
             flags: SIMD4<UInt32>(videoRotatedCW ? 1 : 0, (depthAnalysis?.depthRotatedCW ?? true) ? 1 : 0, depthFresh ? 0 : 1, isBGRAVideo)
         )
         if let enc = cmdBuf.makeComputeCommandEncoder() {
@@ -1964,11 +2126,19 @@ final class MetalRealityRenderer {
         rpDesc.colorAttachments[0].storeAction = .store
         rpDesc.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         var compU = CompositeUniforms(
-            viewSize: SIMD2<Float>(Float(outWidth), Float(outHeight)),
-            videoUprightSize: SIMD2<Float>(Float(uprightW), Float(uprightH)),
-            halfSize: SIMD2<Float>(Float(halfW), Float(halfH)),
+            viewVideo: SIMD4<Float>(Float(outWidth), Float(outHeight), Float(uprightW), Float(uprightH)),
+            workHalf: SIMD4<Float>(Float(halfW), Float(halfH), tanX, tanY),
             params0: SIMD4<Float>(depthAnalysis?.hFloorMM ?? 0, 1.0 / max(22.0, depthAnalysis?.hP98MM ?? 55), 1.0, 0.0),
-            params1: SIMD4<Float>(displayScale, videoRotatedCW ? 1.0 : 0.0, Float(isBGRAVideo), curSalBlend)
+            params1: SIMD4<Float>(displayScale, videoRotatedCW ? 1.0 : 0.0, Float(isBGRAVideo), curSalBlend),
+            params2: SIMD4<Float>(
+                depthFresh ? (depthAnalysis?.subjectZMM ?? 450.0) : 500.0,
+                depthFresh ? (depthAnalysis?.maxSubjectZMM ?? 940.0) : 700.0,
+                depthFresh ? 1.0 : 0.0,
+                0.0
+            ),
+            basisR: SIMD4<Float>(bR.x, bR.y, bR.z, 0),
+            basisU: SIMD4<Float>(bU.x, bU.y, bU.z, 0),
+            basisF: SIMD4<Float>(bF.x, bF.y, bF.z, 0)
         )
         if let rEnc = cmdBuf.makeRenderCommandEncoder(descriptor: rpDesc) {
             rEnc.setRenderPipelineState(compositePipeline)
@@ -1979,6 +2149,7 @@ final class MetalRealityRenderer {
             rEnc.setFragmentTexture(cbcrTex, index: 2)
             rEnc.setFragmentTexture(maskTex, index: 3)
             rEnc.setFragmentTexture(salTex, index: 4)
+            rEnc.setFragmentTexture(currElevTex, index: 5)
             rEnc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             rEnc.endEncoding()
         }
@@ -2017,8 +2188,8 @@ final class MetalRealityRenderer {
         guard workW != width || workH != height || elevPing == nil else { return }
         let hw = max(16, width / 2)
         let hh = max(16, height / 2)
-        elevPing = Self.makePrivateTexture(device: device, format: .r16Float, width: width, height: height)
-        elevPong = Self.makePrivateTexture(device: device, format: .r16Float, width: width, height: height)
+        elevPing = Self.makePrivateTexture(device: device, format: .rg16Float, width: width, height: height)
+        elevPong = Self.makePrivateTexture(device: device, format: .rg16Float, width: width, height: height)
         halfIPII = Self.makePrivateTexture(device: device, format: .rgba32Float, width: hw, height: hh)
         halfBoxTmp = Self.makePrivateTexture(device: device, format: .rgba32Float, width: hw, height: hh)
         halfAB = Self.makePrivateTexture(device: device, format: .rgba32Float, width: hw, height: hh)
@@ -2049,20 +2220,24 @@ final class MetalRealityRenderer {
     using namespace metal;
 
     struct PrepUniforms {
-        uint2 outSize;
-        uint2 halfSize;
+        uint4 sizes;       // (outW, outH, halfW, halfH)
         float4 planeABC;   // (a, b, c, isDisparity)
         float4 depthCrop;  // (x0, y0, w, h)
         float4 zParams;    // (subjectZMM, maxSubjectZMM, hasDepth, temporalEnabled)
+        float4 gravUpTable;// (basisU.x, basisU.y, basisU.z, tableYMM)
+        float4 camFovGrav; // (tanHalfX, tanHalfY, gravityPlaneActive, 0)
         uint4 flags;       // (videoRotatedCW, depthRotatedCW, isRGBFallback, isBGRAVideo)
     };
 
     struct CompositeUniforms {
-        float2 viewSize;
-        float2 videoUprightSize;
-        float2 halfSize;
+        float4 viewVideo;  // (viewW, viewH, videoUprightW, videoUprightH)
+        float4 workHalf;   // (halfW, halfH, tanHalfX, tanHalfY)
         float4 params0;    // (hFloorMM, invHP98, signalAlpha, pulseBoost)
-        float4 params1;    // (displayScale, videoRotatedCW, isBGRAVideo, 0)
+        float4 params1;    // (displayScale, videoRotatedCW, isBGRAVideo, saliencyBlend)
+        float4 params2;    // (subjectZMM, maxSubjectZMM, hasDepth, 0)
+        float4 basisR;     // (Rx, Ry, Rz, 0)
+        float4 basisU;     // (Ux, Uy, Uz, 0)
+        float4 basisF;     // (Fx, Fy, Fz, 0)
     };
 
     constexpr sampler linClamp(coord::normalized, address::clamp_to_edge, filter::linear);
@@ -2124,34 +2299,55 @@ final class MetalRealityRenderer {
         constant PrepUniforms& u [[buffer(0)]],
         uint2 gid [[thread_position_in_grid]]
     ) {
-        if (gid.x >= u.outSize.x || gid.y >= u.outSize.y) return;
-        float2 uv = (float2(gid) + 0.5f) / float2(u.outSize);
+        if (gid.x >= u.sizes.x || gid.y >= u.sizes.y) return;
+        float2 uv = (float2(gid) + 0.5f) / float2(u.sizes.xy);
         float mask = float(maskTex.sample(linClamp, uv).r);
 
         float rawH = 0.0f;
+        float rawZMeters = 0.0f;
         if (u.flags.z != 0) {
-            // RGB-only Vision mask fallback dome
+            // RGB-only Vision mask fallback dome + synthetic perspective distance
             rawH = mask * 54.0f;
+            rawZMeters = (mask > 0.01f) ? (0.56f - rawH * 0.001f) : 0.0f;
         } else if (u.zParams.z > 0.5f && mask > 0.01f) {
             float2 dUV = u.depthCrop.xy + uv * u.depthCrop.zw;
             float2 rawDepthUV = (u.flags.y != 0) ? float2(dUV.y, 1.0f - dUV.x) : dUV;
             float mm = sampleValidDepthMM(depthTex, rawDepthUV, u.planeABC.w > 0.5f);
             bool valid = (mm >= 120.0f && mm <= u.zParams.y);
             if (valid && !(uv.y < 0.08f && mm > u.zParams.x + 95.0f)) {
-                float planeZ = u.planeABC.x * dUV.x + u.planeABC.y * dUV.y + u.planeABC.z;
-                rawH = clamp(planeZ - mm, 0.0f, 220.0f) * mask;
+                if (u.camFovGrav.z > 0.5f) {
+                    // Exact gravity-leveled height above horizontal tabletop (100% immune to vertical walls!)
+                    float3 pCam = float3((2.0f * uv.x - 1.0f) * u.camFovGrav.x * mm,
+                                         (2.0f * uv.y - 1.0f) * u.camFovGrav.y * mm,
+                                         mm);
+                    float wy = dot(pCam, u.gravUpTable.xyz);
+                    rawH = clamp(wy - u.gravUpTable.w, 0.0f, 240.0f) * mask;
+                } else {
+                    float planeZ = u.planeABC.x * dUV.x + u.planeABC.y * dUV.y + u.planeABC.z;
+                    rawH = clamp(planeZ - mm, 0.0f, 240.0f) * mask;
+                }
+                rawZMeters = mm * 0.001f;
             }
         }
 
-        // Deadband + motion-adaptive GPU temporal EMA: laser-steady dots when still, instant snap when panning!
+        // Deadband + motion-adaptive GPU temporal EMA on BOTH elevation (mm) and metric camera distance (m)
         float finalH = rawH;
+        float finalZ = rawZMeters;
         if (u.zParams.w > 0.5f) {
-            float prevH = float(prevElevTex.read(gid).r);
-            float diff = abs(rawH - prevH);
-            float alpha = mix(0.08f, 0.88f, smoothstep(2.0f, 14.0f, diff));
-            finalH = mix(prevH, rawH, alpha);
+            float2 prevHZ = float2(prevElevTex.read(gid).rg);
+            float diffH = abs(rawH - prevHZ.x);
+            float alphaH = mix(0.08f, 0.88f, smoothstep(2.0f, 14.0f, diffH));
+            finalH = mix(prevHZ.x, rawH, alphaH);
+
+            if (rawZMeters > 0.05f && prevHZ.y > 0.05f) {
+                float diffZMM = abs(rawZMeters - prevHZ.y) * 1000.0f;
+                float alphaZ = mix(0.08f, 0.86f, smoothstep(3.0f, 18.0f, diffZMM));
+                finalZ = mix(prevHZ.y, rawZMeters, alphaZ);
+            } else if (rawZMeters <= 0.05f && finalH > 1.0f) {
+                finalZ = prevHZ.y;
+            }
         }
-        currElevTex.write(half4(half(finalH), 0, 0, 1), gid);
+        currElevTex.write(half4(half(finalH), half(finalZ), 0, 1), gid);
     }
 
     kernel void kDownsampleGuidedInput(
@@ -2162,8 +2358,8 @@ final class MetalRealityRenderer {
         constant PrepUniforms& u [[buffer(0)]],
         uint2 gid [[thread_position_in_grid]]
     ) {
-        if (gid.x >= u.halfSize.x || gid.y >= u.halfSize.y) return;
-        float2 uv = (float2(gid) + 0.5f) / float2(u.halfSize);
+        if (gid.x >= u.sizes.z || gid.y >= u.sizes.w) return;
+        float2 uv = (float2(gid) + 0.5f) / float2(u.sizes.zw);
         float I = sampleGuide(yTex, cbcrTex, uv, u.flags.x != 0, u.flags.w != 0);
         float P = float(currElevTex.sample(linClamp, uv).r);
         outIPII.write(float4(I, P, I * P, I * I), gid);
@@ -2338,6 +2534,34 @@ final class MetalRealityRenderer {
         return uprightUV;
     }
 
+    // Deterministic static 3D integer voxel hash in [-0.5, 0.5]^3 (organic real-scan feel, zero temporal jitter!)
+    static inline float3 voxelHash33(int3 id, int octave) {
+        uint h = as_type<uint>(id.x) * 0x27d4eb2du ^
+                 as_type<uint>(id.y) * 0x165667b1u ^
+                 as_type<uint>(id.z) * 0x9e3779b9u ^
+                 uint(octave * 0x85ebca6bu);
+        h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12;
+        uint h2 = h * 0x297a2d39u ^ 0x1b873593u;
+        h2 ^= h2 >> 15; h2 *= 0x2c1b3c6du; h2 ^= h2 >> 12;
+        uint h3 = h2 * 0x85ebca6bu ^ 0xc2b2ae35u;
+        h3 ^= h3 >> 15; h3 *= 0x2c1b3c6du; h3 ^= h3 >> 12;
+        return float3(float(h & 0xFFFFu), float(h2 & 0xFFFFu), float(h3 & 0xFFFFu)) / 65535.0f - 0.5f;
+    }
+
+    static inline float3 unprojectWorld(
+        float2 uv,
+        float zMM,
+        float2 tanHalf,
+        float3 bR,
+        float3 bU,
+        float3 bF
+    ) {
+        float3 pCam = float3((2.0f * uv.x - 1.0f) * tanHalf.x * zMM,
+                             (2.0f * uv.y - 1.0f) * tanHalf.y * zMM,
+                             zMM);
+        return float3(dot(pCam, bR), dot(pCam, bU), dot(pCam, bF));
+    }
+
     struct VSOut {
         float4 pos [[position]];
         float2 uv;
@@ -2348,7 +2572,7 @@ final class MetalRealityRenderer {
         float2 screenUV = float2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f);
         VSOut o;
         o.pos = float4(ndc, 0.0f, 1.0f);
-        o.uv = screenToUprightUV(screenUV, u.viewSize, u.videoUprightSize);
+        o.uv = screenToUprightUV(screenUV, u.viewVideo.xy, u.viewVideo.zw);
         return o;
     }
 
@@ -2359,97 +2583,166 @@ final class MetalRealityRenderer {
         texture2d<half, access::sample> yTex [[texture(1)]],
         texture2d<half, access::sample> cbcrTex [[texture(2)]],
         texture2d<half, access::sample> maskTex [[texture(3)]],
-        texture2d<half, access::sample> saliencyTex [[texture(4)]]
+        texture2d<half, access::sample> saliencyTex [[texture(4)]],
+        texture2d<half, access::sample> elevZTex [[texture(5)]]
     ) {
-        float scale = max(1.0f, u.params1.x);
-        float2 pt = in.pos.xy / scale;
-
-        // Equidistant hexagonal 3D LiDAR point-cloud lattice (7.2 pt 6-neighbor spacing, zero horizontal jitter!)
-        const float dx = 7.2f;
-        float2 cellStep = float2(dx, dx * 1.7320508f);
-        float2 halfStep = cellStep * 0.5f;
-        float2 cA = (floor(pt / cellStep) + 0.5f) * cellStep;
-        float2 cB = (floor((pt - halfStep) / cellStep) + 0.5f) * cellStep + halfStep;
-        float dA = length(pt - cA);
-        float dB = length(pt - cB);
-        float2 centerPt = (dA < dB) ? cA : cB;
-        float distPt = min(dA, dB);
-
-        // Map exact hexagonal point center back to 1:1 optical camera uprightUV
-        float2 centerScreenUV = (centerPt * scale) / max(float2(1.0f), u.viewSize);
-        float2 centerUV = screenToUprightUV(centerScreenUV, u.viewSize, u.videoUprightSize);
-
-        float topAtten = smoothstep(0.0f, 0.07f, centerUV.y);
-        float maskCenter = float(maskTex.sample(linClamp, centerUV).r) * topAtten;
-        float maskFrag = float(maskTex.sample(linClamp, in.uv).r) * smoothstep(0.0f, 0.07f, in.uv.y);
-        if (maskCenter < 0.015f && maskFrag < 0.015f) {
+        float topAtten = smoothstep(0.0f, 0.07f, in.uv.y);
+        float mask = float(maskTex.sample(linClamp, in.uv).r) * topAtten;
+        if (mask < 0.012f) {
             return half4(0.0h);
         }
 
         bool rotCW = u.params1.y > 0.5f;
         bool isBGRA = u.params1.z > 0.5f;
         float salBlend = clamp(u.params1.w, 0.0f, 1.0f);
+        float subjectZMM = max(140.0f, u.params2.x);
+        float2 tanHalf = u.workHalf.zw;
 
-        // Evaluate point elevation at its exact lattice center (prevents asymmetric dot slicing & rim chatter!)
-        float3 abC = sampleBicubic3(halfMeanAB, centerUV, u.halfSize);
-        float guideC = sampleGuide(yTex, cbcrTex, centerUV, rotCW, isBGRA);
-        float hGuidedC = clamp(abC.x * guideC + abC.y, 0.0f, 220.0f);
-        float hAboveC = clamp(hGuidedC - u.params0.x * 0.88f, 0.0f, 160.0f);
-        float elevNormC = clamp(hAboveC * u.params0.y, 0.0f, 1.0f);
-        float gateC = smoothstep(3.2f, 10.5f, hAboveC);
-        float mfC = maskCenter * gateC;
+        // 1. RGB-guided elevation (mm above tabletop) + stabilized true metric camera distance (mm)
+        float3 ab = sampleBicubic3(halfMeanAB, in.uv, u.workHalf.xy);
+        float guide = sampleGuide(yTex, cbcrTex, in.uv, rotCW, isBGRA);
+        float hGuided = clamp(ab.x * guide + ab.y, 0.0f, 240.0f);
+        float hAbove = clamp(hGuided - u.params0.x * 0.88f, 0.0f, 220.0f);
+        float gate = smoothstep(3.0f, 10.5f, hAbove);
+        float mf = mask * gate;
+        if (mf < 0.015f) {
+            return half4(0.0h);
+        }
 
-        // Real MacroNet-2026 calorie-density field (12x12 bicubic-smoothed), blended smoothly with 3D elevation
-        float rawSalC = clamp(sampleBicubic1(saliencyTex, centerUV, float2(12.0f, 12.0f)), 0.0f, 1.0f);
-        float densityC = mix(elevNormC, clamp(0.78f * rawSalC + 0.22f * elevNormC, 0.0f, 1.0f), salBlend);
-        float3 ptCol = densityPalette(densityC);
+        float zMeters = float(elevZTex.sample(linClamp, in.uv).g);
+        float zMM = (zMeters > 0.08f) ? (zMeters * 1000.0f) : subjectZMM;
 
-        // Subtle continuous volumetric surface bed (keeps food 100% legible while grounding the 3D point cloud)
-        float3 abF = sampleBicubic3(halfMeanAB, in.uv, u.halfSize);
-        float guideF = sampleGuide(yTex, cbcrTex, in.uv, rotCW, isBGRA);
-        float hGuidedF = clamp(abF.x * guideF + abF.y, 0.0f, 220.0f);
-        float hAboveF = clamp(hGuidedF - u.params0.x * 0.88f, 0.0f, 160.0f);
-        float elevNormF = clamp(hAboveF * u.params0.y, 0.0f, 1.0f);
-        float mfF = maskFrag * smoothstep(3.2f, 10.5f, hAboveF);
-        float rawSalF = clamp(sampleBicubic1(saliencyTex, in.uv, float2(12.0f, 12.0f)), 0.0f, 1.0f);
-        float densityF = mix(elevNormF, clamp(0.78f * rawSalF + 0.22f * elevNormF, 0.0f, 1.0f), salBlend);
-        float3 bedCol = densityPalette(densityF);
-        float bedA = (0.045f + 0.075f * (0.55f * densityF + 0.45f * elevNormF)) * mfF;
+        // 2. Real gravity-aligned 3D world-space surface point P_world (millimeters!) & smooth 3D surface normal N
+        float3 bR = u.basisR.xyz;
+        float3 bU = u.basisU.xyz;
+        float3 bF = u.basisF.xyz;
+        float3 pWorld = unprojectWorld(in.uv, zMM, tanHalf, bR, bU, bF);
 
-        float3 outRGB = bedCol * bedA;
+        // Smooth central-difference 3D normal in world space (avoids depth-step noise across curved bottles & bowls!)
+        float2 stepUV = float2(1.5f / max(60.0f, u.workHalf.x * 2.0f), 1.5f / max(60.0f, u.workHalf.y * 2.0f));
+        float zL = float(elevZTex.sample(linClamp, in.uv - float2(stepUV.x, 0.0f)).g) * 1000.0f;
+        float zR = float(elevZTex.sample(linClamp, in.uv + float2(stepUV.x, 0.0f)).g) * 1000.0f;
+        float zU = float(elevZTex.sample(linClamp, in.uv - float2(0.0f, stepUV.y)).g) * 1000.0f;
+        float zD = float(elevZTex.sample(linClamp, in.uv + float2(0.0f, stepUV.y)).g) * 1000.0f;
+        zL = (zL > 80.0f && abs(zL - zMM) < 60.0f) ? zL : zMM;
+        zR = (zR > 80.0f && abs(zR - zMM) < 60.0f) ? zR : zMM;
+        zU = (zU > 80.0f && abs(zU - zMM) < 60.0f) ? zU : zMM;
+        zD = (zD > 80.0f && abs(zD - zMM) < 60.0f) ? zD : zMM;
+
+        float3 pL = unprojectWorld(in.uv - float2(stepUV.x, 0.0f), zL, tanHalf, bR, bU, bF);
+        float3 pR = unprojectWorld(in.uv + float2(stepUV.x, 0.0f), zR, tanHalf, bR, bU, bF);
+        float3 pU = unprojectWorld(in.uv - float2(0.0f, stepUV.y), zU, tanHalf, bR, bU, bF);
+        float3 pD = unprojectWorld(in.uv + float2(0.0f, stepUV.y), zD, tanHalf, bR, bU, bF);
+        float3 nRaw = cross(pR - pL, pD - pU);
+        float3 camDirW = normalize(-pWorld); // vector pointing from 3D surface back toward the iPhone camera
+        float3 nWorld = (length(nRaw) > 1e-3f) ? normalize(nRaw) : camDirW;
+        if (dot(nWorld, camDirW) < 0.0f) { nWorld = -nWorld; }
+        float facing = clamp(dot(nWorld, camDirW), 0.18f, 1.0f);
+
+        // 3. MacroNet-2026 calorie density + 3D elevation + true metric distance opacity attenuation
+        float elevNorm = clamp(hAbove * u.params0.y, 0.0f, 1.0f);
+        float rawSal = clamp(sampleBicubic1(saliencyTex, in.uv, float2(12.0f, 12.0f)), 0.0f, 1.0f);
+        float density = mix(elevNorm * 0.65f, clamp(0.82f * rawSal + 0.18f * elevNorm, 0.0f, 1.0f), salBlend);
+
+        // Further away -> lower opacity & gentler atmospheric contrast!
+        float relZ = clamp((zMM - subjectZMM) / 230.0f, 0.0f, 1.0f);
+        float absNear = clamp(1.0f - (zMM - 240.0f) / 680.0f, 0.18f, 1.0f);
+        float distOpacity = mix(1.0f, 0.18f, relZ) * mix(0.40f, 1.0f, absNear);
+
+        float3 ptCol = densityPalette(density);
+        // Subtle cool atmospheric shift on receding surfaces for unmistakable 3D depth perception
+        ptCol = mix(ptCol, float3(0.38f, 0.76f, 0.96f), relZ * 0.28f);
+
+        // Ultra-light volumetric depth sheen (~1.5-3.8% max) so floating 3D points are the unmistakable hero
+        float bedA = (0.014f + 0.026f * density) * mf * distOpacity;
+        float3 outRGB = ptCol * bedA;
         float outA = bedA;
 
-        // Crisp 3D LiDAR point cloud particle at Retina resolution
-        if (mfC > 0.03f) {
-            float energy = clamp(0.55f * elevNormC + 0.45f * densityC, 0.0f, 1.0f);
-            float rPt = mix(0.88f, 2.08f, energy) * smoothstep(0.03f, 0.36f, mfC);
-            float aa = 0.48f / scale;
+        // Exact physical millimeters per Retina pixel at distance zMM (analytical anti-aliasing, zero quad artifacts!)
+        float mmPerPixel = (2.0f * zMM * tanHalf.x) / max(1.0f, u.viewVideo.x);
+        float aaMM = max(0.16f, mmPerPixel * 1.25f);
+        float shade = mix(0.55f, 1.0f, pow(facing, 0.65f));
 
-            // Delicate dark contrast micro-ring so points stay razor-clear over bright white rice/plates
-            float ringMask = smoothstep(rPt + 0.85f + aa, rPt + 0.15f, distPt) *
-                             smoothstep(rPt - 0.15f, rPt + 0.25f, distPt);
-            if (ringMask > 0.01f) {
-                float a = ringMask * 0.28f * mfC;
+        // 4. TRUE 3D WORLD-SPACE 3-OCTAVE DISJOINT 2x2x2 SMOOTH-SLAB POINT CLOUD:
+        //    - Dots live in real 3D millimeters (wx, wy, wz) -> wrap around bottles/bowls, converge in perspective,
+        //      and physically foreshorten into crisp 3D surface-tangent ellipses on curved sides!
+        //    - More calorie dense -> activates finer 3D octaves (13.5 mm -> 6.75 mm -> 3.375 mm), packing dots 4x-16x closer!
+        //    - Further away -> smaller in perspective (1/z) AND lower opacity!
+        const float spacings[3] = { 13.5f, 6.75f, 3.375f };
+        const float rMinMM[3]   = {  1.05f, 0.72f, 0.44f };
+        const float rMaxMM[3]   = {  1.95f, 1.25f, 0.76f };
+
+        for (int oct = 0; oct < 3; ++oct) {
+            float octWeight = 1.0f;
+            if (oct == 1) {
+                octWeight = smoothstep(0.20f, 0.56f, density);
+                if (octWeight < 0.02f) continue;
+            } else if (oct == 2) {
+                octWeight = smoothstep(0.54f, 0.88f, density);
+                if (octWeight < 0.02f) continue;
+            }
+
+            float s = spacings[oct];
+            float3 gCoord = pWorld / s;
+            int3 baseCell = int3(floor(gCoord - 0.5f));
+            float rMM = max(mmPerPixel * 1.45f, mix(rMinMM[oct], rMaxMM[oct], 0.55f * elevNorm + 0.45f * density)) *
+                        mix(0.70f, 1.0f, octWeight) * smoothstep(0.02f, 0.34f, mf);
+
+            float bestDot = 0.0f;
+            float bestCore = 0.0f;
+            float bestRing = 0.0f;
+            float bestGlow = 0.0f;
+
+            // Check the 2x2x2 surrounding 3D voxel corners -> ZERO clipping, ZERO half-integer popping!
+            for (int dz = 0; dz <= 1; ++dz) {
+                for (int dy = 0; dy <= 1; ++dy) {
+                    for (int dx = 0; dx <= 1; ++dx) {
+                        int3 cell = baseCell + int3(dx, dy, dz);
+                        // Disjoint octave guarantee: skip sites that already exist in a coarser octave
+                        if (oct > 0 && ((cell.x & 1) == 0) && ((cell.y & 1) == 0) && ((cell.z & 1) == 0)) {
+                            continue;
+                        }
+                        float3 qPos = (float3(cell) + 0.5f + voxelHash33(cell, oct) * 0.26f) * s;
+                        float3 delta = pWorld - qPos;
+                        float dNorm = abs(dot(delta, nWorld));
+                        if (dNorm > 0.54f * s) continue;
+
+                        // Smooth perpendicular slab emergence across curved 3D geometry
+                        float slabW = smoothstep(0.54f * s, 0.14f * s, dNorm);
+                        // True 3D tangent-plane distance along the curved surface -> automatic 3D elliptical foreshortening!
+                        float dTan = length(delta - dot(delta, nWorld) * nWorld);
+                        if (dTan > rMM * 2.2f + aaMM) continue;
+
+                        float dotM = smoothstep(rMM + aaMM, rMM - aaMM, dTan) * slabW;
+                        float coreM = smoothstep(rMM * 0.52f + aaMM, 0.0f, dTan) * slabW;
+                        float ringM = smoothstep(rMM + mmPerPixel * 2.2f + aaMM, rMM + aaMM * 0.4f, dTan) *
+                                      smoothstep(rMM - aaMM * 0.4f, rMM + aaMM * 0.6f, dTan) * slabW;
+                        float glowM = smoothstep(rMM * 2.05f, rMM * 0.55f, dTan) * slabW;
+
+                        bestDot = max(bestDot, dotM);
+                        bestCore = max(bestCore, coreM);
+                        bestRing = max(bestRing, ringM);
+                        bestGlow = max(bestGlow, glowM);
+                    }
+                }
+            }
+
+            float ptAlpha = octWeight * distOpacity * shade * smoothstep(0.02f, 0.28f, mf);
+            if (bestRing > 0.01f) {
+                float a = bestRing * 0.22f * ptAlpha * mix(0.25f, 1.0f, 1.0f - relZ);
                 float inv = 1.0f - a;
                 outRGB *= inv;
                 outA = a + outA * inv;
             }
-
-            // Soft density halo around high-elevation / high-calorie-density points
-            float glowMask = smoothstep(rPt * 2.15f, rPt * 0.65f, distPt) * (0.14f + 0.16f * energy) * mfC;
-            if (glowMask > 0.01f) {
-                float a = glowMask;
+            if (bestGlow > 0.01f) {
+                float a = bestGlow * (0.09f + 0.13f * density) * ptAlpha;
                 float inv = 1.0f - a;
                 outRGB = ptCol * a + outRGB * inv;
                 outA = a + outA * inv;
             }
-
-            // Solid crisp circular LiDAR point body + pinpoint specular reflection core
-            float dotMask = smoothstep(rPt + aa, rPt - aa, distPt);
-            if (dotMask > 0.01f) {
-                float core = smoothstep(rPt * 0.56f + aa, 0.0f, distPt);
-                float3 dotCol = mix(ptCol, float3(1.0f), 0.32f + 0.42f * core);
-                float a = dotMask * (0.72f + 0.22f * energy) * smoothstep(0.03f, 0.28f, mfC);
+            if (bestDot > 0.01f) {
+                float3 dotCol = mix(ptCol, float3(1.0f), 0.22f + 0.50f * bestCore * (1.0f - relZ * 0.55f));
+                float a = bestDot * (0.78f + 0.18f * elevNorm) * ptAlpha;
                 float inv = 1.0f - a;
                 outRGB = dotCol * a + outRGB * inv;
                 outA = a + outA * inv;

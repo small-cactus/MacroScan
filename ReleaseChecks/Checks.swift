@@ -5,6 +5,7 @@ import SwiftUI
 import UIKit
 import UserNotifications
 import XCTest
+import simd
 
 @testable import MacroScan
 
@@ -1644,7 +1645,109 @@ final class Checks: XCTestCase {
           }
           XCTAssertEqual(topLit, 0, "Background top band must be strictly transparent (zero background lock)")
         }
+
+        // 8. Verify density-driven dot packing (more dense = closer dots!) & distance opacity falloff
+        //    Split saliency: left half low density (0.08), right half high density (0.96) on a uniform dome
+        var splitSal = [Float](repeating: 0.08, count: 144)
+        for y in 0..<12 {
+          for x in 6..<12 { splitSal[y * 12 + x] = 0.96 }
+        }
+        renderer.resetState(clearDrawable: false)
+        renderer.updateLiveDepth(
+          pixelBuffer: depthPB,
+          pixelFormat: kCVPixelFormatType_DepthFloat32,
+          analysis: tableAnalysis,
+          clusterMask: clusterer.featheredMask,
+          timestamp: t0 + 0.1
+        )
+        renderer.updateLiveSaliency(splitSal, timestamp: t0 + 0.1)
+        if let splitBGRA = renderer.renderOffscreenForTesting(videoPixelBuffer: videoPB, outWidth: 390, outHeight: 844, displayScale: 3.0, now: t0 + 0.1) {
+          var lowDensityDots = 0
+          var highDensityDots = 0
+          for y in 400..<510 {
+            for x in 135..<190 {
+              if splitBGRA[(y * 390 + x) * 4 + 3] > 95 { lowDensityDots += 1 }
+            }
+            for x in 200..<255 {
+              if splitBGRA[(y * 390 + x) * 4 + 3] > 95 { highDensityDots += 1 }
+            }
+          }
+          XCTAssertGreaterThan(highDensityDots, Int(Double(lowDensityDots) * 1.4),
+                               "High MacroNet2026 calorie density must pack significantly closer 3D dots (octaves 1 & 2)")
+        }
       }
     }
+
+    // 9. Exact 45° Water-Bottle-on-Desk-Against-Wall scenario:
+    //    Vertical wall behind desk AND flat wooden desk at bottom must BOTH be strictly 0; ONLY the 3D bottle locks!
+    clusterer.reset()
+    let camUp45 = SIMD3<Float>(0, -0.70710678, -0.70710678)
+    let basis45 = LiveDepthClusterer.gravityBasis(cameraUp: camUp45)
+    let tanX45: Float = 0.555
+    let tanY45: Float = 0.74
+    let tableY: Float = -400.0
+    let wallWZ: Float = 620.0
+    let bottleCenterWX: Float = 0.0
+    let bottleCenterWZ: Float = 470.0
+    let bottleRadius: Float = 42.0
+    let bottleHeight: Float = 175.0
+
+    var bottleSceneMM = [Float](repeating: 0, count: srcW * srcH)
+    for ry in 0..<320 {
+      let v = (Float(ry) + 0.5) / 320.0
+      let dy = (2.0 * v - 1.0) * tanY45
+      for rx in 0..<240 {
+        let u = (Float(rx) + 0.5) / 240.0
+        let dx = (2.0 * u - 1.0) * tanX45
+        let dirCam = SIMD3<Float>(dx, dy, 1.0) // z = t
+        let dirW = SIMD3<Float>(simd_dot(dirCam, basis45.r), simd_dot(dirCam, basis45.u), simd_dot(dirCam, basis45.f))
+        var bestT: Float = 2500.0
+        // Intersect horizontal desk (wy = tableY)
+        if dirW.y < -1e-4 {
+          let tDesk = tableY / dirW.y
+          if tDesk > 120 && tDesk < bestT { bestT = tDesk }
+        }
+        // Intersect vertical wall behind desk (wz = wallWZ)
+        if dirW.z > 1e-4 {
+          let tWall = wallWZ / dirW.z
+          if tWall > 120 && tWall < bestT { bestT = tWall }
+        }
+        // Intersect 3D cylindrical water bottle standing vertically on desk (wx, wz circle, wy in [tableY, tableY + bottleHeight])
+        let qa = dirW.x * dirW.x + dirW.z * dirW.z
+        let qb = -2.0 * (dirW.x * bottleCenterWX + dirW.z * bottleCenterWZ)
+        let qc = bottleCenterWX * bottleCenterWX + bottleCenterWZ * bottleCenterWZ - bottleRadius * bottleRadius
+        let disc = qb * qb - 4.0 * qa * qc
+        if disc >= 0 && qa > 1e-6 {
+          let tCyl = (-qb - sqrt(disc)) / (2.0 * qa)
+          if tCyl > 120 && tCyl < bestT {
+            let hitY = tCyl * dirW.y
+            if hitY >= tableY && hitY <= tableY + bottleHeight { bestT = tCyl }
+          }
+        }
+        let sx = ry
+        let sy = srcH - 1 - rx
+        bottleSceneMM[sy * srcW + sx] = bestT
+      }
+    }
+
+    let bottleAnalysis = clusterer.analyzeRaw(
+      srcW: srcW, srcH: srcH, videoUprightAspect: 0.75,
+      cameraUp: camUp45, tanHalfFOV: SIMD2<Float>(tanX45, tanY45)
+    ) { sx, sy in bottleSceneMM[sy * srcW + sx] }
+    XCTAssertTrue(bottleAnalysis.hasSignal, "3D bottle sitting on desk against wall must lock cleanly")
+    XCTAssertTrue(bottleAnalysis.gravityPlaneActive, "Gravity-leveled horizontal desk detector must activate")
+    XCTAssertEqual(bottleAnalysis.tableYMM, tableY, accuracy: 14.0, "Desk elevation must ignore vertical wall")
+    // Bare wooden desk near bottom of frame (y = 88%) must be strictly 0 (no cyan carpet on desk!)
+    XCTAssertEqual(clusterer.featheredMask[(mh * 88 / 100) * mw + (mw / 2)], 0, "Bare wooden desk must not light up")
+    // White wall near top of frame (y = 12%) must be strictly 0
+    XCTAssertEqual(clusterer.featheredMask[(mh * 12 / 100) * mw + (mw / 2)], 0, "Vertical wall must not light up")
+    // 3D bottle in center must be strongly active
+    var bottleLitCells = 0
+    for gy in (mh * 30 / 100)..<(mh * 75 / 100) {
+      for gx in (mw * 35 / 100)..<(mw * 65 / 100) {
+        if clusterer.featheredMask[gy * mw + gx] > 180 { bottleLitCells += 1 }
+      }
+    }
+    XCTAssertGreaterThan(bottleLitCells, 20, "3D water bottle on desk must be strongly segmented")
   }
 }
