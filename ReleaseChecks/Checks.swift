@@ -1262,9 +1262,10 @@ final class Checks: XCTestCase {
     let salOverlay = RealityPerceptionFrame.renderSaliencyOverlay(width: 180, height: 240, saliency12: fakeSal)
     XCTAssertNotNil(salOverlay)
 
-    // Real on-device CoreML MacroNet-2026 192×192 multimodal RGB + 3D LiDAR kcal/g test
+    // Real on-device CoreML CalorieMap2026 192×192 multimodal RGB + 3D LiDAR kcal/g test
     let rgbDense = await PortionNeuralEstimator.shared.liveDenseCalorieField(from: photo)
-    let dense = try XCTUnwrap(rgbDense, "MacroNet2026.mlpackage must output real 192×192 density192 + foodProb192")
+    let dense = try XCTUnwrap(rgbDense, "CalorieMap2026.mlpackage must output real 192×192 density192 + foodProb192")
+    XCTAssertEqual(dense.modelName, "CalorieMap2026", "Live 192×192 dense calorie heatmap must use dedicated CalorieMap2026")
     XCTAssertEqual(dense.width, 192)
     XCTAssertEqual(dense.height, 192)
     XCTAssertEqual(dense.kcalPerGram.count, 192 * 192)
@@ -1281,7 +1282,10 @@ final class Checks: XCTestCase {
     ))
     let lidarDenseOpt = await PortionNeuralEstimator.shared.liveDenseCalorieField(from: photo, liveGeo6: geo6)
     let lidarDense = try XCTUnwrap(lidarDenseOpt)
+    XCTAssertEqual(lidarDense.modelName, "CalorieMap2026")
     XCTAssertEqual(lidarDense.kcalPerGram.count, 192 * 192)
+    let lidarDelta = zip(dense.kcalPerGram, lidarDense.kcalPerGram).reduce(Float(0)) { $0 + abs($1.0 - $1.1) } / Float(192 * 192)
+    XCTAssertGreaterThan(lidarDelta, 0.0001, "CalorieMap2026 must fuse live 3D LiDAR geometry into its 192×192 kcal/g field")
     XCTAssertNotNil(RealityPerceptionFrame.renderDenseCalorieOverlay(field: lidarDense, aspectWidth: 3, aspectHeight: 4))
 
     // 2. RGB-guided 3D LiDAR topographic contour overlay on still meal photo

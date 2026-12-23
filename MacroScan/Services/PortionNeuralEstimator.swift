@@ -11,13 +11,31 @@ actor PortionNeuralEstimator {
     static let shared = PortionNeuralEstimator()
 
     /// Real 192×192 dense per-pixel calorie-density (`kcal/g`) and food probability field
-    /// predicted directly by MacroNet-2026's trained multi-scale FPN head (36,864 real neural cells).
+    /// predicted directly by CalorieMap2026 (natively multimodal RGB + 3D LiDAR ConvNeXt-Small FPN,
+    /// 36,864 real neural cells), with automatic fallback to MacroNet2026 if absent.
     struct DenseCalorieField: Equatable, Sendable {
         let width: Int
         let height: Int
         let kcalPerGram: [Float]
         let foodProb: [Float]
         let saliency12: [Float]
+        let modelName: String
+
+        init(
+            width: Int,
+            height: Int,
+            kcalPerGram: [Float],
+            foodProb: [Float],
+            saliency12: [Float],
+            modelName: String = "CalorieMap2026"
+        ) {
+            self.width = width
+            self.height = height
+            self.kcalPerGram = kcalPerGram
+            self.foodProb = foodProb
+            self.saliency12 = saliency12
+            self.modelName = modelName
+        }
 
         func sample(normalizedX: Double, normalizedY: Double) -> (kcalPerGram: Float, foodProb: Float) {
             guard width > 0, height > 0,
@@ -33,10 +51,13 @@ actor PortionNeuralEstimator {
     }
 
     private static let modelName = "MacroNet2026"
+    private static let denseModelName = "CalorieMap2026"
     private static let imageSize = 384
 
     private var cachedModel: MLModel?
     private var loadAttempted = false
+    private var cachedDenseModel: MLModel?
+    private var denseLoadAttempted = false
     private var cachedZeroGeo: MLMultiArray?
     private var cachedZeroPhys: MLMultiArray?
     private var cachedHasDepthFalse: MLMultiArray?
@@ -47,6 +68,7 @@ actor PortionNeuralEstimator {
 
     func warmUp() {
         _ = loadModelIfAvailable()
+        _ = loadDenseModelIfAvailable()
     }
 
     func estimate(image: UIImage, sample: CameraSample?, parallaxImage: UIImage? = nil) -> CameraSample.NeuralPrior? {
@@ -119,11 +141,21 @@ actor PortionNeuralEstimator {
         )
     }
 
-    /// Runs a single fast natively multimodal RGB (+ optional 3D LiDAR `geo6`) pass (~15 ms on ANE)
-    /// using preallocated CoreML tensors to extract MacroNet2026's real `192×192` dense calorie-density
-    /// (`kcal/g`) + food probability field alongside the backwards-compatible `12×12` summary.
+    /// Runs a single fast natively multimodal RGB (+ optional 3D LiDAR `geo6`) pass (~13 ms on ANE)
+    /// using preallocated CoreML tensors to extract CalorieMap2026's real `192×192` dense calorie-density
+    /// (`kcal/g`) + plate-free food probability field (falling back to MacroNet2026 if absent).
     func liveDenseCalorieField(from image: UIImage, liveGeo6: [Float]? = nil) -> DenseCalorieField? {
-        guard let output = runLiveRGBPass(from: image, liveGeo6: liveGeo6) else { return nil }
+        let output: MLFeatureProvider
+        let usedModel: String
+        if let denseOut = runLiveDensePass(from: image, liveGeo6: liveGeo6) {
+            output = denseOut
+            usedModel = Self.denseModelName
+        } else if let fallbackOut = runLiveRGBPass(from: image, liveGeo6: liveGeo6) {
+            output = fallbackOut
+            usedModel = Self.modelName
+        } else {
+            return nil
+        }
         guard let densArr = output.featureValue(for: "density192")?.multiArrayValue,
               let probArr = output.featureValue(for: "foodProb192")?.multiArrayValue,
               let kcal = Self.extractFloatArray(densArr, expectedCount: 192 * 192),
@@ -137,7 +169,14 @@ actor PortionNeuralEstimator {
         } else {
             sal12 = Self.downsampleTo12(kcal: kcal, prob: prob, width: 192, height: 192)
         }
-        return DenseCalorieField(width: 192, height: 192, kcalPerGram: kcal, foodProb: prob, saliency12: sal12)
+        return DenseCalorieField(
+            width: 192,
+            height: 192,
+            kcalPerGram: kcal,
+            foodProb: prob,
+            saliency12: sal12,
+            modelName: usedModel
+        )
     }
 
     /// Runs a single fast RGB pass (~15 ms on ANE) using preallocated CoreML tensors and zero UIKit
@@ -223,9 +262,11 @@ actor PortionNeuralEstimator {
         return geo6
     }
 
-    private func runLiveRGBPass(from image: UIImage, liveGeo6: [Float]?) -> MLFeatureProvider? {
-        guard let model = loadModelIfAvailable(),
-              let cg = image.cgImage else { return nil }
+    private func prepareLiveInputs(
+        from image: UIImage,
+        liveGeo6: [Float]?
+    ) -> (rgb: MLMultiArray, geo: MLMultiArray, hasDepth: MLMultiArray, zeroPhys: MLMultiArray)? {
+        guard let cg = image.cgImage else { return nil }
         let sz = Self.imageSize
         if cachedZeroGeo == nil {
             cachedZeroGeo = try? makeMultiArray(shape: [1, 6, 64, 64], values: [Float](repeating: 0, count: 6 * 64 * 64))
@@ -245,10 +286,27 @@ actor PortionNeuralEstimator {
         if let liveGeo6, liveGeo6.count == 6 * 64 * 64,
            let liveGeoArr = cachedLiveGeo,
            let hdTrueArr = cachedHasDepthTrue {
-            liveGeoArr.withUnsafeMutableBytes { raw, _ in
+            liveGeoArr.withUnsafeMutableBytes { raw, strides in
                 let gDst = raw.bindMemory(to: Float.self)
-                for i in 0..<min(liveGeo6.count, gDst.count) {
-                    gDst[i] = liveGeo6[i]
+                let sC = strides.count >= 4 ? strides[1] : 64 * 64
+                let sY = strides.count >= 4 ? strides[2] : 64
+                let sX = strides.count >= 4 ? strides[3] : 1
+                if sC == 64 * 64 && sY == 64 && sX == 1 {
+                    for i in 0..<min(liveGeo6.count, gDst.count) {
+                        gDst[i] = liveGeo6[i]
+                    }
+                } else {
+                    for c in 0..<6 {
+                        let cSrc = c &* 4096
+                        let cDst = c &* sC
+                        for y in 0..<64 {
+                            let rSrc = cSrc &+ y &* 64
+                            let rDst = cDst &+ y &* sY
+                            for x in 0..<64 {
+                                gDst[rDst &+ x &* sX] = liveGeo6[rSrc &+ x]
+                            }
+                        }
+                    }
                 }
             }
             geoArr = liveGeoArr
@@ -302,13 +360,33 @@ actor PortionNeuralEstimator {
                 }
             }
         }
+        return (rgbArr, geoArr, hdArr, phArr)
+    }
 
+    private func runLiveDensePass(from image: UIImage, liveGeo6: [Float]?) -> MLFeatureProvider? {
+        guard let model = loadDenseModelIfAvailable(),
+              let inputs = prepareLiveInputs(from: image, liveGeo6: liveGeo6) else { return nil }
         do {
             let provider = try MLDictionaryFeatureProvider(dictionary: [
-                "rgb01": MLFeatureValue(multiArray: rgbArr),
-                "geo6": MLFeatureValue(multiArray: geoArr),
-                "raw_phys9": MLFeatureValue(multiArray: phArr),
-                "has_depth": MLFeatureValue(multiArray: hdArr),
+                "rgb01": MLFeatureValue(multiArray: inputs.rgb),
+                "geo6": MLFeatureValue(multiArray: inputs.geo),
+                "has_depth": MLFeatureValue(multiArray: inputs.hasDepth),
+            ])
+            return try model.prediction(from: provider)
+        } catch {
+            return nil
+        }
+    }
+
+    private func runLiveRGBPass(from image: UIImage, liveGeo6: [Float]?) -> MLFeatureProvider? {
+        guard let model = loadModelIfAvailable(),
+              let inputs = prepareLiveInputs(from: image, liveGeo6: liveGeo6) else { return nil }
+        do {
+            let provider = try MLDictionaryFeatureProvider(dictionary: [
+                "rgb01": MLFeatureValue(multiArray: inputs.rgb),
+                "geo6": MLFeatureValue(multiArray: inputs.geo),
+                "raw_phys9": MLFeatureValue(multiArray: inputs.zeroPhys),
+                "has_depth": MLFeatureValue(multiArray: inputs.hasDepth),
             ])
             return try model.prediction(from: provider)
         } catch {
@@ -381,6 +459,24 @@ actor PortionNeuralEstimator {
             }
         }
         return out
+    }
+
+    private func loadDenseModelIfAvailable() -> MLModel? {
+        if let cachedDenseModel { return cachedDenseModel }
+        guard !denseLoadAttempted else { return nil }
+        denseLoadAttempted = true
+        guard let url = Self.findModelURL(named: Self.denseModelName) else { return nil }
+        let config = MLModelConfiguration()
+        #if targetEnvironment(simulator)
+        config.computeUnits = .cpuOnly
+        #else
+        config.computeUnits = .all
+        #endif
+        if let model = try? MLModel(contentsOf: url, configuration: config) {
+            cachedDenseModel = model
+            return model
+        }
+        return nil
     }
 
     private func loadModelIfAvailable() -> MLModel? {
