@@ -505,7 +505,7 @@ struct MealDetailSheet: View {
                     )
                 }
             )
-            .macroPanel([.height(370), .medium])
+            .macroPanel([.height(455), .medium, .large])
         }
     }
 

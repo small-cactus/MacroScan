@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// Context-aware, non-assuming hidden-ingredient follow-up sheet presented only when
-/// MacroScan's trained high-error risk detector flags a meal with likely hidden calorie drivers
+/// Context-aware, non-assuming hidden-ingredient multiple-choice sheet presented only when
+/// MacroScan's high-error detector flags a meal with likely hidden calorie drivers
 /// (oils, sauces, mayo, creamy bases, or deep bowl layers).
 ///
-/// Never assumes an ingredient is present:
-///   - Optional Step 0 (restaurant clues): "Did you make this dish?"
-///   - Step 1: Binary check ("Is there mayo or creamy dressing in this dish?") -> Yes / No / Not sure
-///   - Step 2 (only on Yes): "Do you know roughly how much?" -> quick chips + custom numeric entry or Not sure
+/// Matches MacroScan's native `.macroPanel` Liquid Glass bottom sheets:
+///   - Single clean header (question + meal subtitle + circular close button, no divider or extra chrome)
+///   - Vertical multiple-choice stack with clearly colored `Yes` choices first and `No` at the bottom
+///   - Optional inline custom numeric entry (`tbsp / tsp / g / oz`)
 ///   - Auto-dismisses gracefully after 15 s of inactivity into a calm disclaimer note on the meal card.
 struct ConfidenceCheckSheet: View {
     let mealName: String
@@ -22,8 +22,8 @@ struct ConfidenceCheckSheet: View {
 
     private enum Step: Equatable {
         case origin
-        case presence
-        case amount
+        case choices
+        case customAmount
     }
 
     @State private var step: Step
@@ -44,150 +44,154 @@ struct ConfidenceCheckSheet: View {
         self.check = check
         self.onApplyHint = onApplyHint
         self.onDismissWithDisclaimer = onDismissWithDisclaimer
-        _step = State(initialValue: check.isLikelyRestaurant ? .origin : .presence)
+        _step = State(initialValue: check.isLikelyRestaurant ? .origin : .choices)
         _selectedUnit = State(initialValue: ["tbsp", "tsp", "g", "oz"].contains(check.unit) ? check.unit : "tbsp")
     }
 
+    private var currentTitle: String {
+        switch step {
+        case .origin:
+            return String(localized: "Did you make this dish?")
+        case .choices:
+            return check.question
+        case .customAmount:
+            return String(localized: "How much \(check.ingredient)?")
+        }
+    }
+
+    private var currentSubtitle: String {
+        switch step {
+        case .origin:
+            return String(localized: "\(mealName) · Helps dial in hidden oils or sauces")
+        case .choices:
+            return mealName
+        case .customAmount:
+            return String(localized: "\(mealName) · Enter an estimate")
+        }
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            // Header
-            HStack(spacing: 10) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(MacroPalette.carbs)
-                    .frame(width: 32, height: 32)
-                    .background(MacroPalette.carbs.opacity(0.14), in: Circle())
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(String(localized: "Quick accuracy check"))
-                        .roundedFont(16, weight: .bold)
-                        .foregroundStyle(.primary)
-                    Text(mealName)
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(MacroPalette.caption)
-                        .lineLimit(1)
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                // Native MacroScan bottom-sheet header (matches MealQuestionSheet)
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(currentTitle)
+                            .font(.system(.title3, design: .rounded, weight: .bold))
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(currentSubtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(MacroPalette.caption)
+                            .lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
+                    Button {
+                        markInteracted()
+                        finishWithDisclaimer()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(.primary)
+                            .frame(width: 34, height: 34)
+                            .background(.primary.opacity(0.07), in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ResponsivePress())
+                    .accessibilityLabel("Dismiss")
                 }
 
-                Spacer(minLength: 8)
-
-                Button {
-                    markInteracted()
-                    finishWithDisclaimer()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 32)
-                        .background(Color.primary.opacity(0.07), in: Circle())
-                        .frame(width: 44, height: 44)
+                switch step {
+                case .origin:
+                    originChoices
+                        .transition(motion.page(forward: true))
+                case .choices:
+                    multipleChoiceList
+                        .transition(motion.page(forward: true))
+                case .customAmount:
+                    customAmountEntry
+                        .transition(motion.page(forward: true))
                 }
-                .buttonStyle(ResponsivePress())
-                .accessibilityLabel("Dismiss")
             }
             .padding(.horizontal, 20)
-            .padding(.top, 16)
-
-            Divider()
-                .opacity(0.45)
-                .padding(.top, 10)
-
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
-                    switch step {
-                    case .origin:
-                        originStepView
-                            .transition(motion.page(forward: true))
-                    case .presence:
-                        presenceStepView
-                            .transition(motion.page(forward: true))
-                    case .amount:
-                        amountStepView
-                            .transition(motion.page(forward: true))
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 18)
-                .padding(.bottom, 22)
-            }
-            .scrollDismissesKeyboard(.interactively)
+            .padding(.top, 22)
+            .padding(.bottom, 16)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
         .fontDesign(.rounded)
-        .background(MacroPalette.canvas(for: colorScheme).ignoresSafeArea())
         .animation(motion.control, value: step)
         .task {
-            // Auto-timeout after 15 seconds if the user ignores the sheet so it never blocks logging.
+            // Auto-timeout after 15 seconds if ignored so it never blocks logging.
             try? await Task.sleep(for: .seconds(15))
             guard !Task.isCancelled, !userInteracted else { return }
             finishWithDisclaimer()
         }
     }
 
-    // MARK: - Step 0: Homemade vs. Restaurant context clue
+    // MARK: - Step 0: Homemade vs. Restaurant (Vertical Multiple Choice, No at Bottom)
 
-    private var originStepView: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(String(localized: "Did you make this dish?"))
-                    .roundedFont(21, weight: .bold)
-                    .foregroundStyle(.primary)
-                Text(String(localized: "Hidden cooking oils or sauces are hard to gauge from a photo alone—if you know what went in, we can dial this total right in."))
-                    .font(.subheadline)
-                    .foregroundStyle(MacroPalette.caption)
-                    .fixedSize(horizontal: false, vertical: true)
+    private var originChoices: some View {
+        VStack(spacing: 10) {
+            yesChoiceRow(
+                title: String(localized: "Yes, I made it"),
+                detail: String(localized: "Pick an amount to tighten accuracy"),
+                icon: "checkmark"
+            ) {
+                markInteracted()
+                Haptics.tick()
+                step = .choices
             }
 
-            VStack(spacing: 10) {
-                primaryOptionButton(
-                    title: String(localized: "Yes, I made it"),
-                    subtitle: String(localized: "Answer 1 quick question to tighten accuracy"),
-                    icon: "checkmark.circle.fill",
-                    tint: MacroPalette.protein
-                ) {
-                    markInteracted()
-                    Haptics.tick()
-                    step = .presence
-                }
-
-                secondaryOptionButton(
-                    title: String(localized: "No, restaurant or takeout"),
-                    subtitle: String(localized: "Keep this estimate with a margin note"),
-                    icon: "fork.knife"
-                ) {
-                    markInteracted()
-                    finishWithDisclaimer()
-                }
+            noChoiceRow(
+                title: String(localized: "No, restaurant or takeout"),
+                detail: String(localized: "Keep this estimate as-is")
+            ) {
+                markInteracted()
+                finishWithDisclaimer()
             }
         }
     }
 
-    // MARK: - Step 1: Non-assuming binary ingredient check
+    // MARK: - Step 1: Multiple-Choice Question (Colored Yes Options + No at Bottom)
 
-    private var presenceStepView: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(check.question)
-                    .roundedFont(21, weight: .bold)
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(String(localized: "Photos can’t always tell what’s mixed underneath—a quick yes or no helps avoid guessing."))
-                    .font(.subheadline)
-                    .foregroundStyle(MacroPalette.caption)
-                    .fixedSize(horizontal: false, vertical: true)
+    private var multipleChoiceList: some View {
+        VStack(spacing: 9) {
+            ForEach(check.quickAmounts, id: \.self) { amount in
+                yesChoiceRow(
+                    title: String(localized: "Yes · \(amount)"),
+                    detail: nil,
+                    icon: "checkmark"
+                ) {
+                    markInteracted()
+                    applyAmount(amount)
+                }
             }
 
-            HStack(spacing: 10) {
-                choicePill(title: String(localized: "Yes"), icon: "checkmark", emphasized: true) {
-                    markInteracted()
-                    Haptics.tick()
-                    step = .amount
+            yesChoiceRow(
+                title: String(localized: "Yes · Custom amount"),
+                detail: nil,
+                icon: "slider.horizontal.3"
+            ) {
+                markInteracted()
+                Haptics.tick()
+                step = .customAmount
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    numberFocused = true
                 }
+            }
 
-                choicePill(title: String(localized: "No"), icon: "xmark", emphasized: false) {
-                    markInteracted()
-                    Haptics.play(.settle)
-                    dismiss()
-                    onApplyHint(check.noHint)
-                }
+            // "No" placed cleanly at the bottom of the multiple-choice stack
+            noChoiceRow(
+                title: String(localized: "No"),
+                detail: String(localized: "None in this dish")
+            ) {
+                markInteracted()
+                Haptics.play(.settle)
+                dismiss()
+                onApplyHint(check.noHint)
             }
 
             Button {
@@ -197,53 +201,26 @@ struct ConfidenceCheckSheet: View {
                 Text(String(localized: "Not sure · Keep estimate"))
                     .roundedFont(14, weight: .semibold)
                     .foregroundStyle(MacroPalette.caption)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 36)
             }
             .buttonStyle(ResponsivePress())
+            .padding(.top, 2)
         }
     }
 
-    // MARK: - Step 2: Optional quantity (quick pills + custom number entry + Not sure)
+    // MARK: - Step 2: Custom Numeric Amount Entry
 
-    private var amountStepView: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(String(localized: "Do you know roughly how much?"))
-                    .roundedFont(21, weight: .bold)
-                    .foregroundStyle(.primary)
-                Text(String(localized: "Tap an estimate or enter a number for \(check.ingredient)."))
-                    .font(.subheadline)
-                    .foregroundStyle(MacroPalette.caption)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            // Quick 1-tap amounts
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
-                ForEach(check.quickAmounts, id: \.self) { amount in
-                    Button {
-                        markInteracted()
-                        applyAmount(amount)
-                    } label: {
-                        Text(amount)
-                            .roundedFont(15, weight: .bold)
-                            .foregroundStyle(.primary)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .macroSurface(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .buttonStyle(ResponsivePress())
-                }
-            }
-
-            // Custom numeric entry + unit picker
+    private var customAmountEntry: some View {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                TextField(String(localized: "Custom amount"), text: $customNumber)
+                TextField(String(localized: "Amount"), text: $customNumber)
                     .focused($numberFocused)
                     .keyboardType(.decimalPad)
                     .roundedFont(16, weight: .semibold)
                     .monospacedDigit()
-                    .padding(.horizontal, 14)
-                    .frame(height: 46)
-                    .macroSurface(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .frame(height: 52)
+                    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .onChange(of: customNumber) { _ in markInteracted() }
 
                 Menu {
@@ -255,50 +232,138 @@ struct ConfidenceCheckSheet: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
                         Text(selectedUnit)
                             .roundedFont(15, weight: .bold)
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.caption2.bold())
                     }
                     .foregroundStyle(.primary)
-                    .padding(.horizontal, 14)
-                    .frame(height: 46)
-                    .macroSurface(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .frame(height: 52)
+                    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-
-                Button {
-                    markInteracted()
-                    if let parsed = formattedCustomAmount {
-                        applyAmount(parsed)
-                    }
-                } label: {
-                    Text(String(localized: "Apply"))
-                        .roundedFont(15, weight: .bold)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .frame(height: 46)
-                        .background(MacroPalette.protein, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .buttonStyle(ResponsivePress())
-                .disabled(formattedCustomAmount == nil)
-                .opacity(formattedCustomAmount == nil ? 0.35 : 1.0)
             }
+
+            let canApply = formattedCustomAmount != nil
+            Button {
+                markInteracted()
+                if let parsed = formattedCustomAmount {
+                    applyAmount(parsed)
+                }
+            } label: {
+                Text(String(localized: "Apply"))
+                    .roundedFont(16, weight: .bold)
+                    .foregroundStyle(canApply ? Color.white : MacroPalette.caption)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(canApply ? MacroPalette.protein : Color.primary.opacity(0.08), in: Capsule())
+            }
+            .buttonStyle(ResponsivePress())
+            .disabled(!canApply)
 
             Button {
                 markInteracted()
-                finishWithDisclaimer()
+                Haptics.tick()
+                numberFocused = false
+                step = .choices
             } label: {
-                Text(String(localized: "Not sure · Show wider margin note"))
+                Text(String(localized: "Back to choices"))
                     .roundedFont(14, weight: .semibold)
                     .foregroundStyle(MacroPalette.caption)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 36)
             }
             .buttonStyle(ResponsivePress())
         }
     }
 
-    // MARK: - Subcomponents & Helpers
+    // MARK: - Multiple-Choice Option Rows
+
+    private func yesChoiceRow(
+        title: String,
+        detail: String?,
+        icon: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        let tintFill = MacroPalette.protein.opacity(colorScheme == .dark ? 0.22 : 0.13)
+        let tintStroke = MacroPalette.protein.opacity(colorScheme == .dark ? 0.45 : 0.34)
+        return Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(MacroPalette.protein, in: Circle())
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .roundedFont(16, weight: .bold)
+                        .foregroundStyle(.primary)
+                    if let detail {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(MacroPalette.caption)
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(MacroPalette.protein)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(minHeight: 52)
+            .background(tintFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(tintStroke, lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(ResponsivePress())
+    }
+
+    private func noChoiceRow(
+        title: String,
+        detail: String?,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .background(Color.primary.opacity(0.09), in: Circle())
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .roundedFont(16, weight: .semibold)
+                        .foregroundStyle(.primary)
+                    if let detail {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(MacroPalette.caption)
+                    }
+                }
+
+                Spacer(minLength: 8)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(minHeight: 52)
+            .background(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.055), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(ResponsivePress())
+    }
+
+    // MARK: - Helpers
 
     private var formattedCustomAmount: String? {
         let cleaned = customNumber
@@ -324,87 +389,5 @@ struct ConfidenceCheckSheet: View {
 
     private func markInteracted() {
         userInteracted = true
-    }
-
-    private func choicePill(title: String, icon: String, emphasized: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .bold))
-                Text(title)
-                    .roundedFont(16, weight: .bold)
-            }
-            .foregroundStyle(emphasized ? Color.white : Color.primary)
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .background {
-                if emphasized {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(MacroPalette.protein)
-                } else {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
-                        )
-                }
-            }
-        }
-        .buttonStyle(ResponsivePress())
-    }
-
-    private func primaryOptionButton(
-        title: String,
-        subtitle: String,
-        icon: String,
-        tint: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(Color.white.opacity(0.22), in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).roundedFont(16, weight: .bold).foregroundStyle(.white)
-                    Text(subtitle).font(.caption).foregroundStyle(Color.white.opacity(0.88))
-                }
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.white.opacity(0.85))
-            }
-            .padding(14)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(tint)
-            )
-        }
-        .buttonStyle(ResponsivePress())
-    }
-
-    private func secondaryOptionButton(
-        title: String,
-        subtitle: String,
-        icon: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 36, height: 36)
-                    .background(Color.primary.opacity(0.06), in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).roundedFont(15, weight: .semibold).foregroundStyle(.primary)
-                    Text(subtitle).font(.caption).foregroundStyle(MacroPalette.caption)
-                }
-                Spacer()
-            }
-            .padding(14)
-            .macroSurface(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
-        .buttonStyle(ResponsivePress())
     }
 }
