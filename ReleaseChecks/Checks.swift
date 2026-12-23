@@ -1904,6 +1904,31 @@ final class Checks: XCTestCase {
           }
           XCTAssertGreaterThan(diffPx, 20, "3D Gaussian Splat HUD must visibly rotate in 3D when camera yaw changes")
         }
+
+        // 11. Verify Apple ARKit 6-DoF VIO SLAM coordinate conversion (`arKitWorldBasis`) keeps static world points
+        //     locked to 0.000 mm across arbitrary camera translation + yaw rotation!
+        let arYaw: Float = 0.52 // ~30 deg
+        let cy = cos(arYaw), sy = sin(arYaw)
+        // Portrait-held iPhone rotated by arYaw around world +Y, translated to (180 mm, 420 mm, -310 mm)
+        let col0 = SIMD4<Float>(0, -1, 0, 0)              // landscape +X = portrait down (-Y_world)
+        let col1 = SIMD4<Float>(cy, 0, -sy, 0)            // landscape +Y = portrait right
+        let col2 = SIMD4<Float>(sy, 0, cy, 0)             // landscape +Z = backward out screen
+        let col3 = SIMD4<Float>(0.18, 0.42, -0.31, 1.0)   // camera position in meters
+        let arTransform = simd_float4x4(columns: (col0, col1, col2, col3))
+        let (arBasis, arCamPosMM) = LiveDepthClusterer.arKitWorldBasis(cameraTransform: arTransform)
+        // World point P_w = (240, 20, -760) mm: transform into ARKit camera space, then portrait camera space, then reconstruct
+        let pWorldTarget = SIMD3<Float>(240, 20, -760)
+        let dW = pWorldTarget - arCamPosMM
+        let arCamX = simd_dot(dW, SIMD3<Float>(col0.x, col0.y, col0.z)) // portrait down
+        let arCamY = simd_dot(dW, SIMD3<Float>(col1.x, col1.y, col1.z)) // portrait right
+        let arCamZ = simd_dot(dW, SIMD3<Float>(col2.x, col2.y, col2.z)) // backward
+        let pPortraitCam = SIMD3<Float>(arCamY, arCamX, -arCamZ)
+        let pRecon = arCamPosMM + SIMD3<Float>(
+          simd_dot(pPortraitCam, arBasis.r),
+          simd_dot(pPortraitCam, arBasis.u),
+          simd_dot(pPortraitCam, arBasis.f)
+        )
+        XCTAssertLessThan(simd_length(pRecon - pWorldTarget), 0.01, "ARKit 6-DoF VIO SLAM transform must reconstruct world coordinates to sub-mm precision")
       }
     }
   }

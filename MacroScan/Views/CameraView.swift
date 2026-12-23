@@ -1,4 +1,7 @@
 import AVFoundation
+#if !targetEnvironment(simulator) && canImport(ARKit)
+import ARKit
+#endif
 import CoreMotion
 import PhotosUI
 import SwiftUI
@@ -137,6 +140,14 @@ final class CameraSessionController: NSObject, ObservableObject {
     private let videoQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.video", qos: .userInteractive)
     private let depthQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.depth", qos: .userInitiated)
     private let fallbackQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.fallback", qos: .utility)
+    #if !targetEnvironment(simulator) && canImport(ARKit)
+    private let arSession = ARSession()
+    private let arQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.arkit", qos: .userInteractive)
+    private var arKitRunning = false
+    private var supportsARLiDAR: Bool {
+        ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+    }
+    #endif
     private let photoOutput = AVCapturePhotoOutput()
     private let metadataOutput = AVCaptureMetadataOutput()
     private let videoDataOutput = AVCaptureVideoDataOutput()
@@ -251,8 +262,16 @@ final class CameraSessionController: NSObject, ObservableObject {
         clearBarcode()
         resetPerceptionBuffer()
         sessionQueue.async { [weak self] in
-            guard let self, self.session.isRunning else { return }
-            self.session.stopRunning()
+            guard let self else { return }
+            #if !targetEnvironment(simulator) && canImport(ARKit)
+            if self.arKitRunning {
+                self.arSession.pause()
+                self.arKitRunning = false
+            }
+            #endif
+            if self.session.isRunning {
+                self.session.stopRunning()
+            }
         }
     }
 
@@ -323,8 +342,61 @@ final class CameraSessionController: NSObject, ObservableObject {
                 }
                 self.isConfigured = true
             }
-            self.startSessionWithFallbackLocked()
+            self.syncCameraEngineLocked()
         }
+    }
+
+    /// Switches seamlessly between Apple ARKit 6-DoF VIO SLAM (`Food 1×` on LiDAR iPhones) and
+    /// `AVCaptureSession` (`0.5×`, `2×`, `Barcode`, `Circle`, and non-LiDAR iPhones) so only one owns the ISP.
+    private func syncCameraEngineLocked() {
+        guard active else { return }
+        #if !targetEnvironment(simulator) && canImport(ARKit)
+        let wantsAR = supportsARLiDAR && foodMode && currentPreset == 1.0 && !isBarcodeModeActive
+        if wantsAR {
+            if session.isRunning {
+                session.stopRunning()
+            }
+            if !arKitRunning {
+                let config = ARWorldTrackingConfiguration()
+                config.worldAlignment = .gravity
+                config.planeDetection = [.horizontal]
+                config.isAutoFocusEnabled = true
+                if ARWorldTrackingConfiguration.supportsFrameSemantics(.smoothedSceneDepth) {
+                    config.frameSemantics = [.sceneDepth, .smoothedSceneDepth]
+                } else {
+                    config.frameSemantics = [.sceneDepth]
+                }
+                // Prefer high-resolution 4:3 format for crisp live viewfinder & native aspect alignment
+                let formats = ARWorldTrackingConfiguration.supportedVideoFormats
+                if let best = formats
+                    .filter({ $0.framesPerSecond >= 30 })
+                    .max(by: { a, b in
+                        let a43 = abs((a.imageResolution.width / max(1, a.imageResolution.height)) - (4.0 / 3.0)) < 0.08
+                        let b43 = abs((b.imageResolution.width / max(1, b.imageResolution.height)) - (4.0 / 3.0)) < 0.08
+                        if a43 != b43 { return !a43 && b43 }
+                        return (a.imageResolution.width * a.imageResolution.height) < (b.imageResolution.width * b.imageResolution.height)
+                    }) {
+                    config.videoFormat = best
+                }
+                arSession.delegate = self
+                arSession.delegateQueue = arQueue
+                arSession.run(config, options: [.resetTracking, .removeExistingAnchors])
+                arKitRunning = true
+                DispatchQueue.main.async {
+                    self.lidarAvailable = true
+                    self.lidarActive = true
+                }
+            }
+            return
+        }
+        if arKitRunning {
+            arSession.pause()
+            arKitRunning = false
+            realityRenderer?.resetState(clearDrawable: true)
+        }
+        #endif
+        selectLensLocked()
+        startSessionWithFallbackLocked()
     }
 
     private func installRuntimeErrorObserverIfNeeded() {
@@ -480,7 +552,7 @@ final class CameraSessionController: NSObject, ObservableObject {
         sessionQueue.async { [weak self] in
             guard let self, self.foodMode != enabled else { return }
             self.foodMode = enabled
-            self.selectLensLocked()
+            self.syncCameraEngineLocked()
         }
     }
 
@@ -612,7 +684,7 @@ final class CameraSessionController: NSObject, ObservableObject {
         sessionQueue.async { [weak self] in
             guard let self else { return }
             self.currentPreset = preset
-            self.selectLensLocked()
+            self.syncCameraEngineLocked()
         }
     }
 
@@ -645,6 +717,12 @@ final class CameraSessionController: NSObject, ObservableObject {
         sessionQueue.async { [weak self] in
             guard let self else { return }
             self.captureHighResDebugDepth = captureHighResDebug
+            #if !targetEnvironment(simulator) && canImport(ARKit)
+            if self.arKitRunning {
+                self.captureFromARSessionLocked(completion: completion)
+                return
+            }
+            #endif
             guard self.isConfigured, self.session.isRunning else {
                 DispatchQueue.main.async { self.isCapturing = false; completion(nil, nil, nil) }
                 return
@@ -821,8 +899,24 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
             cameraPosWorld: camPosW
         )
 
-        // 2. Check if parallax snapshot (2.5 Hz), motion-gated MacroNet2026 density (0.4-1.3 Hz),
-        //    or RGB-only Vision fallback is due
+        scheduleThumbWork(
+            pixelBuffer: pixelBuffer,
+            rawW: rawW,
+            rawH: rawH,
+            uprightAspect: uprightAspect,
+            now: now
+        )
+    }
+
+    private func scheduleThumbWork(
+        pixelBuffer: CVPixelBuffer,
+        rawW: Int,
+        rawH: Int,
+        uprightAspect: Float,
+        now: TimeInterval
+    ) {
+        // Check if parallax snapshot (2.5 Hz), motion-gated MacroNet2026 density (0.4-1.3 Hz),
+        // or RGB-only Vision fallback is due
         let thermalOk = ProcessInfo.processInfo.thermalState != .serious &&
                         ProcessInfo.processInfo.thermalState != .critical
         let (wantParallax, wantSaliency, wantVisionFallback): (Bool, Bool, Bool) = bufferLock.withLock {
@@ -1205,6 +1299,190 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
         }
     }
 }
+
+#if !targetEnvironment(simulator) && canImport(ARKit)
+extension CameraSessionController: ARSessionDelegate {
+    /// Hardware 6-DoF VIO SLAM frame callback (60 Hz): provides sub-millimeter `ARCamera.transform` spatial anchors,
+    /// hardware `ARPlaneAnchor` tabletop height, instantaneous raw `sceneDepth` (zero-lag hand tracking + free-space
+    /// ray carving), and `smoothedSceneDepth` (rock-solid 2.1 mm dots + 5 cm lined tabletop grid).
+    func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        guard active, arKitRunning, !isBarcodeModeActive else { return }
+        let now = CACurrentMediaTime()
+        let pixelBuffer = frame.capturedImage
+        let rawW = CVPixelBufferGetWidth(pixelBuffer)
+        let rawH = CVPixelBufferGetHeight(pixelBuffer)
+        guard rawW > 0, rawH > 0 else { return }
+        let uprightAspect: Float = rawW > rawH
+            ? Float(rawH) / Float(rawW)
+            : Float(rawW) / Float(rawH)
+
+        // 1. Sub-millimeter Apple ARKit 6-DoF VIO SLAM pose + upright portrait FOV tangents
+        let (arBasis, arCamPosMM) = LiveDepthClusterer.arKitWorldBasis(cameraTransform: frame.camera.transform)
+        let res = frame.camera.imageResolution
+        let fx = frame.camera.intrinsics.columns.0.x
+        let fy = frame.camera.intrinsics.columns.1.y
+        var tanHalfFOV: SIMD2<Float>? = nil
+        if res.width > 0, res.height > 0, fx > 1, fy > 1 {
+            let tanLandX = Float(res.width * 0.5) / fx
+            let tanLandY = Float(res.height * 0.5) / fy
+            let portraitTanX = res.width > res.height ? tanLandY : tanLandX
+            let portraitTanY = res.width > res.height ? tanLandX : tanLandY
+            if (0.28...1.25).contains(portraitTanX), (0.28...1.25).contains(portraitTanY) {
+                tanHalfFOV = SIMD2<Float>(portraitTanX, portraitTanY)
+            }
+        }
+
+        // 2. Find Apple ARKit's hardware horizontal tabletop plane anchor directly beneath the camera view
+        let camFwdWorld = SIMD3<Float>(arBasis.r.z, arBasis.u.z, arBasis.f.z)
+        let lookXZ = SIMD2<Float>(arCamPosMM.x + camFwdWorld.x * 450.0, arCamPosMM.z + camFwdWorld.z * 450.0)
+        var bestARTableRelY: Float? = nil
+        var bestPlaneDist: Float = .greatestFiniteMagnitude
+        for anchor in frame.anchors {
+            guard let plane = anchor as? ARPlaneAnchor, plane.alignment == .horizontal else { continue }
+            let planeYMM = plane.transform.columns.3.y * 1000.0
+            let relY = planeYMM - arCamPosMM.y
+            guard relY < -90.0 && relY > -1250.0 else { continue }
+            let planeXZ = SIMD2<Float>(plane.transform.columns.3.x * 1000.0, plane.transform.columns.3.z * 1000.0)
+            let d = simd_length(planeXZ - lookXZ)
+            if d < bestPlaneDist {
+                bestPlaneDist = d
+                bestARTableRelY = relY
+            }
+        }
+
+        // 3. Analyze instantaneous RAW LiDAR sceneDepth (zero temporal lag so hand movement locks on frame 1!)
+        if let rawDepth = frame.sceneDepth?.depthMap {
+            let smoothDepth = frame.smoothedSceneDepth?.depthMap ?? rawDepth
+            let fmt = CVPixelBufferGetPixelFormatType(rawDepth)
+            if let analysis = depthClusterer.analyze(
+                pixelBuffer: rawDepth,
+                pixelFormat: fmt,
+                videoUprightAspect: uprightAspect,
+                worldBasis: arBasis,
+                tanHalfFOV: tanHalfFOV,
+                overrideTableYRelCamMM: bestARTableRelY
+            ) {
+                realityRenderer?.updateLiveDepth(
+                    pixelBuffer: smoothDepth,
+                    pixelFormat: CVPixelBufferGetPixelFormatType(smoothDepth),
+                    analysis: analysis,
+                    clusterMask: depthClusterer.featheredMask,
+                    timestamp: now,
+                    rawDepthPixelBuffer: rawDepth
+                )
+                let depthGridCopy = depthClusterer.gridZ
+                bufferLock.withLock {
+                    latestLiveDepthTime = now
+                    latestDepthGridZ = depthGridCopy
+                    if let tanHalfFOV { latestTanHalfFOV = tanHalfFOV }
+                }
+            }
+        }
+
+        // 4. Unified zero-copy Metal render: live camera video + 2.1 mm micro-dots + 5 cm tabletop grid
+        //    + instant 128×128 live & ray-carved ARKit world-anchored Style B 3D Gaussian Splat HUD!
+        let hasExactSLAM: Bool
+        if case .normal = frame.camera.trackingState {
+            hasExactSLAM = true
+        } else {
+            hasExactSLAM = false
+        }
+        realityRenderer?.renderFrame(
+            videoPixelBuffer: pixelBuffer,
+            now: now,
+            liveWorldBasis: arBasis,
+            cameraPosWorld: arCamPosMM,
+            drawVideoBackground: true,
+            hasExactSpatialAnchors: hasExactSLAM
+        )
+
+        scheduleThumbWork(
+            pixelBuffer: pixelBuffer,
+            rawW: rawW,
+            rawH: rawH,
+            uprightAspect: uprightAspect,
+            now: now
+        )
+    }
+
+    private func captureFromARSessionLocked(completion: @escaping (UIImage?, CameraSample?, UIImage?) -> Void) {
+        let fallbackFrame = arSession.currentFrame
+        arSession.captureHighResolutionFrame { [weak self] hiResFrame, _ in
+            guard let self else { return }
+            let frame = hiResFrame ?? fallbackFrame
+            guard let frame else {
+                DispatchQueue.main.async {
+                    self.isCapturing = false
+                    completion(nil, nil, nil)
+                }
+                return
+            }
+
+            let pb = frame.capturedImage
+            let rawW = CVPixelBufferGetWidth(pb)
+            let rawH = CVPixelBufferGetHeight(pb)
+            let ci = CIImage(cvPixelBuffer: pb).oriented(rawW > rawH ? .right : .up)
+            let image: UIImage? = self.ciContext.createCGImage(ci, from: ci.extent).map { UIImage(cgImage: $0) }
+
+            let meter = Self.portionMeter(fromARFrame: frame)
+            let exifOrientation = rawW > rawH ? 6 : 1
+            let meta: [String: Any] = [kCGImagePropertyOrientation as String: exifOrientation]
+            let sample = CameraSample(
+                metadata: meta,
+                depth: meter,
+                captureOrigin: meter != nil ? .lidarCamera : .none,
+                depthDiagnosticNote: meter != nil ? "ARKit LiDAR 1× absolute depth captured (80×60)" : "ARKit frame captured without LiDAR depth"
+            )
+            let parallax = self.bestParallaxFrame()
+            DispatchQueue.main.async {
+                self.isCapturing = false
+                completion(image, sample, parallax)
+            }
+        }
+    }
+
+    private static func portionMeter(fromARFrame frame: ARFrame) -> PortionMeter? {
+        guard let depthPB = frame.sceneDepth?.depthMap else { return nil }
+        let res = frame.camera.imageResolution
+        let fx = frame.camera.intrinsics.columns.0.x
+        let fy = frame.camera.intrinsics.columns.1.y
+        guard res.width > 0, res.height > 0, fx > 1, fy > 1 else { return nil }
+
+        let hSpan = Float(res.width) / fx
+        let vSpan = Float(res.height) / fy
+        guard (0.8...1.9).contains(hSpan) else { return nil }
+
+        let srcW = CVPixelBufferGetWidth(depthPB)
+        let srcH = CVPixelBufferGetHeight(depthPB)
+        guard srcW >= 32, srcH >= 24,
+              CVPixelBufferLockBaseAddress(depthPB, .readOnly) == kCVReturnSuccess else { return nil }
+        defer { CVPixelBufferUnlockBaseAddress(depthPB, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(depthPB) else { return nil }
+
+        let strideF = CVPixelBufferGetBytesPerRow(depthPB) / MemoryLayout<Float>.size
+        let ptr = base.assumingMemoryBound(to: Float.self)
+        let dstW = PortionMeter.width
+        let dstH = PortionMeter.height
+        var distances = [Float](repeating: 0, count: dstW * dstH)
+        var validCount = 0
+        for dy in 0..<dstH {
+            let sy = min(srcH - 1, Int(((Float(dy) + 0.5) / Float(dstH)) * Float(srcH)))
+            let sRow = sy * strideF
+            let dRow = dy * dstW
+            for dx in 0..<dstW {
+                let sx = min(srcW - 1, Int(((Float(dx) + 0.5) / Float(dstW)) * Float(srcW)))
+                let meters = ptr[sRow + sx]
+                if meters.isFinite && meters >= 0.15 && meters <= 1.20 {
+                    distances[dRow + dx] = meters * 1000.0
+                    validCount += 1
+                }
+            }
+        }
+        guard validCount >= 600 else { return nil }
+        return PortionMeter(distances: distances, horizontalSpan: hSpan, verticalSpan: vSpan).denoised()
+    }
+}
+#endif
 
 extension CameraSessionController: AVCaptureMetadataOutputObjectsDelegate {
     func metadataOutput(
