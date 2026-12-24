@@ -233,8 +233,9 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
   const opaqueCount = new Set((allNames.match(OPAQUE_RISK_RE) || []).map((m) => m.toLowerCase())).size;
 
   // Exact log-normal expectation correction (Jensen's inequality: E[exp(X)] = exp(mu + 0.5*sigma^2))
-  // capped conservatively at +4% (sigma<=0.28) since MacroNet2026 v4.1 is linear-calibrated in mass/kcal.
-  const sigCapped = clamp(Number(np.sigma) || 0.24, 0.14, 0.28);
+  // using MacroNet's own predicted uncertainty (near 1.00x on clean low-sigma plates, up to 1.04x
+  // on complex high-sigma bowls/dinners) without imposing a high minimum floor.
+  const sigCapped = clamp(Number(np.sigma) || 0.20, 0.06, 0.28);
   const jensenFactor = Math.exp(0.5 * sigCapped * sigCapped);
   const nnKcal = np.calories * jensenFactor;
   const nnGrams = np.grams * jensenFactor;
@@ -265,68 +266,86 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
     };
   }
 
-  // Multi-family v2.1.0 dev-calibrated VLM bias correction:
-  //   - RGB+LiDAR: mild 1.12x VLM correction paired with dominant wNN=0.70 (since MacroNet v4.1 RGB-D
-  //     has ~2x lower mass/kcal MAE than VLM alone across Nutrition5k, NV, and UTokyo).
-  //   - RGB-Only : 1.10x VLM correction paired with balanced wNN=0.54 (eliminates DiningBench +182 kcal
-  //     overestimation while nailing N5K RGB-Only & HPI leftovers).
-  const vlmBiasCorr = hasDepth
-    ? (mode === "search" ? 1.14 : mode === "accurate" ? 1.12 : 1.10)
-    : (mode === "search" ? 1.10 : mode === "accurate" ? 1.10 : 1.10);
+  // Minimal dev-calibrated VLM centering (v2.1.0, zero power-law stretching):
+  // Modern GPT-6.2 medium + 2cm metric ruler + ranked USDA is nearly unbiased on real photos;
+  // mild 1.06x (RGB-D) / 1.03x (RGB-Only) counters residual oblique-angle portion compression
+  // without inflating restaurant platters or distorting small plates.
+  const vlmBiasCorr = hasDepth ? 1.06 : 1.03;
   const vlmCorrKcal = vlmKcal * vlmBiasCorr;
   const usdaVolKcal = hasVol ? feats.usdaVolumeKcal : nnKcal;
   const calSigma = calibratedNeuralSigma(np.sigma, nnKcal, vlmCorrKcal, opaqueCount);
 
-  // Modality-aware decorrelated fusion weights:
-  // On RGB+LiDAR, MacroNet2026 v4.1 ingests 10-ch 3D LiDAR + multi-plane connected-mound anchors
-  // directly (~32g MAE vs ~63g VLM MAE), so it carries 0.70 weight; on RGB-Only, balanced 0.54/0.46.
+  // Density-consistent hybrid signal (MacroNet physical mass x VLM+USDA identity energy density):
+  // Locks physical portion weight to authoritative USDA density when both models agree on density
+  // within [0.55x, 1.85x], while rejecting gross visual-identity mismatches (e.g. tofu vs butter).
+  const usdaED = feats.vlmGrams > 5 ? vlmKcal / feats.vlmGrams : feats.kcalPerG;
+  const nnED = nnGrams > 5 ? nnKcal / nnGrams : 1.5;
+  const edRatio = Math.max(usdaED, 0.1) / Math.max(nnED, 0.1);
+  const edConsistent = edRatio >= 0.55 && edRatio <= 1.85;
+  const hybridKcal = edConsistent ? clamp(nnGrams * usdaED, vlmKcal * 0.35, vlmKcal * 2.50) : nnKcal;
+
+  // Modality-aware decorrelated 3-signal fusion weights (dev-calibrated, zero bias multipliers):
+  //   - RGB+LiDAR: 0.65 nnKcal + 0.08 hybridMassUsda + 0.27 VLM (MacroNet 3D LiDAR ~2x lower MAE)
+  //   - RGB-Only : 0.45 nnKcal + 0.08 hybridMassUsda + 0.47 VLM (balanced VLM-anchored fusion)
   let wNN = hasDepth
-    ? (mode === "fast" ? 0.72 : 0.70)
-    : (mode === "fast" ? 0.56 : 0.54);
-  let wVLM = 1 - wNN;
+    ? (mode === "fast" ? 0.67 : 0.65)
+    : (mode === "fast" ? 0.47 : 0.45);
+  const baseWH = 0.08;
+  let wH = edConsistent ? baseWH : 0.0;
+  if (!edConsistent) wNN += baseWH * 0.5;
+  let wVLM = 1 - wNN - wH;
   let wVol = 0.0;
 
   // Physical Guard 1: Purely airy/fluffy low-density dishes (plain toast, leafy salads, chips:
   // bulkDensity <= 0.42 & nItems <= 2) where visual neural models can overestimate mass vs 3D LiDAR.
   if (hasVol && feats.bulkDensity <= 0.42 && feats.nItems <= 2 && nnGrams > 1.35 * feats.usdaVolumeMassG) {
     wNN *= 0.45;
+    wH *= 0.45;
     wVol += 0.30;
     wVLM += 0.15;
   }
 
   // Physical Guard 2: Dense deep bowls/stews/curries (rho >= 0.90 & kcal/g >= 1.2)
   // where dark liquids/sauces can make visual neural models underestimate calorie density.
-  if (feats.bulkDensity >= 0.90 && feats.kcalPerG >= 1.2 && nnKcal < 0.70 * vlmCorrKcal) {
+  if (feats.bulkDensity >= 0.90 && feats.kcalPerG >= 1.2 && nnKcal < 0.72 * vlmCorrKcal) {
     wNN *= 0.35;
     wVLM += 0.45;
     if (hasVol) wVol += 0.20;
   }
 
-  // Physical Guard 3: Intrinsic neural uncertainty (calRaw > 0.34) OR downward-biased neural failure
-  // shifts weight smoothly toward VLM + USDA. Never penalize NN solely because VLM collapsed 3-4x below NN!
+  // Physical Guard 3 (Outlier-Aware VLM Rescue):
+  // Smoothly decays neural weight down to 0.22 when:
+  //   (a) MacroNet intrinsic uncertainty is high (calRaw > 0.34), OR
+  //   (b) MacroNet severely under-masks vs VLM (e.g. bread in a clear plastic bag or occluded
+  //       container where nnGrams < 0.45 * vlmGrams or nnKcal < 0.50 * vlmCorrKcal), OR
+  //   (c) MacroNet spikes wildly above VLM (>2.20x) on a non-salad small dish (<350 kcal).
   const calRaw = clamp((Number(np.sigma) || 0.20) * 1.55, 0.16, 0.50);
+  const logRatio = Math.log(Math.max(nnKcal, 1) / Math.max(vlmCorrKcal, 1));
+  const massRatio = feats.vlmGrams > 15 ? nnGrams / feats.vlmGrams : 1.0;
+  const isLowDensityGreens = feats.kcalPerG < 0.65 && LOW_DENSITY_HIDDEN_FAT_RE.test(allNames);
+  const severeUnderMask = nnKcal < 0.50 * vlmCorrKcal || massRatio < 0.45;
+  const severeOverSpike = !isLowDensityGreens && nnKcal > 2.20 * vlmCorrKcal && vlmKcal < 350;
   let guard3Active = false;
-  if (calRaw > 0.34 || (calSigma > 0.52 && nnKcal < vlmCorrKcal)) {
+  if (calRaw > 0.34 || severeUnderMask || severeOverSpike || (calSigma > 0.52 && nnKcal < vlmCorrKcal)) {
     guard3Active = true;
-    const excess = Math.max(calRaw - 0.34, nnKcal < vlmCorrKcal ? calSigma - 0.52 : 0);
-    const shrink = Math.max(0.65, 1 - excess * 0.90);
-    const shift = wNN * (1 - shrink);
-    wNN -= shift;
-    wVLM += shift;
+    const disExcess = severeUnderMask
+      ? Math.max(0, -logRatio - 0.50, Math.max(0, 0.45 - massRatio) * 2.2)
+      : (severeOverSpike ? Math.max(0, logRatio - 0.70) : (nnKcal < vlmCorrKcal ? Math.max(0, calSigma - 0.52) : 0));
+    const excess = Math.max(Math.max(0, calRaw - 0.34), disExcess * 0.85);
+    const shrink = Math.max(0.22, 1 - excess * 1.15);
+    const shiftN = wNN * (1 - shrink);
+    const shiftH = (severeUnderMask || severeOverSpike) ? wH * (1 - shrink) : 0;
+    wNN -= shiftN;
+    wH -= shiftH;
+    wVLM += shiftN + shiftH;
   }
 
-  const wSum = wNN + wVLM + wVol;
-  let targetKcal = (wNN * nnKcal + wVLM * vlmCorrKcal + wVol * usdaVolKcal) / wSum;
+  const wSum = wNN + wH + wVLM + wVol;
+  let targetKcal = (wNN * nnKcal + wH * hybridKcal + wVLM * vlmCorrKcal + wVol * usdaVolKcal) / wSum;
 
-  // Mild ensemble variance restoration (v2.1.0 dev-calibrated: gamma=0.05 RGB-D, 0.07 RGB-Only)
-  // prevents over-inflating large restaurant platters while keeping 21-meal weekly drift near ~0 kcal/wk.
-  const deshrinkGamma = hasDepth ? 0.05 : 0.07;
-  const deshrinkMult = targetKcal > 1 ? clamp(Math.pow(targetKcal / 420, deshrinkGamma), 0.88, 1.20) : 1;
-  targetKcal = targetKcal * deshrinkMult;
-
-  // Safety guardrails: symmetric [0.40x, 2.60x] so a conservative VLM never clips a large platter.
-  const minK = vlmKcal * 0.40;
-  const maxK = vlmKcal * 2.60;
+  // Safety guardrails: symmetric [0.38x, 2.65x] so a conservative VLM never clips a large platter.
+  const minK = vlmKcal * 0.38;
+  const maxK = vlmKcal * 2.65;
   targetKcal = clamp(targetKcal, minK, maxK);
 
   const massProtected = applyReconciledCalories(food, targetKcal, feats, nnGrams, scaleFoodFn);

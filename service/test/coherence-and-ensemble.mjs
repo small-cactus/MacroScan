@@ -285,10 +285,10 @@ test("reconcileMealWithNeuralAndPhysics fuses RGB-only and LiDAR+USDA signals an
     scale,
     "components",
   );
-  assert.ok(rgbRes.targetKcal > 540 && rgbRes.targetKcal < 720);
-  assert.ok(rgbMeal.ingredients[0].grams > 340);
+  assert.ok(rgbRes.targetKcal > 505 && rgbRes.targetKcal < 680, `expected smooth midpoint reconciliation, got ${rgbRes.targetKcal}`);
+  assert.ok(rgbMeal.ingredients[0].grams > 330);
 
-  // 4. Ensemble variance restoration pulls small-meal over-estimates slightly down and lifts large meals up
+  // 4. Zero-fudge unbiased fusion keeps both small and large agreeing dishes anchored tightly without artificial inflation
   const smallMeal = makeFood("Side salad", 150, 90, 4, 14, 8);
   const smallRes = reconcileMealWithNeuralAndPhysics(
     smallMeal,
@@ -297,7 +297,7 @@ test("reconcileMealWithNeuralAndPhysics fuses RGB-only and LiDAR+USDA signals an
     scale,
     "components",
   );
-  assert.ok(smallRes.targetKcal < 165, `expected small meal de-shrink < 165, got ${smallRes.targetKcal}`);
+  assert.ok(smallRes.targetKcal >= 145 && smallRes.targetKcal <= 165, `expected unbiased small meal 145..165, got ${smallRes.targetKcal}`);
 
   const largeMeal = makeFood("Steak and sushi platter", 980, 520, 58, 86, 44);
   const largeRes = reconcileMealWithNeuralAndPhysics(
@@ -307,7 +307,7 @@ test("reconcileMealWithNeuralAndPhysics fuses RGB-only and LiDAR+USDA signals an
     scale,
     "components",
   );
-  assert.ok(largeRes.targetKcal > 1140, `expected large meal de-shrink > 1140, got ${largeRes.targetKcal}`);
+  assert.ok(largeRes.targetKcal >= 980 && largeRes.targetKcal <= 1060, `expected unbiased large meal 980..1060 without artificial inflation, got ${largeRes.targetKcal}`);
 });
 
 test("assessMealConfidence suppresses labels/menus/simple foods and generates non-assuming prompts for hidden-calorie dishes", async () => {
@@ -424,4 +424,77 @@ test("reconcileMealWithNeuralAndPhysics calibrates sigma, activates Guard 3, and
   assert.ok(check, "expected small low-density dressed salad to trigger Quick Accuracy Check");
   assert.match(check.question, /mayo or creamy dressing/i);
   assert.ok(calibratedNeuralSigma(0.15, 400, 400, 0) >= 0.22);
+});
+
+test("reconcileMealWithNeuralAndPhysics lets VLM rescue severe under-masking (bread in clear bag) and avoids flat medium-plate inflation", async () => {
+  const { reconcileMealWithNeuralAndPhysics } = await import("../usda-physics.mjs");
+  const scaleFn = (f, targetK) => {
+    const sc = targetK / f.calories.amount;
+    f.calories.amount = Math.round(targetK);
+    f.proteins.amount = +(f.proteins.amount * sc).toFixed(1);
+    f.carbohydrates.amount = +(f.carbohydrates.amount * sc).toFixed(1);
+    f.fats.amount = +(f.fats.amount * sc).toFixed(1);
+    f.ingredients.forEach((i) => { i.grams = Math.max(1, Math.round(i.grams * sc)); });
+  };
+
+  // Case 1: Bread loaf in clear plastic bag where MacroNet severely under-masked (44g vs VLM 256g)
+  const bread = {
+    name: "Sliced sourdough bread loaf",
+    calories: { amount: 680 },
+    proteins: { amount: 24 },
+    carbohydrates: { amount: 132 },
+    fats: { amount: 5 },
+    ingredients: [{ name: "Sourdough bread", grams: 256 }],
+  };
+  const recBread = reconcileMealWithNeuralAndPhysics(
+    bread,
+    { info: { frameWidthHeightMM: [420, 315] }, neuralPrior: { grams: 44, calories: 115, sigma: 0.20, source: "rgbd" } },
+    "accurate",
+    scaleFn,
+    "components",
+  );
+  assert.equal(recBread.guard3Active, true, "expected Guard 3 to trigger on severe neural under-masking");
+  assert.ok(recBread.targetKcal >= 580, `expected VLM to rescue bread loaf >=580 kcal, got ${recBread.targetKcal}`);
+  assert.ok(bread.ingredients[0].grams >= 215, `expected rescued bread mass >=215g, got ${bread.ingredients[0].grams}g`);
+
+  // Case 2: Standard medium RGB-Only restaurant plate (500 kcal) where VLM & NN agree -> no artificial +10% inflation
+  const plate = {
+    name: "Grilled salmon with rice and broccoli",
+    calories: { amount: 500 },
+    proteins: { amount: 36 },
+    carbohydrates: { amount: 46 },
+    fats: { amount: 18 },
+    ingredients: [
+      { name: "Grilled salmon", grams: 140 },
+      { name: "Steamed white rice", grams: 130 },
+      { name: "Steamed broccoli", grams: 80 },
+    ],
+  };
+  const recPlate = reconcileMealWithNeuralAndPhysics(
+    plate,
+    { neuralPrior: { grams: 350, calories: 500, sigma: 0.18, source: "rgb" } },
+    "accurate",
+    scaleFn,
+    "components",
+  );
+  assert.ok(recPlate.targetKcal >= 485 && recPlate.targetKcal <= 520, `expected unbiased medium plate near 500 kcal, got ${recPlate.targetKcal}`);
+
+  // Case 3: Small dish where MacroNet spikes wildly above VLM (3.5x) -> Guard 3 protects VLM estimate
+  const smallDish = {
+    name: "Steamed tofu block",
+    calories: { amount: 110 },
+    proteins: { amount: 11 },
+    carbohydrates: { amount: 3 },
+    fats: { amount: 6 },
+    ingredients: [{ name: "Firm tofu", grams: 120 }],
+  };
+  const recSmall = reconcileMealWithNeuralAndPhysics(
+    smallDish,
+    { info: { frameWidthHeightMM: [380, 285] }, neuralPrior: { grams: 240, calories: 385, sigma: 0.22, source: "rgbd" } },
+    "accurate",
+    scaleFn,
+    "components",
+  );
+  assert.equal(recSmall.guard3Active, true, "expected Guard 3 to trigger on small-dish neural over-spike");
+  assert.ok(recSmall.targetKcal <= 210, `expected Guard 3 to damp neural spike <=210 kcal, got ${recSmall.targetKcal}`);
 });
