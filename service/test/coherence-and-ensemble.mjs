@@ -120,8 +120,9 @@ test("Saved recentScan tightly anchors same-scale re-scans, skips genuine portio
   assert.equal(undone.food.calories.amount, 380);
 });
 
-test("Accurate mode with Cloudflare Images launches cost-cut Astra peer in parallel and blends 50/50 consensus", async () => {
+test("Accurate mode with Cloudflare Images launches 1-pass parallel Sol + non-itemized Astra peer and blends 50/50 consensus", async () => {
   const modelsSeen = [];
+  let astraHadItems = null;
   const res = await analyze(
     { mode: "accurate", image },
     "test-key",
@@ -129,19 +130,10 @@ test("Accurate mode with Cloudflare Images launches cost-cut Astra peer in paral
       const body = JSON.parse(opts.body);
       modelsSeen.push(`${body.model}:${body.text?.format?.name ?? "tool"}`);
       if (body.model === "gpt-6.3-astra") {
-        return completed({ scene: "intact", items: [{ name: "Pasta", cm3: 300, grams: 300, kcal: 600, p: 30, c: 60, f: 20 }], grams: 300, calories: 600, protein: 30, carbs: 60, fat: 20 });
+        astraHadItems = Boolean(body.text?.format?.schema?.properties?.items);
+        return completed({ scene: "intact", grams: 300, calories: 600, protein: 30, carbs: 60, fat: 20 });
       }
-      if (body.tool_choice === "required") {
-        return Response.json({
-          status: "completed",
-          output: [{
-            type: "function_call",
-            name: "investigate",
-            call_id: "c1",
-            arguments: JSON.stringify({ foods: ["pasta"], question: "local usda only", view: null, order: null }),
-          }],
-        });
-      }
+      assert.equal(body.tools, undefined, "Normal meal should run in 1-pass parallel without Round 0 investigate");
       return completed({
         found: true,
         name: "Pasta bowl",
@@ -160,9 +152,7 @@ test("Accurate mode with Cloudflare Images launches cost-cut Astra peer in paral
         uncertainty: 20,
         basis: "components",
         display: { scene: "meal", match: null, crop: null },
-        ingredients: [{ name: "House pasta", description: "", cm3: 260, grams: 260, kcal: 500, p: 25, c: 50, f: 17, id: null }],
-        references: [],
-        looksEaten: false,
+        ingredients: [{ name: "House pasta", description: "", cm3: 260, grams: 260, kcal: 500, p: 25, c: 50, f: 17 }],
       });
     },
     defaultProfile,
@@ -170,8 +160,63 @@ test("Accurate mode with Cloudflare Images launches cost-cut Astra peer in paral
   );
   assert.ok(modelsSeen.includes("gpt-6.3-astra:macro_check"));
   assert.ok(modelsSeen.includes("gpt-6.2-sol:meal"));
+  assert.equal(astraHadItems, false);
   // 0.50*500 + 0.50*600 = 550 kcal
   assert.equal(res.food.calories.amount, 550);
+});
+
+test("Accurate mode with Cloudflare Images escalates branded package/order scenes to 2-round investigate", async () => {
+  const calls = [];
+  const res = await analyze(
+    { mode: "accurate", image },
+    "test-key",
+    async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.model === "gpt-6.3-astra") {
+        return completed({ scene: "intact", grams: 350, calories: 1200, protein: 60, carbs: 110, fat: 55 });
+      }
+      calls.push(`${body.model}:${body.tool_choice ?? "direct"}`);
+      if (body.tool_choice === "required") {
+        return Response.json({
+          status: "completed",
+          output: [{
+            type: "function_call",
+            name: "investigate",
+            call_id: "pkg1",
+            arguments: JSON.stringify({ foods: ["fried chicken tenders"], question: "local usda only", view: null, order: null }),
+          }],
+        });
+      }
+      // First pass returns scene:"package" -> triggers 2-round escalation; Round 1 returns final verified meal
+      const isSecond = calls.length >= 3;
+      return completed({
+        found: true,
+        name: "Cane's Box Combo",
+        category: "Fast Food",
+        type: "meal",
+        serving: "1 box (400 g)",
+        summary: "",
+        prepTime: "",
+        totalGrams: 400,
+        calories: isSecond ? 1240 : 1000,
+        proteins: 64,
+        carbohydrates: 115,
+        fats: 56,
+        fiber: 5,
+        sodium: 2100,
+        uncertainty: 12,
+        basis: "mixed",
+        display: { scene: isSecond ? "meal" : "package", match: null, crop: null },
+        ingredients: [{ name: "Chicken fingers", description: "", cm3: 400, grams: 400, kcal: isSecond ? 1240 : 1000, p: 64, c: 115, f: 56, ...(isSecond ? { id: null } : {}) }],
+        ...(isSecond ? { references: [], looksEaten: false } : {}),
+      });
+    },
+    defaultProfile,
+    mockImages,
+  );
+  assert.ok(calls.some((c) => c.endsWith(":required")), "Branded package should escalate to 2-round investigate");
+  // 0.50*1240 + 0.50*1200 = 1220 kcal
+  assert.equal(res.food.calories.amount, 1220);
 });
 
 test("camera-geometry computes 3D tabletop volume and validates highResVolume + neuralPrior bounds", async () => {
