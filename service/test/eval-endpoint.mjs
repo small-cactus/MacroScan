@@ -133,4 +133,21 @@ test("handleEvalRequest serves /health and /scan via the same analysis pipeline 
     {},
   );
   assert.equal(badInput.status, 400);
+
+  // Bare-VLM eval-only ablation ignores text-only requests and falls through cleanly to normal analysis
+  const bareBody = JSON.stringify({ mode: "fast", description: "45 g egg whole hard boiled" });
+  const bareNoImg = await handleEvalRequest(
+    new Request("https://eval.example/scan", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": String(bareBody.length),
+        "X-Eval-Ablation": "bare_vlm",
+      },
+      body: bareBody,
+    }),
+    env,
+    {},
+  );
+  assert.equal(bareNoImg.status, 200);
 });

@@ -269,6 +269,92 @@ export async function handleEvalRequest(request, env, ctx) {
   if (!validate(input)) return fail("invalid_input", 400);
   if (!env.OPENAI_API_KEY) return fail("unavailable", 503);
   const row = await env.DB.prepare("SELECT profile FROM scan_profiles ORDER BY revision DESC LIMIT 1").first();
+  const evalAblation = request.headers.get("X-Eval-Ablation");
+  if (evalAblation === "bare_vlm" && input.image) {
+    // Strictly private Access-gated eval-only ablation: single-shot bare VLM (no USDA, no LiDAR, no MacroNet)
+    const prof = activeProfile(row?.profile);
+    const route = prof.routes.accurate || { model: "gpt-6.2-sol", effort: "medium" };
+    const bareBody = {
+      model: route.model,
+      reasoning: { effort: route.effort || "medium" },
+      store: false,
+      input: [
+        {
+          role: "system",
+          content: "Estimate the total nutrition of the pictured food as served. Exclude bones, pits, peels, and vessels. Estimate each visible food's cooked edible grams, then total calories, protein (g), carbohydrates (g), and fat (g). Return valid JSON only matching the schema.",
+        },
+        {
+          role: "user",
+          content: [
+            { type: "input_text", text: "Estimate this meal's edible grams, calories, protein, carbs, and fat." },
+            { type: "input_image", image_url: `data:image/jpeg;base64,${input.image}`, detail: "high" },
+          ],
+        },
+      ],
+      text: {
+        format: {
+          type: "json_schema",
+          name: "bare_vlm_meal",
+          strict: true,
+          schema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["found", "name", "calories", "proteins", "carbohydrates", "fats", "ingredients"],
+            properties: {
+              found: { type: "boolean" },
+              name: { type: "string" },
+              calories: { type: "number" },
+              proteins: { type: "number" },
+              carbohydrates: { type: "number" },
+              fats: { type: "number" },
+              ingredients: {
+                type: "array",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["name", "grams"],
+                  properties: { name: { type: "string" }, grams: { type: "number" } },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    try {
+      const r = await fetch("https://api.openai.com/v1/responses", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify(bareBody),
+        signal: request.signal,
+      });
+      if (!r.ok) return fail(`openai_${r.status}`, 502);
+      const j = await r.json();
+      const txt = j.output_text || j.output?.find((o) => o.type === "message")?.content?.find((c) => c.type === "output_text")?.text || "";
+      const p = JSON.parse(txt);
+      const u = j.usage || {};
+      return json({
+        food: p.found ? {
+          name: p.name,
+          calories: { amount: Math.round(p.calories || 0) },
+          proteins: { amount: +(Number(p.proteins || 0).toFixed(1)) },
+          carbohydrates: { amount: +(Number(p.carbohydrates || 0).toFixed(1)) },
+          fats: { amount: +(Number(p.fats || 0).toFixed(1)) },
+          ingredients: (p.ingredients || []).map((i) => ({ name: i.name, grams: Math.round(i.grams || 0) })),
+        } : null,
+        depthDebug: {
+          usage: [{
+            model: route.model,
+            inputTokens: u.input_tokens || 0,
+            cachedTokens: u.input_tokens_details?.cached_tokens || 0,
+            outputTokens: u.output_tokens || 0,
+          }],
+        },
+      });
+    } catch (error) {
+      return fail(String(error.message || "bare_vlm_failed"), 502);
+    }
+  }
   const evalModel = request.headers.get("X-Eval-Model");
   const evalEffort = request.headers.get("X-Eval-Effort");
   if (evalModel || evalEffort) {
