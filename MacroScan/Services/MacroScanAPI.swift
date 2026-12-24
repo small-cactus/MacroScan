@@ -1,8 +1,36 @@
 import Foundation
 import ImageIO
+import Network
 import Security
 import StoreKit
 import UIKit
+import zlib
+
+/// Lightweight zero-overhead network quality observer for adaptive slow-network upload sizing.
+final class ScanNetworkMonitor: @unchecked Sendable {
+    static let shared = ScanNetworkMonitor()
+    private let monitor = NWPathMonitor()
+    private let lock = NSLock()
+    private var _isConstrainedOrCellular = false
+
+    private init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            let slow = path.isConstrained || path.isExpensive
+            self.lock.lock()
+            self._isConstrainedOrCellular = slow
+            self.lock.unlock()
+        }
+        monitor.start(queue: DispatchQueue(label: "com.smallcactus.MacroScan.netmon", qos: .utility))
+    }
+
+    var isConstrainedOrCellular: Bool {
+        lock.lock()
+        let v = _isConstrainedOrCellular
+        lock.unlock()
+        return v
+    }
+}
 
 enum MacroScanAPIError: LocalizedError {
     case service(code: String?, message: String)
@@ -238,8 +266,51 @@ actor MacroScanAPI {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 60
         cfg.timeoutIntervalForResource = 250
+        cfg.waitsForConnectivity = true
         return URLSession(configuration: cfg)
     }()
+
+    private var lastPrewarmAt: Date = .distantPast
+
+    /// Pre-warms TCP + TLS + HTTP/2-3 keep-alive to the edge worker while the user frames their meal,
+    /// eliminating ~0.8–1.5 s of cold connection handshake on high-RTT / slow cellular links.
+    func prewarmConnection() async {
+        let now = Date()
+        guard now.timeIntervalSince(lastPrewarmAt) >= 25 else { return }
+        lastPrewarmAt = now
+        var req = URLRequest(url: endpoint.appendingPathComponent("health"), timeoutInterval: 6)
+        req.httpMethod = "GET"
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        _ = try? await session.data(for: req)
+    }
+
+    nonisolated static func gzipCompress(_ input: Data) -> Data? {
+        guard !input.isEmpty else { return nil }
+        var stream = z_stream()
+        guard deflateInit2_(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, MAX_WBITS + 16, 8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else {
+            return nil
+        }
+        defer { deflateEnd(&stream) }
+        var out = Data(capacity: max(256, input.count / 2))
+        let chunkSize = 16384
+        var buffer = [UInt8](repeating: 0, count: chunkSize)
+        var status: Int32 = Z_OK
+        input.withUnsafeBytes { raw in
+            guard let base = raw.bindMemory(to: Bytef.self).baseAddress else { return }
+            stream.next_in = UnsafeMutablePointer(mutating: base)
+            stream.avail_in = uInt(input.count)
+            repeat {
+                buffer.withUnsafeMutableBytes { outRaw in
+                    stream.next_out = outRaw.bindMemory(to: Bytef.self).baseAddress
+                    stream.avail_out = uInt(chunkSize)
+                    status = deflate(&stream, Z_FINISH)
+                }
+                let produced = chunkSize - Int(stream.avail_out)
+                if produced > 0 { out.append(contentsOf: buffer[0..<produced]) }
+            } while status == Z_OK
+        }
+        return status == Z_STREAM_END ? out : nil
+    }
 
     // Do not reuse the authenticated scanner session, accept cookies or follow redirects.
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
@@ -597,7 +668,13 @@ actor MacroScanAPI {
         if let token {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
-        req.httpBody = try JSONSerialization.data(withJSONObject: body, options: .withoutEscapingSlashes)
+        let rawBody = try JSONSerialization.data(withJSONObject: body, options: .withoutEscapingSlashes)
+        if rawBody.count > 2048, let gz = Self.gzipCompress(rawBody), gz.count + 64 < rawBody.count {
+            req.httpBody = gz
+            req.setValue("gzip", forHTTPHeaderField: "Content-Encoding")
+        } else {
+            req.httpBody = rawBody
+        }
 
         let data: Data
         let response: URLResponse
@@ -710,7 +787,12 @@ actor MacroScanAPI {
         }.value
     }
 
-    nonisolated static func prepareJPEG(from image: UIImage, maxSide: CGFloat, maxBase64Bytes: Int = 3_400_000) -> String? {
+    nonisolated static func prepareJPEG(
+        from image: UIImage,
+        maxSide: CGFloat,
+        preferredQuality: CGFloat = 0.72,
+        maxBase64Bytes: Int = 3_400_000
+    ) -> String? {
         let size = image.size
         guard size.width > 0, size.height > 0, maxSide > 0 else { return nil }
         let scale = min(image.scale, maxSide / max(size.width, size.height))
@@ -725,7 +807,8 @@ actor MacroScanAPI {
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
 
-        for quality in [CGFloat(0.8), CGFloat(0.6), CGFloat(0.45)] {
+        let qualities: [CGFloat] = [preferredQuality, min(preferredQuality, 0.58), 0.45]
+        for quality in qualities {
             if let data = resized.jpegData(compressionQuality: quality) {
                 let b64 = data.base64EncodedString()
                 if b64.utf8.count <= maxBase64Bytes {

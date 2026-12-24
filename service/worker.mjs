@@ -72,6 +72,33 @@ export async function entitlement(token, now) {
   }
 }
 
+async function readJsonBody(request, maxBytes) {
+  const length = Number(request.headers.get("content-length"));
+  const isGzip = (request.headers.get("content-encoding") || "").toLowerCase().trim() === "gzip";
+  if ((!length && !isGzip) || length > maxBytes) return { error: fail("size", 413) };
+  try {
+    if (isGzip && request.body) {
+      const reader = request.body.pipeThrough(new DecompressionStream("gzip")).getReader();
+      const chunks = [];
+      let total = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) return { error: fail("size", 413) };
+        chunks.push(value);
+      }
+      const merged = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) { merged.set(c, off); off += c.byteLength; }
+      return { data: JSON.parse(new TextDecoder().decode(merged)) };
+    }
+    return { data: await request.json() };
+  } catch {
+    return { error: fail("invalid_json", 400) };
+  }
+}
+
 async function handler(request, env, ctx) {
   const db = env.DB;
   const statement = (query, ...args) => db.prepare(query).bind(...args);
@@ -86,14 +113,10 @@ async function handler(request, env, ctx) {
     });
   if (request.method !== "POST" || !["/session", "/delete", "/usage", "/scan", "/edit-preview", "/edit-suggestions"].includes(path))
     return fail("not_found", 404);
-  const length = Number(request.headers.get("content-length"));
-  if (!length || length > (path === "/scan" ? 365e4 : path === "/edit-preview" ? 252000 : path === "/edit-suggestions" ? 4096 : 2e4)) return fail("size", 413);
-  let data;
-  try {
-    data = await request.json();
-  } catch {
-    return fail("invalid_json", 400);
-  }
+  const maxBytes = path === "/scan" ? 365e4 : path === "/edit-preview" ? 252000 : path === "/edit-suggestions" ? 4096 : 2e4;
+  const parsedBody = await readJsonBody(request, maxBytes);
+  if (parsedBody.error) return parsedBody.error;
+  const data = parsedBody.data;
   if (!data || typeof data !== "object") return fail("invalid_input", 400);
   const now = Date.now(),
     day = new Date(now).toISOString().slice(0, 10);
@@ -256,14 +279,9 @@ export async function handleEvalRequest(request, env, ctx) {
     return json({ count: ids.length, models: ids });
   }
   if (request.method !== "POST" || path !== "/scan") return fail("not_found", 404);
-  const length = Number(request.headers.get("content-length"));
-  if (!length || length > 365e4) return fail("size", 413);
-  let data;
-  try {
-    data = await request.json();
-  } catch {
-    return fail("invalid_json", 400);
-  }
+  const parsedEvalBody = await readJsonBody(request, 365e4);
+  if (parsedEvalBody.error) return parsedEvalBody.error;
+  const data = parsedEvalBody.data;
   if (!data || typeof data !== "object") return fail("invalid_input", 400);
   const { testFlightAppTransaction: _tf, transaction: _tx, ...input } = data;
   if (!validate(input)) return fail("invalid_input", 400);
@@ -357,7 +375,8 @@ export async function handleEvalRequest(request, env, ctx) {
   }
   const evalModel = request.headers.get("X-Eval-Model");
   const evalEffort = request.headers.get("X-Eval-Effort");
-  if (evalModel || evalEffort) {
+  const evalPeerEffort = request.headers.get("X-Eval-Peer-Effort");
+  if (evalModel || evalEffort || evalPeerEffort) {
     const prof = structuredClone(activeProfile(row?.profile));
     const key = input.mode === "fast" && !input.image && !input.barcode ? "fastText" : input.mode;
     if (evalModel && /^gpt-[a-z0-9.:-]{1,80}$|^o[1-9][a-z0-9.:-]{0,40}$/i.test(evalModel)) {
@@ -367,6 +386,9 @@ export async function handleEvalRequest(request, env, ctx) {
     if (evalEffort && ["none", "minimal", "low", "medium", "high", "xhigh"].includes(evalEffort)) {
       prof.routes[key].effort = evalEffort;
       input._evalEffort = evalEffort;
+    }
+    if (evalPeerEffort && ["none", "minimal", "low", "medium", "high"].includes(evalPeerEffort)) {
+      input._evalPeerEffort = evalPeerEffort;
     }
     const includeDepthDebug = Boolean(env.INTERNAL_BUILD) && request.headers.get("X-Scan-Debug") === "1";
     try {

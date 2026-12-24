@@ -1029,7 +1029,7 @@ final class LiveDepthClusterer {
         }
         centerZ.sort()
         let subjectZ = centerZ[Int(Float(centerZ.count - 1) * 0.28)]
-        let maxSubjectZ = min(Float(940.0), subjectZ + 240.0)
+        let maxSubjectZ = min(Float(1300.0), subjectZ + 380.0)
 
         // 2. Gravity-leveled horizontal tabletop detection (100% immune to vertical walls behind desks!)
         //    Only pixels whose local 3D surface normal is horizontal (|dot(N, up)| >= 0.68) can vote for tableY!
@@ -1074,8 +1074,9 @@ final class LiveDepthClusterer {
                 var bestCenter: Float = horizWY[nH / 4]
                 var right = 0
                 let minSupport = max(14, nH / 7)
-                // Bias slightly toward the lower 65% of horizontal elevations (the supporting table!)
-                let maxSeedIdx = min(nH - 1, Int(Float(nH) * 0.72))
+                // Strictly anchor to the lowest 38% of horizontal elevations so a raised blanket,
+                // knee, or plate top is never mistaken for the supporting tabletop plane!
+                let maxSeedIdx = min(nH - 1, Int(Float(nH) * 0.38))
                 for left in 0...maxSeedIdx {
                     let lo = horizWY[left]
                     while right < nH && horizWY[right] - lo <= 28.0 { right += 1 }
@@ -1085,7 +1086,18 @@ final class LiveDepthClusterer {
                         bestCenter = horizWY[(left + right - 1) / 2]
                     }
                 }
-                if bestCount >= minSupport {
+                // Reject a floating mid-object horizontal band if substantial foreground geometry
+                // sits >55 mm BELOW bestCenter (e.g., a sloped blanket/lap with no flat table).
+                var belowCount = 0
+                var validCount = 0
+                for i in 0..<Self.maskCount {
+                    let z = gridZ[i]
+                    guard z >= 140.0 && z <= maxSubjectZ else { continue }
+                    validCount += 1
+                    if simd_dot(gridP[i], up) < bestCenter - 55.0 { belowCount += 1 }
+                }
+                let floatingSlice = validCount > 40 && Float(belowCount) / Float(validCount) > 0.16
+                if bestCount >= minSupport && !floatingSlice {
                     var sum: Double = 0
                     var cnt = 0
                     for v in horizWY where abs(v - bestCenter) <= 18.0 {
@@ -1141,9 +1153,9 @@ final class LiveDepthClusterer {
                     missedPlaneFrames += 1
                     fittedPlane = prev
                 }
-            } else if subjectZ >= 140.0 && subjectZ <= 800.0 {
-                // Handheld item in mid-air against a distant room/wall: virtual backplane behind subject
-                fittedPlane = (0.0, 0.0, Double(subjectZ) + 125.0)
+            } else if subjectZ >= 140.0 && subjectZ <= 1100.0 {
+                // Handheld or sloped-foreground item without a flat table: virtual backplane behind subject
+                fittedPlane = (0.0, 0.0, Double(subjectZ) + 280.0)
             }
 
             guard let rawPlane = fittedPlane else {
@@ -2672,10 +2684,10 @@ final class MetalRealityRenderer {
         let baseUV: SIMD4<Float>
         if videoAspect > viewAspect {
             let sx = viewAspect / videoAspect
-            baseUV = SIMD4<Float>(0.5 - 0.5 * sx, 0.06, sx, 0.88)
+            baseUV = SIMD4<Float>(0.5 - 0.5 * sx, 0.0, sx, 1.0)
         } else {
             let sy = videoAspect / viewAspect
-            baseUV = SIMD4<Float>(0.04, 0.5 - 0.5 * sy, 0.92, sy)
+            baseUV = SIMD4<Float>(0.0, 0.5 - 0.5 * sy, 1.0, sy)
         }
         let invZ = 1.0 / curZoom
         let visibleScreenUV = SIMD4<Float>(
@@ -2953,7 +2965,7 @@ final class MetalRealityRenderer {
                     ),
                     fovFlags: SIMD4<Float>(tanX, tanY, videoRotatedCW ? 1.0 : 0.0, Float(isBGRAVideo)),
                     limits: SIMD4<Float>(
-                        1350.0,
+                        depthFresh ? min(Float(1350.0), (depthAnalysis?.maxSubjectZMM ?? 980.0) + 160.0) : 1350.0,
                         effGravityActive ? 1.0 : 0.0,
                         effDepthActive ? 1.0 : 0.0,
                         effDepthRotatedCW ? 1.0 : 0.0
@@ -3019,8 +3031,8 @@ final class MetalRealityRenderer {
                     let colZ = SIMD3<Float>(bR.z, bU.z, bF.z)
                     let fSW = Float(sDraw.texture.width)
                     let fSH = Float(sDraw.texture.height)
-                    // Fixed absolute Phone-POV focal length scaled cleanly with live zoom (1× or 2×)
-                    let focalPx = min(fSW, fSH) * 0.88 * curZoom
+                    // True camera-FOV-matched Phone-POV focal length so the 3D scene fills the HUD 1:1!
+                    let focalPx = (fSH * 0.5 / max(0.32, tanY)) * curZoom * 1.08
                     _ = curSplatReduceMotion
                     var liveU = SplatRenderUniforms(
                         rotRow0: SIMD4<Float>(colX.x, colX.y, colX.z, videoRotatedCW ? 1.0 : 0.0),
@@ -3654,12 +3666,12 @@ final class MetalRealityRenderer {
             float2 dUV = u.depthCrop.xy + uv * u.depthCrop.zw;
             float2 rawDepthUV = (u.flags.y != 0) ? float2(dUV.y, 1.0f - dUV.x) : dUV;
             float mm = sampleValidDepthMM(depthTex, rawDepthUV, u.planeABC.w > 0.5f);
-            // Store full-scene valid LiDAR Z up to 1350 mm so BOTH the horizontal tabletop lined grid
-            // and the elevated 3D food point cloud get clean bilateral-denoised depth!
-            if (mm >= 120.0f && mm <= 1350.0f) {
+            // Store full-scene valid LiDAR Z up to 1900 mm so BOTH the full-screen tabletop lined grid
+            // and the elevated 3D food point cloud get clean bilateral-denoised depth edge-to-edge!
+            if (mm >= 120.0f && mm <= 1900.0f) {
                 rawZMeters = mm * 0.001f;
             }
-            if (mask > 0.01f && mm >= 120.0f && mm <= u.zParams.y && !(uv.y < 0.08f && mm > u.zParams.x + 95.0f)) {
+            if (mask > 0.01f && mm >= 120.0f && mm <= u.zParams.y && !(uv.y < 0.04f && mm > u.zParams.x + 110.0f)) {
                 if (u.camFovGrav.z > 0.5f) {
                     float3 pCam = float3((2.0f * uv.x - 1.0f) * u.camFovGrav.x * mm,
                                          (2.0f * uv.y - 1.0f) * u.camFovGrav.y * mm,
@@ -3986,7 +3998,7 @@ final class MetalRealityRenderer {
             return half4(0.0h);
         }
 
-        float topAtten = smoothstep(0.0f, 0.07f, in.uv.y);
+        float topAtten = smoothstep(0.0f, 0.03f, in.uv.y);
         float mask = float(maskTex.sample(linClamp, in.uv).r) * topAtten;
 
         float2 elevZ = float2(elevZTex.sample(linClamp, in.uv).rg);
@@ -4062,17 +4074,15 @@ final class MetalRealityRenderer {
         float outA = 0.0f;
 
         // =========================================================================
-        // PASS 1: ULTRA-CLEAN ARCHITECTURAL 5 cm TABLETOP REFERENCE PLANE
-        // Razor-thin 1.05 px hairlines + tiny micro-ticks (zero heavy dark bars, zero minor clutter!)
+        // PASS 1: ULTRA-CLEAN FULL-SCREEN ARCHITECTURAL 5 cm TABLETOP REFERENCE PLANE
+        // Razor-thin 1.05 px hairlines + tiny micro-ticks covering the ENTIRE visible table edge-to-edge!
         // =========================================================================
-        if (hasTable && zMeters >= 0.13f && zMM <= 1280.0f && tPlane > 100.0f && tPlane < 1600.0f && mf < 0.85f) {
+        if (hasTable && zMeters >= 0.12f && zMM <= 1850.0f && tPlane > 90.0f && tPlane < 2200.0f && mf < 0.85f) {
             float absTabDelta = abs(signedTableElevMM);
-            float horizAlign = smoothstep(0.56f, 0.80f, abs(nWorld.y));
-            float distFade = smoothstep(1150.0f, 480.0f, zMM);
-            float edgeFade = smoothstep(0.03f, 0.15f, in.uv.y) *
-                             smoothstep(0.01f, 0.08f, in.uv.x) *
-                             smoothstep(0.99f, 0.92f, in.uv.x);
-            float tabW = smoothstep(32.0f, 9.0f, absTabDelta) *
+            float horizAlign = smoothstep(0.45f, 0.74f, abs(nWorld.y));
+            float distFade = smoothstep(1800.0f, 520.0f, zMM);
+            float edgeFade = smoothstep(0.01f, 0.06f, in.uv.y);
+            float tabW = smoothstep(46.0f, 10.0f, absTabDelta) *
                          horizAlign *
                          (1.0f - mf) *
                          distFade *
@@ -4253,9 +4263,9 @@ final class MetalRealityRenderer {
         float3 n = (ln > 1e-3f) ? (rawN / ln) : float3(0.0f, 0.0f, -1.0f);
         float3 t2 = normalize(cross(n, t1));
 
-        float s1 = clamp((lx > 1e-2f ? lx : fallbackStep) * 0.72f, 0.75f, 4.8f);
-        float s2 = clamp((ly > 1e-2f ? ly : fallbackStep) * 0.72f, 0.75f, 4.8f);
-        float sn = 0.16f * max(s1, s2);
+        float s1 = clamp((lx > 1e-2f ? lx : fallbackStep) * 0.88f, 0.95f, 6.2f);
+        float s2 = clamp((ly > 1e-2f ? ly : fallbackStep) * 0.88f, 0.95f, 6.2f);
+        float sn = 0.22f * max(s1, s2);
         float v1 = s1 * s1, v2 = s2 * s2, vn = sn * sn;
 
         float cxx = v1 * t1.x * t1.x + v2 * t2.x * t2.x + vn * n.x * n.x;
@@ -4290,7 +4300,6 @@ final class MetalRealityRenderer {
     ) {
         if (gid.x >= 192u || gid.y >= 256u) return;
         uint idx = gid.y * 192u + gid.x;
-        (void)maskTex;
         if (u.limits.z < 0.5f) {
             splats[idx].meanOpacity = float4(0.0f);
             return;
@@ -4309,6 +4318,20 @@ final class MetalRealityRenderer {
             (2.0f * uv.y - 1.0f) * u.fovFlags.y * zMM,
             zMM
         );
+
+        // Keep ONLY the foreground 3D subject + its supporting horizontal tabletop (reject walls/clutter behind!)
+        float fgMask = float(maskTex.sample(linClamp, uv).r);
+        bool keepSplat = (fgMask >= 0.08f);
+        if (!keepSplat && u.limits.y > 0.5f) {
+            float wy = dot(pCam, u.basisU.xyz);
+            if (abs(wy - u.centerTable.w) <= 34.0f) {
+                keepSplat = true;
+            }
+        }
+        if (!keepSplat) {
+            splats[idx].meanOpacity = float4(0.0f);
+            return;
+        }
 
         // Edge-preserving 4-neighbor surface tangents (clamped at 45 mm depth cliffs so silhouettes stay sharp!)
         float zL = sampleDepthAtScreenUV(depthTex, uv - float2(duv.x, 0.0f), u);
@@ -4399,14 +4422,16 @@ final class MetalRealityRenderer {
         uint2 gid [[thread_position_in_grid]]
     ) {
         if (gid.x >= 128u || gid.y >= 128u || u.limits.z < 0.5f || u.camPosWorld.w < 0.5f) return;
-        (void)maskTex;
         float2 duv = float2(u.subjectUV.z / 128.0f, u.subjectUV.w / 128.0f);
         float2 uv = u.subjectUV.xy + (float2(gid) + 0.5f) * duv;
 
         float zMM = sampleDepthAtScreenUV(rawDepthTex, uv, u);
-        if (zMM < 120.0f || zMM > 1200.0f) return;
+        if (zMM < 120.0f || zMM > u.limits.x) return;
 
+        float fgMask = float(maskTex.sample(linClamp, uv).r);
         float3 pRelW = unprojectWorld(uv, zMM, u.fovFlags.xy, u.basisR.xyz, u.basisU.xyz, u.basisF.xyz);
+        bool keepSplat = (fgMask >= 0.08f) || (u.limits.y > 0.5f && abs(pRelW.y - u.centerTable.w) <= 34.0f);
+        if (!keepSplat) return;
         float3 pWorld = u.camPosWorld.xyz + pRelW;
 
         float zR = sampleDepthAtScreenUV(rawDepthTex, uv + float2(duv.x, 0.0f), u);
@@ -4504,14 +4529,14 @@ final class MetalRealityRenderer {
             Rcam = Ryaw * Rcam;
         }
 
-        // Fixed rigid constant 3D Phone-POV rig (eye 70 mm above & 135 mm behind lens, 8.5° tilt down)
-        const float cosT = 0.989016f;
-        const float sinT = 0.147809f;
-        float3 d = pCam - float3(0.0f, -70.0f, -135.0f);
+        // Clean true-scale Phone-POV rig (eye right at lens with subtle 4.5° top-down 3D depth peek!)
+        const float cosT = 0.996917f;
+        const float sinT = 0.078459f;
+        float3 d = pCam - float3(0.0f, -22.0f, -32.0f);
         float vx = d.x;
         float vy = -d.y * cosT + d.z * sinT;
         float vz =  d.y * sinT + d.z * cosT;
-        if (vz < 80.0f || vz > 1650.0f) return res;
+        if (vz < 80.0f || vz > 1750.0f) return res;
 
         float3x3 Rrig = transpose(float3x3(
             float3(1.0f,  0.0f,  0.0f),
@@ -4554,10 +4579,10 @@ final class MetalRealityRenderer {
         // Exact 2×2 eigenvalues & oriented principal axes for minimal-overdraw tight bounding quad
         float mid = 0.5f * (cov00 + cov11);
         float disc = sqrt(max(0.0f, mid * mid - det));
-        float lam0 = max(0.25f, mid + disc);
-        float lam1 = max(0.25f, mid - disc);
-        float r0 = min(sigmaExtent * sqrt(lam0), 5.5f);
-        float r1 = min(sigmaExtent * sqrt(lam1), 5.5f);
+        float lam0 = max(0.35f, mid + disc);
+        float lam1 = max(0.35f, mid - disc);
+        float r0 = min(sigmaExtent * sqrt(lam0), 14.0f);
+        float r1 = min(sigmaExtent * sqrt(lam1), 14.0f);
 
         float2 e0;
         if (abs(cov01) > 1e-4f) {
@@ -4571,15 +4596,14 @@ final class MetalRealityRenderer {
         float halfH = max(1.0f, u.params.y * 0.5f);
         float cNdcX = (vx * f * invZ) / halfW;
         float cNdcY = (vy * f * invZ) / halfH;
-        float hudEdgeFade = smoothstep(1.04f, 0.80f, length(float2(cNdcX, cNdcY)));
-        if (hudEdgeFade < 0.02f) return res;
+        if (abs(cNdcX) > 1.15f || abs(cNdcY) > 1.15f) return res;
 
         res.valid = true;
         res.centerPx = float2(vx * f * invZ, vy * f * invZ);
-        res.depthNDC = clamp(((vz + depthBiasMM) - 80.0f) / 1570.0f, 0.0f, 0.999f);
+        res.depthNDC = clamp(((vz + depthBiasMM) - 80.0f) / 1670.0f, 0.0f, 0.999f);
         res.axis0Px = e0 * r0;
         res.axis1Px = e1 * r1;
-        res.opacity = sp.meanOpacity.w * u.params.z * hudEdgeFade;
+        res.opacity = sp.meanOpacity.w * u.params.z;
         res.vz = vz;
         return res;
     }
@@ -4716,17 +4740,13 @@ final class MetalRealityRenderer {
         texture2d<half, access::sample> accumTex [[texture(0)]],
         constant SplatRenderUniforms& u [[buffer(0)]]
     ) {
-        float r = length(in.ndc);
-        float shadowA = (r <= 1.0f) ? (exp(-r * r * 3.1f) * 0.24f * u.params.z) : 0.0f;
         float4 acc = float4(accumTex.sample(linClamp, in.uv));
-        if (acc.a < 0.015f) {
-            return half4(0.0h, 0.0h, 0.0h, half(shadowA));
+        if (acc.a < 0.02f) {
+            return half4(0.0h);
         }
         float3 rgb = clamp(acc.rgb / max(acc.a, 1e-4f), 0.0f, 1.0f);
-        float splatA = clamp((1.0f - exp(-acc.a * 2.6f)) * u.params.z, 0.0f, 1.0f);
-        float outA = splatA + shadowA * (1.0f - splatA);
-        float3 outRGB = rgb * splatA;
-        return half4(half3(outRGB), half(outA));
+        float splatA = clamp((1.0f - exp(-acc.a * 3.2f)) * u.params.z, 0.0f, 1.0f);
+        return half4(half3(rgb * splatA), half(splatA));
     }
     """
 }

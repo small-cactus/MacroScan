@@ -1847,14 +1847,36 @@ struct CameraView: View {
                 // True High-Res Textured EWA 3D Gaussian Splat HUD (top-left below close button)
                 if controller.authState == .authorized && captureStyle != .barcode {
                     HStack {
-                        GaussianSplatHUDView(renderer: controller.realityRenderer)
-                            .frame(width: 124, height: 124)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
+                        ZStack(alignment: .bottomLeading) {
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .fill(Color.black.opacity(0.38))
+                            GaussianSplatHUDView(renderer: controller.realityRenderer)
+                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(Color.cyan)
+                                    .frame(width: 5, height: 5)
+                                Text("3D")
+                                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(.white.opacity(0.9))
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(.black.opacity(0.45), in: Capsule())
+                            .padding(6)
+                        }
+                        .frame(width: 104, height: 138)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(.white.opacity(0.22), lineWidth: 0.75)
+                        )
+                        .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                         Spacer()
                     }
-                    .padding(.leading, 14)
-                    .padding(.top, 8)
+                    .padding(.leading, 16)
+                    .padding(.top, 10)
                 }
 
                 Spacer()
@@ -1885,6 +1907,7 @@ struct CameraView: View {
             controller.isBarcodeModeActive = (captureStyle == .barcode)
             controller.setFoodMode(captureStyle == .food)
             controller.start()
+            Task { await MacroScanAPI.shared.prewarmConnection() }
         }
         .onDisappear {
             visible = false

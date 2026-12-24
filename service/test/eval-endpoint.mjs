@@ -150,4 +150,25 @@ test("handleEvalRequest serves /health and /scan via the same analysis pipeline 
     {},
   );
   assert.equal(bareNoImg.status, 200);
+
+  // Content-Encoding: gzip POST payloads decompress transparently with identical results
+  const { gzipSync } = await import("node:zlib");
+  const gz = gzipSync(Buffer.from(body));
+  const gzScan = await handleEvalRequest(
+    new Request("https://eval.example/scan", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Encoding": "gzip",
+        "Content-Length": String(gz.byteLength),
+      },
+      body: gz,
+    }),
+    env,
+    {},
+  );
+  assert.equal(gzScan.status, 200);
+  const gzRes = await gzScan.json();
+  assert.equal(gzRes.food.name, "Hard-boiled egg");
+  assert.equal(gzRes.food.calories.amount, result.food.calories.amount);
 });

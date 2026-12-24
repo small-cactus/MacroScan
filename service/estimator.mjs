@@ -1099,13 +1099,27 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   };
   const crossFamily = allowPhoto && !fast && Boolean(images) && /^gpt-6\./.test(model) && !input._evalModel;
   const peerSide = mode === "search" ? 800 : 512;
-  const [zoomObj, peerRaw, peerRuler] = await Promise.all([
-    allowPhoto && (fast || batch || (mode === "search" && camera?.depth)) && images ? automaticView(800) : undefined,
-    crossFamily && images ? compactPeerPhoto(image, images, peerSide, signal) : undefined,
-    crossFamily && images && camera?.depth && peerSide < 800
-      ? metricRulerView(image, camera.depth, camera.plane, camera.info?.subjectRegionPercent, images, mode, signal, peerSide)
-      : undefined,
-  ]);
+  // In Accurate mode with Cloudflare Images, overlap automaticView + peer photo/ruler transforms
+  // with Round 0 (gpt-6-luna) at t=0 instead of blocking Round 0 on 3 sequential image transforms (~350-600 ms saved!).
+  const deferViews = batch && allowPhoto && Boolean(images);
+  const viewsPromise = deferViews
+    ? Promise.all([
+        automaticView(800),
+        crossFamily ? compactPeerPhoto(image, images, peerSide, signal) : undefined,
+        crossFamily && camera?.depth && peerSide < 800
+          ? metricRulerView(image, camera.depth, camera.plane, camera.info?.subjectRegionPercent, images, mode, signal, peerSide)
+          : undefined,
+      ])
+    : null;
+  const [zoomObj, peerRaw, peerRuler] = deferViews
+    ? [undefined, undefined, undefined]
+    : await Promise.all([
+        allowPhoto && (fast || batch || (mode === "search" && camera?.depth)) && images ? automaticView(800) : undefined,
+        crossFamily && images ? compactPeerPhoto(image, images, peerSide, signal) : undefined,
+        crossFamily && images && camera?.depth && peerSide < 800
+          ? metricRulerView(image, camera.depth, camera.plane, camera.info?.subjectRegionPercent, images, mode, signal, peerSide)
+          : undefined,
+      ]);
   const zoom = zoomObj?.data;
   let zoomIsRuler = Boolean(zoomObj?.isRuler);
   // Cross-family Astra peer ALWAYS sees BOTH a clean unoccluded raw photo AND the 2cm metric ruler overlay
@@ -1272,22 +1286,33 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   // Fast mode: Sol:medium + 2cm metric ruler (~$0.0085, ~7.5s — zero negative-bias peer drag!).
   // Accurate mode: 0.50*Sol-USDA(medium) + 0.50*Astra(medium, 2-img 512px full-cm3, ~$0.013) = ~$0.024, ~12s, zero-bias balance!
   // Search (Ultra): 0.45*Astra(medium, 2-img 800px full-cm3) + 0.30*Sol-USDA(high) + 0.25*Sol-Pure(high) = ~$0.051, ~20s!
+  // Launch Astra peer immediately (or right after deferred compactPeerPhoto/metricRulerView resolves in ~250ms),
+  // running 100% in parallel with Round 0 AND Round 1!
+  const astraEffort = input._evalPeerEffort || "medium";
   const opinion = !allowPhoto || fast
     ? undefined
-    : crossFamily
-      ? macroCheck(
-          peerCleanImage,
-          ASTRA_MODEL,
-          checkRequest,
-          true,
-          peerOverlayImage,
-          metricInfo,
-          "medium",
-          true,
-          peerOverlayIsRuler,
-          false,
-        )
-      : macroCheck(image, model, checkRequest, true, zoom, metricInfo, "medium", true, zoomIsRuler);
+    : viewsPromise
+      ? viewsPromise.then(([zObj, pRaw, pRuler]) => {
+          const pClean = pRaw ?? image;
+          const pOv = pRuler ?? (zObj?.isRuler ? zObj.data : undefined);
+          return crossFamily
+            ? macroCheck(pClean, ASTRA_MODEL, checkRequest, true, pOv, metricInfo, astraEffort, true, Boolean(pOv), false)
+            : macroCheck(image, model, checkRequest, true, zObj?.data, metricInfo, astraEffort, true, Boolean(zObj?.isRuler));
+        })
+      : crossFamily
+        ? macroCheck(
+            peerCleanImage,
+            ASTRA_MODEL,
+            checkRequest,
+            true,
+            peerOverlayImage,
+            metricInfo,
+            astraEffort,
+            true,
+            peerOverlayIsRuler,
+            false,
+          )
+        : macroCheck(image, model, checkRequest, true, zoom, metricInfo, astraEffort, true, zoomIsRuler);
   let menu, candidatePicture;
   const previous = new Set();
   const inspect = (view) => photoView(input, view, images, seen, budget, signal);
@@ -1434,7 +1459,19 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
             ? "low"
             : mode === "search"
               ? "high"
-              : "medium";
+              : allowPhoto && batch
+                ? "low"
+                : "medium";
+    // On Round 0 photo planning (gpt-6-luna), use detail:"auto" so planning runs ~250-350ms faster
+    // while keeping full detail:"high" on Round 1 synthesis!
+    const roundInput = photoPlan && messages.length === 1 && Array.isArray(messages[0]?.content)
+      ? [{
+          role: "user",
+          content: messages[0].content.map((part) =>
+            part.type === "input_image" ? { ...part, detail: "auto" } : part
+          ),
+        }]
+      : messages;
     const synthBody = {
       model: callModel,
       store: false,
@@ -1444,7 +1481,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         !fast && camera?.info.relativeDepthRows && layerGuidance,
         !allowPhoto && (batch ? batchPrompt : mode === "search" && reconcilePrompt),
       ].filter(Boolean).join("\n"),
-      input: messages,
+      input: roundInput,
       reasoning: { effort: roundEffort },
       max_output_tokens: isPlanRound ? 500 : route.maxOutput,
       ...(!photoPlan && { text: { format: { type: "json_schema", name: "meal", strict: true, schema } } }),
@@ -1743,7 +1780,9 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
               trace,
             })
           : null,
-        useCenter ? automaticView() : undefined,
+        useCenter
+          ? automaticView()
+          : (viewsPromise && !round && !requestedView ? viewsPromise.then(([zObj]) => zObj) : undefined),
       ]);
       signal?.throwIfAborted();
       if (extra?.data) {
