@@ -846,10 +846,10 @@ extension CameraSessionController: AVCapturePhotoCaptureDelegate {
                 depthDiagnosticNote: note,
                 principalPointOffset: PortionMeter.principalOffset(from: photo.depthData)
             )
+            if meter != nil {
+                built.hiResDepth = PortionMeter.highRes(from: photo.depthData)
+            }
             if captureHighResDebugDepth {
-                if meter != nil {
-                    built.hiResDepth = PortionMeter.highRes(from: photo.depthData)
-                }
                 if let fileData {
                     built.rawDebugCapture = DebugRawCapture.fromAVCapturePhoto(
                         fileData: fileData,

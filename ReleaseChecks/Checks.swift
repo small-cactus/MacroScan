@@ -1310,6 +1310,15 @@ final class Checks: XCTestCase {
     let bBowl = PortionNeuralEstimator.computePhysicsBundle(hm64: hmBowl, da64: da, fp64: fp, kc64: kc, rh64: rh, hasDepth: true)
     XCTAssertLessThan(bBowl.baseHMM, 14.0, "Deep bowl must subtract ~12mm base, NEVER the 65mm rim")
     XCTAssertGreaterThan(bBowl.rimHMM, 45.0, "Deep bowl rim height must be detected geometrically")
+    // Case C: Bread loaf in a clear plastic bag where CalorieMap masks only a 20% patch, plus separate 110mm clutter
+    var hmLoaf = [Float](repeating: 0.0, count: N)
+    var fpPartial = [Float](repeating: 0.0, count: N)
+    for y in 20..<44 { for x in 18..<46 { hmLoaf[y * S + x] = 60.0 } } // full 256g loaf mound
+    for y in 26..<34 { for x in 24..<34 { fpPartial[y * S + x] = 1.0 } } // only ~12% masked through plastic glare!
+    for y in 0..<12 { for x in 0..<12 { hmLoaf[y * S + x] = 110.0 } }   // separate background clutter
+    let bLoaf = PortionNeuralEstimator.computePhysicsBundle(hm64: hmLoaf, da64: da, fp64: fpPartial, kc64: kc, rh64: rh, hasDepth: true)
+    XCTAssertGreaterThan(bLoaf.vMoundLocal, bLoaf.vFoodLocal * 4.0, "Connected 3D mound must recover full loaf when clear bag hides semantic mask")
+    XCTAssertLessThan(bLoaf.vMoundLocal, 700.0, "Connected 3D mound must still exclude disconnected background clutter")
 
     // Verify MacroNet2026 v3.1 CoreML end-to-end inference (RGB + 3D LiDAR)
     let rgbPrior = await PortionNeuralEstimator.shared.estimate(image: photo, sample: nil)

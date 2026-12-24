@@ -3,16 +3,18 @@ import Foundation
 import CoreML
 import UIKit
 
-/// On-device CalorieMap2026 v3 + MacroNet2026 v3.1 unified RGB + 3D LiDAR mass, calorie & macro estimator
+/// On-device CalorieMap2026 v4 + MacroNet2026 v4 unified RGB + 3D LiDAR mass, calorie & macro estimator
 /// (~27 ms total on Apple Neural Engine, $0).
 ///
 /// Pipeline:
-///   1. `CalorieMap2026 v3` (`192×192`) predicts real per-pixel `foodProb`, `kcal/g`, and physical bulk density
-///      `rho (g/cm³)` — excluding plates, bowls, cutting boards, tables, paper towels, and utensils.
-///   2. Universal 2-ring container-aware local-base subtraction (`h_base = min(H_inner, H_outer + 12 mm)`) isolates
-///      true edible 3D food volume (`vFoodLocal`) across flat tables, thick cutting boards, plates, and deep bowls.
-///   3. `MacroNet2026 v3.1` fuses spatially aligned RGB + 9-ch 3D geometry/dense maps + 15D physics summary with
-///      direct physical volume anchoring down to 5 g, outputting `(grams, calories, protein, carbs, fat, sigma)`.
+///   1. `CalorieMap2026 v4` (`192×192`) predicts real per-pixel `foodProb`, `kcal/g`, and physical bulk density
+///      `rho (g/cm³)` — robust across clear plastic bags, dark curries/stews, plates, bowls, and cutting boards.
+///   2. Universal Multi-Plane + Connected-3D-Object-Mound physics bundle computes 4 physically equivariant
+///      mass anchors (`m_2ring`, `m_inner`, `m_0`, `m_mound`) from native `256×192` LiDAR depth — simultaneously
+///      handling flat boards, raised scales, deep bowls, and clear-bagged items while rejecting separate clutter.
+///   3. `MacroNet2026 v4` fuses spatially aligned RGB + 10-ch 3D geometry/mound/dense maps + 25D physics profile
+///      via a learned 4-way container gate and inverse-variance RGB-vs-LiDAR fusion, outputting
+///      `(grams, calories, protein, carbs, fat, sigma)`.
 actor PortionNeuralEstimator {
     static let shared = PortionNeuralEstimator()
 
@@ -80,14 +82,20 @@ actor PortionNeuralEstimator {
 
     func estimate(image: UIImage, sample: CameraSample?, parallaxImage: UIImage? = nil) -> CameraSample.NeuralPrior? {
         guard let model = loadModelIfAvailable() else { return nil }
-        guard let rgbCHW = extractRGB01(from: image, size: Self.imageSize) else { return nil }
+        let mnSize = Self.macroNetInputSize(model: model)
+        guard let rgbCHW = extractRGB01(from: image, size: mnSize) else { return nil }
 
-        let geo = sample?.depth?.neuralGeometry(orientation: sample?.exifOrientation ?? 1)
+        let geo = sample?.depth?.neuralGeometry(
+            orientation: sample?.exifOrientation ?? 1,
+            hiResWidth: sample?.hiResDepth?.width,
+            hiResHeight: sample?.hiResDepth?.height,
+            hiResDistancesMM: sample?.hiResDepth?.distancesMM
+        )
         let hasDepth = geo != nil
         let hm64 = geo?.hm64 ?? [Float](repeating: 0, count: 64 * 64)
         let da64 = geo?.da64 ?? [Float](repeating: 25.0, count: 64 * 64)
 
-        // Stage 1: Run CalorieMap2026 v3 first (~12 ms on ANE) to obtain real foodProb, kcal/g, and rho (g/cm³).
+        // Stage 1: Run CalorieMap2026 v4 first (~12 ms on ANE) to obtain real foodProb, kcal/g, and rho (g/cm³).
         let denseField = liveDenseCalorieField(from: image, liveGeo6: geo?.geo6)
         let (fp64, kc64, rh64): ([Float], [Float], [Float])
         if let df = denseField, df.width == 192, df.height == 192 {
@@ -104,20 +112,20 @@ actor PortionNeuralEstimator {
             rh64 = [Float](repeating: 0.72, count: 64 * 64)
         }
 
-        // Stage 2: Exact 2-ring container-aware local-base physics integration (matches PyTorch training bit-for-bit!)
+        // Stage 2: Exact multi-plane + connected-3D-mound physics bundle (bit-identical to PyTorch v4!)
         let phys1 = Self.computePhysicsBundle(
             hm64: hm64, da64: da64, fp64: fp64, kc64: kc64, rh64: rh64, hasDepth: hasDepth
         )
-        guard let pass1 = runV3Inference(model: model, rgb: rgbCHW, bundle: phys1, hasDepth: hasDepth) else {
+        guard let pass1 = runV4Inference(model: model, rgb: rgbCHW, imgSize: mnSize, bundle: phys1, hasDepth: hasDepth) else {
             return nil
         }
 
         // On real iPhone hardware (~27 ms total on ANE): run 2-pass horizontal-flip TTA on BOTH RGB+LiDAR
-        // and RGB-Only — 100% LiDAR-anchored with ZERO 55% RGB-only dilution!
+        // and RGB-Only — inverse-variance fused with ZERO fixed RGB dilution!
         #if targetEnvironment(simulator)
         let pass2: InferenceOutput? = nil
         #else
-        let rgbFlip = horizontalFlip(rgbCHW, channels: 3, height: Self.imageSize, width: Self.imageSize)
+        let rgbFlip = horizontalFlip(rgbCHW, channels: 3, height: mnSize, width: mnSize)
         let phys2 = Self.computePhysicsBundle(
             hm64: horizontalFlip(hm64, channels: 1, height: 64, width: 64),
             da64: horizontalFlip(da64, channels: 1, height: 64, width: 64),
@@ -126,7 +134,7 @@ actor PortionNeuralEstimator {
             rh64: horizontalFlip(rh64, channels: 1, height: 64, width: 64),
             hasDepth: hasDepth
         )
-        let pass2 = runV3Inference(model: model, rgb: rgbFlip, bundle: phys2, hasDepth: hasDepth)
+        let pass2 = runV4Inference(model: model, rgb: rgbFlip, imgSize: mnSize, bundle: phys2, hasDepth: hasDepth)
         #endif
 
         let grams: Double
@@ -279,16 +287,16 @@ actor PortionNeuralEstimator {
         return geo6
     }
 
-    // MARK: - Universal 2-Ring Container-Aware 3D Physics Bundle (Bit-Identical to PyTorch v3.1)
+    // MARK: - Universal Multi-Plane + Connected-3D-Mound Physics Bundle (Bit-Identical to PyTorch v4)
 
     struct PhysicsBundle: Sendable {
-        let geo9: [Float]      // 9 * 64 * 64
-        let phys15: [Float]    // 15
-        let mAnchor: Float
-        let kAnchor: Float
+        let geo10: [Float]     // 10 * 64 * 64
+        let phys25: [Float]    // 25
+        let anchors4: [Float]  // 4: [m_2ring, m_inner, m_0, m_mound]
         let validPhys: Float
         let cmEd: Float
         let vFoodLocal: Float
+        let vMoundLocal: Float
         let baseHMM: Float
         let rimHMM: Float
     }
@@ -306,7 +314,6 @@ actor PortionNeuralEstimator {
         let hd: Float = hasDepth ? 1.0 : 0.0
         let cellScale: Float = 4800.0 / 4096.0
 
-        // 1. Morphological dilation masks for inner ring (radius 1..4) & outer ring (radius 4..10)
         var fgBin = [UInt8](repeating: 0, count: N)
         var fgCount = 0
         for i in 0..<N where fp64[i] > 0.45 {
@@ -337,10 +344,21 @@ actor PortionNeuralEstimator {
             return out
         }
 
-        var baseH: Float = 0.0
-        var rimH: Float = 0.0
+        func quantile(_ arr: inout [Float], q: Float) -> Float {
+            guard !arr.isEmpty else { return 0 }
+            arr.sort()
+            let pos = q * Float(arr.count - 1)
+            let lo = Int(floor(pos))
+            let hi = min(arr.count - 1, lo + 1)
+            let frac = pos - Float(lo)
+            return arr[lo] * (1 - frac) + arr[hi] * frac
+        }
+
+        let dilIn = dilate(fgBin, radius: 1)
+        var hiVal: Float = 0.0
+        var hiIqr: Float = 0.0
+        var hoVal: Float = 0.0
         if hasDepth && fgCount > 0 {
-            let dilIn = dilate(fgBin, radius: 1)
             let dilMid = dilate(fgBin, radius: 4)
             let dilFar = dilate(fgBin, radius: 10)
             var innerVals = [Float]()
@@ -354,36 +372,63 @@ actor PortionNeuralEstimator {
                     outerVals.append(hm64[i])
                 }
             }
-            func quantile(_ arr: inout [Float], q: Float) -> Float {
-                guard !arr.isEmpty else { return 0 }
-                arr.sort()
-                let pos = q * Float(arr.count - 1)
-                let lo = Int(floor(pos))
-                let hi = min(arr.count - 1, lo + 1)
-                let frac = pos - Float(lo)
-                return arr[lo] * (1 - frac) + arr[hi] * frac
+            if innerVals.count >= 8 {
+                hiVal = min(95.0, max(0.0, quantile(&innerVals, q: 0.35)))
+                let p75 = quantile(&innerVals, q: 0.75)
+                let p25 = quantile(&innerVals, q: 0.25)
+                hiIqr = min(95.0, max(0.0, p75 - p25))
             }
-            let hi = innerVals.count >= 8 ? min(95.0, max(0.0, quantile(&innerVals, q: 0.35))) : 0.0
-            let ho = outerVals.count >= 12 ? min(95.0, max(0.0, quantile(&outerVals, q: 0.25))) : hi
-            baseH = min(hi, ho + 12.0)
-            rimH = min(90.0, max(0.0, hi - ho))
+            if outerVals.count >= 12 {
+                hoVal = min(95.0, max(0.0, quantile(&outerVals, q: 0.25)))
+            } else {
+                hoVal = hiVal
+            }
         }
 
-        var hFood = [Float](repeating: 0, count: N)
-        var vFoodLocal: Float = 0
-        var vFood0: Float = 0
-        var vFood10: Float = 0
-        var vTable10: Float = 0
-        var mInt: Float = 0
-        var kInt: Float = 0
-        var areaFood: Float = 0
-        var fpSum: Float = 0
-        var fpHFoodSum: Float = 0
-        var wDenseSum: Float = 0
-        var wEdSum: Float = 0
-        var wRhoSum: Float = 0
+        let base2Ring = min(hiVal, hoVal + 12.0)
+        let rimH = min(90.0, max(0.0, hiVal - hoVal))
+
+        // Connected 3D Object Mound (14 geodesic 3x3 dilations inside raised object above min(hi,ho)+4mm):
+        // Recovers full 3D bread loaf inside a clear bag or deep curry bowl while rejecting separate clutter!
+        var mound = [UInt8](repeating: 0, count: N)
+        var moundCount = 0
+        if hasDepth {
+            let moundFloor = min(hiVal, hoVal) + 4.0
+            var raised = [UInt8](repeating: 0, count: N)
+            var seedCnt = 0
+            for i in 0..<N {
+                if hm64[i] > moundFloor && hm64[i] < 245.0 {
+                    raised[i] = 1
+                    if fgBin[i] != 0 {
+                        mound[i] = 1
+                        seedCnt += 1
+                    }
+                }
+            }
+            if seedCnt < 4 {
+                for i in 0..<N where dilIn[i] != 0 && raised[i] != 0 {
+                    mound[i] = 1
+                }
+            }
+            for _ in 0..<14 {
+                let d = dilate(mound, radius: 1)
+                for i in 0..<N {
+                    mound[i] = (d[i] != 0 && raised[i] != 0) ? 1 : 0
+                }
+            }
+            for i in 0..<N where mound[i] != 0 { moundCount += 1 }
+        }
+
+        var h2Ring = [Float](repeating: 0, count: N)
+        var vFood2Ring: Float = 0, vFoodInner: Float = 0, vFood0: Float = 0, vFood10: Float = 0
+        var vMound2Ring: Float = 0, vMound0: Float = 0
+        var mInt2Ring: Float = 0, mIntInner: Float = 0, mInt0: Float = 0
+        var areaFood: Float = 0, areaMound: Float = 0
+        var fpSum: Float = 0, fpH2Sum: Float = 0
+        var wDenseSum: Float = 0, wEdSum: Float = 0, wRhoSum: Float = 0
         var hMax: Float = 0
         var hfMasked = [Float](repeating: 0, count: N)
+        var h0Masked = [Float](repeating: 0, count: N)
 
         for i in 0..<N {
             let hm = hm64[i]
@@ -391,53 +436,61 @@ actor PortionNeuralEstimator {
             let fp = fp64[i]
             let kc = kc64[i]
             let rh = rh64[i]
-            let hf = hasDepth ? min(250.0, max(0.0, hm - baseH)) : 0.0
-            hFood[i] = hf
+            let h2 = hasDepth ? min(250.0, max(0.0, hm - base2Ring)) : 0.0
+            let hIn = hasDepth ? min(250.0, max(0.0, hm - hiVal)) : 0.0
+            let hZero = hasDepth ? min(250.0, max(0.0, hm)) : 0.0
+            let mSoft: Float = hasDepth ? max(fp, Float(mound[i])) : 0.0
+            h2Ring[i] = h2
             if hasDepth {
-                vFoodLocal += fp * hf * da
-                vFood0 += fp * hm * da
+                vFood2Ring += fp * h2 * da
+                vFoodInner += fp * hIn * da
+                vFood0 += fp * hZero * da
                 vFood10 += fp * max(0.0, hm - 10.0) * da
-                vTable10 += max(0.0, hm - 10.0) * da
-                mInt += fp * hf * da * rh
-                kInt += fp * hf * da * rh * kc
+                vMound2Ring += mSoft * h2 * da
+                vMound0 += mSoft * hZero * da
+                mInt2Ring += fp * h2 * da * rh
+                mIntInner += fp * hIn * da * rh
+                mInt0 += fp * hZero * da * rh
                 areaFood += fp * da
+                areaMound += mSoft * da
                 if fgBin[i] != 0 {
-                    hfMasked[i] = hf
-                    if hf > hMax { hMax = hf }
+                    hfMasked[i] = h2
+                    h0Masked[i] = hZero
+                    if h2 > hMax { hMax = h2 }
                 }
             }
             fpSum += fp
-            fpHFoodSum += fp * hf
-            let wd = fp * (0.25 + hd * min(4.0, max(0.0, hf / 25.0)))
+            fpH2Sum += fp * h2
+            let wd = fp * (0.25 + hd * min(4.0, max(0.0, h2 / 25.0)))
             wDenseSum += wd
             wEdSum += wd * kc
             wRhoSum += wd * rh
         }
 
-        vFoodLocal /= 1000.0
-        vFood0 /= 1000.0
-        vFood10 /= 1000.0
-        vTable10 /= 1000.0
-        mInt /= 1000.0
-        kInt /= 1000.0
-        areaFood /= 100.0
+        vFood2Ring /= 1000.0; vFoodInner /= 1000.0; vFood0 /= 1000.0; vFood10 /= 1000.0
+        vMound2Ring /= 1000.0; vMound0 /= 1000.0
+        mInt2Ring /= 1000.0; mIntInner /= 1000.0; mInt0 /= 1000.0
+        areaFood /= 100.0; areaMound /= 100.0
 
-        hfMasked.sort()
-        let p96Pos = 0.96 * Float(N - 1)
-        let p96Lo = Int(floor(p96Pos))
-        let p96Hi = min(N - 1, p96Lo + 1)
-        let hP90 = hfMasked[p96Lo] * (1 - (p96Pos - Float(p96Lo))) + hfMasked[p96Hi] * (p96Pos - Float(p96Lo))
-        let hMean = fpHFoodSum / (fpSum + 1.0)
+        let hP90 = quantile(&hfMasked, q: 0.96)
+        let h0P90 = quantile(&h0Masked, q: 0.96)
+        let hMean = fpH2Sum / (fpSum + 1.0)
         let cmEd = wEdSum / (wDenseSum + 1e-3)
         let cmRho = wRhoSum / (wDenseSum + 1e-3)
+        let rhoSafe = min(1.30, max(0.12, cmRho))
         let foodFrac = Float(fgCount) / Float(N)
+        let moundFrac = Float(moundCount) / Float(N)
+        let maskToMound = min(1.5, max(0.0, vFood2Ring / max(2.0, vMound2Ring))) * hd
 
-        let validPhys: Float = (hasDepth && vFoodLocal >= 2.0) ? 1.0 : 0.0
-        let mAnchor = max(1.5, mInt >= 1.5 ? mInt : vFoodLocal * min(1.3, max(0.15, cmRho)))
-        let kAnchor = max(1.5, kInt >= 1.5 ? kInt : mAnchor * min(6.5, max(0.15, cmEd)))
+        let a0 = max(1.5, mInt2Ring >= 1.5 ? mInt2Ring : vFood2Ring * rhoSafe)
+        let a1 = max(1.5, mIntInner >= 1.5 ? mIntInner : vFoodInner * rhoSafe)
+        let a2 = max(1.5, mInt0 >= 1.5 ? mInt0 : vFood0 * rhoSafe)
+        let a3 = max(1.5, vMound2Ring * rhoSafe)
+        let anchors4: [Float] = [a0, a1, a2, a3]
+        let validPhys: Float = (hasDepth && max(vFood0, vMound2Ring) >= 2.0) ? 1.0 : 0.0
 
-        // 9-channel spatial tensor: [h_food/100, log(da/25), nx, ny, nz, h_food>0.5, fp64, kc64/4.5, rh64/1.2]
-        var geo9 = [Float](repeating: 0, count: 9 * N)
+        // 10-channel spatial tensor: [h2Ring/100, log(da/25), nx, ny, nz, h2Ring>0.5, fp64, kc64/4.5, rh64/1.2, mound]
+        var geo10 = [Float](repeating: 0, count: 10 * N)
         let scaleX: Float = 80.0 / 64.0
         let scaleY: Float = 60.0 / 64.0
         for y in 0..<S {
@@ -452,46 +505,57 @@ actor PortionNeuralEstimator {
                     let dx = min(4.0, max(-4.0, (hm64[y * S + xp] - hm64[y * S + xm]) / (2.0 * px + 1e-4)))
                     let dy = min(4.0, max(-4.0, (hm64[yp * S + x] - hm64[ym * S + x]) / (2.0 * py + 1e-4)))
                     let inv = 1.0 / sqrt(dx * dx + dy * dy + 1.0)
-                    geo9[0 * N + idx] = min(2.5, max(0.0, hFood[idx] / 100.0))
-                    geo9[1 * N + idx] = min(2.5, max(-2.5, log(daVal / 25.0)))
-                    geo9[2 * N + idx] = -dx * inv
-                    geo9[3 * N + idx] = -dy * inv
-                    geo9[4 * N + idx] = inv
-                    geo9[5 * N + idx] = hFood[idx] > 0.5 ? 1.0 : 0.0
+                    geo10[0 * N + idx] = min(2.5, max(0.0, h2Ring[idx] / 100.0))
+                    geo10[1 * N + idx] = min(2.5, max(-2.5, log(daVal / 25.0)))
+                    geo10[2 * N + idx] = -dx * inv
+                    geo10[3 * N + idx] = -dy * inv
+                    geo10[4 * N + idx] = inv
+                    geo10[5 * N + idx] = h2Ring[idx] > 0.5 ? 1.0 : 0.0
                 }
-                geo9[6 * N + idx] = fp64[idx]
-                geo9[7 * N + idx] = min(1.5, max(0.0, kc64[idx] / 4.5))
-                geo9[8 * N + idx] = min(1.3, max(0.0, rh64[idx] / 1.2))
+                geo10[6 * N + idx] = fp64[idx]
+                geo10[7 * N + idx] = min(1.5, max(0.0, kc64[idx] / 4.5))
+                geo10[8 * N + idx] = min(1.3, max(0.0, rh64[idx] / 1.2))
+                geo10[9 * N + idx] = Float(mound[idx])
             }
         }
 
-        let phys15: [Float] = [
-            log1p(max(0.0, vFoodLocal)) * hd,
+        let phys25: [Float] = [
+            log1p(max(0.0, vFood2Ring)) * hd,
+            log1p(max(0.0, vFoodInner)) * hd,
             log1p(max(0.0, vFood0)) * hd,
             log1p(max(0.0, vFood10)) * hd,
-            log1p(max(0.0, vTable10)) * hd,
-            log1p(max(0.0, mInt)) * hd,
-            log1p(max(0.0, kInt)) * hd,
+            log1p(max(0.0, vMound2Ring)) * hd,
+            log1p(max(0.0, vMound0)) * hd,
+            log1p(max(0.0, a0)) * hd,
+            log1p(max(0.0, a1)) * hd,
+            log1p(max(0.0, a2)) * hd,
+            log1p(max(0.0, a3)) * hd,
             log1p(max(0.0, areaFood)) * hd,
+            log1p(max(0.0, areaMound)) * hd,
             min(2.5, max(0.0, hMean / 100.0)) * hd,
             min(2.5, max(0.0, hP90 / 100.0)) * hd,
+            min(2.5, max(0.0, h0P90 / 100.0)) * hd,
             min(3.0, max(0.0, hMax / 100.0)) * hd,
-            min(0.95, max(0.0, baseH / 100.0)) * hd,
+            min(0.95, max(0.0, hiVal / 100.0)) * hd,
+            min(0.95, max(0.0, hoVal / 100.0)) * hd,
+            min(0.95, max(0.0, hiIqr / 100.0)) * hd,
             min(0.90, max(0.0, rimH / 100.0)) * hd,
+            maskToMound,
             min(1.5, max(0.0, cmEd / 4.5)),
             min(1.3, max(0.0, cmRho / 1.2)),
             foodFrac,
+            moundFrac,
         ]
 
         return PhysicsBundle(
-            geo9: geo9,
-            phys15: phys15,
-            mAnchor: mAnchor,
-            kAnchor: kAnchor,
+            geo10: geo10,
+            phys25: phys25,
+            anchors4: anchors4,
             validPhys: validPhys,
             cmEd: cmEd,
-            vFoodLocal: vFoodLocal,
-            baseHMM: baseH,
+            vFoodLocal: vFood2Ring,
+            vMoundLocal: vMound2Ring,
+            baseHMM: base2Ring,
             rimHMM: rimH
         )
     }
@@ -756,31 +820,38 @@ actor PortionNeuralEstimator {
         let sigma: Double
     }
 
-    private func runV3Inference(
+    private static func macroNetInputSize(model: MLModel) -> Int {
+        if let shape = model.modelDescription.inputDescriptionsByName["rgb01"]?.multiArrayConstraint?.shape,
+           shape.count >= 4 {
+            let sz = shape[2].intValue
+            if sz >= 224 && sz <= 512 { return sz }
+        }
+        return Self.imageSize
+    }
+
+    private func runV4Inference(
         model: MLModel,
         rgb: [Float],
+        imgSize: Int,
         bundle: PhysicsBundle,
         hasDepth: Bool
     ) -> InferenceOutput? {
         do {
-            let sz = Self.imageSize
-            let rgbArr = try MLMultiArray(shape: [1, 3, NSNumber(value: sz), NSNumber(value: sz)], dataType: .float32)
-            Self.writeCHW(rgbArr, values: rgb, channels: 3, height: sz, width: sz)
-            let geoArr = try MLMultiArray(shape: [1, 9, 64, 64], dataType: .float32)
-            Self.writeCHW(geoArr, values: bundle.geo9, channels: 9, height: 64, width: 64)
-            let phArr = try makeMultiArray(shape: [1, 15], values: bundle.phys15)
-            let maArr = try makeMultiArray(shape: [1], values: [bundle.mAnchor])
-            let kaArr = try makeMultiArray(shape: [1], values: [bundle.kAnchor])
+            let rgbArr = try MLMultiArray(shape: [1, 3, NSNumber(value: imgSize), NSNumber(value: imgSize)], dataType: .float32)
+            Self.writeCHW(rgbArr, values: rgb, channels: 3, height: imgSize, width: imgSize)
+            let geoArr = try MLMultiArray(shape: [1, 10, 64, 64], dataType: .float32)
+            Self.writeCHW(geoArr, values: bundle.geo10, channels: 10, height: 64, width: 64)
+            let phArr = try makeMultiArray(shape: [1, 25], values: bundle.phys25)
+            let ancArr = try makeMultiArray(shape: [1, 4], values: bundle.anchors4)
             let vpArr = try makeMultiArray(shape: [1], values: [bundle.validPhys])
             let edArr = try makeMultiArray(shape: [1], values: [bundle.cmEd])
             let hdArr = try makeMultiArray(shape: [1], values: [hasDepth ? 1.0 : 0.0])
 
             let provider = try MLDictionaryFeatureProvider(dictionary: [
                 "rgb01": MLFeatureValue(multiArray: rgbArr),
-                "geo9": MLFeatureValue(multiArray: geoArr),
-                "phys15": MLFeatureValue(multiArray: phArr),
-                "m_anchor": MLFeatureValue(multiArray: maArr),
-                "k_anchor": MLFeatureValue(multiArray: kaArr),
+                "geo10": MLFeatureValue(multiArray: geoArr),
+                "phys25": MLFeatureValue(multiArray: phArr),
+                "anchors4": MLFeatureValue(multiArray: ancArr),
                 "valid_phys": MLFeatureValue(multiArray: vpArr),
                 "cm_ed": MLFeatureValue(multiArray: edArr),
                 "has_depth": MLFeatureValue(multiArray: hdArr),

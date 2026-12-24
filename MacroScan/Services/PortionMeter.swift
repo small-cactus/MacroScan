@@ -267,7 +267,7 @@ struct PortionMeter: Sendable {
     let da64: [Float]      // 64 * 64 upright pixel area (mm^2)
   }
 
-  func neuralGeometry(orientation: Int = 1) -> NeuralGeometry? {
+  func neuralGeometry(orientation: Int = 1, hiResWidth: Int? = nil, hiResHeight: Int? = nil, hiResDistancesMM: [Float]? = nil) -> NeuralGeometry? {
     let w = Self.width, h = Self.height
     guard distances.count == w * h, horizontalSpan.isFinite, (0.8...1.9).contains(horizontalSpan) else { return nil }
     let fx = Double(w) / Double(horizontalSpan)
@@ -357,44 +357,113 @@ struct PortionMeter: Sendable {
       }
     }
     // Allow small flat items (e.g., 30-50g single ingredient on a cutting board) and scenes with
-    // nearby non-food clutter: CalorieMap2026 v3 + 2-ring container-aware base subtraction isolates
+    // nearby non-food clutter: CalorieMap2026 v4 + multi-plane container gating isolates
     // only the food pixels cleanly without rejecting valid LiDAR depth maps.
     guard v0 >= 1.5 || vRay10 >= 1.5 else { return nil }
 
-    guard let oH = CameraSample.orientGrid(width: w, height: h, values: hSensor, orientation: orientation),
-          let oDA = CameraSample.orientGrid(width: w, height: h, values: daSensor, orientation: orientation) else {
+    // Prefer native 256×192 / 240×180 high-resolution LiDAR map when available (10.2× more samples ->
+    // razor-sharp silhouettes on small 30-50g items like garlic cloves and far lower sensor noise).
+    let useHiRes: Bool
+    if let hw = hiResWidth, let hh = hiResHeight, let hd = hiResDistancesMM,
+       hw >= w, hh >= h, hd.count == hw * hh {
+      useHiRes = true
+    } else {
+      useHiRes = false
+    }
+
+    let gridW: Int
+    let gridH: Int
+    let hGrid: [Float]
+    let daGrid: [Float]
+    if useHiRes, let hw = hiResWidth, let hh = hiResHeight, let hd = hiResDistancesMM {
+      let fxHi = Double(hw) / Double(horizontalSpan)
+      let fyHi = verticalSpan.map { Double(hh) / Double($0) } ?? fxHi
+      var hHi = [Float](repeating: 0, count: hw * hh)
+      var daHi = [Float](repeating: 25.0, count: hw * hh)
+      for y in 0..<hh {
+        let ry = (Double(y) + 0.5 - Double(hh) * 0.5) / fyHi
+        for x in 0..<hw {
+          let idx = y * hw + x
+          let z = Double(hd[idx])
+          guard z.isFinite, (150.0...1200.0).contains(z) else { continue }
+          let rx = (Double(x) + 0.5 - Double(hw) * 0.5) / fxHi
+          let hMM = min(250.0, max(0.0, (1.0 - (a * rx + b * ry + c) * z) / norm))
+          // Preserve exact 80×60-equivalent cell area (mm^2) so downstream 64×64 volume integrals stay invariant!
+          let daMM2 = (z / fx) * (z / fy)
+          hHi[idx] = Float(hMM)
+          daHi[idx] = Float(max(1.0, daMM2))
+        }
+      }
+      gridW = hw
+      gridH = hh
+      hGrid = hHi
+      daGrid = daHi
+    } else {
+      gridW = w
+      gridH = h
+      hGrid = hSensor
+      daGrid = daSensor
+    }
+
+    guard let oH = CameraSample.orientGrid(width: gridW, height: gridH, values: hGrid, orientation: orientation),
+          let oDA = CameraSample.orientGrid(width: gridW, height: gridH, values: daGrid, orientation: orientation) else {
       return nil
     }
     let S = 64
     var hm64 = [Float](repeating: 0, count: S * S)
     var da64 = [Float](repeating: 25.0, count: S * S)
     let srcW = oH.width, srcH = oH.height
-    for y in 0..<S {
-      let fySrc = (Float(y) + 0.5) * Float(srcH) / Float(S) - 0.5
-      let y0 = max(0, min(srcH - 1, Int(floor(fySrc))))
-      let y1 = min(srcH - 1, y0 + 1)
-      let wy = max(0, min(1, fySrc - Float(y0)))
-      for x in 0..<S {
-        let fxSrc = (Float(x) + 0.5) * Float(srcW) / Float(S) - 0.5
-        let x0 = max(0, min(srcW - 1, Int(floor(fxSrc))))
-        let x1 = min(srcW - 1, x0 + 1)
-        let wx = max(0, min(1, fxSrc - Float(x0)))
-        let i00 = y0 * srcW + x0, i10 = y0 * srcW + x1
-        let i01 = y1 * srcW + x0, i11 = y1 * srcW + x1
-        let topH = oH.distancesMM[i00] * (1 - wx) + oH.distancesMM[i10] * wx
-        let botH = oH.distancesMM[i01] * (1 - wx) + oH.distancesMM[i11] * wx
-        hm64[y * S + x] = topH * (1 - wy) + botH * wy
-        let topD = oDA.distancesMM[i00] * (1 - wx) + oDA.distancesMM[i10] * wx
-        let botD = oDA.distancesMM[i01] * (1 - wx) + oDA.distancesMM[i11] * wx
-        da64[y * S + x] = max(1.0, topD * (1 - wy) + botD * wy)
+    if useHiRes && srcW >= S * 2 && srcH >= S * 2 {
+      // Exact area-average box filter from 256×192 -> 64×64 (~12 LiDAR samples per cell!)
+      for y in 0..<S {
+        let y0 = (y * srcH) / S
+        let y1 = max(y0 + 1, ((y + 1) * srcH) / S)
+        for x in 0..<S {
+          let x0 = (x * srcW) / S
+          let x1 = max(x0 + 1, ((x + 1) * srcW) / S)
+          var sumH: Float = 0, sumD: Float = 0, cnt: Float = 0
+          for sy in y0..<y1 {
+            let row = sy * srcW
+            for sx in x0..<x1 {
+              let idx = row + sx
+              sumH += oH.distancesMM[idx]
+              sumD += oDA.distancesMM[idx]
+              cnt += 1
+            }
+          }
+          hm64[y * S + x] = cnt > 0 ? sumH / cnt : 0
+          da64[y * S + x] = max(1.0, cnt > 0 ? sumD / cnt : 25.0)
+        }
+      }
+    } else {
+      for y in 0..<S {
+        let fySrc = (Float(y) + 0.5) * Float(srcH) / Float(S) - 0.5
+        let y0 = max(0, min(srcH - 1, Int(floor(fySrc))))
+        let y1 = min(srcH - 1, y0 + 1)
+        let wy = max(0, min(1, fySrc - Float(y0)))
+        for x in 0..<S {
+          let fxSrc = (Float(x) + 0.5) * Float(srcW) / Float(S) - 0.5
+          let x0 = max(0, min(srcW - 1, Int(floor(fxSrc))))
+          let x1 = min(srcW - 1, x0 + 1)
+          let wx = max(0, min(1, fxSrc - Float(x0)))
+          let i00 = y0 * srcW + x0, i10 = y0 * srcW + x1
+          let i01 = y1 * srcW + x0, i11 = y1 * srcW + x1
+          let topH = oH.distancesMM[i00] * (1 - wx) + oH.distancesMM[i10] * wx
+          let botH = oH.distancesMM[i01] * (1 - wx) + oH.distancesMM[i11] * wx
+          hm64[y * S + x] = topH * (1 - wy) + botH * wy
+          let topD = oDA.distancesMM[i00] * (1 - wx) + oDA.distancesMM[i10] * wx
+          let botD = oDA.distancesMM[i01] * (1 - wx) + oDA.distancesMM[i11] * wx
+          da64[y * S + x] = max(1.0, topD * (1 - wy) + botD * wy)
+        }
       }
     }
 
     // Build 6-channel geometry tensor: [h_ch, a_ch, nx, ny, nz, fg_mask]
     let planeSize = S * S
     var geo6 = [Float](repeating: 0, count: 6 * planeSize)
-    let scaleX = Float(srcW) / Float(S)
-    let scaleY = Float(srcH) / Float(S)
+    let swapped = orientation >= 5
+    let scaleX: Float = (swapped ? Float(h) : Float(w)) / Float(S)
+    let scaleY: Float = (swapped ? Float(w) : Float(h)) / Float(S)
     for y in 0..<S {
       let ym = max(0, y - 1), yp = min(S - 1, y + 1)
       for x in 0..<S {
