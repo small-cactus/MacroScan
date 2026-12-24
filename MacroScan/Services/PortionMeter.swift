@@ -707,6 +707,7 @@ struct CameraSample: Sendable {
     let calories: Double
     let sigma: Double
     let source: String // "rgbd" or "rgb"
+    var sigmaGrams: Double? = nil
     var maskedFoodVolumeCM3: Int? = nil
     var proteinGrams: Double? = nil
     var carbsGrams: Double? = nil

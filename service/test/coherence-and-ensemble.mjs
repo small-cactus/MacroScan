@@ -498,3 +498,70 @@ test("reconcileMealWithNeuralAndPhysics lets VLM rescue severe under-masking (br
   assert.equal(recSmall.guard3Active, true, "expected Guard 3 to trigger on small-dish neural over-spike");
   assert.ok(recSmall.targetKcal <= 210, `expected Guard 3 to damp neural spike <=210 kcal, got ${recSmall.targetKcal}`);
 });
+
+test("reconcileMealWithNeuralAndPhysics decouples 3D mass from calorie scaling, guards wild VLM ED, and conserves 4/4/9 macros", async () => {
+  const { reconcileMealWithNeuralAndPhysics } = await import("../usda-physics.mjs");
+  const scaleFn = (food, targetK) => {
+    const sc = targetK / food.calories.amount;
+    food.calories.amount = Math.round(food.calories.amount * sc);
+    food.proteins.amount = Math.round(food.proteins.amount * sc * 10) / 10;
+    food.carbohydrates.amount = Math.round(food.carbohydrates.amount * sc * 10) / 10;
+    food.fats.amount = Math.round(food.fats.amount * sc * 10) / 10;
+    for (const ing of food.ingredients) if (ing.grams) ing.grams = Math.max(1, Math.round(ing.grams * sc));
+  };
+
+  // Case 1: Decoupled 3D LiDAR mass (VLM overestimated 420g vs LiDAR 256g, similar calories ~340)
+  const plate = {
+    name: "Roasted potatoes and sausage",
+    serving: "1 plate (420 g)",
+    calories: { amount: 330 },
+    proteins: { amount: 14 },
+    carbohydrates: { amount: 36 },
+    fats: { amount: 14 },
+    fiber: { amount: 5.0 },
+    sodium: { amount: 600 },
+    ingredients: [
+      { name: "Roasted potatoes", grams: 300 },
+      { name: "Sausage", grams: 120 },
+    ],
+  };
+  const recPlate = reconcileMealWithNeuralAndPhysics(
+    plate,
+    {
+      info: { frameWidthHeightMM: [400, 300] },
+      neuralPrior: { grams: 256, calories: 350, sigma: 0.13, sigmaGrams: 0.08, proteinGrams: 16, carbsGrams: 34, fatGrams: 16, source: "rgbd" },
+    },
+    "accurate",
+    scaleFn,
+    "components",
+  );
+  const finalG = plate.ingredients.reduce((s, i) => s + i.grams, 0);
+  assert.ok(finalG >= 245 && finalG <= 295, `expected decoupled 3D mass near 270g (not VLM 420g), got ${finalG}g`);
+  assert.match(plate.serving, new RegExp(`\\(${finalG} g\\)`), `expected serving grams synchronized, got ${plate.serving}`);
+  const e449 = 4 * plate.proteins.amount + 4 * plate.carbohydrates.amount + 9 * plate.fats.amount;
+  assert.ok(Math.abs(e449 - plate.calories.amount) <= 8, `expected 4/4/9 energy conservation, got ${e449} vs ${plate.calories.amount}`);
+  assert.ok(recPlate.targetGrams >= 250 && recPlate.targetGrams <= 295);
+
+  // Case 2: Wild VLM energy-density hallucination (white tofu misidentified as 7.17 kcal/g butter)
+  const tofuAsButter = {
+    name: "Butter",
+    serving: "1 block (140 g)",
+    calories: { amount: 1004 },
+    proteins: { amount: 1.2 },
+    carbohydrates: { amount: 0.1 },
+    fats: { amount: 113.5 },
+    ingredients: [{ name: "Salted butter", grams: 140 }],
+  };
+  const recWild = reconcileMealWithNeuralAndPhysics(
+    tofuAsButter,
+    {
+      info: { frameWidthHeightMM: [360, 270] },
+      neuralPrior: { grams: 155, calories: 320, sigma: 0.12, sigmaGrams: 0.08, proteinGrams: 16, carbsGrams: 10, fatGrams: 24, source: "rgbd" },
+    },
+    "accurate",
+    scaleFn,
+    "components",
+  );
+  assert.equal(recWild.wildVlmED, true, "expected wildVlmED guard to fire on 7.17 kcal/g butter hallucination");
+  assert.ok(recWild.targetKcal <= 520, `expected wildVlmED guard to suppress 1004 kcal hallucination <=520, got ${recWild.targetKcal}`);
+});

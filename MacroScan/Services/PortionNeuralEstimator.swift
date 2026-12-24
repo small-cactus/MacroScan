@@ -142,6 +142,7 @@ actor PortionNeuralEstimator {
         let protein: Double
         let carbs: Double
         let fat: Double
+        let sigmaGrams: Double
         let sigma: Double
         if let p2 = pass2 {
             // Geometric mean in linear space == arithmetic mean in log space
@@ -150,6 +151,7 @@ actor PortionNeuralEstimator {
             protein = 0.5 * (pass1.protein + p2.protein)
             carbs = 0.5 * (pass1.carbs + p2.carbs)
             fat = 0.5 * (pass1.fat + p2.fat)
+            sigmaGrams = sqrt(max(0.0025, pass1.sigmaGrams * p2.sigmaGrams))
             sigma = sqrt(max(0.0025, pass1.sigma * p2.sigma))
         } else {
             grams = pass1.grams
@@ -157,6 +159,7 @@ actor PortionNeuralEstimator {
             protein = pass1.protein
             carbs = pass1.carbs
             fat = pass1.fat
+            sigmaGrams = pass1.sigmaGrams
             sigma = pass1.sigma
         }
 
@@ -173,6 +176,7 @@ actor PortionNeuralEstimator {
             calories: (calories * 10).rounded() / 10,
             sigma: (sigma * 1000).rounded() / 1000,
             source: hasDepth ? "rgbd" : "rgb",
+            sigmaGrams: sigmaGrams.isFinite && (0.03...1.5).contains(sigmaGrams) ? (sigmaGrams * 1000).rounded() / 1000 : nil,
             maskedFoodVolumeCM3: maskedVol,
             proteinGrams: protein.isFinite && protein >= 0 ? (protein * 10).rounded() / 10 : nil,
             carbsGrams: carbs.isFinite && carbs >= 0 ? (carbs * 10).rounded() / 10 : nil,
@@ -360,7 +364,7 @@ actor PortionNeuralEstimator {
         var hoVal: Float = 0.0
         if hasDepth && fgCount > 0 {
             let dilMid = dilate(fgBin, radius: 4)
-            let dilFar = dilate(fgBin, radius: 10)
+            let dilFar = dilate(fgBin, radius: 16)
             var innerVals = [Float]()
             var outerVals = [Float]()
             innerVals.reserveCapacity(512)
@@ -817,6 +821,7 @@ actor PortionNeuralEstimator {
         let protein: Double
         let carbs: Double
         let fat: Double
+        let sigmaGrams: Double
         let sigma: Double
     }
 
@@ -866,6 +871,7 @@ actor PortionNeuralEstimator {
                 protein: pred[2].doubleValue,
                 carbs: pred[3].doubleValue,
                 fat: pred[4].doubleValue,
+                sigmaGrams: pred[5].doubleValue, // sigma_g (log-mass uncertainty)
                 sigma: pred[6].doubleValue // sigma_k (log-kcal uncertainty)
             )
         } catch {
