@@ -6,19 +6,20 @@
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 const DENSITY_RULES = [
-  // Ultra-light leafy salads, herbs, chips, popcorn (~0.16 - 0.24 g/cm^3)
-  [/\b(?:lettuce|spinach|arugula|kale|mixed greens|salad greens|spring mix|cabbage salad|cole ?slaw|popcorn|potato chips?|tortilla chips?|prawn crackers?|seaweed|nori)\b/i, 0.20],
-  // Light dry breads, toast, buns, pastries, granola bars, crackers (~0.36 - 0.45 g/cm^3)
-  // Note: match bread/dinner rolls explicitly and exclude meat/chicken sandwiches (which have ~0.65+ bulk density).
-  [/\b(?:toast|bread|bun|dinner roll|bread roll|brioche roll|kaiser roll|cinnamon roll|bagel|croissant|muffin|cake|pancake|waffle|pita|naan|tortilla|cracker|biscuit|granola bar|cereal bar|protein bar|pizza toast|garlic bread)\b/i, 0.40],
-  // Airy fried/battered or bone-in pieces (~0.48 - 0.58 g/cm^3)
-  [/\b(?:french fr(?:y|ies)|fries|onion rings?|tempura|karaage|nugget|chicken wing|pork rib|spare rib|baby back|drumstick|chicken leg|fried chicken|tater tot|hash brown)\b/i, 0.52],
-  // Loose cooked noodles, pasta, stir-fry veg, sushi rolls, roasted veg (~0.68 - 0.78 g/cm^3)
-  [/\b(?:pasta|spaghetti|noodle|ramen|udon|soba|yakisoba|glass noodle|vermicelli|sushi|maki|california roll|broccoli|cauliflower|green beans?|asparagus|carrot|cucumber|tomato|pepper|mushroom|zucchini|corn|peas|salad|coleslaw)\b/i, 0.72],
-  // Medium-dense potatoes, fries-free starches, eggs, fruit (~0.80 - 0.90 g/cm^3)
-  [/\b(?:potato|sweet potato|yam|mashed|egg|omelet|frittata|apple|pear|orange|banana|peach|mango|berry|berries|strawberry|blueberry|grape|melon|avocado|rice ball|onigiri)\b/i, 0.84],
-  // Dense boneless meats, fish, tofu, rice bowls, curries, stews, soups, dairy (~0.95 - 1.04 g/cm^3)
-  [/\b(?:curry|stew|soup|broth|chili|chowder|porridge|oatmeal|congee|yogurt|pudding|custard|milk|smoothie|rice|donburi|oyakodon|gyudon|risotto|tofu|steak|beef|pork|chicken breast|chicken thigh|turkey|lamb|salmon|tuna|fish|shrimp|meatball|meatloaf|patty|hamburger|sausage|ham|bacon|cheese)\b/i, 0.96],
+  // Ultra-light popcorn, herbs, leafy salads, chips (~0.04 - 0.24 g/cm^3, FAO/INFOODS calibrated)
+  [/\b(?:popcorn|cilantro|coriander|mint leaves?)\b/i, 0.08],
+  [/\b(?:lettuce|spinach|arugula|kale|mixed greens|salad greens|spring mix|cabbage salad|cole ?slaw|potato chips?|tortilla chips?|prawn crackers?|seaweed|nori|kelp)\b/i, 0.20],
+  // Light dry breads, toast, buns, pastries, mushrooms, shredded cabbage (~0.30 - 0.44 g/cm^3, FAO/INFOODS)
+  [/\b(?:enoki|oyster mushroom|button mushroom|shiitake|mushroom|cabbage|eggplant|broccoli|cauliflower|okra|bean sprouts?)\b/i, 0.38],
+  [/\b(?:toast|bread|bun|dinner roll|bread roll|brioche roll|kaiser roll|cinnamon roll|bagel|croissant|muffin|cake|pancake|waffle|pita|naan|tortilla|cracker|biscuit|granola bar|cereal bar|protein bar|pizza toast|garlic bread|pizza)\b/i, 0.40],
+  // Airy fried/battered, raw sliced veg, nuts, bone-in pieces (~0.46 - 0.58 g/cm^3, FAO/INFOODS)
+  [/\b(?:cucumber|carrot|celery|asparagus|ginger|scallion|spring onion|almond|walnut|cashew|peanut|french fr(?:y|ies)|fries|onion rings?|tempura|karaage|nugget|chicken wing|pork rib|spare rib|baby back|drumstick|chicken leg|fried chicken|tater tot|hash brown)\b/i, 0.52],
+  // Cooked pasta/noodles, loose cooked rice, chopped fruit/potatoes/avocado/garlic (~0.62 - 0.74 g/cm^3, FAO/INFOODS)
+  [/\b(?:pasta|spaghetti|noodle|ramen|udon|soba|yakisoba|glass noodle|vermicelli|sushi|maki|california roll|green beans?|tomato|pepper|zucchini|corn|peas|salad|coleslaw|apple|pear|banana|peach|apricot|mango|pineapple|berry|berries|strawberry|blueberry|raspberry|grape|melon|watermelon|avocado|potato|sweet potato|yam|onion|garlic|cooked rice|white rice|brown rice|fried rice)\b/i, 0.66],
+  // Medium-dense eggs, beans, burgers, omelets, citrus (~0.78 - 0.88 g/cm^3, FAO/INFOODS)
+  [/\b(?:egg|omelet|frittata|orange|kiwi|lemon|mashed|kidney beans?|black beans?|soybeans?|edamame|hamburger|burger|pie|rice ball|onigiri)\b/i, 0.82],
+  // Dense boneless meats, fish, tofu, curries, stews, soups, dairy (~0.95 - 1.05 g/cm^3, FAO/INFOODS)
+  [/\b(?:curry|stew|soup|broth|chili|chowder|porridge|oatmeal|congee|yogurt|pudding|custard|milk|smoothie|rice|donburi|oyakodon|gyudon|risotto|tofu|steak|beef|pork|chicken breast|chicken thigh|turkey|lamb|salmon|tuna|fish|shrimp|meatball|meatloaf|patty|sausage|ham|bacon|cheese|butter)\b/i, 0.96],
 ];
 
 export function ingredientBulkDensity(name, kcalPerG = null) {
@@ -77,14 +78,17 @@ export function extractMealPhysicsFeatures(food, cameraInfo = null, measuredRegi
 
   const v10 = Number(cameraInfo?.subjectVolumeAbove10mmCM3) || 0;
   const v15 = Number(cameraInfo?.subjectVolumeAbove15mmCM3) || 0;
+  const vMasked = Number(cameraInfo?.maskedFoodVolumeCM3) || 0;
   const areaCM2 = Number(cameraInfo?.subjectFootprintAreaCM2) || 0;
   const hP90 = Array.isArray(cameraInfo?.subjectHeightP50P90MM) ? Number(cameraInfo.subjectHeightP50P90MM[1]) || 0 : 0;
 
-  // Flat low-profile meals (toast, slices, thin plates with hP90 < 34mm) lose too much volume above 15mm,
-  // so blend V>10mm and V>15mm smoothly based on measured relief height.
+  // Prefer clutter-free, local-base-subtracted food-only 3D volume from CalorieMap2026 v3 + LiDAR when present!
+  // Otherwise fall back to relief-weighted V>10mm / V>15mm tabletop volume.
   const thinness = hP90 > 0 ? clamp((38 - hP90) / 18, 0, 1) : 0;
-  let effVolCM3 = v10 > 0 || v15 > 0 ? thinness * v10 + (1 - thinness) * v15 : 0;
-  let usdaVolumeMassG = effVolCM3 > 10 ? effVolCM3 * bulkDensity : null;
+  let effVolCM3 = vMasked >= 3
+    ? vMasked
+    : (v10 > 0 || v15 > 0 ? thinness * v10 + (1 - thinness) * v15 : 0);
+  let usdaVolumeMassG = effVolCM3 >= 3 ? effVolCM3 * bulkDensity : null;
 
   // VLM-Masked LiDAR Food Volume: on single/simple dishes (nItems <= 2), when the VLM explicitly boxed
   // the actual food item (`measures[]`), mask the 3D LiDAR heightfield to exclude empty ceramic plate rims,

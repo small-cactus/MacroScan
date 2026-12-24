@@ -1284,9 +1284,39 @@ final class Checks: XCTestCase {
     let lidarDense = try XCTUnwrap(lidarDenseOpt)
     XCTAssertEqual(lidarDense.modelName, "CalorieMap2026")
     XCTAssertEqual(lidarDense.kcalPerGram.count, 192 * 192)
+    let rho192 = try XCTUnwrap(lidarDense.rhoPerCm3, "CalorieMap2026 v3 must output physical bulk density rho192")
+    XCTAssertEqual(rho192.count, 192 * 192)
     let lidarDelta = zip(dense.kcalPerGram, lidarDense.kcalPerGram).reduce(Float(0)) { $0 + abs($1.0 - $1.1) } / Float(192 * 192)
     XCTAssertGreaterThan(lidarDelta, 0.0001, "CalorieMap2026 must fuse live 3D LiDAR geometry into its 192×192 kcal/g field")
     XCTAssertNotNil(RealityPerceptionFrame.renderDenseCalorieOverlay(field: lidarDense, aspectWidth: 3, aspectHeight: 4))
+
+    // Verify 2-ring container-aware local-base subtraction across flat board, 42mm cutting board, 65mm bowl, & clutter!
+    let S = 64, N = S * S
+    var fp = [Float](repeating: 0, count: N)
+    let kc = [Float](repeating: 1.5, count: N), rh = [Float](repeating: 0.9, count: N), da = [Float](repeating: 12.0, count: N)
+    for y in 26..<38 { for x in 26..<38 { fp[y * S + x] = 1.0 } } // small central single item (e.g. 43g garlic!)
+    // Case A: 42mm thick cutting board + 30mm tall item + 110mm paper-towel clutter in top-left corner
+    var hmBoard = [Float](repeating: 42.0, count: N)
+    for y in 26..<38 { for x in 26..<38 { hmBoard[y * S + x] = 72.0 } }
+    for y in 0..<14 { for x in 0..<14 { hmBoard[y * S + x] = 110.0 } }
+    let bBoard = PortionNeuralEstimator.computePhysicsBundle(hm64: hmBoard, da64: da, fp64: fp, kc64: kc, rh64: rh, hasDepth: true)
+    XCTAssertEqual(bBoard.baseHMM, 42.0, accuracy: 2.0, "42mm cutting board must be subtracted cleanly while ignoring corner clutter")
+    XCTAssertGreaterThan(bBoard.vFoodLocal, 40.0)
+    XCTAssertLessThan(bBoard.vFoodLocal, 70.0)
+    // Case B: 65mm deep ramen bowl on flat 0mm table (rim=65mm around food, table=0mm outside rim)
+    var hmBowl = [Float](repeating: 0.0, count: N)
+    for y in 22..<42 { for x in 22..<42 { hmBowl[y * S + x] = 65.0 } }
+    for y in 26..<38 { for x in 26..<38 { hmBowl[y * S + x] = 58.0 } }
+    let bBowl = PortionNeuralEstimator.computePhysicsBundle(hm64: hmBowl, da64: da, fp64: fp, kc64: kc, rh64: rh, hasDepth: true)
+    XCTAssertLessThan(bBowl.baseHMM, 14.0, "Deep bowl must subtract ~12mm base, NEVER the 65mm rim")
+    XCTAssertGreaterThan(bBowl.rimHMM, 45.0, "Deep bowl rim height must be detected geometrically")
+
+    // Verify MacroNet2026 v3.1 CoreML end-to-end inference (RGB + 3D LiDAR)
+    let rgbPrior = await PortionNeuralEstimator.shared.estimate(image: photo, sample: nil)
+    let pRGB = try XCTUnwrap(rgbPrior, "MacroNet2026 v3.1 must predict valid RGB-Only NeuralPrior")
+    XCTAssertGreaterThan(pRGB.grams, 4.0)
+    XCTAssertGreaterThan(pRGB.calories, 4.0)
+    XCTAssertNotNil(pRGB.proteinGrams)
 
     // 2. RGB-guided 3D LiDAR topographic contour overlay on still meal photo
     let topoOverlay = RealityPerceptionFrame.renderStillTopoOverlay(

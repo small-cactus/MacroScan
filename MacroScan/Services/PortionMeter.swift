@@ -263,6 +263,8 @@ struct PortionMeter: Sendable {
   struct NeuralGeometry: Sendable {
     let geo6: [Float]      // 6 * 64 * 64
     let rawPhys9: [Float]  // 9
+    let hm64: [Float]      // 64 * 64 upright height above tabletop (mm)
+    let da64: [Float]      // 64 * 64 upright pixel area (mm^2)
   }
 
   func neuralGeometry(orientation: Int = 1) -> NeuralGeometry? {
@@ -354,9 +356,10 @@ struct PortionMeter: Sendable {
         }
       }
     }
-    // Reject out-of-distribution 3D volumes (e.g. tall curled takeout baskets/paper liners or residual
-    // table-edge drop-offs) so PortionNeuralEstimator cleanly falls back to its calibrated RGB Flip-TTA pass.
-    guard (v10 >= 5.0 || vRay10 >= 5.0), v10 <= 2200.0, vRay10 <= 2400.0, hmaxMM <= 175.0 else { return nil }
+    // Allow small flat items (e.g., 30-50g single ingredient on a cutting board) and scenes with
+    // nearby non-food clutter: CalorieMap2026 v3 + 2-ring container-aware base subtraction isolates
+    // only the food pixels cleanly without rejecting valid LiDAR depth maps.
+    guard v0 >= 1.5 || vRay10 >= 1.5 else { return nil }
 
     guard let oH = CameraSample.orientGrid(width: w, height: h, values: hSensor, orientation: orientation),
           let oDA = CameraSample.orientGrid(width: w, height: h, values: daSensor, orientation: orientation) else {
@@ -424,7 +427,7 @@ struct PortionMeter: Sendable {
       Float(hp90MM / 100.0),
       Float(tiltDeg / 90.0),
     ]
-    return NeuralGeometry(geo6: geo6, rawPhys9: rawPhys9)
+    return NeuralGeometry(geo6: geo6, rawPhys9: rawPhys9, hm64: hm64, da64: da64)
   }
 
   struct SurfaceStats: Sendable, Equatable {
@@ -635,6 +638,10 @@ struct CameraSample: Sendable {
     let calories: Double
     let sigma: Double
     let source: String // "rgbd" or "rgb"
+    var maskedFoodVolumeCM3: Int? = nil
+    var proteinGrams: Double? = nil
+    var carbsGrams: Double? = nil
+    var fatGrams: Double? = nil
   }
 
   struct Evidence: Encodable, Equatable, Sendable {

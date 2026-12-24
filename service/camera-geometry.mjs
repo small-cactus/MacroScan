@@ -552,18 +552,23 @@ function validHighResVolume(v) {
 
 function validNeuralPrior(p) {
   if (!p || typeof p !== "object" || Array.isArray(p)) return null;
-  const { grams, calories, sigma, source } = p;
-  if (!bounded(grams, 5, 5000) || !bounded(calories, 5, 8000) || !bounded(sigma, 0.05, 2.5)) return null;
+  const { grams, calories, sigma, source, maskedFoodVolumeCM3, proteinGrams, carbsGrams, fatGrams } = p;
+  if (!bounded(grams, 4, 5000) || !bounded(calories, 4, 8000) || !bounded(sigma, 0.05, 2.5)) return null;
   if (source !== "rgbd" && source !== "rgb") return null;
   // Physical plausibility guard: energy density must lie within [0.10, 9.2] kcal/g
   const ed = calories / grams;
   if (ed < 0.10 || ed > 9.2) return null;
-  return {
+  const out = {
     grams: Math.round(grams * 10) / 10,
     calories: Math.round(calories * 10) / 10,
     sigma: Math.round(sigma * 1000) / 1000,
     source,
   };
+  if (bounded(maskedFoodVolumeCM3, 2, 12000)) out.maskedFoodVolumeCM3 = Math.round(maskedFoodVolumeCM3);
+  if (bounded(proteinGrams, 0, 500)) out.proteinGrams = Math.round(proteinGrams * 10) / 10;
+  if (bounded(carbsGrams, 0, 1000)) out.carbsGrams = Math.round(carbsGrams * 10) / 10;
+  if (bounded(fatGrams, 0, 500)) out.fatGrams = Math.round(fatGrams * 10) / 10;
+  return out;
 }
 
 export function captureEvidence(input) {
@@ -590,6 +595,9 @@ export function captureEvidence(input) {
       info.subjectFootprintAreaCM2 = hiVol.areaCM2;
       info.subjectVolumeAbove10mmCM3 = hiVol.volAbove10mmCM3;
       info.subjectVolumeAbove15mmCM3 = hiVol.volAbove15mmCM3;
+    }
+    if (neuralPrior?.maskedFoodVolumeCM3 >= 3) {
+      info.maskedFoodVolumeCM3 = neuralPrior.maskedFoodVolumeCM3;
     }
   };
   if (input.mode === "fast") {
