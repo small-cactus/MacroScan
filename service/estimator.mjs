@@ -928,6 +928,117 @@ function scaleFoodToCalories(food, targetK) {
   }
 }
 
+// True 2-family (Sol + Astra) full consensus: blends independent calories, edible grams,
+// and energy-conserving P/C/F macros from the cross-family peer rather than discarding
+// Astra's mass & macro estimates and scaling Sol's grams blindly by calorie ratio.
+// When Sol and Astra diverge wildly (>1.92x or <0.52x), MacroNet's independent calories
+// break the tie so a single hallucinating VLM is outvoted by the other two orthogonal models.
+function blendFoodWithPeer(food, targetK, peer, peerWeight = 0.50, neuralKcal = null) {
+  if (!food || !(food.calories?.amount > 0) || !Number.isFinite(targetK) || targetK <= 0) return;
+  const solK = Number(food.calories.amount);
+  const solP = Number(food.proteins?.amount) || 0;
+  const solC = Number(food.carbohydrates?.amount) || 0;
+  const solF = Number(food.fats?.amount) || 0;
+  const sol449 = 4 * solP + 4 * solC + 9 * solF;
+  const origGrams = Array.isArray(food.ingredients)
+    ? food.ingredients.map((ing) => (typeof ing?.grams === "number" && ing.grams > 0 ? ing.grams : null))
+    : [];
+  const solGrams = origGrams.reduce((s, g) => s + (g || 0), 0);
+  const origFiber = typeof food.fiber?.amount === "number" ? food.fiber.amount : null;
+  const origSodium = typeof food.sodium?.amount === "number" ? food.sodium.amount : null;
+
+  let effPeerWeight = peerWeight;
+  let effTargetK = targetK;
+  const hasPeer = Boolean(peer && peer.calories > 0 && peerWeight > 0 && peerWeight < 1);
+  if (hasPeer) {
+    const kRatio = peer.calories / Math.max(solK, 1);
+    if (kRatio < 0.52 || kRatio > 1.92) {
+      if (Number.isFinite(neuralKcal) && neuralKcal > 10) {
+        const dSol = Math.abs(Math.log(Math.max(solK, 1) / neuralKcal));
+        const dPeer = Math.abs(Math.log(Math.max(peer.calories, 1) / neuralKcal));
+        if (dPeer + 0.35 < dSol) {
+          // Astra + MacroNet agree against a wild Sol hallucination (e.g. tofu called butter)
+          effPeerWeight = 0.70;
+          effTargetK = 0.30 * solK + 0.70 * peer.calories;
+        } else if (dSol + 0.35 < dPeer) {
+          // Sol + MacroNet agree against an Astra outlier -> keep Sol intact
+          effPeerWeight = 0;
+        } else {
+          // MacroNet sits between them -> conservative geometric midpoint
+          effPeerWeight = 0.50;
+          effTargetK = Math.sqrt(solK * peer.calories);
+        }
+      } else {
+        effPeerWeight = 0;
+      }
+    }
+  }
+
+  scaleFoodToCalories(food, effTargetK);
+  if (!hasPeer || !(effPeerWeight > 0)) return;
+  const round1 = (n) => Math.round(n * 10) / 10;
+
+  // 1. Independent 2-family edible mass consensus (keeps Sol+Astra gram agreement decoupled from ED shifts)
+  if (peer.grams > 0 && solGrams > 5 && origGrams.some((g) => g != null)) {
+    const gRatio = peer.grams / solGrams;
+    const gAllow = effPeerWeight > 0.55 ? (gRatio >= 0.25 && gRatio <= 4.0) : (gRatio >= 0.45 && gRatio <= 2.20);
+    if (gAllow) {
+      const targetGrams = (1 - effPeerWeight) * solGrams + effPeerWeight * peer.grams;
+      const gScale = targetGrams / solGrams;
+      if (Math.abs(gScale - 1) >= 0.01) {
+        let newTotalG = 0;
+        for (let i = 0; i < food.ingredients.length; i++) {
+          if (origGrams[i] != null) {
+            const g = Math.max(1, Math.round(origGrams[i] * gScale));
+            food.ingredients[i].grams = g;
+            newTotalG += g;
+          }
+        }
+        if (newTotalG > 0) {
+          if (origFiber != null && food.fiber) food.fiber.amount = round1(origFiber * gScale);
+          if (origSodium != null && food.sodium) food.sodium.amount = Math.round(origSodium * gScale);
+          if (typeof food.serving === "string" && /\(\s*\d+\s*g\s*\)/i.test(food.serving)) {
+            food.serving = food.serving.replace(/\(\s*\d+\s*g\s*\)/i, `(${newTotalG} g)`);
+          }
+          if (typeof food.details?.servingSize === "string" && /\(\s*\d+\s*g\s*\)/i.test(food.details.servingSize)) {
+            food.details.servingSize = food.details.servingSize.replace(/\(\s*\d+\s*g\s*\)/i, `(${newTotalG} g)`);
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Independent 2-family macro composition consensus with exact Atwater-preserving energy balance
+  if (
+    typeof peer.protein === "number" &&
+    typeof peer.carbs === "number" &&
+    typeof peer.fat === "number" &&
+    food.proteins &&
+    food.carbohydrates &&
+    food.fats
+  ) {
+    const peer449 = 4 * peer.protein + 4 * peer.carbs + 9 * peer.fat;
+    if (sol449 > 10 && peer449 > 10) {
+      let p = (1 - effPeerWeight) * solP + effPeerWeight * Math.max(0, peer.protein);
+      let c = (1 - effPeerWeight) * solC + effPeerWeight * Math.max(0, peer.carbs);
+      let f = (1 - effPeerWeight) * solF + effPeerWeight * Math.max(0, peer.fat);
+      const blend449 = 4 * p + 4 * c + 9 * f;
+      const curK = Number(food.calories.amount) || effTargetK;
+      const atwaterFactor = Math.max(0.88, Math.min(1.08, sol449 / Math.max(solK, 1)));
+      const target449 = curK * atwaterFactor;
+      if (blend449 > 10 && target449 > 5) {
+        const mScale = target449 / blend449;
+        p *= mScale;
+        c *= mScale;
+        f *= mScale;
+      }
+      food.proteins.amount = round1(Math.max(0, p));
+      food.carbohydrates.amount = round1(Math.max(0, c));
+      food.fats.amount = round1(Math.max(0, f));
+    }
+  }
+}
+
 function blendCaloriePeers(primaryK, peers, primaryWeight = 0.35) {
   if (!(primaryK > 0)) return primaryK;
   const voters = [{ kcal: primaryK, weight: primaryWeight, isPrimary: true }];
@@ -1602,7 +1713,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
           const targetK = blendCaloriePeers(formatted.food.calories.amount, [
             astraRes?.calories > 0 ? { kcal: astraRes.calories, weight: 0.50 } : null,
           ], 0.50);
-          scaleFoodToCalories(formatted.food, targetK);
+          blendFoodWithPeer(formatted.food, targetK, astraRes, 0.50, camera?.neuralPrior?.calories);
         } else if (lastVisualCheck?.calories > 0) {
           const ratio = lastVisualCheck.calories / formatted.food.calories.amount;
           if (ratio >= 0.55 && ratio <= 1.85) {
@@ -1626,7 +1737,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
             astraRes?.calories > 0 ? { kcal: astraRes.calories, weight: 0.45 } : null,
             pureCand?.kcal > 0 ? { kcal: pureCand.kcal, weight: 0.25 } : null,
           ], 0.30);
-          scaleFoodToCalories(formatted.food, targetK);
+          blendFoodWithPeer(formatted.food, targetK, astraRes, 0.45, camera?.neuralPrior?.calories);
         } else {
           const candidates = [{ formatted, kcal: formatted.food.calories.amount }];
           if (indCand) candidates.push(indCand);

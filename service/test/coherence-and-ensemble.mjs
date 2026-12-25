@@ -171,8 +171,55 @@ test("Accurate mode with Cloudflare Images launches 1-pass parallel Sol + non-it
   assert.equal(astraHadItems, false);
   assert.equal(astraEffortSeen, "low");
   assert.equal(infoCalls, 0, "Pure-JS JPEG SOF parser should eliminate images.info() IPC round-trip");
-  // 0.50*500 + 0.50*600 = 550 kcal
+  // 0.50*500 + 0.50*600 = 550 kcal; grams 0.50*260 + 0.50*300 = 280 g; macros blended & Atwater-conserved
   assert.equal(res.food.calories.amount, 550);
+  assert.equal(res.food.ingredients[0].grams, 280);
+  assert.equal(res.food.details.servingSize, "1 bowl (280 g)");
+});
+
+test("3-expert Sol+Astra+MacroNet tie-breaker outvotes single hallucinating VLM when Astra and MacroNet agree", async () => {
+  const res = await analyze(
+    {
+      mode: "accurate",
+      image,
+      cameraEvidence: {
+        neuralPrior: { grams: 120, calories: 75, sigma: 0.14, sigmaGrams: 0.10, source: "rgb" },
+      },
+    },
+    "test-key",
+    async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.model === "gpt-6.3-astra") {
+        // Astra correctly identifies 120g chilled tofu (~70 kcal)
+        return completed({ scene: "intact", grams: 120, calories: 70, protein: 8, carbs: 2, fat: 3.5 });
+      }
+      // Sol hallucinates 460 kcal cheese/butter (>6x Astra!)
+      return completed({
+        found: true,
+        name: "Tofu block",
+        category: "Side",
+        type: "side",
+        serving: "1 block (120 g)",
+        summary: "",
+        prepTime: "",
+        totalGrams: 120,
+        calories: 460,
+        proteins: 10,
+        carbohydrates: 4,
+        fats: 45,
+        fiber: 0,
+        sodium: 20,
+        uncertainty: 20,
+        basis: "components",
+        display: { scene: "meal", match: null, crop: null },
+        ingredients: [{ name: "Tofu", description: "", cm3: 120, grams: 120, kcal: 460, p: 10, c: 4, f: 45 }],
+      });
+    },
+    defaultProfile,
+    mockImages,
+  );
+  // Astra (70) + MacroNet (75) outvote Sol (460) -> final calories stay near ~110-160 instead of ~350+
+  assert.ok(res.food.calories.amount <= 165, `expected 3-expert tie-breaker <=165 kcal, got ${res.food.calories.amount}`);
 });
 
 test("Accurate mode with Cloudflare Images escalates branded package/order scenes to 2-round investigate", async () => {
@@ -619,4 +666,27 @@ test("reconcileMealWithNeuralAndPhysics decouples 3D mass from calorie scaling, 
   );
   assert.equal(recWild.wildVlmED, true, "expected wildVlmED guard to fire on 7.17 kcal/g butter hallucination");
   assert.ok(recWild.targetKcal <= 520, `expected wildVlmED guard to suppress 1004 kcal hallucination <=520, got ${recWild.targetKcal}`);
+
+  // Case 3: Wild MacroNet energy-density hallucination (MacroNet predicts 3.55 kcal/g cheesecake on 0.6 kcal/g silken tofu)
+  const chilledTofu = {
+    name: "Chilled silken tofu",
+    serving: "1 block (140 g)",
+    calories: { amount: 84 },
+    proteins: { amount: 8.4 },
+    carbohydrates: { amount: 2.8 },
+    fats: { amount: 4.2 },
+    ingredients: [{ name: "Silken tofu", grams: 140 }],
+  };
+  const recWildNN = reconcileMealWithNeuralAndPhysics(
+    chilledTofu,
+    {
+      info: { frameWidthHeightMM: [360, 270] },
+      neuralPrior: { grams: 123, calories: 437, sigma: 0.13, sigmaGrams: 0.10, proteinGrams: 12, carbsGrams: 50, fatGrams: 22, source: "rgbd" },
+    },
+    "accurate",
+    scaleFn,
+    "components",
+  );
+  assert.equal(recWildNN.guard3Active, true, "expected Guard 3 / wildNeuralED to trigger on 3.55 kcal/g tofu spike");
+  assert.ok(recWildNN.targetKcal <= 135, `expected wildNeuralED guard to damp 437 kcal spike <=135, got ${recWildNN.targetKcal}`);
 });

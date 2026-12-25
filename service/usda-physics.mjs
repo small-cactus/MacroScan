@@ -243,6 +243,9 @@ export function applyReconciledCalories(food, targetKcal, feats, nnGrams, scaleF
       if (typeof food.serving === "string" && /\(\s*\d+\s*g\s*\)/i.test(food.serving)) {
         food.serving = food.serving.replace(/\(\s*\d+\s*g\s*\)/i, `(${newTotalG} g)`);
       }
+      if (typeof food.details?.servingSize === "string" && /\(\s*\d+\s*g\s*\)/i.test(food.details.servingSize)) {
+        food.details.servingSize = food.details.servingSize.replace(/\(\s*\d+\s*g\s*\)/i, `(${newTotalG} g)`);
+      }
     }
   }
 
@@ -361,24 +364,27 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
   const calSigma = calibratedNeuralSigma(np.sigma, nnKcal, vlmCorrKcal, opaqueCount);
 
   // 3. Density-consistent hybrid signal (Decoupled Physical Mass x VLM+USDA Energy Density):
-  //    Blocks extreme visual-identity hallucinations (e.g., white tofu misidentified as pure butter
-  //    at >3.8 kcal/g when MacroNet predicts much lower density).
+  //    Blocks BOTH extreme visual-identity hallucinations:
+  //      - wildVlmED   : VLM assigns >3.8 kcal/g (e.g., white tofu misidentified as butter) while MacroNet predicts much lower density.
+  //      - wildNeuralED: MacroNet visually hallucinates >2.2x higher kcal/g than VLM+USDA on non-salad foods (e.g., silken tofu mistaken for cheesecake).
   const usdaED = feats.vlmGrams > 5 ? vlmKcal / feats.vlmGrams : feats.kcalPerG;
   const nnED = nnGrams > 5 ? nnKcal / nnGrams : 1.5;
   const edRatio = Math.max(usdaED, 0.1) / Math.max(nnED, 0.1);
   const wildVlmED = usdaED > 3.8 && edRatio > 1.65;
+  const isLowDensityGreens = feats.kcalPerG < 0.65 && LOW_DENSITY_HIDDEN_FAT_RE.test(allNames);
+  const wildNeuralED = !isLowDensityGreens && nnED > 2.20 * Math.max(usdaED, 0.15) && nnKcal > 1.90 * vlmCorrKcal && vlmKcal < 400;
   const edConsistent = !wildVlmED && edRatio >= 0.35 && edRatio <= 1.90;
-  const hybridKcal = edConsistent ? clamp(targetGrams * usdaED, vlmKcal * 0.35, vlmKcal * 2.50) : nnKcal;
+  const hybridKcal = (edConsistent || wildNeuralED) ? clamp(targetGrams * usdaED, vlmKcal * 0.35, vlmKcal * 2.50) : nnKcal;
 
   // Modality-aware decorrelated 3-signal fusion weights (dev-calibrated on v2.2.0 + v2.1.0):
-  //   - RGB+LiDAR: 0.68 nnKcal + 0.12 hybridMassUsda + 0.20 VLM (MacroNet v4.2 3D LiDAR ~2x lower MAE)
+  //   - RGB+LiDAR: 0.68 nnKcal + 0.12 hybridMassUsda + 0.20 VLM (MacroNet v4.3 3D LiDAR ~2x lower MAE)
   //   - RGB-Only : 0.58 nnKcal + 0.12 hybridMassUsda + 0.30 VLM
   let wNN = hasDepth
     ? (mode === "fast" ? 0.70 : 0.68)
     : (mode === "fast" ? 0.60 : 0.58);
   const baseWH = 0.12;
-  let wH = edConsistent ? baseWH : 0.0;
-  if (!edConsistent) wNN += baseWH * 0.60;
+  let wH = (edConsistent || wildNeuralED) ? baseWH : 0.0;
+  if (!edConsistent && !wildNeuralED) wNN += baseWH * 0.60;
   if (wildVlmED) {
     wNN = Math.max(wNN, hasDepth ? 0.80 : 0.70);
     wH = 0.0;
@@ -404,29 +410,36 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
   }
 
   // Physical Guard 3 (Outlier-Aware VLM Rescue):
-  // Smoothly decays neural weight down to 0.22 when:
+  // Smoothly decays neural calorie & macro weight when:
   //   (a) MacroNet intrinsic uncertainty is high (calRaw > 0.34), OR
   //   (b) MacroNet severely under-masks vs VLM (e.g. bread in a clear plastic bag or occluded
   //       container where nnGrams < 0.45 * vlmGrams or nnKcal < 0.50 * vlmCorrKcal), OR
-  //   (c) MacroNet spikes wildly above VLM (>2.20x) on a non-salad small dish (<350 kcal).
+  //   (c) MacroNet spikes wildly above VLM (>2.20x) or hallucinates >2.20x energy density (wildNeuralED)
+  //       on a non-salad dish, shifting weight to decoupled 3D mass x USDA ED (hybridKcal) + VLM.
   const calRaw = clamp((Number(np.sigma) || 0.20) * 1.55, 0.16, 0.50);
   const logRatio = Math.log(Math.max(nnKcal, 1) / Math.max(vlmCorrKcal, 1));
-  const isLowDensityGreens = feats.kcalPerG < 0.65 && LOW_DENSITY_HIDDEN_FAT_RE.test(allNames);
   const severeUnderMask = !wildVlmED && (nnKcal < 0.50 * vlmCorrKcal || massRatio < 0.45);
   const severeOverSpike = !isLowDensityGreens && nnKcal > 2.20 * vlmCorrKcal && vlmKcal < 350;
   let guard3Active = false;
-  if (calRaw > 0.34 || severeUnderMask || severeOverSpike || (!wildVlmED && calSigma > 0.52 && nnKcal < vlmCorrKcal)) {
+  let nnShrink = 1.0;
+  if (calRaw > 0.34 || severeUnderMask || severeOverSpike || wildNeuralED || (!wildVlmED && calSigma > 0.52 && nnKcal < vlmCorrKcal)) {
     guard3Active = true;
     const disExcess = severeUnderMask
       ? Math.max(0, -logRatio - 0.50, Math.max(0, 0.45 - massRatio) * 2.2)
-      : (severeOverSpike ? Math.max(0, logRatio - 0.70) : (nnKcal < vlmCorrKcal ? Math.max(0, calSigma - 0.52) : 0));
-    const excess = Math.max(Math.max(0, calRaw - 0.34), disExcess * 0.85);
-    const shrink = Math.max(0.22, 1 - excess * 1.15);
+      : (severeOverSpike || wildNeuralED ? Math.max(0, logRatio - 0.65) : (nnKcal < vlmCorrKcal ? Math.max(0, calSigma - 0.52) : 0));
+    const excess = Math.max(Math.max(0, calRaw - 0.34), disExcess * (wildNeuralED ? 1.0 : 0.85));
+    const shrink = Math.max(wildNeuralED ? 0.05 : 0.22, 1 - excess * 1.15);
+    nnShrink = shrink;
     const shiftN = wNN * (1 - shrink);
-    const shiftH = (severeUnderMask || severeOverSpike) ? wH * (1 - shrink) : 0;
+    const shiftH = (severeUnderMask || (severeOverSpike && !wildNeuralED)) ? wH * (1 - shrink) : 0;
     wNN -= shiftN;
     wH -= shiftH;
-    wVLM += shiftN + shiftH;
+    if (wildNeuralED) {
+      wH += shiftN * 0.35;
+      wVLM += shiftN * 0.65 + shiftH;
+    } else {
+      wVLM += shiftN + shiftH;
+    }
   }
 
   const wSum = wNN + wH + wVLM + wVol;
@@ -437,7 +450,7 @@ export function reconcileMealWithNeuralAndPhysics(food, camera, mode, scaleFoodF
   const maxK = vlmKcal * 2.65;
   targetKcal = clamp(targetKcal, minK, maxK);
 
-  const macroNeuralWeight = wildVlmED ? 0.75 : (hasDepth ? 0.40 : 0.35);
+  const macroNeuralWeight = wildVlmED ? 0.75 : (hasDepth ? 0.40 : 0.35) * nnShrink;
   const massProtected = applyReconciledCalories(food, targetKcal, feats, nnGrams, scaleFoodFn, {
     targetGrams,
     neuralPrior: np,
