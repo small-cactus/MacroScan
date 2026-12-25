@@ -120,9 +120,15 @@ test("Saved recentScan tightly anchors same-scale re-scans, skips genuine portio
   assert.equal(undone.food.calories.amount, 380);
 });
 
-test("Accurate mode with Cloudflare Images launches 1-pass parallel Sol + non-itemized Astra peer and blends 50/50 consensus", async () => {
+test("Accurate mode with Cloudflare Images launches 1-pass parallel Sol + non-itemized Astra@low peer and blends 50/50 consensus", async () => {
   const modelsSeen = [];
   let astraHadItems = null;
+  let astraEffortSeen = null;
+  let infoCalls = 0;
+  const countingImages = {
+    ...mockImages,
+    info: async () => { infoCalls++; return { width: 800, height: 600, format: "image/jpeg" }; },
+  };
   const res = await analyze(
     { mode: "accurate", image },
     "test-key",
@@ -131,9 +137,11 @@ test("Accurate mode with Cloudflare Images launches 1-pass parallel Sol + non-it
       modelsSeen.push(`${body.model}:${body.text?.format?.name ?? "tool"}`);
       if (body.model === "gpt-6.3-astra") {
         astraHadItems = Boolean(body.text?.format?.schema?.properties?.items);
+        astraEffortSeen = body.reasoning?.effort;
         return completed({ scene: "intact", grams: 300, calories: 600, protein: 30, carbs: 60, fat: 20 });
       }
       assert.equal(body.tools, undefined, "Normal meal should run in 1-pass parallel without Round 0 investigate");
+      assert.equal(body.input[0].content.filter((c) => c.type === "input_image").length, 1, "RGB-Only parallelTurbo skips centerZoom for t=0ms launch");
       return completed({
         found: true,
         name: "Pasta bowl",
@@ -156,11 +164,13 @@ test("Accurate mode with Cloudflare Images launches 1-pass parallel Sol + non-it
       });
     },
     defaultProfile,
-    mockImages,
+    countingImages,
   );
   assert.ok(modelsSeen.includes("gpt-6.3-astra:macro_check"));
   assert.ok(modelsSeen.includes("gpt-6.2-sol:meal"));
   assert.equal(astraHadItems, false);
+  assert.equal(astraEffortSeen, "low");
+  assert.equal(infoCalls, 0, "Pure-JS JPEG SOF parser should eliminate images.info() IPC round-trip");
   // 0.50*500 + 0.50*600 = 550 kcal
   assert.equal(res.food.calories.amount, 550);
 });

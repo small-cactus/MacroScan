@@ -733,34 +733,9 @@ final class JournalStore: ObservableObject {
         }
         if Task.isCancelled { return }
 
-        if captureDebug {
-            if let rawCapture = input.measurement?.rawDebugCapture {
-                DebugCaptureStore.shared.save(rawCapture, for: jobId)
-            } else if let replacesId {
-                DebugCaptureStore.shared.cloneCapture(from: replacesId, to: jobId)
-            }
-            let host = MacroScanAPI.currentEndpointHost
-            let debugRecord = await Task.detached(priority: .userInitiated) {
-                ScanDebugPayloadFormatter.buildRecord(
-                    id: jobId,
-                    input: input,
-                    preparedBase64: preparedBase64,
-                    tiles: tiles,
-                    cameraEvidence: cameraEvidence,
-                    recentScan: recentScanContext,
-                    homeDefaults: preferences,
-                    transactionJWS: transaction,
-                    betaProof: betaProof,
-                    endpointHost: host
-                )
-            }.value
-            if !Task.isCancelled {
-                storeDebugRecord(debugRecord)
-            }
-        }
-
         do {
-            // Thumbnail decoding can run while the request is in flight.
+            // Launch the scan request immediately; thumbnail decoding and debug record capture
+            // run concurrently while the network request is in flight (zero pre-request blocking!).
             async let response = MacroScanAPI.shared.scanMeal(
                 base64Image: repeating ? nil : preparedBase64,
                 tiles: tiles,
@@ -781,6 +756,32 @@ final class JournalStore: ObservableObject {
                 guard !Task.isCancelled, let self,
                       let index = self.jobs.firstIndex(where: { $0.id == jobId }) else { return }
                 self.jobs[index].receive(update)
+            }
+            if captureDebug {
+                let rawCapture = input.measurement?.rawDebugCapture
+                let host = MacroScanAPI.currentEndpointHost
+                let debugRecord = await Task.detached(priority: .utility) {
+                    if let rawCapture {
+                        DebugCaptureStore.shared.save(rawCapture, for: jobId)
+                    } else if let replacesId {
+                        DebugCaptureStore.shared.cloneCapture(from: replacesId, to: jobId)
+                    }
+                    return ScanDebugPayloadFormatter.buildRecord(
+                        id: jobId,
+                        input: input,
+                        preparedBase64: preparedBase64,
+                        tiles: tiles,
+                        cameraEvidence: cameraEvidence,
+                        recentScan: recentScanContext,
+                        homeDefaults: preferences,
+                        transactionJWS: transaction,
+                        betaProof: betaProof,
+                        endpointHost: host
+                    )
+                }.value
+                if !Task.isCancelled {
+                    storeDebugRecord(debugRecord)
+                }
             }
             if let preparedBase64 {
                 let thumb = await Task.detached(priority: .userInitiated) {

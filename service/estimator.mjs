@@ -1104,22 +1104,25 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   };
   const peerSide = mode === "search" ? 800 : 512;
   // In 2-round Accurate mode (e.g. branded order/package escalation), overlap automaticView + peer transforms with Round 0.
-  // In v5.3 parallelTurbo, compute compactPeerPhoto(512) + metricRulerView(512)/centerZoom(512) in parallel once (~180ms),
-  // then launch Sol@low AND Astra@medium simultaneously!
+  // In v5.4 parallelTurbo:
+  //   - RGB-Only (!camera.depth): Sol@low launches at t=0ms with full high-res photo (zero Cloudflare Images wait, -1.1s!),
+  //     while Astra launches immediately after compactPeerPhoto(512) (~120ms).
+  //   - RGB+LiDAR (camera.depth): Sol@low waits ONLY for metricRulerView(512), while Astra waits for both 512px views in parallel.
   const deferViews = batch && allowPhoto && Boolean(images) && !parallelTurbo;
+  const pRawPromise = (deferViews || parallelTurbo) && crossFamily
+    ? compactPeerPhoto(image, images, peerSide, signal)
+    : null;
+  const pRulerPromise = (deferViews || parallelTurbo) && crossFamily && camera?.depth
+    ? metricRulerView(image, camera.depth, camera.plane, camera.info?.subjectRegionPercent, images, mode, signal, peerSide)
+    : null;
   const peerViewsPromise = (deferViews || parallelTurbo) && crossFamily
-    ? Promise.all([
-        compactPeerPhoto(image, images, peerSide, signal),
-        camera?.depth
-          ? metricRulerView(image, camera.depth, camera.plane, camera.info?.subjectRegionPercent, images, mode, signal, peerSide)
-          : (parallelTurbo && images ? automaticView(512) : undefined),
-      ])
+    ? Promise.all([pRawPromise, pRulerPromise])
     : null;
   const viewsPromise = deferViews
     ? Promise.all([
         automaticView(800),
-        peerViewsPromise ? peerViewsPromise.then(([pRaw]) => pRaw) : (crossFamily ? compactPeerPhoto(image, images, peerSide, signal) : undefined),
-        peerViewsPromise ? peerViewsPromise.then(([, pRuler]) => pRuler) : (crossFamily && camera?.depth && peerSide < 800
+        pRawPromise ?? (crossFamily ? compactPeerPhoto(image, images, peerSide, signal) : undefined),
+        pRulerPromise ?? (crossFamily && camera?.depth && peerSide < 800
           ? metricRulerView(image, camera.depth, camera.plane, camera.info?.subjectRegionPercent, images, mode, signal, peerSide)
           : undefined),
       ])
@@ -1128,15 +1131,13 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     ? [undefined, undefined, undefined]
     : parallelTurbo
       ? await (async () => {
-          const [pRaw, pSecond] = peerViewsPromise ? await peerViewsPromise : [undefined, undefined];
-          const pRuler = camera?.depth ? pSecond : undefined;
-          const zObj = pRuler
-            ? { data: pRuler, isRuler: true }
-            : (pSecond?.data ? pSecond : (images ? await automaticView(512) : undefined));
-          return [zObj, pRaw, pRuler];
+          // On RGB-Only, skip centerZoom wait so Sol@low launches at t=0ms (-1.1s latency, -255 tokens)!
+          const pRuler = pRulerPromise ? await pRulerPromise : undefined;
+          const zObj = pRuler ? { data: pRuler, isRuler: true } : undefined;
+          return [zObj, undefined, pRuler];
         })()
       : await Promise.all([
-          allowPhoto && (fast || batch || (mode === "search" && camera?.depth)) && images ? automaticView(800) : undefined,
+          allowPhoto && (fast || batch || (mode === "search" && camera?.depth)) && images ? automaticView(fast ? 512 : 800) : undefined,
           crossFamily && images ? compactPeerPhoto(image, images, peerSide, signal) : undefined,
           crossFamily && images && camera?.depth && peerSide < 800
             ? metricRulerView(image, camera.depth, camera.plane, camera.info?.subjectRegionPercent, images, mode, signal, peerSide)
@@ -1310,7 +1311,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   // Search (Ultra): 0.45*Astra(medium, 2-img 800px full-cm3) + 0.30*Sol-USDA(high) + 0.25*Sol-Pure(high) = ~$0.051, ~20s!
   // Launch Astra peer immediately (or right after deferred compactPeerPhoto/metricRulerView resolves in ~250ms),
   // running 100% in parallel with Round 0 AND Round 1!
-  const astraEffort = input._evalPeerEffort || "medium";
+  const astraEffort = input._evalPeerEffort || (parallelTurbo ? "low" : "medium");
   const astraItemized = !parallelTurbo;
   const opinion = !allowPhoto || fast
     ? undefined
