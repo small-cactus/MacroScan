@@ -122,7 +122,15 @@ final class SubscriptionManager: ObservableObject {
     #endif
 
     private func refreshTestFlightDownload() async {
-        let result = try? await AppTransaction.shared
+        var result = try? await AppTransaction.shared
+        let currentBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        if let res = result, case .verified(let dl) = res,
+           dl.environment == .sandbox,
+           dl.bundleID == Bundle.main.bundleIdentifier,
+           let currentBuild, dl.appVersion != currentBuild,
+           let refreshed = try? await AppTransaction.refresh() {
+            result = refreshed
+        }
         guard let result, case .verified(let download) = result,
               download.environment == .sandbox,
               download.bundleID == Bundle.main.bundleIdentifier
@@ -139,7 +147,7 @@ final class SubscriptionManager: ObservableObject {
         scanDebugMode = UserDefaults.standard.bool(forKey: Self.scanDebugKey)
         #if MACROSCAN_BETA_ACCESS
         guard download.bundleID == "com.macroscan.app",
-              download.appVersion == Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+              download.appVersion == currentBuild
         else {
             testFlightDownload = nil
             testFlightUnlimited = false
