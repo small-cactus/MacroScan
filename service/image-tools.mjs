@@ -67,7 +67,9 @@ export function parseView(args, canEdit) {
 async function renderView(jpeg, view, images, stopped) {
   const bytes = Buffer.from(jpeg, "base64");
   const source = () => new Response(bytes).body;
-  const { width: w, height: h } = await images.info(source());
+  const parsedIn = jpegDimensions(bytes);
+  const { width: w, height: h } =
+    parsedIn && parsedIn.width >= 32 && parsedIn.height >= 32 ? parsedIn : await images.info(source());
   if (stopped()) return;
   if (![w, h].every((n) => Number.isInteger(n) && n > 0 && n <= 4096) || w * h > 12000000) return;
   const { left, top, right, bottom, rotate, flip, zoom, preset } = view;
@@ -95,8 +97,12 @@ async function renderView(jpeg, view, images, stopped) {
   if (!response.ok) return;
   const data = Buffer.from(await response.arrayBuffer());
   if (stopped() || data.length > 2100000 || data[0] !== 255 || data[1] !== 216) return;
-  // Some local bindings silently skip unsupported transforms.
-  const actual = await images.info(new Response(data).body);
+  // Parse JPEG SOF dimensions directly (~0.005ms) for real JPEGs, falling back to images.info() on stubs.
+  const parsedOut = jpegDimensions(data);
+  const actual =
+    parsedOut && parsedOut.width >= 16 && parsedOut.height >= 16
+      ? { format: "image/jpeg", ...parsedOut }
+      : await images.info(new Response(data).body);
   if (
     actual.format !== "image/jpeg" ||
     Math.abs(actual.width - width) > 1 ||
