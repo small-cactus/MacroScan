@@ -61,11 +61,14 @@ actor PortionNeuralEstimator {
     }
 
     private static let modelName = "MacroNet2026"
+    private static let vit3DModelName = "MacroNet3DViT"
     private static let denseModelName = "CalorieMap2026"
     private static let imageSize = 384
 
     private var cachedModel: MLModel?
     private var loadAttempted = false
+    private var cachedViT3DModel: MLModel?
+    private var vit3DLoadAttempted = false
     private var cachedDenseModel: MLModel?
     private var denseLoadAttempted = false
     private var cachedZeroGeo: MLMultiArray?
@@ -78,6 +81,7 @@ actor PortionNeuralEstimator {
     func warmUp() {
         _ = loadDenseModelIfAvailable()
         _ = loadModelIfAvailable()
+        _ = loadViT3DModelIfAvailable()
     }
 
     func estimate(image: UIImage, sample: CameraSample?, parallaxImage: UIImage? = nil) -> CameraSample.NeuralPrior? {
@@ -95,7 +99,7 @@ actor PortionNeuralEstimator {
         let hm64 = geo?.hm64 ?? [Float](repeating: 0, count: 64 * 64)
         let da64 = geo?.da64 ?? [Float](repeating: 25.0, count: 64 * 64)
 
-        // Stage 1: Run CalorieMap2026 v4 first (~12 ms on ANE) to obtain real foodProb, kcal/g, and rho (g/cm³).
+        // Stage 1: Run CalorieMap-Loop v5 first (~15 ms on ANE) to obtain real foodProb, kcal/g, and rho (g/cm³).
         let denseField = liveDenseCalorieField(from: image, liveGeo6: geo?.geo6)
         let (fp64, kc64, rh64): ([Float], [Float], [Float])
         if let df = denseField, df.width == 192, df.height == 192 {
@@ -112,21 +116,14 @@ actor PortionNeuralEstimator {
             rh64 = [Float](repeating: 0.72, count: 64 * 64)
         }
 
-        // Stage 2: Exact multi-plane + connected-3D-mound physics bundle (bit-identical to PyTorch v4!)
+        // Stage 2: Exact multi-plane + connected-3D-mound physics bundle (bit-identical to PyTorch v4/v5!)
         let phys1 = Self.computePhysicsBundle(
             hm64: hm64, da64: da64, fp64: fp64, kc64: kc64, rh64: rh64, hasDepth: hasDepth
         )
-        guard let pass1 = runV4Inference(model: model, rgb: rgbCHW, imgSize: mnSize, bundle: phys1, hasDepth: hasDepth) else {
-            return nil
-        }
-
-        // On real iPhone hardware (~27 ms total on ANE): run 2-pass horizontal-flip TTA on BOTH RGB+LiDAR
-        // and RGB-Only — inverse-variance fused with ZERO fixed RGB dilution!
         #if targetEnvironment(simulator)
-        let pass2: InferenceOutput? = nil
+        let phys2: PhysicsBundle? = nil
         #else
-        let rgbFlip = horizontalFlip(rgbCHW, channels: 3, height: mnSize, width: mnSize)
-        let phys2 = Self.computePhysicsBundle(
+        let phys2: PhysicsBundle? = Self.computePhysicsBundle(
             hm64: horizontalFlip(hm64, channels: 1, height: 64, width: 64),
             da64: horizontalFlip(da64, channels: 1, height: 64, width: 64),
             fp64: horizontalFlip(fp64, channels: 1, height: 64, width: 64),
@@ -134,9 +131,28 @@ actor PortionNeuralEstimator {
             rh64: horizontalFlip(rh64, channels: 1, height: 64, width: 64),
             hasDepth: hasDepth
         )
-        let pass2 = runV4Inference(model: model, rgb: rgbFlip, imgSize: mnSize, bundle: phys2, hasDepth: hasDepth)
         #endif
 
+        // Stage 3A: MacroNet-CNN (ConvNeXt-Base-384) with 2-pass horizontal-flip TTA on real device
+        guard let cnnOut = runModelWithTTA(model: model, rgb: rgbCHW, imgSize: mnSize, phys1: phys1, phys2: phys2, hasDepth: hasDepth) else {
+            return nil
+        }
+
+        // Stage 3B: MacroNet-3DViT (EVA-02-Base-448 v5.2 + Bounded Huginn + Internal 360° 3D Amodal Core)
+        // Complements CNN local texture precision with 448×448 global attention + 3D amodal scene completion.
+        let vitOut: InferenceOutput?
+        if let vitModel = loadViT3DModelIfAvailable() {
+            let vitSize = Self.macroNetInputSize(model: vitModel)
+            if let rgbViT = (vitSize == mnSize) ? rgbCHW : extractRGB01(from: image, size: vitSize) {
+                vitOut = runModelWithTTA(model: vitModel, rgb: rgbViT, imgSize: vitSize, phys1: phys1, phys2: phys2, hasDepth: hasDepth)
+            } else {
+                vitOut = nil
+            }
+        } else {
+            vitOut = nil
+        }
+
+        // Stage 4: DEV-selected 0.50 CNN + 0.50 ViT3D geometric fusion + Bayesian epistemic disagreement uncertainty!
         let grams: Double
         let calories: Double
         let protein: Double
@@ -144,23 +160,25 @@ actor PortionNeuralEstimator {
         let fat: Double
         let sigmaGrams: Double
         let sigma: Double
-        if let p2 = pass2 {
-            // Geometric mean in linear space == arithmetic mean in log space
-            grams = sqrt(max(1.0, pass1.grams * p2.grams))
-            calories = sqrt(max(1.0, pass1.calories * p2.calories))
-            protein = 0.5 * (pass1.protein + p2.protein)
-            carbs = 0.5 * (pass1.carbs + p2.carbs)
-            fat = 0.5 * (pass1.fat + p2.fat)
-            sigmaGrams = sqrt(max(0.0025, pass1.sigmaGrams * p2.sigmaGrams))
-            sigma = sqrt(max(0.0025, pass1.sigma * p2.sigma))
+        if let v = vitOut,
+           v.grams.isFinite, v.calories.isFinite, (4...5000).contains(v.grams), (4...8000).contains(v.calories) {
+            grams = sqrt(max(1.0, cnnOut.grams * v.grams))
+            calories = sqrt(max(1.0, cnnOut.calories * v.calories))
+            protein = 0.5 * (cnnOut.protein + v.protein)
+            carbs = 0.5 * (cnnOut.carbs + v.carbs)
+            fat = 0.5 * (cnnOut.fat + v.fat)
+            let dg = log(max(1.0, cnnOut.grams)) - log(max(1.0, v.grams))
+            let dk = log(max(1.0, cnnOut.calories)) - log(max(1.0, v.calories))
+            sigmaGrams = sqrt(max(0.0025, 0.5 * (cnnOut.sigmaGrams * cnnOut.sigmaGrams + v.sigmaGrams * v.sigmaGrams) + 0.25 * dg * dg))
+            sigma = sqrt(max(0.0025, 0.5 * (cnnOut.sigma * cnnOut.sigma + v.sigma * v.sigma) + 0.25 * dk * dk))
         } else {
-            grams = pass1.grams
-            calories = pass1.calories
-            protein = pass1.protein
-            carbs = pass1.carbs
-            fat = pass1.fat
-            sigmaGrams = pass1.sigmaGrams
-            sigma = pass1.sigma
+            grams = cnnOut.grams
+            calories = cnnOut.calories
+            protein = cnnOut.protein
+            carbs = cnnOut.carbs
+            fat = cnnOut.fat
+            sigmaGrams = cnnOut.sigmaGrams
+            sigma = cnnOut.sigma
         }
 
         guard grams.isFinite, calories.isFinite, sigma.isFinite,
@@ -801,6 +819,51 @@ actor PortionNeuralEstimator {
             return model
         }
         return nil
+    }
+
+    private func loadViT3DModelIfAvailable() -> MLModel? {
+        if let cachedViT3DModel { return cachedViT3DModel }
+        guard !vit3DLoadAttempted else { return nil }
+        vit3DLoadAttempted = true
+        guard let url = Self.findModelURL(named: Self.vit3DModelName) else { return nil }
+        let config = MLModelConfiguration()
+        #if targetEnvironment(simulator)
+        config.computeUnits = .cpuOnly
+        #else
+        config.computeUnits = .all
+        #endif
+        if let model = try? MLModel(contentsOf: url, configuration: config) {
+            cachedViT3DModel = model
+            return model
+        }
+        return nil
+    }
+
+    private func runModelWithTTA(
+        model: MLModel,
+        rgb: [Float],
+        imgSize: Int,
+        phys1: PhysicsBundle,
+        phys2: PhysicsBundle?,
+        hasDepth: Bool
+    ) -> InferenceOutput? {
+        guard let pass1 = runV4Inference(model: model, rgb: rgb, imgSize: imgSize, bundle: phys1, hasDepth: hasDepth) else {
+            return nil
+        }
+        guard let phys2 else { return pass1 }
+        let rgbFlip = horizontalFlip(rgb, channels: 3, height: imgSize, width: imgSize)
+        guard let pass2 = runV4Inference(model: model, rgb: rgbFlip, imgSize: imgSize, bundle: phys2, hasDepth: hasDepth) else {
+            return pass1
+        }
+        return InferenceOutput(
+            grams: sqrt(max(1.0, pass1.grams * pass2.grams)),
+            calories: sqrt(max(1.0, pass1.calories * pass2.calories)),
+            protein: 0.5 * (pass1.protein + pass2.protein),
+            carbs: 0.5 * (pass1.carbs + pass2.carbs),
+            fat: 0.5 * (pass1.fat + pass2.fat),
+            sigmaGrams: sqrt(max(0.0025, pass1.sigmaGrams * pass2.sigmaGrams)),
+            sigma: sqrt(max(0.0025, pass1.sigma * pass2.sigma))
+        )
     }
 
     private static func findModelURL(named name: String) -> URL? {
