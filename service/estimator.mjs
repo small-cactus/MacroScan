@@ -1120,7 +1120,8 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
           },
         };
   const allowPhoto = !!image && !barcode && !hint && !description && (input.selection ?? "all") === "all";
-  const crossFamily = allowPhoto && !fast && Boolean(images) && /^gpt-6\./.test(model) && !input._evalModel;
+  const evalAblation = input._evalAblation || "";
+  const crossFamily = allowPhoto && !fast && Boolean(images) && /^gpt-6\./.test(model) && !input._evalModel && evalAblation !== "no_peer";
   // v5.3 Turbo Parallel Accurate: on plain photos with Cloudflare Images, launch Sol@low (1-pass + 0.2ms local USDA
   // auto-grounding) AND non-itemized Astra@medium in parallel at t=0 (~3.2-3.6s p50, -35% faster, -30% cheaper, better accuracy!).
   // Automatically escalates to the 2-round investigate path ONLY for branded fast-food cartons/packages or delivery order screenshots!
@@ -1192,6 +1193,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       url: "https://world.openfoodfacts.org/product/" + barcode,
     });
   }
+  const lookupFn = evalAblation === "inject_usda_fail" ? () => [] : deps.lookup;
   const queries = fast ? seedQueries([hint, description, product?.name].filter(Boolean).join(",")) : [];
   const seed = [];
   for (const query of queries) {
@@ -1199,14 +1201,14 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     // retrieve soda crackers, and “coffee” may retrieve coffee soymilk.
     const exact = editStaple(query);
     const candidates = !hint && !image && !barcode
-      ? deps.lookup(exact?.[0] ?? query).filter(row => row[0] === exact?.[1] || row[1].toLowerCase() === query)
-      : deps.lookup(query).slice(0, 2);
+      ? lookupFn(exact?.[0] ?? query).filter(row => row[0] === exact?.[1] || row[1].toLowerCase() === query)
+      : lookupFn(query).slice(0, 2);
     const usable = candidates.filter(row => usablePreparation(row, input.homeDefaults));
     seed.push(...findFoods([query], () => usable, records, refs).groups[0]);
   }
   if (seed.length) trace.push("lookup_foods");
   const automaticView = async (maxSide = 800) => {
-    if (camera?.depth) {
+    if (camera?.depth && evalAblation !== "no_ruler") {
       const ruler = await metricRulerView(image, camera.depth, camera.plane, camera.info?.subjectRegionPercent, images, mode, signal, maxSide);
       if (ruler) return { data: ruler, isRuler: true };
     }
@@ -1223,7 +1225,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   const pRawPromise = (deferViews || parallelTurbo) && crossFamily
     ? compactPeerPhoto(image, images, peerSide, signal)
     : null;
-  const pRulerPromise = (deferViews || parallelTurbo) && crossFamily && camera?.depth
+  const pRulerPromise = (deferViews || parallelTurbo) && crossFamily && camera?.depth && evalAblation !== "no_ruler"
     ? metricRulerView(image, camera.depth, camera.plane, camera.info?.subjectRegionPercent, images, mode, signal, peerSide)
     : null;
   const peerViewsPromise = (deferViews || parallelTurbo) && crossFamily
@@ -1676,12 +1678,13 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         return estimate({ ...input, _forceTwoRound: true }, key, fetcher, profile, deps, images, progress, signal, includeDepthDebug);
       }
       if (parallelTurbo && data.found && data.basis !== "label" && Array.isArray(data.ingredients)) {
-        // Post-hoc 0.2ms local USDA FDC auto-grounding on returned ingredients!
+        // Post-hoc 0.2ms local USDA FDC auto-grounding ONLY on unambiguous staple/exact matches or
+        // energy-density-verified itemized rows (never blindly overwrite with first fuzzy match!).
         for (const item of data.ingredients) {
-          if (item && item.id === null && typeof item.name === "string" && item.name.trim()) {
+          if (item && item.id == null && typeof item.name === "string" && item.name.trim()) {
             const match = editStaple(item.name);
-            const rows = findFoods([match?.[0] ?? item.name], deps.lookup, records, refs).groups[0];
-            if (!trace.includes("lookup_foods")) trace.push("lookup_foods");
+            const rows = findFoods([match?.[0] ?? item.name], lookupFn, records, refs).groups[0];
+            if (rows.length && !trace.includes("lookup_foods")) trace.push("lookup_foods");
             if (match && rows.some((r) => r[0] === match[1])) {
               item.id = match[1];
             } else if (rows.length) {
@@ -1689,7 +1692,6 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
               if (exact.length === 1) {
                 item.id = exact[0][0];
               } else if (Number.isFinite(item.grams) && item.grams > 0 && Number.isFinite(item.kcal) && item.kcal > 0) {
-                // High-confidence ranked USDA match when energy density agrees cleanly (0.68..1.45x)
                 const top = rows[0];
                 if (usablePreparation(top, input.homeDefaults) && Number.isFinite(top[2]) && top[2] > 0) {
                   const usdaK = (item.grams * top[2]) / 100;
@@ -1701,14 +1703,32 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
           }
         }
       }
+      if (depthTrace && data.found && Array.isArray(data.ingredients)) {
+        depthTrace.usdaAudit = data.ingredients.map((ing) => {
+          const rec = ing?.id != null ? records.get(ing.id) : null;
+          return { name: ing?.name || "", grams: Number(ing?.grams) || 0, id: ing?.id ?? null, usdaName: rec ? rec[1] : null, matched: Boolean(rec) };
+        });
+      }
       const display = allowPhoto && data.found ? data.display : null;
       delete data.display;
       let formatted = finalize(data, { records, refs, trace, deps, input, model });
       // Accurate mode zero-latency 2-family decorrelated consensus (0.50*Sol-USDA + 0.50*Astra:med full-cm3)
       // when no printed nutrition label governs. Opposite biases cancel toward ~0 kcal/meal!
       if (batch && allowPhoto && formatted.food && data.basis !== "label" && formatted.food.calories.amount > 0) {
+        if (depthTrace && formatted.food) {
+          const sf = formatted.food;
+          depthTrace.solPreBlend = {
+            calories: Number(sf.calories?.amount) || 0,
+            grams: (sf.ingredients || []).reduce((s, x) => s + (Number(x.grams) || 0), 0),
+            protein_g: Number(sf.proteins?.amount) || 0,
+            carbs_g: Number(sf.carbohydrates?.amount) || 0,
+            fat_g: Number(sf.fats?.amount) || 0,
+          };
+        }
         if (crossFamily) {
-          const astraRes = opinion ? await opinion.catch(() => undefined) : undefined;
+          const astraRes = evalAblation === "inject_astra_fail"
+            ? undefined
+            : (opinion ? await opinion.catch(() => undefined) : undefined);
           if (depthTrace && astraRes) depthTrace.visualCheck = astraRes;
           const targetK = blendCaloriePeers(formatted.food.calories.amount, [
             astraRes?.calories > 0 ? { kcal: astraRes.calories, weight: 0.50 } : null,
@@ -1772,7 +1792,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       // All-Signal Multimodal Reconciliation: fuse on-device MacroNet-2026 neural prior +
       // USDA bulk-density x VLM-masked 3D LiDAR volume with the VLM+USDA estimate (skips labels/edits/barcodes).
       let recTrace = null;
-      if (allowPhoto && formatted.food && camera?.neuralPrior) {
+      if (allowPhoto && formatted.food && camera?.neuralPrior && evalAblation !== "no_reconcile") {
         recTrace = reconcileMealWithNeuralAndPhysics(
           formatted.food,
           camera,
@@ -1856,7 +1876,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         .map((q) => q.trim().slice(0, 100))
         .slice(0, 6);
       if (foods.length) progress("usda");
-      const { groups, subjects } = findFoods(foods, deps.lookup, records, refs, batch ? 6 : 3);
+      const { groups, subjects } = findFoods(foods, lookupFn, records, refs, batch ? 6 : 3);
       if (foods.length && product?.name && /^[a-zA-Z0-9 ,&%()'-]{3,75}$/.test(product.name)) {
         // Only the public product name supplied by Open Food Facts, never OCR.
         subjects.unshift(product.name);

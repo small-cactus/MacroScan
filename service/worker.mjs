@@ -288,10 +288,12 @@ export async function handleEvalRequest(request, env, ctx) {
   if (!env.OPENAI_API_KEY) return fail("unavailable", 503);
   const row = await env.DB.prepare("SELECT profile FROM scan_profiles ORDER BY revision DESC LIMIT 1").first();
   const evalAblation = request.headers.get("X-Eval-Ablation");
-  if (evalAblation === "bare_vlm" && input.image) {
-    // Strictly private Access-gated eval-only ablation: single-shot bare VLM (no USDA, no LiDAR, no MacroNet)
+  if ((evalAblation === "bare_vlm" || evalAblation === "astra_only") && input.image) {
+    // Strictly private Access-gated eval-only ablation: single-shot bare VLM (Sol or Astra alone, no USDA/LiDAR/MacroNet)
     const prof = activeProfile(row?.profile);
-    const route = prof.routes.accurate || { model: "gpt-6.2-sol", effort: "medium" };
+    const route = evalAblation === "astra_only"
+      ? { model: "gpt-6.3-astra", effort: "low" }
+      : (prof.routes.accurate || { model: "gpt-6.2-sol", effort: "medium" });
     const bareBody = {
       model: route.model,
       reasoning: { effort: route.effort || "medium" },
@@ -376,7 +378,11 @@ export async function handleEvalRequest(request, env, ctx) {
   const evalModel = request.headers.get("X-Eval-Model");
   const evalEffort = request.headers.get("X-Eval-Effort");
   const evalPeerEffort = request.headers.get("X-Eval-Peer-Effort");
-  if (evalModel || evalEffort || evalPeerEffort) {
+  const allowedAblations = new Set(["no_peer", "no_ruler", "no_reconcile", "inject_astra_fail", "inject_usda_fail"]);
+  if (evalAblation && allowedAblations.has(evalAblation)) {
+    input._evalAblation = evalAblation;
+  }
+  if (evalModel || evalEffort || evalPeerEffort || input._evalAblation) {
     const prof = structuredClone(activeProfile(row?.profile));
     const key = input.mode === "fast" && !input.image && !input.barcode ? "fastText" : input.mode;
     if (evalModel && /^gpt-[a-z0-9.:-]{1,80}$|^o[1-9][a-z0-9.:-]{0,40}$/i.test(evalModel)) {

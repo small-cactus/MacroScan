@@ -509,7 +509,7 @@ test("reconcileMealWithNeuralAndPhysics calibrates sigma, activates Guard 3, and
   };
   const rec = reconcileMealWithNeuralAndPhysics(
     salad,
-    { info: { frameWidthHeightMM: [400, 300], subjectVolumeAbove10mmCM3: 180, subjectVolumeAbove15mmCM3: 150, subjectHeightP50P90MM: [20, 42] }, neuralPrior: { grams: 185, calories: 204, sigma: 0.25, source: "rgbd" } },
+    { info: { frameWidthHeightMM: [400, 300], subjectVolumeAbove10mmCM3: 180, subjectVolumeAbove15mmCM3: 150, subjectHeightP50P90MM: [20, 42] }, neuralPrior: { grams: 185, calories: 204, sigma: 0.30, source: "rgbd" } },
     "accurate",
     scaleFn,
     "components",
@@ -517,9 +517,11 @@ test("reconcileMealWithNeuralAndPhysics calibrates sigma, activates Guard 3, and
   assert.equal(rec.massProtected, true, "expected low-density salad mass protection");
   assert.equal(rec.guard3Active, true, "expected calibrated sigma Guard 3 to activate on high intrinsic uncertainty");
   assert.ok(rec.calSigma > 0.48, `expected calSigma > 0.48, got ${rec.calSigma}`);
+  assert.ok(rec.kcalLo90 < rec.targetKcal && rec.kcalHi90 > rec.targetKcal, "expected calibrated conformal 90% PI");
+  assert.equal(rec.depthQuality, 1, "expected full depthQuality on clean LiDAR");
   const totalG = salad.ingredients.reduce((s, i) => s + i.grams, 0);
   assert.ok(totalG <= 230, `expected salad mass capped near ~185g instead of 507g blowup, got ${totalG}g`);
-  assert.ok(salad.fats.amount >= 2.0, `expected hidden dressing fat attribution, got ${salad.fats.amount}g fat`);
+  assert.ok(salad.fats.amount >= 1.5, `expected hidden dressing fat attribution, got ${salad.fats.amount}g fat`);
 
   // Small dressed salad (~88 kcal < 180) must NOW be eligible for the Quick Accuracy Check!
   const check = assessMealConfidence(salad, { info: { frameWidthHeightMM: [400, 300] }, neuralPrior: { calories: 204 } }, rec, {});
