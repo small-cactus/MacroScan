@@ -138,6 +138,7 @@ function lookupIntent(name) {
       /\b(?:cooked|roasted|baked|broiled|grilled|boiled|steamed|fried|scrambled|poached|braised|sauteed|sautéed|seared|stir-fried|toasted)\b/.test(name),
     fried: /\b(?:fried|breaded|battered|crispy|tempura)\b/.test(name),
     skin: /\bskin\b/.test(name) && !/\bskinless\b/.test(name),
+    spray: /\b(?:spray|pam)\b/.test(name),
     light: /\b(?:light|lite|low[- ]?fat|reduced[- ]?fat|fat[- ]?free|nonfat|skim|diet|sugar[- ]?free)\b/.test(name),
     baby: /\b(?:baby|infant|toddler)\b/.test(name),
     restaurant: /\b(?:fast food|mcdonald|burger king|wendy|kfc|taco bell|subway|pizza hut|domino|popeyes|arby|chick-fil-a|restaurant|applebee|olive garden|chili|denny|cracker barrel)\b/.test(name),
@@ -206,6 +207,7 @@ function catalogFeatures(row) {
     california: /\bcalifornia\b/.test(title),
     atlantic: /\batlantic\b/.test(title),
     firm: /\bfirm\b/.test(title),
+    spray: /\b(?:spray|pam)\b/.test(title),
   };
   catalog.set(row, features);
   return features;
@@ -217,6 +219,7 @@ function scoreRow(f, q) {
   if (!q.restaurant && f.restaurant) score -= 80;
   if (!q.leaf && f.leaf) score -= 90;
   if (!q.skin) score += f.skin;
+  if (!q.spray && f.spray) score -= 95;
   if (!q.dried && f.dried) score -= 80;
   if (q.staple && q.staple === f.staple) score += 65;
   if (q.drink && f.brewed) score += 40;
