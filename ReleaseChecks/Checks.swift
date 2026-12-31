@@ -940,6 +940,33 @@ final class Checks: XCTestCase {
     XCTAssertEqual(manager.paywallPlacement, "last-scan")
   }
 
+  @MainActor
+  func testLiveBarcodeRequiresOneCodeAndAnActiveReader() {
+    let camera = CameraSessionController()
+    let code: Set<String> = ["4006381333931"]
+    camera.receiveBarcodes(code)
+    XCTAssertNil(camera.detectedBarcode)
+    camera.isBarcodeModeActive = true
+    camera.acceptsLiveBarcodes = true
+    camera.receiveBarcodes(["4006381333931", "96385074"])
+    XCTAssertNil(camera.detectedBarcode)
+    camera.receiveBarcodes(code)
+    XCTAssertEqual(camera.detectedBarcode, code.first)
+    camera.isCapturing = true
+    camera.receiveBarcodes(["96385074"])
+    XCTAssertEqual(camera.detectedBarcode, code.first)
+    camera.isCapturing = false
+    camera.acceptsLiveBarcodes = false
+    camera.receiveBarcodes(code)
+    XCTAssertNil(camera.detectedBarcode)
+    camera.acceptsLiveBarcodes = true
+    camera.receiveBarcodes(code)
+    XCTAssertEqual(camera.detectedBarcode, code.first)
+    camera.isBarcodeModeActive = false
+    camera.receiveBarcodes(code)
+    XCTAssertNil(camera.detectedBarcode)
+  }
+
   func testCodes() async throws {
     for code in ["4006381333931", "036000291452", "96385074", "10012345000017"] {
       XCTAssertEqual(PackageBarcode.validated(code), code)

@@ -48,7 +48,7 @@ def inject(source, anchor, replacement)
 end
 inject(source, 'authState = .unavailable', <<~'SWIFT')
     switch ProcessInfo.processInfo.environment["CHECK_CAMERA"] {
-    case "frame", "error": authState = .authorized
+    case "barcode", "frame", "error": authState = .authorized
     case "denied": authState = .denied
     default: authState = .unavailable
     }
@@ -92,12 +92,22 @@ inject(source, 'let requestedFlash = flashSetting.avFlashMode', <<~'SWIFT')
         }
         sessionQueue.async {
             self.pendingPhoto = (42, completion)
-            self.finishPhoto(id: 42, data: fixture == "frame" ? data : nil, measurement: fixture == "frame" ? sample : nil)
+            self.finishPhoto(id: 42, data: fixture == "frame" || fixture == "barcode" ? data : nil, measurement: fixture == "frame" ? sample : nil)
             self.finishPhoto(id: 42, data: nil)
         }
         return
     }
     let requestedFlash = flashSetting.avFlashMode
+SWIFT
+inject(source, 'controller.acceptsLiveBarcodes = ready', <<~'SWIFT')
+    controller.acceptsLiveBarcodes = ready
+    if ready, ProcessInfo.processInfo.environment["CHECK_CAMERA"] == "barcode" {
+        controller.receiveBarcodes(["4006381333931", "96385074"])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+            controller.receiveBarcodes(["4006381333931"])
+            controller.receiveBarcodes(["4006381333931"])
+        }
+    }
 SWIFT
 File.write(camera, source)
 

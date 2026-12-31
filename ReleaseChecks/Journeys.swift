@@ -569,8 +569,9 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(app.buttons["Food"].isSelected)
     right.press(forDuration: 0.1, thenDragTo: left)
     XCTAssertTrue(app.buttons["Barcode"].isSelected)
-    let barcode = app.buttons["Scan package barcode"]
-    XCTAssertFalse(barcode.isEnabled)
+    let barcode = app.buttons["Choose Photo from Library"]
+    XCTAssertTrue(app.staticTexts["Scans automatically"].exists)
+    XCTAssertFalse(shutter.exists)
     XCTAssertEqual(barcode.frame.midY, center, accuracy: 1)
     tap(app.buttons["Toggle Photography Tips"])
     XCTAssertTrue(app.staticTexts["Barcode + label scan"].exists)
@@ -586,10 +587,21 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Close Camera"])
   }
 
+  func testBarcodeReadsWithoutShutter() {
+    let app = launch("camera", camera: "barcode")
+    tap(app.buttons["Toggle Photography Tips"])
+    tap(app.buttons["Barcode"])
+    XCTAssertTrue(app.staticTexts["Scans automatically"].exists)
+    XCTAssertFalse(app.buttons["Take Photo"].exists)
+    tap(app.buttons["Toggle Photography Tips"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl").waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["Close Camera"].exists)
+  }
+
   func testCameraModesAndFailedCapture() {
     let app = launch("camera", camera: "error")
     tap(app.buttons["Barcode"])
-    XCTAssertFalse(app.buttons["Scan package barcode"].isEnabled)
+    XCTAssertTrue(app.staticTexts["Scans automatically"].exists)
     tap(app.buttons["Food"])
     tap(app.buttons["Flash Off"])
     tap(app.buttons["Flash Auto"])

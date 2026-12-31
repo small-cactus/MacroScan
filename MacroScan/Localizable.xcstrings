@@ -69434,274 +69434,6 @@
         }
       }
     },
-    "Hold the package barcode steady in the frame, then tap shutter to attach the label.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ثبّت الرمز الشريطي للعبوة داخل الإطار، ثم اضغط زر التصوير لإرفاق الملصق."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "প্যাকেটের বারকোড ফ্রেমে স্থির রাখুন, তারপর লেবেল যুক্ত করতে শাটারে ট্যাপ করুন।"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantén el codi de barres quiet dins del marc i toca l’obturador per adjuntar l’etiqueta."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drž čárový kód v rámečku bez pohybu a klepnutím na spoušť připoj etiketu."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hold stregkoden stille i rammen, og tryk på udløseren for at vedhæfte etiketten."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Halte den Barcode ruhig im Rahmen und tippe auf den Auslöser, um das Etikett anzuhängen."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Κράτησε τον γραμμωτό κώδικα της συσκευασίας σταθερό μέσα στο πλαίσιο και πάτησε το κουμπί λήψης για να επισυνάψεις την ετικέτα."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hold the package barcode steady in the frame, then tap shutter to attach the label."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantén el código de barras quieto en el recuadro y pulsa el disparador para adjuntar la etiqueta."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pidä viivakoodi paikallaan kehyksessä ja liitä etiketti napauttamalla laukaisinta."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Garde le code-barres immobile dans le cadre, puis appuie sur le déclencheur pour joindre l’étiquette."
-          }
-        },
-        "gu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "પૅકેટનો બારકોડ ફ્રેમમાં સ્થિર રાખો, પછી લેબલ જોડવા શટર પર ટૅપ કરો."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "יש להחזיק את הברקוד שעל האריזה יציב בתוך המסגרת ואז להקיש על כפתור הצילום לצירוף התווית."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "पैकेट का बारकोड फ़्रेम में स्थिर रखें, फिर लेबल जोड़ने के लिए शटर पर टैप करें।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drži crtični kod pakiranja mirno u okviru pa dodirni okidač za dodavanje etikete."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tartsd mozdulatlanul a vonalkódot a keretben, majd koppints az exponálógombra a címke csatolásához."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pastikan kode batang kemasan tetap diam di dalam bingkai, lalu ketuk tombol rana untuk melampirkan foto label."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tieni fermo il codice a barre nel riquadro e premi il pulsante di scatto per allegare l’etichetta."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "パッケージのバーコードを枠内に合わせて静止し、シャッターをタップしてラベルの写真を添付してください。"
-          }
-        },
-        "kn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ಪ್ಯಾಕೆಟ್‌ನ ಬಾರ್‌ಕೋಡ್ ಚೌಕಟ್ಟಿನೊಳಗೆ ಅಲುಗಾಡದಂತೆ ಹಿಡಿಯಿರಿ. ನಂತರ ಲೇಬಲ್ ಸೇರಿಸಲು ಶಟರ್ ಒತ್ತಿ."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "포장지 바코드를 화면 안에 맞추고 움직이지 않도록 한 다음 셔터를 눌러 라벨 사진을 첨부하세요."
-          }
-        },
-        "ml": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "പാക്കറ്റിലെ ബാർകോഡ് ഫ്രെയിമിനുള്ളിൽ അനങ്ങാതെ പിടിക്കുക. തുടർന്ന് ലേബൽ ചേർക്കാൻ ഷട്ടർ അമർത്തുക."
-          }
-        },
-        "mr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "पॅकेटवरील बारकोड चौकटीत स्थिर धरा, मग लेबल जोडण्यासाठी शटरवर टॅप करा."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pastikan kod bar pada bungkusan kekal pegun dalam bingkai, kemudian ketik butang pengatup untuk melampirkan foto label."
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hold strekkoden i ro i rammen og trykk på utløseren for å legge ved etiketten."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Houd de streepjescode stil in het kader en tik op de sluiterknop om het etiket toe te voegen."
-          }
-        },
-        "or": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ପ୍ୟାକେଟ୍‌ର ବାରକୋଡ୍‌କୁ ଫ୍ରେମ୍‌ରେ ସ୍ଥିର ରଖନ୍ତୁ, ତା’ପରେ ଲେବଲ୍ ଯୋଡ଼ିବାକୁ ଶଟର୍ ଟ୍ୟାପ୍ କରନ୍ତୁ।"
-          }
-        },
-        "pa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ਪੈਕੇਟ ਦਾ ਬਾਰਕੋਡ ਫ੍ਰੇਮ ਵਿੱਚ ਟਿਕਾ ਕੇ ਰੱਖੋ, ਫਿਰ ਲੇਬਲ ਜੋੜਨ ਲਈ ਸ਼ਟਰ ’ਤੇ ਟੈਪ ਕਰੋ।"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Przytrzymaj opakowanie tak, aby kod kreskowy znalazł się w ramce. Stuknij spust migawki, aby dołączyć etykietę."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantenha o código de barras parado no quadro e toque no obturador para anexar o rótulo."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ține codul de bare nemișcat în cadru, apoi apasă butonul de declanșare pentru a atașa eticheta."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Держите упаковку неподвижно, чтобы штрихкод оставался в рамке. Затем нажмите кнопку съёмки, чтобы прикрепить этикетку."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Drž čiarový kód v rámčeku bez pohybu a klepnutím na spúšť pripoj etiketu."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Črtno kodo na embalaži drži pri miru v okvirju in tapni sprožilec, da priložiš etiketo."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Håll streckkoden stilla i ramen och tryck på avtryckaren för att bifoga etiketten."
-          }
-        },
-        "ta": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "பாக்கெட்டின் பார்கோடைச் சட்டத்துக்குள் அசையாமல் பிடிக்கவும். லேபிளை இணைக்கப் படமெடுக்கும் பொத்தானைத் தட்டவும்."
-          }
-        },
-        "te": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ప్యాకెట్ బార్‌కోడ్‌ను ఫ్రేమ్‌లో కదలకుండా పట్టుకోండి. తర్వాత లేబుల్‌ను జత చేయడానికి షట్టర్ నొక్కండి."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ถือบรรจุภัณฑ์ให้นิ่งโดยให้บาร์โค้ดอยู่ในกรอบ แล้วแตะปุ่มชัตเตอร์เพื่อแนบรูปฉลาก"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ambalajdaki barkodu çerçeve içinde sabit tut, ardından etiketi eklemek için deklanşöre dokun."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Тримайте штрихкод на упаковці нерухомо в рамці, а потім натисніть кнопку зйомки, щоб додати етикетку."
-          }
-        },
-        "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "پیکٹ کا بارکوڈ فریم میں ساکن رکھیں، پھر لیبل منسلک کرنے کے لیے شٹر پر ٹیپ کریں۔"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Giữ mã vạch trên bao bì cố định trong khung rồi chạm vào nút chụp để đính kèm ảnh nhãn."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将包装条形码对准取景框并保持稳定，然后轻点快门附上标签照片。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "將包裝條碼對準取景框並保持穩定，然後點一下快門附上標籤照片。"
-          }
-        }
-      }
-    },
     "Home": {
       "localizations": {
         "ar": {
@@ -110175,6 +109907,274 @@
           "stringUnit": {
             "state": "translated",
             "value": "掃描器"
+          }
+        }
+      }
+    },
+    "Scans automatically": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المسح تلقائي"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "নিজে থেকেই স্ক্যান হবে"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escaneig automàtic"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatické skenování"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanner automatisk"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scannt automatisch"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αυτόματη σάρωση"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scans automatically"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escaneo automático"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skannaa automaattisesti"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan automatique"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "આપમેળે સ્કૅન થશે"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סריקה אוטומטית"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अपने आप स्कैन होगा"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatsko skeniranje"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatikus beolvasás"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pindai otomatis"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scansione automatica"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動でスキャン"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಸ್ಕ್ಯಾನ್ ಆಗುತ್ತದೆ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동으로 스캔해요"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "തനിയെ സ്കാൻ ചെയ്യും"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आपोआप स्कॅन होईल"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imbasan automatik"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skanner automatisk"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scant automatisch"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ଆପେଆପେ ସ୍କାନ୍ ହେବ"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਆਪੇ ਸਕੈਨ ਹੋਵੇਗਾ"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatyczne skanowanie"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leitura automática"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanare automată"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автосканирование"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatické skenovanie"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Samodejno skeniranje"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skannar automatiskt"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "தானாக ஸ்கேன் ஆகும்"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ఆటోమేటిక్‌గా స్కాన్ అవుతుంది"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สแกนอัตโนมัติ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatik tarama"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматичне сканування"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خود بخود اسکین ہو گا"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động quét"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动扫描"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動掃描"
           }
         }
       }

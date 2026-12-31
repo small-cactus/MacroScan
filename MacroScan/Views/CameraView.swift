@@ -138,11 +138,12 @@ final class CameraSessionController: NSObject, ObservableObject {
 
     private let sessionQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.session")
     private let videoQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.video", qos: .userInteractive)
-    private let depthQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.depth", qos: .userInitiated)
+    // Both engines mutate the same clusterer. Serialize frame evaluation and resets
+    // when a swipe to Barcode stops ARKit and starts AVFoundation (and vice versa).
+    private let depthQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.depth", qos: .userInteractive)
     private let fallbackQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.fallback", qos: .utility)
     #if !targetEnvironment(simulator) && canImport(ARKit)
     private let arSession = ARSession()
-    private let arQueue = DispatchQueue(label: "com.smallcactus.MacroScan.camera.arkit", qos: .userInteractive)
     private var arDisplayLink: CADisplayLink?
     private var arKitRunning = false
     private var arRenderInFlight = false
@@ -175,7 +176,9 @@ final class CameraSessionController: NSObject, ObservableObject {
     private var pendingPhoto: (id: Int64, completion: (UIImage?, CameraSample?, UIImage?) -> Void)?
     private var pendingDepthNote: String?
     private var captureHighResDebugDepth = false
-    private var barcodeResetWorkItem: DispatchWorkItem?
+    var acceptsLiveBarcodes = false {
+        didSet { if !acceptsLiveBarcodes { clearBarcode() } }
+    }
     // Lightweight pre-shutter parallax buffer + motion-adaptive MacroNet2026 density & RGB-only fallback state
     private let bufferLock = NSLock()
     private var preShutterFrames: [(time: TimeInterval, image: UIImage)] = []
@@ -220,8 +223,6 @@ final class CameraSessionController: NSObject, ObservableObject {
     }
 
     private func clearBarcode() {
-        barcodeResetWorkItem?.cancel()
-        barcodeResetWorkItem = nil
         detectedBarcode = nil
     }
 
@@ -404,7 +405,7 @@ final class CameraSessionController: NSObject, ObservableObject {
                     arWorldTableYMM = nil
                     arRenderInFlight = false
                 }
-                arQueue.async { [weak self] in self?.depthClusterer.reset() }
+                depthQueue.async { [weak self] in self?.depthClusterer.reset() }
                 // Pull arSession.currentFrame from CADisplayLink (Apple's recommended zero-starvation Metal pattern)
                 arSession.delegate = nil
                 arSession.run(config, options: [.resetTracking, .removeExistingAnchors])
@@ -1408,7 +1409,7 @@ extension CameraSessionController {
             return true
         }
         guard canDispatch else { return }
-        arQueue.async { [weak self] in
+        depthQueue.async { [weak self] in
             guard let self else { return }
             defer {
                 self.bufferLock.withLock { self.arRenderInFlight = false }
@@ -1688,25 +1689,20 @@ extension CameraSessionController: AVCaptureMetadataOutputObjectsDelegate {
         didOutput metadataObjects: [AVMetadataObject],
         from connection: AVCaptureConnection
     ) {
-        guard active, isBarcodeModeActive else { return }
+        guard active, isBarcodeModeActive, acceptsLiveBarcodes, !isCapturing else { return }
         let codes = Set(metadataObjects.compactMap { object -> String? in
             guard let code = object as? AVMetadataMachineReadableCodeObject else { return nil }
             return PackageBarcode.validated(code.stringValue, compressed: code.type == .upce)
         })
-        if codes.count > 1 { clearBarcode(); return }
-        guard let digits = codes.first else { return }
+        receiveBarcodes(codes)
+    }
 
-        if detectedBarcode != digits {
-            detectedBarcode = digits
-            Task { @MainActor in Haptics.tick(major: true) }
-        }
-
-        barcodeResetWorkItem?.cancel()
-        let reset = DispatchWorkItem { [weak self] in
-            self?.detectedBarcode = nil
-        }
-        barcodeResetWorkItem = reset
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: reset)
+    // Called on the main queue. Ignore ambiguous frames and freeze the code while
+    // its matching photo is in flight, even if more metadata callbacks arrive.
+    func receiveBarcodes(_ codes: Set<String>) {
+        guard isBarcodeModeActive, acceptsLiveBarcodes, !isCapturing else { return }
+        let value = codes.count == 1 ? codes.first : nil
+        if value != detectedBarcode { detectedBarcode = value }
     }
 }
 
@@ -1767,6 +1763,7 @@ struct CameraView: View {
     @Binding private var selectedMode: ScanMode
     @State private var captureStyle: CameraCaptureStyle
     @State private var showTips = false
+    @State private var showingLibrary = false
     @State private var pickedPhotoItem: PhotosPickerItem?
     @State private var shutterPressed = false
     @State private var capturePulseToken = 0
@@ -1856,7 +1853,15 @@ struct CameraView: View {
         }
         .onDisappear {
             visible = false
+            controller.acceptsLiveBarcodes = false
             controller.stop()
+        }
+        .onChange(of: readyForBarcode) { ready in
+            controller.acceptsLiveBarcodes = ready
+        }
+        .onChange(of: controller.detectedBarcode) { digits in
+            guard readyForBarcode, let digits else { return }
+            triggerCapture(barcode: digits)
         }
         .onChange(of: scenePhase) { phase in
             if visible && phase == .active { controller.start() }
@@ -1876,6 +1881,7 @@ struct CameraView: View {
         } message: {
             Text("Try taking another photo or choose a downloaded image from your library.")
         }
+        .photosPicker(isPresented: $showingLibrary, selection: $pickedPhotoItem, matching: .images, preferredItemEncoding: .current)
         .onChange(of: pickedPhotoItem) { newItem in
             guard let newItem else { return }
             loadPickedPhoto(newItem)
@@ -2210,7 +2216,7 @@ struct CameraView: View {
         case .food:
             return String(localized: "In good light, take a photo of the whole dish from directly above.")
         case .barcode:
-            return String(localized: "Hold the package barcode steady in the frame, then tap shutter to attach the label.")
+            return String(localized: "Align package barcode")
         case .circle:
             return String(localized: "Take a photo of a shared table or buffet, then circle only what you ate.")
         }
@@ -2289,11 +2295,28 @@ struct CameraView: View {
 
                     Spacer()
                 }
-                shutterButton
+                if captureStyle == .barcode {
+                    VStack(spacing: 5) {
+                        Image(systemName: "barcode.viewfinder")
+                            .font(.system(size: 25, weight: .medium))
+                            .foregroundStyle(controller.isCapturing ? MacroPalette.protein : .yellow)
+                            .accessibilityHidden(true)
+                        Text("Scans automatically")
+                            .roundedFont(14, weight: .semibold)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2).minimumScaleFactor(0.75)
+                    }
+                    .frame(maxWidth: 174, minHeight: 78)
+                    .padding(.horizontal, 6)
+                } else {
+                    shutterButton
+                }
                 if controller.authState != .unavailable {
                     Spacer()
 
-                    PhotosPicker(selection: $pickedPhotoItem, matching: .images, preferredItemEncoding: .current) {
+                    Button {
+                        showingLibrary = true
+                    } label: {
                         Image(systemName: "photo.on.rectangle")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(.white)
@@ -2373,8 +2396,12 @@ struct CameraView: View {
     }
 
     private var canCapture: Bool {
-        visible && controller.authState == .authorized && !controller.isCapturing && !isLoadingLibraryPhoto &&
-            (captureStyle != .barcode || controller.detectedBarcode != nil)
+        visible && scenePhase == .active && controller.authState == .authorized &&
+            !controller.isCapturing && !isLoadingLibraryPhoto && !showingLibrary && pickedPhotoItem == nil
+    }
+
+    private var readyForBarcode: Bool {
+        captureStyle == .barcode && canCapture && !showTips && !photoFailed && !unreadableBarcode
     }
 
     private var shutterButton: some View {
@@ -2400,13 +2427,13 @@ struct CameraView: View {
         .buttonStyle(.plain)
         .disabled(!canCapture)
         .opacity(canCapture ? 1.0 : 0.4)
-        .accessibilityLabel(captureStyle == .barcode ? String(localized: "Scan package barcode") : String(localized: "Take Photo"))
+        .accessibilityLabel("Take Photo")
     }
 
     // MARK: - Actions
 
-    private func triggerCapture() {
-        guard canCapture else { return }
+    private func triggerCapture(barcode: String? = nil) {
+        guard canCapture, (captureStyle == .barcode) == (barcode != nil) else { return }
         Haptics.play(.shutter)
         shutterPressed = !reduceMotion
         capturePulseToken += 1
@@ -2420,7 +2447,6 @@ struct CameraView: View {
             }
         }
 
-        let capturedBarcode = captureStyle == .barcode ? controller.detectedBarcode : nil
         let mode = selectedMode
         let useCircle = (captureStyle == .circle)
 
@@ -2428,7 +2454,7 @@ struct CameraView: View {
             guard visible, scenePhase != .background else { return }
             guard let image else { photoFailed = true; return }
             closeView()
-            onCapture(MealPhoto(image: image, measurement: measurement, parallaxImage: parallax), capturedBarcode, mode, useCircle)
+            onCapture(MealPhoto(image: image, measurement: measurement, parallaxImage: parallax), barcode, mode, useCircle)
         }
     }
 
