@@ -1489,6 +1489,33 @@ final class Checks: XCTestCase {
     XCTAssertEqual(check.unit, "tbsp")
     XCTAssertEqual(check.quickAmounts.count, 3)
 
+    var ingredient = check
+    for (name, count) in [("cooking oil or butter", 3), ("oil, butter, or cream", 3),
+                          ("mayo or creamy dressing", 2), ("extra cheese or sauce", 3),
+                          ("hidden oil or sauce", 2), ("unknown", 0)] {
+      ingredient.ingredient = name
+      ingredient.status = .pending
+      let edits = ingredient.quickEdits
+      XCTAssertEqual(Set(edits).count, count)
+      XCTAssertTrue(ingredient.conflicts(with: "Extra rice").isEmpty)
+      if name == "cooking oil or butter" || name == "oil, butter, or cream" {
+        XCTAssertEqual(ingredient.conflicts(with: edits[0]), Array(edits.dropFirst()))
+        XCTAssertEqual(ingredient.conflicts(with: edits[1].uppercased()), [edits[0]])
+        XCTAssertEqual(ingredient.conflicts(with: edits[2]), [edits[0]])
+      } else if name == "extra cheese or sauce" {
+        XCTAssertTrue(ingredient.conflicts(with: edits[0]).isEmpty)
+        XCTAssertEqual(ingredient.conflicts(with: edits[1]), [edits[2]])
+        XCTAssertEqual(ingredient.conflicts(with: edits[2]), [edits[1]])
+      }
+      XCTAssertFalse(edits.contains(where: { $0.isEmpty || $0.contains(where: \.isNumber) }))
+      ingredient.isLikelyRestaurant.toggle()
+      XCTAssertEqual(ingredient.quickEdits, edits)
+      for status in [MealConfidenceCheck.Status.dismissed, .answered] {
+        ingredient.status = status
+        XCTAssertTrue(ingredient.quickEdits.isEmpty)
+      }
+    }
+
     // RealityPerceptionFrame renders transparent gradient-normalized 3D topographic projection
     var sal = [Float](repeating: 0.1, count: 144)
     for r in 4...7 {

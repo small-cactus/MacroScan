@@ -97,9 +97,8 @@ struct RootTabContainer: View {
     @State private var insightsSection: InsightsSection = .analytics
     @State private var openSettingsOnProfile = false
 
+    @ScaledMetric(relativeTo: .body) private var scanMenuWidth = 246.0
     @State private var scanMenuExpanded = false
-    @AppStorage("ms_scan_orb_opens") private var scanOrbOpens = 0
-    @State private var showFirstViewLabels = true
 
     @State private var cameraPresented = false
     @State private var offerCoverPresented = false
@@ -229,6 +228,7 @@ struct RootTabContainer: View {
                 ),
                 initialUseCircle: journal.circleToScanEnabled && journal.canCircle(subscription),
                 onCapture: { photo, barcode, mode, useCircle in
+                    homeDay = journal.todayKey
                     selectedTab = .home
                     if useCircle {
                         pendingCircle = CircleImageWrapper(photo: photo, barcode: barcode, mode: mode)
@@ -449,11 +449,14 @@ struct RootTabContainer: View {
                         }
                     )
                 case .insights:
-                    InsightsView(initialSection: $insightsSection)
+                    InsightsView(initialSection: $insightsSection) {
+                        cameraPresented = true
+                    }
                 case .profile:
                     ProfileView(showSettingsSheet: $openSettingsOnProfile)
                 }
             }
+            .accessibilityHidden(scanMenuExpanded || reviewing)
             .id(selectedTab)
             .transition(motion.blurFade)
             .animation(motion.tab, value: selectedTab)
@@ -526,6 +529,7 @@ struct RootTabContainer: View {
                         inspectedPreviewMeal = (active.meal, active.job.id)
                     },
                     paused: paused,
+                    impact: journal.impact(of: active.meal, preview: true),
                     debugRecord: subscription.scanDebugEnabled ? journal.debugRecord(for: active.job.id) : nil,
                     onInspectDebug: subscription.scanDebugEnabled ? {
                         inspectedDebugRecordID = active.job.id
@@ -599,9 +603,10 @@ struct RootTabContainer: View {
     }
 
     private var liquidGlassBottomDock: some View {
-        MacroGlassContainer(spacing: 12) {
-            ZStack(alignment: .bottomTrailing) {
-                // Bottom row: taller 3-Tab Liquid Glass pill + black/white Plus Scan Trigger (NEVER squeezed!)
+        ZStack(alignment: .bottomTrailing) {
+            // Keep the menu out of the dock's glass group. Otherwise iOS morphs
+            // its camera row into the tabs during dismissal, even with Reduce Motion.
+            MacroGlassContainer(spacing: 12) {
                 HStack(alignment: .center, spacing: 12) {
                     // Left: Taller 3-Tab Native Liquid Glass Pill closer to bottom
                     HStack(spacing: 2) {
@@ -652,32 +657,29 @@ struct RootTabContainer: View {
                     nativeGlassScanTrigger
                         .zoomSource("camera", in: presentationNS)
                 }
+            }
 
-                // Floating expanded Scan Action Orbs cleanly ABOVE the Plus button (zero tab-bar shift!)
-                if scanMenuExpanded {
-                    VStack(alignment: .trailing, spacing: 10) {
-                        scanActionOrb(symbol: "square.and.pencil", title: "Type Food", id: "orb-type") {
-                            collapseAndRun {
-                                manualMealText = ""
-                                showTypeMealSheet = true
-                            }
-                        }
-
-                        scanActionOrb(symbol: "photo.on.rectangle", title: "Choose Photo", id: "orb-photo") {
-                            collapseAndRun {
-                                showPhotoPicker = true
-                            }
-                        }
-
-                        scanActionOrb(symbol: "camera", title: "Take Photo", id: "orb-camera") {
-                            collapseAndRun {
-                                cameraPresented = true
-                            }
-                        }
+            if scanMenuExpanded {
+                VStack(spacing: 2) {
+                    scanAction("Type Food", symbol: "square.and.pencil") {
+                        manualMealText = ""
+                        showTypeMealSheet = true
                     }
-                    .transition(motion.tray)
-                    .padding(.bottom, 86)
+                    Divider().padding(.leading, 50).padding(.trailing, 12)
+                    scanAction("Choose Photo", symbol: "photo.on.rectangle") {
+                        showPhotoPicker = true
+                    }
+                    scanAction("Take Photo", symbol: "camera.fill", primary: true) {
+                        cameraPresented = true
+                    }
+                    .padding(.top, 4)
                 }
+                .padding(8)
+                .frame(maxWidth: max(230, scanMenuWidth))
+                .macroGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+                .transition(reduceMotion ? .opacity :
+                    .scale(scale: 0.94, anchor: .bottomTrailing).combined(with: motion.blurFade))
+                .padding(.bottom, 86)
             }
         }
     }
@@ -718,65 +720,29 @@ struct RootTabContainer: View {
         }
     }
 
-    @ViewBuilder
-    private func scanActionOrb(
-        symbol: String,
-        title: LocalizedStringKey,
-        id: String,
+    private func scanAction(
+        _ title: LocalizedStringKey, symbol: String, primary: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
-        let shouldShowLabel = showFirstViewLabels && scanOrbOpens <= 3
-
-        if #available(iOS 26.0, *) {
-            Button {
-                Haptics.selection()
-                action()
-            } label: {
-                if shouldShowLabel {
-                    HStack(spacing: 8) {
-                        Text(title)
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Image(systemName: symbol)
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 24)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 44)
-                } else {
-                    Image(systemName: symbol)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 48, height: 48)
-                }
+        Button {
+            Haptics.selection()
+            collapseAndRun(action)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).frame(width: 24)
+                Text(title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(shouldShowLabel ? .capsule : .circle)
-            .glassEffectID(id, in: glassMorphNS)
-            .accessibilityLabel(title)
-        } else {
-            Button {
-                Haptics.selection()
-                action()
-            } label: {
-                HStack(spacing: 8) {
-                    if shouldShowLabel {
-                        Text(title)
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    }
-                    Image(systemName: symbol)
-                        .font(.system(size: 19, weight: .semibold))
-                }
-                .foregroundStyle(.primary)
-                .padding(.horizontal, shouldShowLabel ? 14 : 0)
-                .frame(width: shouldShowLabel ? nil : 54, height: 54)
-                .macroGlass(in: Capsule(), interactive: true)
-            }
-            .buttonStyle(ResponsivePress(scale: 0.94))
-            .accessibilityLabel(title)
+            .font(.system(.body, design: .rounded, weight: primary ? .bold : .medium))
+            .foregroundStyle(primary ? MacroPalette.actionInk : Color.primary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(minHeight: primary ? 54 : 48)
+            .background(primary ? MacroPalette.actionFill : Color.clear, in: Capsule())
+            .contentShape(Rectangle())
         }
+        .buttonStyle(ResponsivePress())
+        .accessibilityLabel(title)
     }
 
     private func toggleScanMenu() {
@@ -784,8 +750,6 @@ struct RootTabContainer: View {
         Haptics.play(willOpen ? .unfold : .settle)
         if willOpen {
             homeDay = journal.todayKey
-            scanOrbOpens += 1
-            showFirstViewLabels = scanOrbOpens <= 3
         }
         withAnimation(motion.handoff) {
             scanMenuExpanded = willOpen
@@ -910,7 +874,6 @@ struct RootTabContainer: View {
             bypassOnboardingForRoute = true
             selectedTab = .home
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                showFirstViewLabels = true
                 withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
                     scanMenuExpanded = true
                 }

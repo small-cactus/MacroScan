@@ -112,6 +112,7 @@ struct InsightsView: View {
     @EnvironmentObject var journal: JournalStore
     @EnvironmentObject var subscription: SubscriptionManager
     @Binding var initialSection: InsightsSection
+    let onOpenCamera: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var rangeNS
@@ -233,7 +234,7 @@ struct InsightsView: View {
                             .macroGlass(in: Capsule(), interactive: true)
                         }
                         .buttonStyle(ResponsivePress())
-                    } else {
+                    } else if !canStartFirstMeal || hasHistoryFilters {
                         Menu {
                             Button {
                                 Haptics.selection()
@@ -357,8 +358,16 @@ struct InsightsView: View {
         let period = NutritionPeriod(days: timeframeDays, selection: selectedDayKey)
         return VStack(spacing: 14) {
             WeightTrend()
-            calorieSummaryCard(period)
-            dailyMacros(period)
+            if canStartFirstMeal {
+                Text("Daily macros")
+                    .font(.system(.headline, design: .rounded))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                FirstMealAction(openCamera: onOpenCamera)
+            } else {
+                calorieSummaryCard(period)
+                dailyMacros(period)
+            }
         }
         .padding(.horizontal, 18)
     }
@@ -607,12 +616,16 @@ struct InsightsView: View {
         selectedFilterDate = nil
     }
 
+    private var canStartFirstMeal: Bool {
+        journal.entries.isEmpty && journal.pendingJobs.isEmpty && journal.activePreviewJob == nil
+    }
+
     private var historyContent: some View {
         let groups = groupedHistoryDays
         let searching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let filtered = searching || hasHistoryFilters
         return VStack(spacing: 18) {
-            historySearch
+            if !canStartFirstMeal || filtered { historySearch }
             if hasHistoryFilters {
                 HStack {
                     Text([selectedFilter == .all ? nil : selectedFilter.localizedLabel,
@@ -629,7 +642,9 @@ struct InsightsView: View {
                 .font(.system(.subheadline, design: .rounded, weight: .semibold))
                 .padding(.horizontal, 6)
             }
-            if groups.isEmpty {
+            if canStartFirstMeal && !filtered {
+                FirstMealAction(message: "History will appear here", openCamera: onOpenCamera)
+            } else if groups.isEmpty {
                 VStack(spacing: 12) {
                     Image(systemName: filtered ? "magnifyingglass" : "clock.arrow.circlepath")
                         .font(.largeTitle.weight(.light))

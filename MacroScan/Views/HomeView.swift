@@ -223,15 +223,21 @@ struct HomeView: View {
                     .setupEntrance(2, enabled: arrivingFromSetup)
                 macroPaginatedSection.padding(.top, 25)
                     .setupEntrance(3, enabled: arrivingFromSetup)
-                Text("Recently uploaded")
-                    .font(.system(size: 17.5, weight: .bold, design: .rounded))
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, 25)
-                    .padding(.bottom, 12)
-                    .setupEntrance(4, enabled: arrivingFromSetup)
+                if !canStartFirstMeal {
+                    Text("Recently uploaded")
+                        .font(.system(size: 17.5, weight: .bold, design: .rounded))
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.top, 25)
+                        .padding(.bottom, 12)
+                        .setupEntrance(4, enabled: arrivingFromSetup)
+                }
 
                 LazyVStack(spacing: 12) {
-                    if activeDayMeals.isEmpty {
+                    if canStartFirstMeal {
+                        FirstMealAction(openCamera: onOpenCamera)
+                            .padding(.top, 10)
+                            .transition(motion.blurFade)
+                    } else if activeDayMeals.isEmpty {
                         emptyHistoryPlaceholderCard.transition(motion.blurFade)
                     }
                     ForEach(activeDayMeals) { meal in
@@ -824,7 +830,10 @@ struct HomeView: View {
         .buttonStyle(ResponsivePress(scale: 0.984))
     }
 
-    // MARK: - Clean Empty Container ("History will appear here")
+    private var canStartFirstMeal: Bool {
+        isViewingToday && journal.entries.isEmpty && journal.pendingJobs.isEmpty && reviewMeal == nil &&
+            journal.activePreviewJob == nil
+    }
 
     private var emptyHistoryPlaceholderCard: some View {
         VStack(spacing: 8) {
@@ -832,7 +841,7 @@ struct HomeView: View {
                 .font(.system(size: 26, weight: .light))
                 .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.54) : Color.secondary.opacity(0.55))
 
-            Text("History will appear here")
+            Text("No meals logged yet")
                 .font(.system(size: 15.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(MacroPalette.caption)
         }
@@ -1045,6 +1054,7 @@ struct MealPreviewSheet: View {
     let onFix: () -> Void
     let onInspectDetails: () -> Void
     let paused: Bool
+    var impact: MealImpact? = nil
     var debugRecord: ScanDebugRecord? = nil
     var onInspectDebug: (() -> Void)? = nil
     var onDismiss: (() -> Void)? = nil
@@ -1090,10 +1100,11 @@ struct MealPreviewSheet: View {
                     Haptics.selection()
                     onFix()
                 } label: {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 18, weight: .medium))
-                        .frame(width: 44, height: 44)
-                        .macroSurface(in: Circle(), fallback: Color(uiColor: .tertiarySystemFill))
+                    Text("Edit")
+                        .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                        .padding(.horizontal, 14)
+                        .frame(minWidth: 54, minHeight: 44)
+                        .macroSurface(in: Capsule(), fallback: Color(uiColor: .tertiarySystemFill))
                 }
                 .accessibilityLabel("Fix estimate")
             }
@@ -1103,6 +1114,10 @@ struct MealPreviewSheet: View {
                 nutrient(String(localized: "Protein"), meal.protein, MacroPalette.proteinIcon, MacroPalette.protein)
                 nutrient(String(localized: "Carbs"), meal.carbs, MacroPalette.carbsIcon, MacroPalette.carbs)
                 nutrient(String(localized: "Fat"), meal.fat, MacroPalette.fatIcon, MacroPalette.fat)
+            }
+
+            if let impact, impact.goal > 0 {
+                previewBalance(impact)
             }
 
             if let debugRecord, let onInspectDebug {
@@ -1172,6 +1187,32 @@ struct MealPreviewSheet: View {
                 }
         )
         .accessibilityAction(.escape) { onDismiss?() }
+    }
+
+    private func previewBalance(_ impact: MealImpact) -> some View {
+        let remaining = impact.remaining
+        let result = remaining < 0
+            ? String(localized: "\(abs(remaining).formatted()) calories over")
+            : String(localized: "\(remaining.formatted()) calories left")
+        return ViewThatFits(in: .horizontal) {
+            if remaining >= 0 {
+                HStack(spacing: 8) {
+                    Text("Calories left").foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Text((impact.goal - impact.before - impact.after).formatted()).foregroundStyle(.secondary)
+                    Image(systemName: "arrow.forward").font(.footnote.bold()).foregroundStyle(.secondary)
+                    Text(remaining.formatted()).font(.system(.title3, design: .rounded, weight: .bold))
+                }
+                .lineLimit(1)
+            }
+            Text(result).multilineTextAlignment(.center)
+        }
+        .font(.system(.body, design: .rounded, weight: .semibold))
+        .monospacedDigit()
+        .padding(.horizontal, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("If added"))
+        .accessibilityValue(Text(result))
     }
 
     private func nutrient(_ name: String, _ grams: Int, _ icon: String, _ color: Color) -> some View {
@@ -1723,15 +1764,56 @@ private struct HomeStreakSheet: View {
     }
 }
 
+struct FirstMealAction: View {
+    var message: LocalizedStringKey = "Take a photo to see calories and macros."
+    let openCamera: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            openCamera()
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "camera.fill")
+                    .font(.title3)
+                    .foregroundStyle(MacroPalette.actionInk)
+                    .frame(width: 48, height: 48)
+                    .background(MacroPalette.actionFill, in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Log a meal").font(.system(.headline, design: .rounded))
+                    Text(message)
+                        .font(.system(.subheadline, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.forward").font(.subheadline.bold()).foregroundStyle(.secondary)
+            }
+            .padding(14)
+            .macroCard(24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ResponsivePress())
+        .accessibilityLabel("Log a meal")
+        .accessibilityHint("Take Photo")
+    }
+}
+
 struct MealMacroAmounts: View {
     let meal: MealEntry
 
     var body: some View {
-        HStack(spacing: 12) {
-            macroAmount(String(localized: "Protein"), MacroPalette.proteinIcon, MacroPalette.protein, meal.protein)
-            macroAmount(String(localized: "Carbs"), MacroPalette.carbsIcon, MacroPalette.carbs, meal.carbs)
-            macroAmount(String(localized: "Fat"), MacroPalette.fatIcon, MacroPalette.fat, meal.fat)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { amounts }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 4) { amounts }
         }
+    }
+
+    @ViewBuilder private var amounts: some View {
+        macroAmount(String(localized: "Protein"), MacroPalette.proteinIcon, MacroPalette.protein, meal.protein)
+        macroAmount(String(localized: "Carbs"), MacroPalette.carbsIcon, MacroPalette.carbs, meal.carbs)
+        macroAmount(String(localized: "Fat"), MacroPalette.fatIcon, MacroPalette.fat, meal.fat)
     }
 
     private func macroAmount(_ name: String, _ symbol: String, _ color: Color, _ grams: Int) -> some View {

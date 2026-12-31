@@ -27,9 +27,7 @@ struct MealDetailSheet: View {
     @State private var decodedHeroImage: UIImage?
     @State private var selectedArtwork: Bool?
     @State private var showDebugInspector = false
-    @State private var showConfidenceCheck = false
-    @State private var confidenceCheckAutoTriggered = false
-    @State private var localConfidenceStatus: MealConfidenceCheck.Status?
+
     @State private var isExportingDebugZip = false
     @State private var exportedDebugZipURL: URL? = nil
     @State private var exportDebugError: String? = nil
@@ -47,12 +45,6 @@ struct MealDetailSheet: View {
     private var canExportDebugHistoryScan: Bool {
         subscription.scanDebugEnabled && practiceGoals == nil
     }
-    private var activeConfidenceCheck: MealConfidenceCheck? {
-        guard practiceGoals == nil, var check = meal.confidenceCheck else { return nil }
-        if let localConfidenceStatus { check.status = localConfidenceStatus }
-        return check
-    }
-
     private var displayedMeal: MealEntry {
         var copy = meal
         if let selectedArtwork { copy.artwork?.selected = selectedArtwork }
@@ -169,18 +161,6 @@ struct MealDetailSheet: View {
                     .presentationDragIndicator(.visible)
                     .presentationCornerRadius(32)
             }
-        }
-        .sheet(isPresented: $showConfidenceCheck) {
-            confidenceSheetView
-        }
-        .task(id: meal.scanId) {
-            guard !confidenceCheckAutoTriggered,
-                  let check = activeConfidenceCheck,
-                  check.status == .pending else { return }
-            confidenceCheckAutoTriggered = true
-            try? await Task.sleep(for: .milliseconds(380))
-            guard !Task.isCancelled, activeConfidenceCheck?.status == .pending else { return }
-            showConfidenceCheck = true
         }
         .sheet(isPresented: Binding(
             get: { exportedDebugZipURL != nil },
@@ -473,76 +453,7 @@ struct MealDetailSheet: View {
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 4)
             }
-
-            if let check = activeConfidenceCheck, check.status != .answered {
-                confidenceDisclaimerCard(check)
-            }
         }
-    }
-
-    @ViewBuilder
-    private var confidenceSheetView: some View {
-        if let check = activeConfidenceCheck {
-            ConfidenceCheckSheet(
-                mealName: meal.displayTitle,
-                check: check,
-                onApplyHint: { hint in
-                    localConfidenceStatus = .answered
-                    journal.applyConfidenceHint(
-                        hint,
-                        meal: meal,
-                        previewJobId: isPreview ? (previewJobId ?? meal.scanId) : nil,
-                        subscription: subscription
-                    )
-                    dismiss()
-                },
-                onDismissWithDisclaimer: {
-                    localConfidenceStatus = .dismissed
-                    journal.setConfidenceCheckStatus(
-                        .dismissed,
-                        scanId: meal.scanId,
-                        previewJobId: isPreview ? (previewJobId ?? meal.scanId) : nil
-                    )
-                }
-            )
-            .macroPanel([.height(455), .medium, .large])
-        }
-    }
-
-    private func confidenceDisclaimerCard(_ check: MealConfidenceCheck) -> some View {
-        HStack(alignment: .top, spacing: 11) {
-            Image(systemName: "info.circle.fill")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(MacroPalette.carbs)
-                .padding(.top, 2)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(check.headline)
-                    .roundedFont(14, weight: .bold)
-                    .foregroundStyle(.primary)
-                Text(check.disclaimer)
-                    .font(.footnote)
-                    .foregroundStyle(MacroPalette.caption)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 6)
-
-            Button {
-                Haptics.tick()
-                showConfidenceCheck = true
-            } label: {
-                Text(String(localized: "Refine"))
-                    .roundedFont(13, weight: .bold)
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 34)
-                    .background(Color.primary.opacity(0.08), in: Capsule())
-            }
-            .buttonStyle(ResponsivePress())
-        }
-        .padding(14)
-        .macroCard(20)
     }
 
     private func nutrientTile(_ title: String, value: String, icon: String, color: Color) -> some View {
@@ -1112,6 +1023,21 @@ struct MealDetailSheet: View {
 
 // MARK: - Meal corrections
 
+private struct PortionGlyph: Shape {
+    let fraction: Double
+
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let radius = min(rect.width, rect.height) / 2
+        var sector = Path()
+        sector.move(to: center)
+        sector.addArc(center: center, radius: radius, startAngle: .degrees(-90),
+                      endAngle: .degrees(360 * fraction - 90), clockwise: false)
+        sector.closeSubpath()
+        return sector
+    }
+}
+
 /// Always offer three changes relative to this estimate. Only show counts for
 /// recognizable individual items, never package rates or guessed weights.
 struct ServingChoice: Equatable {
@@ -1411,7 +1337,7 @@ struct CorrectionEditor: View {
     @State private var photo: UIImage?
     private var meal: MealEntry { request.meal.fullServing }
     private var changes: String {
-        let text = questions.filter { selectedChanges.contains($0) } + [note.trimmingCharacters(in: .whitespacesAndNewlines)]
+        let text = questions.filter { selectedChanges.contains($0) } + [additionalDetails]
         return text.filter { !$0.isEmpty }.joined(separator: ". ")
     }
     private var hint: String {
@@ -1434,8 +1360,16 @@ struct CorrectionEditor: View {
 
     @State private var estimating: CalorieDraft?
 
+    // Preparation details have no known delta. Preview them alongside the typed note
+    // without overwriting it or counting a model suggestion twice.
+    private var additionalDetails: String {
+        let details = preparationChoices.filter { selectedChanges.contains($0) }
+        return (details + [note.trimmingCharacters(in: .whitespacesAndNewlines)])
+            .filter { !$0.isEmpty }.joined(separator: ". ")
+    }
+
     private var draft: CalorieDraft? {
-        let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = additionalDetails
         guard practicePortion == nil, journal.analysisEnabled, canSubmit, text.utf16.count >= 2 else { return nil }
         guard intent.match?.known == nil else { return nil }
         return CalorieDraft(note: text, scale: scale, selected: selectedChanges, suggestions: suggestions,
@@ -1461,9 +1395,21 @@ struct CorrectionEditor: View {
         return Int((previewBase * scale + (intent.match?.removing == true ? -amount : amount)).rounded())
     }
 
+    private var preparationChoices: [String] {
+        guard practicePortion == nil, journal.analysisEnabled, let check = meal.confidenceCheck else { return [] }
+        return check.quickEdits.filter { option in
+            !questions.contains { $0.localizedCaseInsensitiveCompare(option) == .orderedSame }
+        }
+    }
+
+    @State private var summaryHeight: CGFloat = 60
+    @State private var formHeight: CGFloat = 0
     private var panelHeight: CGFloat {
-        if practicePortion != nil { return 322 }
-        return suggestions.count > 1 ? 482 : 424
+        if practicePortion != nil && formHeight == 0 { return 322 }
+        // Measure the actual rows. Long portions, translations and late suggestions can wrap.
+        let initialHeight: CGFloat = preparationChoices.isEmpty ? 424 : 478
+        guard formHeight > 0 else { return initialHeight }
+        return ceil(summaryHeight + formHeight + 22 + 14 + 2 * 14 + 54 + 4)
     }
 
     private func editor(height: CGFloat) -> some View {
@@ -1490,11 +1436,19 @@ struct CorrectionEditor: View {
                 .padding(.top, -6)
                 .padding(.trailing, -5)
             }
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.onAppear { summaryHeight = proxy.size.height }
+                        .onChange(of: proxy.size.height) { height in
+                            if !editing { summaryHeight = height }
+                        }
+                }
+            }
             // Keep the same field mounted across focus changes so the caret and
             // composing text survive. Nothing in the sheet needs to scroll to type.
             ScrollView {
-                VStack(alignment: .leading, spacing: editing ? 10 : 20) {
-                    if !editing || typeSize < .xxLarge { serving.disabled(updating != nil) }
+                VStack(alignment: .leading, spacing: editing ? 10 : 14) {
+                    if !editing || (typeSize < .xxLarge && height >= 456) { serving.disabled(updating != nil) }
                     if practicePortion == nil {
                         VStack(alignment: .leading, spacing: editing ? 4 : 10) {
                             if editing || intent != .estimate || clarification != nil || retryMessage != nil {
@@ -1515,13 +1469,21 @@ struct CorrectionEditor: View {
                                 }
                             }
                             noteField
-                            if showsSuggestions && !suggestions.isEmpty && shownIntent == .estimate && clarification == nil {
+                            if showsSuggestions && !corrections.isEmpty && shownIntent == .estimate && clarification == nil {
                                 followUps.disabled(updating != nil)
                             }
                         }
                     }
                 }
                 .padding(.vertical, 2)
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.onAppear { formHeight = proxy.size.height }
+                            .onChange(of: proxy.size.height) { height in
+                                if !editing { formHeight = height }
+                            }
+                    }
+                }
             }
             .scrollBounceBehavior(.basedOnSize)
             .allowsHitTesting(updating == nil)
@@ -1736,8 +1698,8 @@ struct CorrectionEditor: View {
 
     private var mealSummary: some View {
         let large = typeSize.isAccessibilitySize
-        let diameter: CGFloat = large ? 52 : 70
-        let approximate = !selectedChanges.isEmpty || (draft != nil && liveEstimate?.draft == draft)
+        let diameter: CGFloat = large ? 52 : 60
+        let approximate = !selectedChanges.isDisjoint(with: questions) || (draft != nil && liveEstimate?.draft == draft)
         let reading = String(localized: "\(calories) calories")
         return HStack(spacing: 16) {
             ZStack {
@@ -1815,7 +1777,7 @@ struct CorrectionEditor: View {
             .frame(minHeight: 22)
             layout {
                 ForEach(options, id: \.label) { option in
-                    servingButton(option, stacked: stacked)
+                    servingButton(option, stacked: stacked, showsFraction: options.allSatisfy { !$0.isCount })
                 }
             }
             .padding(4)
@@ -1823,7 +1785,7 @@ struct CorrectionEditor: View {
         }
     }
 
-    private func servingButton(_ option: ServingChoice, stacked: Bool) -> some View {
+    private func servingButton(_ option: ServingChoice, stacked: Bool, showsFraction: Bool) -> some View {
         let selected = choice.map { $0.label == option.label && abs($0.scale - option.scale) < 0.005 } ?? false
         let amount = previewBase.map { Int(($0 * option.scale).rounded()).formatted() }
         let subtitle = amount.map { String(localized: "\($0) cal") }
@@ -1831,10 +1793,21 @@ struct CorrectionEditor: View {
             Haptics.selection()
             choice = selected ? nil : option
         } label: {
-            Text(verbatim: option.label)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(stacked ? nil : 1).minimumScaleFactor(0.78)
-                .multilineTextAlignment(.center)
+            let layout = stacked ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 5))
+            layout {
+                if showsFraction {
+                    let ink = selected ? MacroPalette.actionInk : Color.primary.opacity(0.8)
+                    PortionGlyph(fraction: option.scale)
+                        .fill(ink)
+                        .overlay { Circle().strokeBorder(ink, lineWidth: 1.5) }
+                        .frame(width: 20, height: 20)
+                        .accessibilityHidden(true)
+                }
+                Text(verbatim: option.label)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(stacked ? nil : 1).minimumScaleFactor(0.78)
+                    .multilineTextAlignment(.center)
+            }
                 .padding(.horizontal, 3).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .foregroundStyle(selected ? MacroPalette.actionInk : Color.primary)
@@ -1848,18 +1821,37 @@ struct CorrectionEditor: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    private var corrections: [String] { questions + preparationChoices }
+
+    @State private var showingAllCorrections = false
+
     private var followUps: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(suggestions.enumerated()), id: \.offset) { index, suggestion in
+        // Lead with the first two ranked suggestions. Preparation details
+        // stay available without asking diners to audit the kitchen.
+        let visible = showingAllCorrections ? corrections : Array(questions.prefix(2))
+
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(visible.enumerated()), id: \.element) { index, change in
                 if index > 0 { Divider().padding(.leading, 38) }
-                let change = suggestion.text
-                let impact = suggestion.calorieLabel(scale: scale)
+                let suggested = suggestions.indices.contains(index)
+                let impact = suggested ? suggestions[index].calorieLabel(scale: scale) : nil
                 let selected = selectedChanges.contains(change)
                 Button {
                     Haptics.selection()
-                    LocalMetrics.suggestion(selected ? .removed : .selected, rank: index + 1, intent: .classify(change))
-                    if selected { selectedChanges.remove(change) }
-                    else { selectedChanges.insert(change) }
+                    if suggested {
+                        LocalMetrics.suggestion(selected ? .removed : .selected, rank: index + 1, intent: .classify(change))
+                    }
+                    if selected {
+                        selectedChanges.remove(change)
+                    } else {
+                        if let check = meal.confidenceCheck {
+                            let incompatible = check.conflicts(with: change)
+                            selectedChanges = selectedChanges.filter { current in
+                                !incompatible.contains { $0.localizedCaseInsensitiveCompare(current) == .orderedSame }
+                            }
+                        }
+                        selectedChanges.insert(change)
+                    }
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: selected ? "checkmark.circle.fill" : "plus")
@@ -1874,26 +1866,44 @@ struct CorrectionEditor: View {
                             Text(verbatim: change).font(.body.weight(.medium))
                                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Text(verbatim: impact)
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(selected ? Color.primary : .secondary)
-                                .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+                            if let impact {
+                                Text(verbatim: impact)
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(selected ? Color.primary : .secondary)
+                                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+                            }
                         }
                     }
                     .padding(.vertical, 8)
                     .padding(.horizontal, 2)
-                    .frame(minHeight: 50)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(ResponsivePress())
                 .accessibilityLabel(Text(verbatim: change))
-                .accessibilityValue(Text(verbatim: impact))
+                .accessibilityValue(Text(verbatim: impact ?? ""))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .onAppear {
-                    if seen.insert(index).inserted {
+                    if suggested && seen.insert(index).inserted {
                         LocalMetrics.suggestion(.shown, rank: index + 1, intent: .classify(change))
                     }
                 }
+            }
+            if visible.count < corrections.count {
+                Button {
+                    Haptics.selection()
+                    showingAllCorrections = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("More options")
+                        Image(systemName: "chevron.down").font(.caption.bold())
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(ResponsivePress())
             }
         }
     }

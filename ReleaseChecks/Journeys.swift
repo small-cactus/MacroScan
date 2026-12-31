@@ -769,6 +769,58 @@ final class Journeys: XCTestCase {
     capture("Empty total")
   }
 
+  func testPreparationIsOptionalAndEditable() {
+    let app = captureMeal()
+    XCTAssertFalse(app.buttons["With oil"].exists)
+    tap(app.buttons["Fix estimate"])
+    let note = app.textFields["correction.note"]
+    let apply = app.buttons["Apply"]
+    XCTAssertTrue(app.buttons["I skipped the avocado"].waitForExistence(timeout: 6))
+    XCTAssertFalse(app.buttons["With oil"].exists)
+    tap(app.buttons["More options"])
+    XCTAssertFalse(app.buttons["More options"].exists)
+    let neither = tap(app.buttons["No oil or butter"])
+    XCTAssertTrue(neither.isSelected)
+    let oil = tap(app.buttons["With oil"])
+    XCTAssertTrue(oil.isSelected)
+    XCTAssertFalse(neither.isSelected)
+    XCTAssertNotEqual(note.value as? String, "With oil")
+    XCTAssertTrue(apply.isEnabled)
+    tap(oil)
+    XCTAssertFalse(apply.isEnabled)
+    let butter = tap(app.buttons["With butter"])
+    XCTAssertTrue(butter.isSelected)
+    tap(note)
+    note.typeText("1 tsp")
+    XCTAssertTrue((note.value as? String)?.contains("1 tsp") == true)
+    tap(app.buttons["Cancel"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 546").waitForExistence(timeout: 6))
+    tap(app.buttons["Not now"])
+  }
+
+  func testFirstMealAndRepeatedScanMenu() {
+    let app = launch("home", camera: "frame")
+    tap(app.buttons["Log a meal"])
+    let closeCamera = app.buttons["Close Camera"]
+    // Wait until capture controls are ready before dismissing the camera.
+    let readyToShoot = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true AND enabled == true"),
+                                                object: app.buttons["Take Photo"])
+    XCTAssertEqual(XCTWaiter.wait(for: [readyToShoot], timeout: 10), .completed)
+    tap(closeCamera)
+    let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: closeCamera)
+    XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 7), .completed)
+    for _ in 0..<4 {
+      let add = app.buttons["Add meal"]
+      let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: add)
+      XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+      tap(add)
+      XCTAssertTrue(app.buttons["Type Food"].waitForExistence(timeout: 4))
+      XCTAssertTrue(app.buttons["Choose Photo"].isHittable)
+      XCTAssertTrue(app.buttons["Take Photo"].isHittable)
+      tap(app.buttons["Close scan actions"])
+    }
+  }
+
   func testCorrectionPortionAndCancel() {
     let app = captureMeal()
     tap(button(app, containing: "Salmon bowl"))

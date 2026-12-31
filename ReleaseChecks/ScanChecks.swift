@@ -1432,8 +1432,8 @@ final class ScanChecks: XCTestCase {
 
   func testOutOfOrderAndCancelWhileInspecting() async throws {
     let (journal, plan, photo) = try await setupUnlimitedJournal()
-    journal.enqueueMeal(ScanInput(image: photo, hint: "slow", mode: .accurate), subscription: plan)
-    journal.enqueueMeal(ScanInput(image: photo), subscription: plan)
+    journal.enqueueMeal(ScanInput(image: photo, hint: "finish last", mode: .accurate), subscription: plan)
+    journal.enqueueMeal(ScanInput(image: photo, hint: "finish first"), subscription: plan)
     try await waitUntil { journal.activePreviewJob != nil }
     let first = try XCTUnwrap(journal.activePreviewJob?.meal)
     XCTAssertEqual(first.modeEnum, .fast)

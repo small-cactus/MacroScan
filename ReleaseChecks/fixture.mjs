@@ -1,5 +1,6 @@
 const denials = new Set(), resumed = new Set();
 // Own the server and test subprocess together. The host exists only in a disposable copy.
+import { gunzipSync } from "node:zlib";
 import { createServer } from "node:http";
 import { readFileSync, writeFileSync, realpathSync } from "node:fs";
 import { spawn } from "node:child_process";
@@ -28,6 +29,9 @@ if (
 // Exercise the shipping modules with synthetic provider responses.
 const candidate = await import("../service/analysis.mjs");
 const expired = new Set();
+// Exercise a real out-of-order response even if local image preparation takes
+// longer than the simulated delay. The paired test is the only caller.
+const firstReply = Promise.withResolvers();
 
 const rows = [
   { name: "**Grilled salmon**", description: "Grilled salmon, 135g, cooked.", grams: 135 },
@@ -74,7 +78,8 @@ async function serve(req, res) {
   if (req.method !== "POST") return reply({}, 405);
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
-  const data = JSON.parse(Buffer.concat(chunks));
+  const body = Buffer.concat(chunks);
+  const data = JSON.parse(req.headers["content-encoding"] === "gzip" ? gunzipSync(body) : body);
   if (req.url === "/metrics") {
     if (req.headers.authorization || req.headers.cookie || req.headers["user-agent"] !== "UsageCounts/1" ||
         Object.keys(data).sort().join() !== "batch,build,channel,counts" ||
@@ -112,7 +117,11 @@ async function serve(req, res) {
   if (req.url !== "/scan") return reply({}, 404);
 
   if (candidate && !candidate.validate(data)) return reply({ error: "invalid_input" }, 400);
-  const scenario = data.hint || data.description;
+  if (data.hint === "finish first") res.once("finish", firstReply.resolve);
+  if (data.hint === "finish last") {
+    await Promise.race([firstReply.promise, sleep(8000, null, { ref: false })]);
+  }
+  const scenario = data.hint === "finish last" ? "slow" : data.hint || data.description;
   if (data.useSavedPortion || data.componentGrams ||
       scenario === "160 g rice white long grain cooked, 70 g avocado raw all") {
     if (data.useSavedPortion && Object.keys(data).some(k => !["mode","selection","useSavedPortion","transaction"].includes(k)))
@@ -192,13 +201,15 @@ async function serve(req, res) {
   if (scenario === "half portion" && !data.description?.includes("340 g"))
     return reply({ error: "invalid_input" }, 400);
   if (data.selection !== "all" && !data.image) return reply({ error: "invalid_input" }, 400);
-  if (data.image && (data.mode === "fast" ? !!data.tiles : data.tiles?.length !== 4))
+  // The app sends one photo. Detailed modes request crops on the server.
+  if (data.tiles !== undefined)
     return reply({ error: "invalid_input" }, 400);
   if (data.barcode && data.barcode !== "4006381333931") return reply({ error: "invalid_input" }, 400);
   const stream = req.headers.accept === "application/x-ndjson";
   if (!stream || req.headers["x-scan-title"] !== "1" || req.headers["x-scan-labels"] !== undefined) return reply({ error: "invalid_input" }, 400);
   const result = estimate(data, scenario);
   if (data.image && !scenario && !data.barcode && data.selection === "all" && data.mode === "fast") {
+    result.confidenceCheck = { ingredient: "cooking oil or butter", isLikelyRestaurant: true };
     result.menuCrop = [20, 25, 80, 75];
     result.orderScreenshot = true;
   }

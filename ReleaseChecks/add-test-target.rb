@@ -196,7 +196,7 @@ inject(source, '        guard let id = activeProductID else { return false }', <
         if ProcessInfo.processInfo.environment["CHECK_PAID_EDITOR"] == "yes" { return true }
         guard let id = activeProductID else { return false }
 SWIFT
-inject(source, '        let result = try? await AppTransaction.shared', <<~'SWIFT')
+inject(source, '        var result = try? await AppTransaction.shared', <<~'SWIFT')
         if ProcessInfo.processInfo.environment["CHECK_INTERNAL_DOWNLOAD"] == "yes" {
             isTestFlight = true
             scanDebugMode = UserDefaults.standard.bool(forKey: Self.scanDebugKey)
@@ -204,6 +204,6 @@ inject(source, '        let result = try? await AppTransaction.shared', <<~'SWIF
             testFlightUnlimited = UserDefaults.standard.bool(forKey: Self.betaKey)
             return
         }
-        let result = try? await AppTransaction.shared
+        var result = try? await AppTransaction.shared
 SWIFT
 File.write(plans, source)
