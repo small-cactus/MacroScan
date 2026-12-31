@@ -1945,6 +1945,8 @@ struct CameraView: View {
             if controller.authState == .authorized && captureStyle != .barcode && !showTips {
                 GaussianSplatHUDView(renderer: controller.realityRenderer)
                     .frame(width: 90, height: 116)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(.top, 20)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
