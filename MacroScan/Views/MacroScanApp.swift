@@ -99,6 +99,10 @@ struct RootTabContainer: View {
 
     @ScaledMetric(relativeTo: .body) private var scanMenuWidth = 246.0
     @State private var scanMenuExpanded = false
+    // Existing installations already recorded the first opening. A full reset clears this key.
+    @AppStorage("ms_scan_orb_opens") private var scanMenuOpens = 0
+    @State private var guide: FirstMealStep?
+    @State private var guidedJob: String?
 
     @State private var cameraPresented = false
     @State private var offerCoverPresented = false
@@ -227,6 +231,7 @@ struct RootTabContainer: View {
                     set: { journal.chooseMode($0, subscription: subscription) }
                 ),
                 initialUseCircle: journal.circleToScanEnabled && journal.canCircle(subscription),
+                guideFirstPhoto: guide == .capture,
                 onCapture: { photo, barcode, mode, useCircle in
                     homeDay = journal.todayKey
                     selectedTab = .home
@@ -345,7 +350,10 @@ struct RootTabContainer: View {
             journal.refreshMealReminders()
         }
         .onChange(of: selectedTab) { tab in
-            if tab != .home { arrivingFromSetup = false }
+            if tab != .home {
+                arrivingFromSetup = false
+                if guide != nil { endGuide() }
+            }
             LocalMetrics.visit(tab)
             if tab == .home { homeDay = journal.todayKey }
         }
@@ -410,11 +418,25 @@ struct RootTabContainer: View {
         ReviewTiming.eligibleForPostScan(journal.entries)
     }
 
+    private var canIntroduceMeal: Bool {
+        scanMenuOpens == 0 && !journal.hasEverScanned && journal.entries.isEmpty &&
+        homeDay == journal.todayKey && selectedTab == .home && isIdle &&
+        !onboardingOfferPending && !offerCoverPresented && journal.analysisEnabled
+    }
+
+    private func endGuide() {
+        scanMenuOpens = max(1, scanMenuOpens)
+        guide = nil
+    }
+
     private var mainAppShell: some View {
         let review = visibleReview
         let reviewing = review != nil
         let paused = inspectedPreviewMeal != nil || inspectedDebugRecordID != nil || previewFixTarget != nil || pendingPreviewFix != nil ||
             journal.firstFailedJob != nil || subscription.alertMessage != nil
+        let coachPlus = guide == .add && canIntroduceMeal
+        let coachMenu = guide == .method && scanMenuExpanded
+        let coachReview = review != nil && review?.job.id == guidedJob && !paused
         return ZStack(alignment: .bottom) {
             Group {
                 switch selectedTab {
@@ -429,9 +451,6 @@ struct RootTabContainer: View {
                         reviewPaused: paused,
                         canPresentScanResponse: canPresentScanResponse,
                         dismissedPreviewJobId: $dismissedFloatingPreviewJobId,
-                        onOpenCamera: {
-                            cameraPresented = true
-                        },
                         onOpenManual: {
                             manualMealText = ""
                             showTypeMealSheet = true
@@ -449,14 +468,12 @@ struct RootTabContainer: View {
                         }
                     )
                 case .insights:
-                    InsightsView(initialSection: $insightsSection) {
-                        cameraPresented = true
-                    }
+                    InsightsView(initialSection: $insightsSection)
                 case .profile:
                     ProfileView(showSettingsSheet: $openSettingsOnProfile)
                 }
             }
-            .accessibilityHidden(scanMenuExpanded || reviewing)
+            .accessibilityHidden(scanMenuExpanded || reviewing || coachPlus)
             .id(selectedTab)
             .transition(motion.blurFade)
             .animation(motion.tab, value: selectedTab)
@@ -464,6 +481,7 @@ struct RootTabContainer: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Color.clear.frame(height: 76)
             }
+            .blur(radius: coachPlus || coachMenu || coachReview ? 2.8 : 0)
 
             if loadingPhotos > 0 && !reviewing {
                 HStack(spacing: 10) {
@@ -476,27 +494,46 @@ struct RootTabContainer: View {
                 .transition(motion.tray)
             }
 
-            if scanMenuExpanded {
-                Color.black.opacity(colorScheme == .dark ? 0.38 : 0.14)
+            if coachPlus || scanMenuExpanded {
+                Color.black.opacity(coachPlus || coachMenu ? 0.69 : (colorScheme == .dark ? 0.38 : 0.14))
                     .ignoresSafeArea()
                     .transition(.opacity)
                     .onTapGesture {
-                        closeScanMenu()
+                        if scanMenuExpanded { closeScanMenu() }
+                        else { withAnimation(motion.exit) { endGuide() } }
                     }
+                    .accessibilityHidden(true)
             }
 
-            liquidGlassBottomDock
+            liquidGlassBottomDock(coaching: coachPlus || coachMenu)
                 .padding(.horizontal, 16)
-                .padding(.bottom, 0)
+                .padding(.bottom, 9)
                 .opacity(reviewing ? 0 : 1)
                 .offset(y: reviewing && !reduceMotion ? 18 : 0)
                 .allowsHitTesting(!reviewing)
                 .accessibilityHidden(reviewing)
                 .setupEntrance(6, enabled: arrivingFromSetup)
 
+            if coachPlus || coachMenu {
+                Button {
+                    withAnimation(motion.exit) { endGuide() }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.headline.bold())
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Color(white: 0.29), in: Circle())
+                }
+                .buttonStyle(ResponsivePress())
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("guide.close")
+                .padding(.top, 8).padding(.horizontal, 18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            }
+
             // Leave the dock available until the scan is ready for review.
             if let active = review {
-                Color.black.opacity(colorScheme == .dark ? 0.20 : 0.14)
+                Color.black.opacity(coachReview ? 0.70 : (colorScheme == .dark ? 0.20 : 0.14))
                     .zIndex(2)
                     .ignoresSafeArea()
                     .transition(.opacity)
@@ -542,6 +579,7 @@ struct RootTabContainer: View {
                 )
                 .environmentObject(journal)
                 .id(active.job.id)
+                .mealGuideTarget(.review)
                 .accessibilityHidden(inspectedPreviewMeal != nil)
                 // A full-height host reaches below the home indicator. Only the
                 // card receives the common inset, so its three margins match.
@@ -553,6 +591,38 @@ struct RootTabContainer: View {
                 .onAppear { Haptics.play(.unfold) }
                 .zIndex(3)
             }
+        }
+        // Draw outside GlassEffectContainer so the glass doesn't composite over the dimmer.
+        .overlayPreferenceValue(GuideTabs.self) { anchor in
+            if let anchor, coachPlus || coachMenu {
+                GeometryReader { proxy in
+                    let tabs = proxy[anchor]
+                    Capsule().path(in: tabs.insetBy(dx: -0.5, dy: -0.5))
+                        .fill(.black.opacity(0.69))
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                .allowsHitTesting(false)
+            }
+        }
+        .overlayPreferenceValue(MealGuideTargets.self) { targets in
+            let step: FirstMealStep? = coachPlus ? .add : coachMenu ? .method : coachReview ? .review : nil
+            if let step, let anchor = targets[step] {
+                GeometryReader { proxy in
+                    FirstMealAnnotation(step: step, target: proxy[anchor], size: proxy.size)
+                        .id(step)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        .task(id: canIntroduceMeal) {
+            guard canIntroduceMeal, guide == nil else { return }
+            do { try await Task.sleep(for: .milliseconds(520)) } catch { return }
+            guard canIntroduceMeal else { return }
+            withAnimation(motion.fade) { guide = .add }
+        }
+        .onChange(of: journal.jobs.map(\.id)) { ids in
+            if let guidedJob, !ids.contains(guidedJob) { self.guidedJob = nil }
         }
         .animation(motion.handoff, value: review?.job.id)
         .animation(motion.handoff, value: journal.pendingJobs.map(\.id))
@@ -602,7 +672,7 @@ struct RootTabContainer: View {
         }
     }
 
-    private var liquidGlassBottomDock: some View {
+    private func liquidGlassBottomDock(coaching: Bool) -> some View {
         ZStack(alignment: .bottomTrailing) {
             // Keep the menu out of the dock's glass group. Otherwise iOS morphs
             // its camera row into the tabs during dismissal, even with Reduce Motion.
@@ -652,10 +722,14 @@ struct RootTabContainer: View {
                     .padding(4)
                     .frame(height: 66)
                     .macroGlass(in: Capsule(), tint: colorScheme == .dark ? .white.opacity(0.06) : nil)
+                    .anchorPreference(key: GuideTabs.self, value: .bounds) { $0 }
+                    .accessibilityHidden(coaching)
 
                     // Give the primary action the strongest contrast in either appearance.
                     nativeGlassScanTrigger
                         .zoomSource("camera", in: presentationNS)
+                        .mealGuideTarget(.add)
+                        .accessibilityHint(guide == .add ? Text("Log your first meal") : Text(""))
                 }
             }
 
@@ -679,6 +753,7 @@ struct RootTabContainer: View {
                 .macroGlass(in: RoundedRectangle(cornerRadius: 32, style: .continuous))
                 .transition(reduceMotion ? .opacity :
                     .scale(scale: 0.94, anchor: .bottomTrailing).combined(with: motion.blurFade))
+                .mealGuideTarget(.method)
                 .padding(.bottom, 86)
             }
         }
@@ -748,10 +823,14 @@ struct RootTabContainer: View {
     private func toggleScanMenu() {
         let willOpen = !scanMenuExpanded
         Haptics.play(willOpen ? .unfold : .settle)
-        if willOpen {
-            homeDay = journal.todayKey
-        }
         withAnimation(motion.handoff) {
+            if willOpen {
+                guide = canIntroduceMeal ? .method : nil
+                scanMenuOpens = max(1, scanMenuOpens)
+                homeDay = journal.todayKey
+            } else {
+                guide = nil
+            }
             scanMenuExpanded = willOpen
         }
     }
@@ -759,11 +838,13 @@ struct RootTabContainer: View {
     private func closeScanMenu() {
         withAnimation(motion.exit) {
             scanMenuExpanded = false
+            if guide == .method { guide = nil }
         }
     }
 
     private func collapseAndRun(_ action: @escaping () -> Void) {
         guard scanMenuExpanded else { return }
+        if guide == .method { guide = .capture }
         closeScanMenu()
         action()
     }
@@ -789,10 +870,7 @@ struct RootTabContainer: View {
                         mode: journal.scanMode
                     )
                 } else {
-                    journal.enqueueMeal(
-                        photo.input(mode: journal.scanMode, preview: journal.previewBeforeLogging),
-                        subscription: subscription
-                    )
+                    submitMeal(photo.input(mode: journal.scanMode, preview: journal.previewBeforeLogging))
                 }
             } else {
                 LocalMetrics.record(.galleryDecodeFailed)
@@ -820,8 +898,20 @@ struct RootTabContainer: View {
             circleImageWrapper = wrapper
         } else if let input = pendingScan {
             pendingScan = nil
-            journal.enqueueMeal(input, subscription: subscription)
+            submitMeal(input)
         }
+    }
+
+    // Only annotate the result created by this walkthrough, even when scans finish out of order.
+    private func submitMeal(_ input: ScanInput) {
+        guard guide == .capture else {
+            journal.enqueueMeal(input, subscription: subscription)
+            return
+        }
+        guide = nil
+        let previous = Set(journal.jobs.map(\.id))
+        journal.enqueueMeal(input, subscription: subscription)
+        guidedJob = journal.jobs.first { !previous.contains($0.id) }?.id
     }
 
     // MARK: - Deep Links & Launch Arguments (--route ...)
@@ -978,5 +1068,112 @@ struct RootTabContainer: View {
         default:
             break
         }
+    }
+}
+
+// MARK: - First meal
+
+enum FirstMealStep {
+    case add, method, capture, review
+
+    var caption: String {
+        switch self {
+        case .add: return String(localized: "Log your first meal")
+        case .method: return String(localized: "Choose how to log it")
+        case .capture: return String(localized: "Get the whole meal in frame")
+        case .review: return String(localized: "Check the estimate")
+        }
+    }
+}
+
+private struct GuideTabs: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+private struct MealGuideTargets: PreferenceKey {
+    static let defaultValue: [FirstMealStep: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [FirstMealStep: Anchor<CGRect>], nextValue: () -> [FirstMealStep: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, newest in newest }
+    }
+}
+
+private extension View {
+    func mealGuideTarget(_ step: FirstMealStep) -> some View {
+        anchorPreference(key: MealGuideTargets.self, value: .bounds) { [step: $0] }
+    }
+}
+
+private struct FirstMealAnnotation: View {
+    let step: FirstMealStep
+    let target: CGRect
+    let size: CGSize
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var written = false
+
+    var body: some View {
+        let isPlus = step == .add
+        let tipY = target.minY - (isPlus ? 17 : 12)
+        let height = min(isPlus ? 144.0 : 104.0, max(0, tipY - 118))
+        // Anchor rectangles use physical coordinates, while position measures from the leading edge.
+        let targetX = direction == .rightToLeft ? size.width - target.midX : target.midX
+        let tipX = step == .review ? size.width * 0.65 : targetX
+        let startX = min(size.width * (isPlus ? 0.40 : 0.36), tipX - 42)
+        let delay = isPlus ? 0.08 : 0.20
+        if height > 28 {
+            ZStack(alignment: .topLeading) {
+                if isPlus {
+                    let diameter = min(target.width, target.height) + 12
+                    Circle()
+                        .stroke(.white.opacity(0.94), lineWidth: 2.4)
+                        .frame(width: diameter, height: diameter)
+                        .position(x: targetX, y: target.midY)
+                }
+                HandwrittenIngredientName(name: step.caption, size: isPlus ? 34 : 30,
+                                          revealed: written || reduced, delay: delay, duration: 0.72)
+                    .foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.56)
+                    .frame(width: size.width - 42)
+                    .shadow(color: .black.opacity(0.24), radius: 2, y: 1)
+                    .rotationEffect(.degrees(direction == .rightToLeft ? 4 : -4))
+                    .position(x: size.width * 0.5, y: tipY - height - 32)
+                IngredientStroke(ink: FirstMealArrow(loop: isPlus), delay: delay + 0.70)
+                    .frame(width: max(34, tipX - startX), height: height)
+                    .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
+                    .position(x: (startX + tipX) / 2, y: tipY - height / 2)
+            }
+            .frame(width: size.width, height: size.height)
+            .onAppear {
+                written = true
+                if UIAccessibility.isVoiceOverRunning {
+                    UIAccessibility.post(notification: .announcement, argument: step.caption)
+                }
+            }
+        }
+    }
+}
+
+private struct FirstMealArrow: Shape {
+    let loop: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var line = Path()
+        let w = rect.width, h = rect.height
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: w * x, y: h * y) }
+        line.move(to: .zero)
+        if loop && h > 85 {
+            line.addCurve(to: point(0.51, 0.36), control1: point(0.02, 0.46), control2: point(0.43, 0.64))
+            line.addCurve(to: point(0.36, 0.38), control1: point(0.57, 0.13), control2: point(0.32, 0.17))
+            line.addCurve(to: point(1, 1), control1: point(0.42, 0.74), control2: point(0.99, 0.4))
+        } else {
+            line.addCurve(to: point(1, 1), control1: point(0, 0.65), control2: point(1, 0.3))
+        }
+        line.move(to: CGPoint(x: w - 14, y: h - 15))
+        line.addQuadCurve(to: CGPoint(x: w, y: h + 1), control: CGPoint(x: w - 5, y: h - 8))
+        line.addQuadCurve(to: CGPoint(x: w + 10, y: h - 18), control: CGPoint(x: w + 4, y: h - 10))
+        return line
     }
 }

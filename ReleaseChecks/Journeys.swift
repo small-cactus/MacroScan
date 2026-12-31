@@ -4,7 +4,7 @@ import XCTest
 final class Journeys: XCTestCase {
   private func launch(
     _ route: String, dark: Bool = false, large: Bool = false, camera: String? = nil,
-    prior: Bool = false, mode: String = "fast", paidEditor: Bool = false, history: Bool = false
+    prior: Bool = false, mode: String = "fast", paidEditor: Bool = false, history: Bool = false, firstMeal: Bool = false
   ) -> XCUIApplication {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -24,6 +24,7 @@ final class Journeys: XCTestCase {
     }
     if prior { app.launchEnvironment["CHECK_PRIOR"] = "yes" }
     if history { app.launchEnvironment["CHECK_MEAL_HISTORY"] = "yes" }
+    if firstMeal { app.launchEnvironment["CHECK_FIRST_MEAL"] = "yes" }
     app.launchEnvironment["CHECK_CAMERA"] = camera
     app.launch()
     return app
@@ -798,9 +799,37 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Not now"])
   }
 
+  func testFirstMealWalkthrough() {
+    let app = launch("home", camera: "frame", firstMeal: true)
+    let close = app.buttons["guide.close"]
+    XCTAssertTrue(close.waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["Log a meal"].exists)
+    capture("Guide plus")
+    tap(app.buttons["Add meal"])
+    XCTAssertTrue(app.buttons["Choose Photo"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Type Food"].isHittable)
+    XCTAssertTrue(close.exists)
+    capture("Guide methods")
+    tap(app.buttons["Take Photo"])
+    let shutter = app.buttons["Take Photo"]
+    XCTAssertTrue(app.buttons["Close Camera"].waitForExistence(timeout: 8))
+    capture("Guide framing")
+    tap(shutter)
+    XCTAssertTrue(button(app, containing: "Salmon bowl").waitForExistence(timeout: 15))
+    Thread.sleep(forTimeInterval: 1.6) // Capture the completed annotation before auto-add.
+    capture("Guide review")
+    tap(app.buttons["Not now"])
+    tap(app.buttons["Add meal"])
+    XCTAssertFalse(close.exists)
+    tap(app.buttons["Close scan actions"])
+  }
+
   func testFirstMealAndRepeatedScanMenu() {
-    let app = launch("home", camera: "frame")
-    tap(app.buttons["Log a meal"])
+    let app = launch("home", camera: "frame", firstMeal: true)
+    tap(app.buttons["guide.close"])
+    tap(app.buttons["Add meal"])
+    XCTAssertFalse(app.buttons["guide.close"].exists)
+    tap(app.buttons["Take Photo"])
     let closeCamera = app.buttons["Close Camera"]
     // Wait until capture controls are ready before dismissing the camera.
     let readyToShoot = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true AND enabled == true"),

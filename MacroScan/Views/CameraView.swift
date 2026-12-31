@@ -1752,6 +1752,9 @@ private struct CameraPreviewView: UIViewRepresentable {
 struct CameraView: View {
     @EnvironmentObject private var subscription: SubscriptionManager
     let initialUseCircle: Bool
+    let guideFirstPhoto: Bool
+    @State private var framingTipFinished = false
+    @State private var drawingTip = false
     let onCapture: (MealPhoto, String?, ScanMode, Bool) -> Void
     var onClose: (() -> Void)? = nil
 
@@ -1779,10 +1782,12 @@ struct CameraView: View {
     init(
         selectedMode: Binding<ScanMode>,
         initialUseCircle: Bool = false,
+        guideFirstPhoto: Bool = false,
         onCapture: @escaping (MealPhoto, String?, ScanMode, Bool) -> Void,
         onClose: (() -> Void)? = nil
     ) {
         self.initialUseCircle = initialUseCircle
+        self.guideFirstPhoto = guideFirstPhoto
         self.onCapture = onCapture
         self.onClose = onClose
         _selectedMode = selectedMode
@@ -1880,6 +1885,28 @@ struct CameraView: View {
                 }
 
                 Spacer()
+
+                if guideFirstPhoto && !framingTipFinished && !showTips && captureStyle == .food && controller.authState == .authorized {
+                    let tip = FirstMealStep.capture.caption
+                    HandwrittenIngredientName(name: tip, size: 24, revealed: drawingTip || reduceMotion, delay: 0.18, duration: 0.8)
+                        .foregroundStyle(.white)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .padding(.horizontal, 22)
+                        .frame(maxWidth: .infinity)
+                        .shadow(color: .black, radius: 2, y: 1)
+                        .padding(.bottom, 14)
+                        .background {
+                            LinearGradient(colors: [.clear, .black.opacity(0.46), .clear],
+                                           startPoint: .top, endPoint: .bottom)
+                                .frame(height: 100).ignoresSafeArea(.container, edges: .horizontal)
+                        }
+                        .allowsHitTesting(false)
+                        .task {
+                            drawingTip = true
+                            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                            withAnimation(motion.fade) { framingTipFinished = true }
+                        }
+                }
 
                 bottomControls
                     .padding(.horizontal, 20)

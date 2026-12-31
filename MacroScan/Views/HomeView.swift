@@ -13,7 +13,6 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var dimProjection = false
     private var motion: AppMotion { AppMotion(reduceMotion) }
-    let onOpenCamera: () -> Void
     let onOpenManual: () -> Void
     let onOpenCircle: (UIImage) -> Void
     let onOpenHistory: () -> Void
@@ -40,7 +39,6 @@ struct HomeView: View {
         reviewPaused: Bool,
         canPresentScanResponse: Bool,
         dismissedPreviewJobId: Binding<String?>,
-        onOpenCamera: @escaping () -> Void,
         onOpenManual: @escaping () -> Void = {},
         onOpenCircle: @escaping (UIImage) -> Void,
         onOpenHistory: @escaping () -> Void = {}
@@ -52,7 +50,6 @@ struct HomeView: View {
         self.reviewPaused = reviewPaused
         self.canPresentScanResponse = canPresentScanResponse
         self._dismissedPreviewJobId = dismissedPreviewJobId
-        self.onOpenCamera = onOpenCamera
         self.onOpenManual = onOpenManual
         self.onOpenCircle = onOpenCircle
         self.onOpenHistory = onOpenHistory
@@ -223,21 +220,15 @@ struct HomeView: View {
                     .setupEntrance(2, enabled: arrivingFromSetup)
                 macroPaginatedSection.padding(.top, 25)
                     .setupEntrance(3, enabled: arrivingFromSetup)
-                if !canStartFirstMeal {
-                    Text("Recently uploaded")
-                        .font(.system(size: 17.5, weight: .bold, design: .rounded))
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.top, 25)
-                        .padding(.bottom, 12)
-                        .setupEntrance(4, enabled: arrivingFromSetup)
-                }
+                Text("Recently uploaded")
+                    .font(.system(size: 17.5, weight: .bold, design: .rounded))
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 25)
+                    .padding(.bottom, 12)
+                    .setupEntrance(4, enabled: arrivingFromSetup)
 
                 LazyVStack(spacing: 12) {
-                    if canStartFirstMeal {
-                        FirstMealAction(openCamera: onOpenCamera)
-                            .padding(.top, 10)
-                            .transition(motion.blurFade)
-                    } else if activeDayMeals.isEmpty {
+                    if activeDayMeals.isEmpty {
                         emptyHistoryPlaceholderCard.transition(motion.blurFade)
                     }
                     ForEach(activeDayMeals) { meal in
@@ -828,11 +819,6 @@ struct HomeView: View {
             .contentShape(RoundedRectangle(cornerRadius: 24))
         }
         .buttonStyle(ResponsivePress(scale: 0.984))
-    }
-
-    private var canStartFirstMeal: Bool {
-        isViewingToday && journal.entries.isEmpty && journal.pendingJobs.isEmpty && reviewMeal == nil &&
-            journal.activePreviewJob == nil
     }
 
     private var emptyHistoryPlaceholderCard: some View {
@@ -1761,42 +1747,6 @@ private struct HomeStreakSheet: View {
         }
         .padding(.horizontal, 20)
 
-    }
-}
-
-struct FirstMealAction: View {
-    var message: LocalizedStringKey = "Take a photo to see calories and macros."
-    let openCamera: () -> Void
-
-    var body: some View {
-        Button {
-            Haptics.selection()
-            openCamera()
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "camera.fill")
-                    .font(.title3)
-                    .foregroundStyle(MacroPalette.actionInk)
-                    .frame(width: 48, height: 48)
-                    .background(MacroPalette.actionFill, in: Circle())
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Log a meal").font(.system(.headline, design: .rounded))
-                    Text(message)
-                        .font(.system(.subheadline, design: .rounded))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.forward").font(.subheadline.bold()).foregroundStyle(.secondary)
-            }
-            .padding(14)
-            .macroCard(24)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(ResponsivePress())
-        .accessibilityLabel("Log a meal")
-        .accessibilityHint("Take Photo")
     }
 }
 

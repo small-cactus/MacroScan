@@ -311,6 +311,7 @@ struct HandwrittenIngredientName: View {
     let size: CGFloat
     let revealed: Bool
     let delay: Double
+    var duration: Double = 0.44
 
     var body: some View {
         Text(name)
@@ -321,11 +322,11 @@ struct HandwrittenIngredientName: View {
                     PenStrokes(text: name)
                         .trim(from: 0, to: revealed ? 1 : 0)
                         .stroke(style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
-                        .animation(revealed ? .timingCurve(0.24, 0.03, 0.61, 1, duration: 0.44).delay(delay)
+                        .animation(revealed ? .timingCurve(0.24, 0.03, 0.61, 1, duration: duration).delay(delay)
                                    : .easeInOut(duration: 0.37).delay(0.18), value: revealed)
                     // Preserve every diacritic after the pen lifts, including bitmap fallback glyphs.
                     Rectangle().opacity(revealed ? 1 : 0)
-                        .animation(.linear(duration: 0.07).delay(revealed ? delay + 0.39 : 0.13), value: revealed)
+                        .animation(.linear(duration: 0.07).delay(revealed ? delay + duration - 0.05 : 0.13), value: revealed)
                 }
             }
     }

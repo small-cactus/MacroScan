@@ -137,6 +137,9 @@ inject(source, '        loadState()', <<~'SWIFT')
             // Each UI journey seeds its own journal. A previous test's meals can
             // otherwise trigger a review or offer over an unrelated detail view.
             entries = []
+            let firstRun = ProcessInfo.processInfo.environment["CHECK_FIRST_MEAL"] == "yes"
+            if firstRun { hasEverScanned = false }
+            defaults.set(firstRun ? 0 : 1, forKey: "ms_scan_orb_opens")
             defaults.removeObject(forKey: "ms_quota")
             defaults.removeObject(forKey: "ms_home_preparation")
             if ProcessInfo.processInfo.environment["CHECK_QUESTIONS"] == "yes" {
