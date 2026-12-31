@@ -332,6 +332,40 @@ struct HandwrittenIngredientName: View {
     }
 }
 
+// First-meal notes draw once. Let the compositor reveal the same shaped lettering
+// as the welcome screen without rebuilding a Core Text line on each animation tick.
+struct GuideLettering: View {
+    let text: String
+    let size: CGFloat
+    let delay: Double
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var finished = false
+
+    private var duration: Double { min(0.55, max(0.32, 0.18 + 0.017 * Double(text.count))) }
+    var finish: Double { delay + duration }
+
+    var body: some View {
+        Text(verbatim: text)
+            .fontDesign(nil)
+            .font(.custom(PenStrokes.face, size: size, relativeTo: .title2))
+            .mask {
+                if reduced || finished {
+                    Rectangle()
+                } else {
+                    IngredientStroke(ink: PenStrokes(text: text), delay: delay,
+                                     duration: duration, lettering: text)
+                }
+            }
+            .task(id: text) {
+                guard !reduced else { return }
+                finished = false
+                do { try await Task.sleep(for: .seconds(finish + 0.03)) } catch { return }
+                // Leave the actual text unmasked so fallback glyphs retain all their accents.
+                finished = true
+            }
+    }
+}
+
 // A single loose pen loop. The slight overrun and varying radius leave a visible join.
 struct IngredientLoop: Shape {
     func path(in rect: CGRect) -> Path {
@@ -355,6 +389,8 @@ struct IngredientStroke<Ink: Shape>: UIViewRepresentable {
     var lifting = false
     var delay: Double = 0
     var immediate = false
+    var duration: Double = 0.58
+    var lettering: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     func makeUIView(context: Context) -> PenView { PenView() }
@@ -362,6 +398,8 @@ struct IngredientStroke<Ink: Shape>: UIViewRepresentable {
     func updateUIView(_ view: PenView, context: Context) {
         view.outline = ink.path(in:)
         view.delay = delay
+        view.duration = duration
+        view.lettering = lettering
         view.lifting = lifting
         view.animate = !immediate && !reduced
         view.setNeedsLayout()
@@ -372,6 +410,8 @@ struct IngredientStroke<Ink: Shape>: UIViewRepresentable {
         private var pen: CAShapeLayer { layer as! CAShapeLayer }
         var outline: ((CGRect) -> Path)?
         var delay: Double = 0
+        var duration: Double = 0.58
+        var lettering: String?
         var lifting = false
         var animate = true
         private var started = false
@@ -394,6 +434,44 @@ struct IngredientStroke<Ink: Shape>: UIViewRepresentable {
 
         required init?(coder: NSCoder) { nil }
 
+        // Gather speed through a word and lift briefly at spaces. Approximate the
+        // share of ink by word length, capping pauses for languages with many short words.
+        private func strokeAnimation() -> CAPropertyAnimation {
+            guard let lettering else {
+                let draw = CABasicAnimation(keyPath: "strokeEnd")
+                draw.fromValue = 0
+                draw.toValue = 1
+                draw.timingFunction = CAMediaTimingFunction(controlPoints: 0.35, 0.01, 0.22, 1)
+                return draw
+            }
+            let words = lettering.split(whereSeparator: { $0.isWhitespace })
+            let total = max(1, words.reduce(0) { $0 + $1.count })
+            let lifts = max(0, words.count - 1)
+            let pause = min(0.023 / duration, 0.18 / Double(max(1, lifts)))
+            let writing = 1 - Double(lifts) * pause
+            var values: [Double] = [0], times: [Double] = [0]
+            var curves: [CAMediaTimingFunction] = []
+            var letters = 0
+            for (index, word) in words.enumerated() {
+                letters += word.count
+                let ink = Double(letters) / Double(total)
+                let time = writing * ink + Double(index) * pause
+                values.append(ink)
+                times.append(time)
+                curves.append(CAMediaTimingFunction(controlPoints: 0.22, 0.06, 0.6, 0.97))
+                if index < lifts {
+                    values.append(ink)
+                    times.append(time + pause)
+                    curves.append(CAMediaTimingFunction(name: .linear))
+                }
+            }
+            let draw = CAKeyframeAnimation(keyPath: "strokeEnd")
+            draw.values = values
+            draw.keyTimes = times.map { NSNumber(value: $0) }
+            draw.timingFunctions = curves
+            return draw
+        }
+
         override func layoutSubviews() {
             super.layoutSubviews()
             guard !bounds.isEmpty, let outline else { return }
@@ -401,15 +479,14 @@ struct IngredientStroke<Ink: Shape>: UIViewRepresentable {
             CATransaction.setDisableActions(true)
             defer { CATransaction.commit() }
             pen.path = outline(bounds).cgPath
+            pen.lineWidth = lettering == nil ? 3 : 5
+            pen.shadowOpacity = lettering == nil ? 0.55 : 0
             let start: CGFloat = lifting ? 1 : 0
             if !animate {
                 pen.removeAllAnimations()
             } else if !started {
-                let draw = CABasicAnimation(keyPath: "strokeEnd")
-                draw.fromValue = 0
-                draw.toValue = 1
-                draw.duration = 0.58
-                draw.timingFunction = CAMediaTimingFunction(controlPoints: 0.35, 0.01, 0.22, 1)
+                let draw = strokeAnimation()
+                draw.duration = duration
                 draw.beginTime = pen.convertTime(CACurrentMediaTime(), from: nil) + delay
                 draw.fillMode = .backwards
                 pen.add(draw, forKey: "draw")

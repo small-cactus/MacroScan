@@ -617,7 +617,7 @@ struct RootTabContainer: View {
         }
         .task(id: canIntroduceMeal) {
             guard canIntroduceMeal, guide == nil else { return }
-            do { try await Task.sleep(for: .milliseconds(520)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds(320)) } catch { return }
             guard canIntroduceMeal else { return }
             withAnimation(motion.fade) { guide = .add }
         }
@@ -1078,10 +1078,10 @@ enum FirstMealStep {
 
     var caption: String {
         switch self {
-        case .add: return String(localized: "Log your first meal")
-        case .method: return String(localized: "Choose how to log it")
-        case .capture: return String(localized: "Get the whole meal in frame")
-        case .review: return String(localized: "Check the estimate")
+        case .add: return String(localized: "Start here")
+        case .method: return String(localized: "Photo or text?")
+        case .capture: return String(localized: "Get it all in the shot")
+        case .review: return String(localized: "Look right?")
         }
     }
 }
@@ -1111,8 +1111,6 @@ private struct FirstMealAnnotation: View {
     let target: CGRect
     let size: CGSize
     @Environment(\.layoutDirection) private var direction
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var written = false
 
     var body: some View {
         let isPlus = step == .add
@@ -1122,7 +1120,7 @@ private struct FirstMealAnnotation: View {
         let targetX = direction == .rightToLeft ? size.width - target.midX : target.midX
         let tipX = step == .review ? size.width * 0.65 : targetX
         let startX = min(size.width * (isPlus ? 0.40 : 0.36), tipX - 42)
-        let delay = isPlus ? 0.08 : 0.20
+        let lettering = GuideLettering(text: step.caption, size: isPlus ? 34 : 30, delay: isPlus ? 0.03 : 0.09)
         if height > 28 {
             ZStack(alignment: .topLeading) {
                 if isPlus {
@@ -1132,22 +1130,21 @@ private struct FirstMealAnnotation: View {
                         .frame(width: diameter, height: diameter)
                         .position(x: targetX, y: target.midY)
                 }
-                HandwrittenIngredientName(name: step.caption, size: isPlus ? 34 : 30,
-                                          revealed: written || reduced, delay: delay, duration: 0.72)
+                lettering
                     .foregroundStyle(.white)
                     .lineLimit(1).minimumScaleFactor(0.56)
                     .frame(width: size.width - 42)
                     .shadow(color: .black.opacity(0.24), radius: 2, y: 1)
                     .rotationEffect(.degrees(direction == .rightToLeft ? 4 : -4))
                     .position(x: size.width * 0.5, y: tipY - height - 32)
-                IngredientStroke(ink: FirstMealArrow(loop: isPlus), delay: delay + 0.70)
+                IngredientStroke(ink: FirstMealArrow(loop: isPlus), delay: lettering.finish,
+                                 duration: isPlus ? 0.34 : 0.28)
                     .frame(width: max(34, tipX - startX), height: height)
                     .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
                     .position(x: (startX + tipX) / 2, y: tipY - height / 2)
             }
             .frame(width: size.width, height: size.height)
             .onAppear {
-                written = true
                 if UIAccessibility.isVoiceOverRunning {
                     UIAccessibility.post(notification: .announcement, argument: step.caption)
                 }

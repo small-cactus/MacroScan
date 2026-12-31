@@ -1754,7 +1754,6 @@ struct CameraView: View {
     let initialUseCircle: Bool
     let guideFirstPhoto: Bool
     @State private var framingTipFinished = false
-    @State private var drawingTip = false
     let onCapture: (MealPhoto, String?, ScanMode, Bool) -> Void
     var onClose: (() -> Void)? = nil
 
@@ -1887,8 +1886,7 @@ struct CameraView: View {
                 Spacer()
 
                 if guideFirstPhoto && !framingTipFinished && !showTips && captureStyle == .food && controller.authState == .authorized {
-                    let tip = FirstMealStep.capture.caption
-                    HandwrittenIngredientName(name: tip, size: 24, revealed: drawingTip || reduceMotion, delay: 0.18, duration: 0.8)
+                    GuideLettering(text: FirstMealStep.capture.caption, size: 24, delay: 0.09)
                         .foregroundStyle(.white)
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .padding(.horizontal, 22)
@@ -1902,7 +1900,6 @@ struct CameraView: View {
                         }
                         .allowsHitTesting(false)
                         .task {
-                            drawingTip = true
                             do { try await Task.sleep(for: .seconds(5)) } catch { return }
                             withAnimation(motion.fade) { framingTipFinished = true }
                         }

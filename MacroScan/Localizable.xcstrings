@@ -75598,6 +75598,274 @@
         }
       }
     },
+    "Start here": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابدأ من هنا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এখান থেকে শুরু করুন"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comença aquí"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Začněte tady"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start her"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hier geht’s los"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ξεκίνα εδώ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start here"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empieza aquí"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aloita tästä"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "C’est par ici"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "અહીંથી શરૂ કરો"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מתחילים כאן"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यहाँ से शुरू करें"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Počnite ovdje"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kezdd itt"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mulai di sini"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inizia qui"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ここから始めよう"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಇಲ್ಲಿಂದ ಶುರು ಮಾಡಿ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여기서 시작해요"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ഇവിടെ തുടങ്ങാം"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इथून सुरुवात करा"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mula di sini"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start her"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Begin hier"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ଏଠୁ ଆରମ୍ଭ କରନ୍ତୁ"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਇੱਥੋਂ ਸ਼ੁਰੂ ਕਰੋ"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zacznij tutaj"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comece aqui"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Începe aici"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начните здесь"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Začnite tu"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Začnite tukaj"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Börja här"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "இங்கே தொடங்கலாம்"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ఇక్కడ మొదలుపెట్టండి"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เริ่มตรงนี้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buradan başla"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Почніть тут"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یہاں سے شروع کریں"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bắt đầu ở đây"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这里开始"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從這裡開始"
+          }
+        }
+      }
+    },
     "Log your first meal": {
       "localizations": {
         "ar": {
@@ -75866,806 +76134,806 @@
         }
       }
     },
-    "Choose how to log it": {
+    "Photo or text?": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اختر طريقة التسجيل"
+            "value": "صورة أم نص؟"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "কীভাবে যোগ করবেন বেছে নিন"
+            "value": "ছবি নাকি লেখা?"
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tria com afegir-lo"
+            "value": "Foto o text?"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vyberte způsob zadání"
+            "value": "Fotka, nebo text?"
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vælg, hvordan du vil gøre det"
+            "value": "Foto eller tekst?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wähle, wie du sie erfasst"
+            "value": "Foto oder Text?"
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Διάλεξε τρόπο καταγραφής"
+            "value": "Φωτογραφία ή κείμενο;"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose how to log it"
+            "value": "Photo or text?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elige cómo registrarla"
+            "value": "¿Foto o texto?"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Valitse kirjaustapa"
+            "value": "Kuva vai teksti?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisissez comment l’ajouter"
+            "value": "Photo ou texte ?"
           }
         },
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "નોંધવાની રીત પસંદ કરો"
+            "value": "ફોટો કે લખાણ?"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "איך להוסיף אותה?"
+            "value": "תמונה או טקסט?"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "दर्ज करने का तरीका चुनें"
+            "value": "फ़ोटो या टेक्स्ट?"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Odaberite način unosa"
+            "value": "Fotka ili tekst?"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Válaszd ki a rögzítés módját"
+            "value": "Fotó vagy szöveg?"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pilih cara mencatatnya"
+            "value": "Foto atau teks?"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegli come registrarlo"
+            "value": "Foto o testo?"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "記録方法を選ぼう"
+            "value": "写真にする？文字にする？"
           }
         },
         "kn": {
           "stringUnit": {
             "state": "translated",
-            "value": "ದಾಖಲಿಸುವ ವಿಧಾನ ಆರಿಸಿ"
+            "value": "ಫೋಟೋ ಅಥವಾ ಪಠ್ಯ?"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "기록 방법을 선택하세요"
+            "value": "사진으로 할까요, 글로 쓸까요?"
           }
         },
         "ml": {
           "stringUnit": {
             "state": "translated",
-            "value": "രേഖപ്പെടുത്തുന്ന രീതി തിരഞ്ഞെടുക്കൂ"
+            "value": "ഫോട്ടോയോ എഴുത്തോ?"
           }
         },
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "नोंद कशी करायची ते निवडा"
+            "value": "फोटो की मजकूर?"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pilih cara mencatatnya"
+            "value": "Foto atau teks?"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Velg hvordan du vil logge det"
+            "value": "Bilde eller tekst?"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kies hoe je die toevoegt"
+            "value": "Foto of tekst?"
           }
         },
         "or": {
           "stringUnit": {
             "state": "translated",
-            "value": "କିପରି ଯୋଡ଼ିବେ ବାଛନ୍ତୁ"
+            "value": "ଫଟୋ ନା ଲେଖା?"
           }
         },
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਦਰਜ ਕਰਨ ਦਾ ਤਰੀਕਾ ਚੁਣੋ"
+            "value": "ਫ਼ੋਟੋ ਜਾਂ ਲਿਖਤ?"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wybierz sposób dodania"
+            "value": "Zdjęcie czy tekst?"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escolha como adicionar"
+            "value": "Foto ou texto?"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alege cum o adaugi"
+            "value": "Poză sau text?"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Выберите способ записи"
+            "value": "Фото или текст?"
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vyberte spôsob zadania"
+            "value": "Fotka alebo text?"
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Izberite način vnosa"
+            "value": "Fotografija ali besedilo?"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Välj hur du vill logga den"
+            "value": "Bild eller text?"
           }
         },
         "ta": {
           "stringUnit": {
             "state": "translated",
-            "value": "பதிவு முறையைத் தேர்ந்தெடுங்கள்"
+            "value": "படமா, எழுத்தா?"
           }
         },
         "te": {
           "stringUnit": {
             "state": "translated",
-            "value": "నమోదు చేసే విధానాన్ని ఎంచుకోండి"
+            "value": "ఫోటో లేదా టెక్స్ట్?"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "เลือกวิธีบันทึก"
+            "value": "รูปหรือข้อความดี?"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nasıl kaydedeceğini seç"
+            "value": "Fotoğraf mı, yazı mı?"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Виберіть спосіб запису"
+            "value": "Фото чи текст?"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "درج کرنے کا طریقہ منتخب کریں"
+            "value": "تصویر یا تحریر؟"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chọn cách ghi lại"
+            "value": "Chụp ảnh hay nhập chữ?"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选择记录方式"
+            "value": "用照片还是打字？"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "選擇記錄方式"
+            "value": "用照片還是打字？"
           }
         }
       }
     },
-    "Get the whole meal in frame": {
+    "Get it all in the shot": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "ضع الوجبة كاملة في الإطار"
+            "value": "خلّ كل الوجبة في الصورة"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "পুরো খাবারটি ফ্রেমে রাখুন"
+            "value": "সবটা যেন ছবিতে আসে"
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enquadra tot el menjar"
+            "value": "Que hi surti tot"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zaberte celé jídlo"
+            "value": "Ať je na fotce všechno"
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Få hele måltidet med på billedet"
+            "value": "Få det hele med på billedet"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nimm das ganze Essen aufs Bild"
+            "value": "Alles mit aufs Bild"
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Βάλε όλο το γεύμα στο κάδρο"
+            "value": "Φρόντισε να φαίνονται όλα"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Get the whole meal in frame"
+            "value": "Get it all in the shot"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Encuadra toda la comida"
+            "value": "Que salga todo en la foto"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rajaa koko ateria kuvaan"
+            "value": "Ota kaikki mukaan kuvaan"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cadrez tout le repas"
+            "value": "Tout doit tenir dans la photo"
           }
         },
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "આખું ભોજન ફ્રેમમાં લો"
+            "value": "બધું જ ફોટામાં આવવા દો"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "כל הארוחה צריכה להיכנס לתמונה"
+            "value": "שהכול ייכנס לתמונה"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "पूरा खाना फ़्रेम में लें"
+            "value": "सब कुछ फ़ोटो में आना चाहिए"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Neka cijeli obrok bude u kadru"
+            "value": "Neka sve stane na sliku"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Legyen a képen az egész étel"
+            "value": "Legyen minden a képen"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pastikan semua makanan masuk foto"
+            "value": "Pastikan semuanya masuk foto"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inquadra tutto il pasto"
+            "value": "Fai entrare tutto nella foto"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "食事全体が写るようにしよう"
+            "value": "全部入るように撮ろう"
           }
         },
         "kn": {
           "stringUnit": {
             "state": "translated",
-            "value": "ಇಡೀ ಊಟ ಫ್ರೇಮ್‌ನಲ್ಲಿ ಕಾಣಲಿ"
+            "value": "ಫೋಟೋದಲ್ಲಿ ಎಲ್ಲವೂ ಕಾಣಲಿ"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "음식이 모두 나오게 찍어 주세요"
+            "value": "한 장에 다 담아 주세요"
           }
         },
         "ml": {
           "stringUnit": {
             "state": "translated",
-            "value": "ഭക്ഷണം മുഴുവൻ ഫ്രെയിമിൽ വരട്ടെ"
+            "value": "എല്ലാം ഫോട്ടോയിൽ വരട്ടെ"
           }
         },
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "सगळे जेवण फ्रेममध्ये घ्या"
+            "value": "फोटोत सगळं येऊ द्या"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pastikan semua makanan dalam bingkai"
+            "value": "Pastikan semuanya masuk gambar"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Få med hele måltidet i bildet"
+            "value": "Få med alt på bildet"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Breng de hele maaltijd in beeld"
+            "value": "Zet alles op de foto"
           }
         },
         "or": {
           "stringUnit": {
             "state": "translated",
-            "value": "ସମସ୍ତ ଖାଦ୍ୟ ଫ୍ରେମ୍‌ରେ ରଖନ୍ତୁ"
+            "value": "ଫଟୋରେ ସବୁ ଦେଖାଯାଉ"
           }
         },
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਸਾਰਾ ਖਾਣਾ ਫ੍ਰੇਮ ਵਿੱਚ ਲਓ"
+            "value": "ਫ਼ੋਟੋ ਵਿੱਚ ਸਭ ਕੁਝ ਲੈ ਲਓ"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zmieść cały posiłek w kadrze"
+            "value": "Ujmij wszystko w kadrze"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enquadre toda a refeição"
+            "value": "Inclua tudo na foto"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cuprinde toată mâncarea în cadru"
+            "value": "Prinde totul în poză"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Вся еда должна попасть в кадр"
+            "value": "Пусть всё попадёт в кадр"
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zachyťte celé jedlo"
+            "value": "Nech je na fotke všetko"
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "V kader zajemite ves obrok"
+            "value": "Naj bo vse na sliki"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Få med hela måltiden på bilden"
+            "value": "Få med allt på bilden"
           }
         },
         "ta": {
           "stringUnit": {
             "state": "translated",
-            "value": "உணவு முழுவதும் படத்தில் தெரியட்டும்"
+            "value": "எல்லாமே படத்தில் தெரியட்டும்"
           }
         },
         "te": {
           "stringUnit": {
             "state": "translated",
-            "value": "భోజనమంతా ఫ్రేమ్‌లో ఉండాలి"
+            "value": "ఫోటోలో అన్నీ కనిపించేలా చూడండి"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ถ่ายให้เห็นอาหารทั้งมื้อ"
+            "value": "ถ่ายให้เห็นครบทุกอย่าง"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öğünün tamamını kadraja al"
+            "value": "Hepsi kareye sığsın"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Уся їжа має бути в кадрі"
+            "value": "Нехай усе потрапить у кадр"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "پورا کھانا فریم میں رکھیں"
+            "value": "سب کچھ تصویر میں لے آئیں"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lấy trọn bữa ăn vào khung hình"
+            "value": "Chụp sao cho thấy hết nhé"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "让整餐都出现在画面里"
+            "value": "把吃的都拍进去"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "把整餐都拍進畫面裡"
+            "value": "把吃的都拍進去"
           }
         }
       }
     },
-    "Check the estimate": {
+    "Look right?": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "راجع التقدير"
+            "value": "كل شيء صحيح؟"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "হিসাবটা দেখে নিন"
+            "value": "ঠিক আছে তো?"
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "Revisa l’estimació"
+            "value": "Ho veus bé?"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zkontrolujte odhad"
+            "value": "Sedí to?"
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tjek estimatet"
+            "value": "Ser det rigtigt ud?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prüfe die Schätzung"
+            "value": "Passt das so?"
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Έλεγξε την εκτίμηση"
+            "value": "Σου φαίνεται σωστό;"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Check the estimate"
+            "value": "Look right?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Revisa la estimación"
+            "value": "¿Todo bien?"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tarkista arvio"
+            "value": "Näyttääkö oikealta?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vérifiez l’estimation"
+            "value": "Ça vous paraît juste ?"
           }
         },
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "અંદાજ તપાસો"
+            "value": "બરાબર લાગે છે?"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "כדאי לבדוק את ההערכה"
+            "value": "נראה נכון?"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "अनुमान जाँचें"
+            "value": "सही लग रहा है?"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Provjerite procjenu"
+            "value": "Izgleda li dobro?"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ellenőrizd a becslést"
+            "value": "Így jó lesz?"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Periksa perkiraannya"
+            "value": "Sudah sesuai?"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controlla la stima"
+            "value": "Ti torna?"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "推定値を確認しよう"
+            "value": "これで合ってる？"
           }
         },
         "kn": {
           "stringUnit": {
             "state": "translated",
-            "value": "ಅಂದಾಜನ್ನು ಪರಿಶೀಲಿಸಿ"
+            "value": "ಸರಿಯಾಗಿದೆ ಅನಿಸುತ್ತಾ?"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "추정치를 확인하세요"
+            "value": "이대로 맞나요?"
           }
         },
         "ml": {
           "stringUnit": {
             "state": "translated",
-            "value": "ഏകദേശ കണക്ക് നോക്കൂ"
+            "value": "ശരിയാണെന്ന് തോന്നുന്നോ?"
           }
         },
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "अंदाज तपासा"
+            "value": "बरोबर वाटतंय?"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Semak anggaran"
+            "value": "Betul tak?"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sjekk anslaget"
+            "value": "Ser det riktig ut?"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controleer de schatting"
+            "value": "Klopt het zo?"
           }
         },
         "or": {
           "stringUnit": {
             "state": "translated",
-            "value": "ଆନୁମାନିକ ହିସାବ ଦେଖନ୍ତୁ"
+            "value": "ଠିକ୍ ଲାଗୁଛି?"
           }
         },
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਅੰਦਾਜ਼ਾ ਦੇਖੋ"
+            "value": "ਠੀਕ ਲੱਗ ਰਿਹਾ ਹੈ?"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sprawdź wyliczenia"
+            "value": "Wszystko się zgadza?"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Confira a estimativa"
+            "value": "Parece certo?"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verifică estimarea"
+            "value": "Pare corect?"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Проверьте расчёт"
+            "value": "Всё верно?"
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Skontrolujte odhad"
+            "value": "Sedí to?"
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preverite oceno"
+            "value": "Je videti prav?"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kontrollera uppskattningen"
+            "value": "Ser det rätt ut?"
           }
         },
         "ta": {
           "stringUnit": {
             "state": "translated",
-            "value": "மதிப்பீட்டைச் சரிபாருங்கள்"
+            "value": "சரியாக இருக்கிறதா?"
           }
         },
         "te": {
           "stringUnit": {
             "state": "translated",
-            "value": "అంచనాను చూడండి"
+            "value": "సరిగ్గా ఉందా?"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ตรวจดูค่าประมาณ"
+            "value": "ดูถูกต้องไหม?"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tahmini kontrol et"
+            "value": "Doğru mu?"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Перевірте розрахунок"
+            "value": "Усе правильно?"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "تخمینہ دیکھیں"
+            "value": "درست لگ رہا ہے؟"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kiểm tra ước tính"
+            "value": "Đúng rồi chứ?"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "核对估算结果"
+            "value": "看起来对吗？"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "確認估算結果"
+            "value": "看起來對嗎？"
           }
         }
       }
