@@ -734,6 +734,42 @@ struct LiveDepthAnalysis: Sendable {
     }
 }
 
+/// A single upright observation for the live overlay, independent of the
+/// high-resolution photo sent for logging. Never mix height and range frames.
+struct LiveOverlayGeometry: Sendable {
+    let capturedAt: TimeInterval
+    let zMM: [Float]
+    let heightsMM: [Float]
+    let tanHalfFOV: SIMD2<Float>
+    let projection: simd_float4x4?
+
+    func matched(to time: TimeInterval, synchronized: Bool) -> Self? {
+        let age = time - capturedAt
+        guard age >= 0, age <= (synchronized ? 0 : 0.10) else { return nil }
+        return self
+    }
+
+    var geo6: [Float]? {
+        PortionNeuralEstimator.buildGeo6(
+            uprightWidth: LiveDepthAnalysis.maskWidth, uprightHeight: LiveDepthAnalysis.maskHeight,
+            heightsMM: heightsMM, zMM: zMM, tanHalfFOV: tanHalfFOV
+        )
+    }
+
+    /// Maps world millimetres to the original model frame. XY / Z + 0.5 is the
+    /// upright image UV. Zoom and aspect fill have already been undone in Metal.
+    static func projection(for analysis: LiveDepthAnalysis, cameraMM: SIMD3<Float>) -> simd_float4x4 {
+        let r = analysis.basisR, u = analysis.basisU, f = analysis.basisF
+        let x = SIMD3(r.x, u.x, f.x) / (2 * analysis.tanHalfFOV.x)
+        let y = SIMD3(r.y, u.y, f.y) / (2 * analysis.tanHalfFOV.y)
+        let z = SIMD3(r.z, u.z, f.z)
+        return simd_float4x4(rows: [
+            SIMD4(x, -simd_dot(cameraMM, x)), SIMD4(y, -simd_dot(cameraMM, y)),
+            SIMD4(z, -simd_dot(cameraMM, z)), SIMD4(0, 0, 0, 1)
+        ])
+    }
+}
+
 /// Zero-allocation sparse RANSAC tabletop plane fitter + 48×64 depth-jump-aware 3D BFS foreground lock.
 /// Runs directly on raw native `AVDepthData` (`Float16` or `Float32`, depth or disparity) in < 0.06 ms
 /// without rotating or upsampling the full depth image on CPU.
@@ -753,6 +789,17 @@ final class LiveDepthClusterer {
     private(set) var gridZ = [Float](repeating: 0, count: maskCount)
     private var gridP = [SIMD3<Float>](repeating: .zero, count: maskCount)
     private(set) var gridH = [Float](repeating: 0, count: maskCount)
+    private var currentGeometryValid = false
+
+    func overlayGeometry(_ analysis: LiveDepthAnalysis, at time: TimeInterval,
+                         cameraPositionMM: SIMD3<Float>? = nil) -> LiveOverlayGeometry? {
+        guard currentGeometryValid, analysis.hasSignal else { return nil }
+        return LiveOverlayGeometry(
+            capturedAt: time, zMM: gridZ, heightsMM: gridH, tanHalfFOV: analysis.tanHalfFOV,
+            projection: cameraPositionMM.map { LiveOverlayGeometry.projection(for: analysis, cameraMM: $0) }
+        )
+    }
+
     private var horizWY: [Float] = []
     private var labels = [Int32](repeating: 0, count: maskCount)
     private var bfsQueue = [Int32](repeating: 0, count: maskCount)
@@ -780,6 +827,7 @@ final class LiveDepthClusterer {
     }
 
     func reset() {
+        currentGeometryValid = false
         hasSmoothStats = false
         smoothFloorMM = 0
         smoothP98MM = 55
@@ -975,6 +1023,9 @@ final class LiveDepthClusterer {
         overrideTableYRelCamMM: Float? = nil,
         sampleMM: (Int, Int) -> Float
     ) -> LiveDepthAnalysis {
+        // handleNoSignal may deliberately hold the last mask for a few frames.
+        // Its old height field must never be paired with new range measurements.
+        currentGeometryValid = false
         let rotatedCW = srcW > srcH
         let rotW = rotatedCW ? srcH : srcW
         let rotH = rotatedCW ? srcW : srcH
@@ -1476,6 +1527,7 @@ final class LiveDepthClusterer {
             depthRotatedCW: rotatedCW,
             isDisparity: isDisparity
         )
+        currentGeometryValid = true
         lastValidAnalysis = result
         return result
     }
@@ -1920,6 +1972,7 @@ final class MetalRealityRenderer {
         var basisU: SIMD4<Float>         // (Ux, Uy, Uz, 0)
         var basisF: SIMD4<Float>         // (Fx, Fy, Fz, 0)
         var cameraPosWorld: SIMD4<Float> // (camWx, camWy, camWz, gravityPlaneActive) — locks 3D dots & tabletop grid onto static world!
+        var densityProjection = simd_float4x4(diagonal: .zero)
     }
 
     private struct SplatBuildUniforms {
@@ -2048,8 +2101,8 @@ final class MetalRealityRenderer {
     private var saliencyTexW = 0
     private var saliencyTexH = 0
     private var smoothSaliency12 = [Float](repeating: 0, count: 144)
-    private var smoothDenseNorm = [Float]()
-    private var smoothDenseProb = [Float]()
+    private var densityProjection: simd_float4x4?
+    private var acceptFieldsAfter: TimeInterval = 0
     private var hasSaliency = false
     private var hasDenseSaliency = false
     private var saliencyTime: TimeInterval = 0
@@ -2216,6 +2269,10 @@ final class MetalRealityRenderer {
             paused = flag
             if flag {
                 hasTemporalHistory = false
+                acceptFieldsAfter = CACurrentMediaTime()
+                hasSaliency = false
+                saliencyBlend = 0
+                densityProjection = nil
                 lastFoodSignalTime = 0
                 if sceneAvailable.value { sceneAvailable.send(false) }
             }
@@ -2304,6 +2361,8 @@ final class MetalRealityRenderer {
             visionMaskTime = 0
             hasSaliency = false
             hasDenseSaliency = false
+            acceptFieldsAfter = CACurrentMediaTime()
+            densityProjection = nil
             saliencyTime = 0
             saliencyBlend = 0
             signalAlpha = 0
@@ -2435,58 +2494,57 @@ final class MetalRealityRenderer {
         visionMaskTime = timestamp
     }
 
-    /// Uploads the real `MacroNet2026` 192×192 dense `kcal/g` + `foodProb` neural field (36,864 real
-    /// neural predictions per frame, 256× higher resolution than 12×12) into `rg8Unorm` GPU texture.
-    func updateLiveDenseCalorieField(_ field: PortionNeuralEstimator.DenseCalorieField, timestamp: TimeInterval) {
+    /// Publish an immutable texture and its capture pose together. Blending two
+    /// maps at the same screen coordinates leaves trails when the phone moves.
+    func updateLiveDenseCalorieField(_ field: PortionNeuralEstimator.DenseCalorieField,
+                                     reference: CGImage? = nil, timestamp: TimeInterval,
+                                     geometry: LiveOverlayGeometry? = nil) {
         let w = field.width, h = field.height, count = w * h
-        guard w > 1, h > 1, field.kcalPerGram.count == count, field.foodProb.count == count else { return }
-        stateLock.lock()
-        defer { stateLock.unlock() }
-
-        let resetEMA = !hasDenseSaliency || smoothDenseNorm.count != count
-        if resetEMA {
-            smoothDenseNorm = [Float](repeating: 0, count: count)
-            smoothDenseProb = [Float](repeating: 0, count: count)
+        guard w > 1, h > 1, field.kcalPerGram.count == count, field.foodProb.count == count,
+              let texture = Self.makeSharedTexture(device: device, format: .rgba16Float, width: w, height: h) else { return }
+        let gw = LiveDepthAnalysis.maskWidth, gh = LiveDepthAnalysis.maskHeight
+        let source = geometry?.matched(to: timestamp, synchronized: false)
+        if let source, source.zMM.count != gw * gh { return }
+        // Moving objects can replace food at the same depth. Keep a small
+        // brightness reference in the spare channel, without retaining a frame.
+        // Alpha 1 means unknown (also the default for older RG textures).
+        var luma = [UInt8](repeating: 0, count: count)
+        let hasReference = luma.withUnsafeMutableBytes { bytes -> Bool in
+            guard let reference, let gray = CGColorSpace(name: CGColorSpace.genericGrayGamma2_2),
+                  let context = CGContext(data: bytes.baseAddress, width: w, height: h,
+                    bitsPerComponent: 8, bytesPerRow: w, space: gray, bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            else { return false }
+            context.interpolationQuality = .medium
+            context.draw(reference, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
         }
-        var rgBytes = [UInt8](repeating: 0, count: count * 2)
-        for i in 0..<count {
-            let k = field.kcalPerGram[i].isFinite ? max(Float(0), field.kcalPerGram[i]) : 0
-            let linearT = max(Float(0), min(Float(1), (k - 0.12) / 4.2))
-            let targetN = pow(linearT, 0.72)
-            let targetP = field.foodProb[i].isFinite ? max(Float(0), min(Float(1), field.foodProb[i])) : 0
-            let nextN: Float
-            let nextP: Float
-            if resetEMA {
-                nextN = targetN
-                nextP = targetP
-            } else {
-                nextN = smoothDenseNorm[i] * 0.45 + targetN * 0.55
-                nextP = smoothDenseProb[i] * 0.45 + targetP * 0.55
+        var pixels = [SIMD4<Float16>](repeating: .zero, count: count)
+        for y in 0..<h {
+            let row = (2 * y + 1) * gh / (2 * h) * gw
+            for x in 0..<w {
+                let i = y * w + x
+                let kcal = field.kcalPerGram[i], prob = field.foodProb[i]
+                guard kcal.isFinite, prob.isFinite else { continue }
+                let normalized = pow(max(Float(0), min(1, (kcal - 0.12) / 4.2)), 0.72)
+                let z = source?.zMM[row + (2 * x + 1) * gw / (2 * w)] ?? 0
+                let referenceY = hasReference ? 2 + Float(luma[i]) / 255 : 1
+                pixels[i] = SIMD4(Float16(normalized), Float16(max(0, min(1, prob))), Float16(z), Float16(referenceY))
             }
-            smoothDenseNorm[i] = nextN
-            smoothDenseProb[i] = nextP
-            rgBytes[i &* 2] = UInt8(min(255.0, max(0.0, nextN * 255.0)))
-            rgBytes[i &* 2 &+ 1] = UInt8(min(255.0, max(0.0, nextP * 255.0)))
         }
-        hasDenseSaliency = true
-        hasSaliency = true
-
-        if saliencyTex == nil || saliencyTexW != w || saliencyTexH != h {
-            saliencyTex = Self.makeSharedTexture(device: device, format: .rg8Unorm, width: w, height: h)
+        pixels.withUnsafeBytes { bytes in
+            texture.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0,
+                            withBytes: bytes.baseAddress!, bytesPerRow: w * MemoryLayout<SIMD4<Float16>>.stride)
+        }
+        stateLock.withLock {
+            guard !paused, timestamp >= acceptFieldsAfter, timestamp >= saliencyTime else { return }
+            saliencyTex = texture
             saliencyTexW = w
             saliencyTexH = h
+            hasDenseSaliency = true
+            hasSaliency = true
+            saliencyTime = timestamp
+            densityProjection = source?.projection
         }
-        rgBytes.withUnsafeBytes { raw in
-            if let ptr = raw.baseAddress {
-                saliencyTex?.replace(
-                    region: MTLRegionMake2D(0, 0, w, h),
-                    mipmapLevel: 0,
-                    withBytes: ptr,
-                    bytesPerRow: w * 2
-                )
-            }
-        }
-        saliencyTime = timestamp
     }
 
     /// Updates the fallback `MacroNet2026` 12×12 spatial calorie-density map (144 cells) with smooth temporal
@@ -2496,6 +2554,7 @@ final class MetalRealityRenderer {
         stateLock.lock()
         defer { stateLock.unlock() }
 
+        densityProjection = nil
         if hasSaliency && !hasDenseSaliency {
             for i in 0..<144 {
                 let v = raw12[i].isFinite ? max(0, min(1, raw12[i])) : smoothSaliency12[i]
@@ -2591,7 +2650,12 @@ final class MetalRealityRenderer {
         let hasTablePlane = (depthAnalysis?.gravityPlaneActive == true) || useSynthWide
         let wantVisible = hasFoodSignal || hasTablePlane || visionFresh
 
-        let salFresh = hasSaliency && (now - saliencyTime) <= 4.0 && saliencyTex != nil
+        // Never reuse a world-registered estimate while tracking is lost.
+        let fieldPose = densityProjection
+        let canAlign = fieldPose == nil
+            ? !(hasExactSpatialAnchors && depthFresh)
+            : hasExactSpatialAnchors && depthFresh && now == liveDepthTime
+        let salFresh = hasSaliency && canAlign && (now - saliencyTime) <= 2.3 && saliencyTex != nil
         let targetSalBlend: Float = salFresh ? 1.0 : 0.0
         saliencyBlend += (targetSalBlend - saliencyBlend) * min(1.0, dt * 4.5)
 
@@ -2670,7 +2734,7 @@ final class MetalRealityRenderer {
         let liveRawDepthTex = depthFresh ? (rawDepthTex ?? liveDepthTex ?? dummyR16Tex) : (useSynthWide ? (wideSynthDepthTex ?? dummyR16Tex) : dummyR16Tex)
         let maskTex = depthFresh ? (clusterMaskTex ?? dummyR8Tex) : (visionMaskTex ?? dummyR8Tex)
         let salTex = saliencyTex ?? dummyR8Tex
-        let curSalBlend = saliencyBlend
+        let curSalBlend: Float = canAlign ? saliencyBlend : 0
         let curAlpha = signalAlpha
         let viewW = Float(drawableWidth)
         let viewH = Float(drawableHeight)
@@ -2927,6 +2991,7 @@ final class MetalRealityRenderer {
             )
         )
 
+        if let fieldPose { compU.densityProjection = fieldPose }
         if let rEnc = cmdBuf.makeRenderCommandEncoder(descriptor: rpDesc) {
             rEnc.setRenderPipelineState(compositePipeline)
             rEnc.setVertexBytes(&compU, length: MemoryLayout<CompositeUniforms>.stride, index: 0)
@@ -3163,7 +3228,8 @@ final class MetalRealityRenderer {
         let liveRawDepthTex = depthFresh ? (rawDepthTex ?? liveDepthTex ?? dummyR16Tex) : dummyR16Tex
         let maskTex = depthFresh ? (clusterMaskTex ?? dummyR8Tex) : (visionMaskTex ?? dummyR8Tex)
         let salTex = saliencyTex ?? dummyR8Tex
-        let curSalBlend: Float = hasSaliency ? 1.0 : 0.0
+        let fieldPose = densityProjection
+        let curSalBlend: Float = hasSaliency && now - saliencyTime <= 2.3 ? 1.0 : 0.0
         let wW = workW, wH = workH
         stateLock.unlock()
 
@@ -3275,6 +3341,7 @@ final class MetalRealityRenderer {
                 (depthFresh && depthAnalysis?.gravityPlaneActive == true) ? 1.0 : 0.0
             )
         )
+        if let fieldPose { compU.densityProjection = fieldPose }
         if let rEnc = cmdBuf.makeRenderCommandEncoder(descriptor: rpDesc) {
             rEnc.setRenderPipelineState(compositePipeline)
             rEnc.setVertexBytes(&compU, length: MemoryLayout<CompositeUniforms>.stride, index: 0)
@@ -3567,6 +3634,7 @@ final class MetalRealityRenderer {
         float4 basisU;         // (Ux, Uy, Uz, 0)
         float4 basisF;         // (Fx, Fy, Fz, 0)
         float4 cameraPosWorld; // (camWx, camWy, camWz, gravityPlaneActive) — locks 3D dots to static world objects!
+        float4x4 densityProjection;
     };
 
     constexpr sampler linClamp(coord::normalized, address::clamp_to_edge, filter::linear);
@@ -4127,16 +4195,39 @@ final class MetalRealityRenderer {
                 u.cameraPosWorld.z + pRelFood.z
             );
 
-            float elevNorm = clamp(hAbove * u.params0.y, 0.0f, 1.0f);
-            float2 salRG = float2(saliencyTex.sample(linClamp, in.uv).rg);
+            // Sample the density at the original ray, not at this frame's screen pixel.
+            // A newly visible surface (e.g. a hand) must not inherit the old color.
+            float2 fieldUV = in.uv;
+            bool tracked = u.densityProjection[3].w > 0.5f;
+            float sourceZ = 0.0f;
+            if (tracked) {
+                float4 src = u.densityProjection * float4(pRelW + u.cameraPosWorld.xyz, 1.0f);
+                sourceZ = src.z;
+                fieldUV = 0.5f + src.xy / max(1.0f, src.z);
+                float2 border = min(fieldUV, 1.0f - fieldUV);
+                salBlend *= smoothstep(0.0f, 0.025f, min(border.x, border.y));
+            }
+            float4 salRG = float4(saliencyTex.sample(linClamp, fieldUV));
+            if (tracked) {
+                float tolerance = max(10.0f, 0.035f * sourceZ);
+                salBlend *= (1.0f - smoothstep(tolerance, tolerance * 2.0f, abs(sourceZ - salRG.b)))
+                          * step(100.0f, min(sourceZ, salRG.b));
+            }
+            // Soften mismatches, allowing for exposure changes, downsampling,
+            // and the difference between display grayscale and camera Y.
+            if (salRG.a > 1.5f) {
+                float mismatch = abs(luma - (salRG.a - 2.0f));
+                salBlend *= 1.0f - smoothstep(0.10f, 0.26f, mismatch);
+            }
             float rawSal = clamp(salRG.r, 0.0f, 1.0f);
             float rawFoodProb = clamp(salRG.g, 0.0f, 1.0f);
-            float density = mix(elevNorm * 0.45f, rawSal, salBlend);
+            // Neutral geometry until there is model evidence. Height is not kcal/g.
+            float colorWeight = salBlend * smoothstep(0.10f, 0.50f, rawFoodProb);
 
             float relZ = clamp((zCleanMM - subjectZMM) / 240.0f, 0.0f, 1.0f);
             float absNear = clamp(1.0f - (zCleanMM - 240.0f) / 720.0f, 0.35f, 1.0f);
             float distOpacity = mix(1.0f, 0.60f, relZ) * mix(0.78f, 1.0f, absNear);
-            float3 ptCol = densityPalette(density);
+            float3 ptCol = mix(float3(0.93f), densityPalette(rawSal), colorWeight);
 
             // O(1) world-locked tri-planar surface micro-dots (3.4 mm pitch resolves individual sauce strands!)
             const float s = 3.4f;
@@ -4148,13 +4239,15 @@ final class MetalRealityRenderer {
             float2 cXZ = (fract(pWorld.xz / s + 0.5f) - 0.5f) * s;
             float2 cXY = (fract(pWorld.xy / s + 0.5f) - 0.5f) * s;
             float2 cYZ = (fract(pWorld.yz / s + 0.5f) - 0.5f) * s;
-            float d2D = (an.y >= an.x && an.y >= an.z) ? length(cXZ)
-                      : (an.z >= an.x)                 ? length(cXY)
-                                                       : length(cYZ);
-
-            float dotM = smoothstep(rDrawMM + aaMM, max(0.0f, rDrawMM - aaMM), d2D);
-            float haloM = smoothstep(rDrawMM + aaMM * 2.1f, rDrawMM * 0.6f, d2D) * (1.0f - dotM);
-            float coreM = smoothstep(rDrawMM * 0.55f + aaMM * 0.35f, 0.0f, d2D);
+            // At a rounded edge, tiny changes in the measured normal used to
+            // flip the entire pattern. Blend coverage across the axis boundary.
+            float peak = max(an.x, max(an.y, an.z));
+            float3 weights = smoothstep(float3(peak - 0.12f), float3(peak), an);
+            weights /= max(1e-5f, dot(weights, float3(1)));
+            float3 d = float3(length(cYZ), length(cXZ), length(cXY));
+            float dotM = dot(weights, 1.0f - smoothstep(float3(max(0.0f, rDrawMM - aaMM)), float3(rDrawMM + aaMM), d));
+            float haloM = dot(weights, 1.0f - smoothstep(float3(rDrawMM * 0.6f), float3(rDrawMM + aaMM * 2.1f), d)) * (1.0f - dotM);
+            float coreM = dot(weights, 1.0f - smoothstep(float3(0), float3(rDrawMM * 0.55f + aaMM * 0.35f), d));
 
             // Subtle crisp 10 mm topographic elevation accent on food slopes (no messy blobs!)
             float hFrac = abs(fract(hAbove / 10.0f + 0.5f) - 0.5f) * 10.0f;
@@ -4166,7 +4259,7 @@ final class MetalRealityRenderer {
             float3 foodRGB = float3(0.0f);
             float foodA = 0.0f;
 
-            // Real MacroNet-2026 192x192 neural hotspot glow strictly on high-kcal sauce/cheese/oil pixels
+            // Only emphasize high predicted density where the model also predicts food.
             float hotNeural = salBlend * smoothstep(0.62f, 0.88f, rawSal) * smoothstep(0.35f, 0.65f, rawFoodProb);
             if (hotNeural > 0.01f) {
                 float haHot = hotNeural * 0.28f * maskEdge;
@@ -4197,9 +4290,9 @@ final class MetalRealityRenderer {
 
             // Surface geometry includes hands and utensils. Keep these points quiet
             // and reserve the strongest contrast for likely food near the center.
-            float foodConfidence = mix(0.48f, smoothstep(0.12f, 0.72f, rawFoodProb), salBlend);
+            float foodConfidence = mix(0.08f, smoothstep(0.12f, 0.72f, rawFoodProb), salBlend);
             float radial = 1.0f - smoothstep(0.25f, 0.60f, length(in.uv - 0.5f));
-            float emphasis = mix(0.13f, 0.70f, foodConfidence) * mix(0.45f, 1.0f, radial);
+            float emphasis = mix(0.055f, 0.70f, foodConfidence) * mix(0.45f, 1.0f, radial);
             foodRGB *= emphasis;
             foodA *= emphasis;
             float invFood = 1.0f - foodA;

@@ -179,7 +179,7 @@ final class CameraSessionController: NSObject, ObservableObject {
     var acceptsLiveBarcodes = false {
         didSet { if !acceptsLiveBarcodes { clearBarcode() } }
     }
-    // Lightweight pre-shutter parallax buffer + motion-adaptive MacroNet2026 density & RGB-only fallback state
+    // Lightweight pre-shutter parallax buffer + motion-adaptive CalorieMap2026 density & RGB-only fallback state
     private let bufferLock = NSLock()
     private var preShutterFrames: [(time: TimeInterval, image: UIImage)] = []
     private var lastParallaxTime: TimeInterval = 0
@@ -189,9 +189,7 @@ final class CameraSessionController: NSObject, ObservableObject {
     private var visionFallbackInFlight = false
     private var latestLiveDepthTime: TimeInterval = 0
     private var latestVideoUprightAspect: Float = 0.75
-    private var latestDepthGridZ: [Float]?
-    private var latestDepthGridH: [Float]?
-    private var latestTanHalfFOV = SIMD2<Float>(0.555, 0.74)
+    private var latestGeometry: LiveOverlayGeometry?
     private var prevMotionSig = [UInt8](repeating: 0, count: 16 * 12)
     private var hasMotionSig = false
     private var lockedZoomPreset: Double = 1.0
@@ -290,8 +288,7 @@ final class CameraSessionController: NSObject, ObservableObject {
         bufferLock.lock()
         preShutterFrames.removeAll()
         latestLiveDepthTime = 0
-        latestDepthGridZ = nil
-        latestDepthGridH = nil
+        latestGeometry = nil
         lastSaliencyTime = 0
         hasMotionSig = false
         smoothedAttitudeQuat = nil
@@ -470,6 +467,8 @@ final class CameraSessionController: NSObject, ObservableObject {
             session.commitConfiguration()
             bufferLock.withLock {
                 latestLiveDepthTime = 0
+                latestGeometry = nil
+                lastSaliencyTime = 0
             }
             depthQueue.async { [weak self] in self?.depthClusterer.reset() }
             realityRenderer?.resetState(clearDrawable: true)
@@ -581,6 +580,8 @@ final class CameraSessionController: NSObject, ObservableObject {
             lockedFoodMode = enabled
             if !enabled {
                 latestLiveDepthTime = 0
+                latestGeometry = nil
+                lastSaliencyTime = 0
                 hasMotionSig = false
             }
         }
@@ -718,8 +719,8 @@ final class CameraSessionController: NSObject, ObservableObject {
         if !staysInARKit {
             bufferLock.withLock {
                 latestLiveDepthTime = 0
-                latestDepthGridZ = nil
-                latestDepthGridH = nil
+                latestGeometry = nil
+                lastSaliencyTime = 0
                 hasMotionSig = false
             }
             depthQueue.async { [weak self] in self?.depthClusterer.reset() }
@@ -922,7 +923,8 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
         let pose = currentWorldPose()
         let liveBasis = pose?.basis
         let (depthSnap, tanSnap): ([Float]?, SIMD2<Float>) = bufferLock.withLock {
-            (latestDepthGridZ, latestTanHalfFOV)
+            let snapshot = latestGeometry?.matched(to: now, synchronized: false)
+            return (snapshot?.zMM, snapshot?.tanHalfFOV ?? SIMD2<Float>(0.555, 0.74))
         }
         let camPosW: SIMD3<Float>
         if let pose {
@@ -967,9 +969,10 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
         uprightAspect: Float,
         now: TimeInterval,
         minParallaxInterval: TimeInterval = 0.40,
-        minSaliencyInterval: TimeInterval = 0.75
+        minSaliencyInterval: TimeInterval = 0.55,
+        synchronizedDepth: Bool = false
     ) {
-        // Check if parallax snapshot, motion-gated MacroNet2026 density,
+        // Check if parallax snapshot, motion-gated CalorieMap2026 density,
         // or RGB-only Vision fallback is due
         let thermalOk = ProcessInfo.processInfo.thermalState != .serious &&
                         ProcessInfo.processInfo.thermalState != .critical
@@ -993,10 +996,15 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
                 return moved
             }
 
-            // Real MacroNet-2026 calorie-density saliency: immediate on first frame, ~0.8-1.3 Hz moving, 0.4 Hz steady (~0.5% ANE!)
+            // Refresh more often while reframing. Keep at most one Core ML pass in flight.
             var needSal = false
-            if thermalOk && !saliencyInFlight {
-                if lastSaliencyTime == 0 || (salElapsed >= minSaliencyInterval && checkMoved()) || salElapsed >= 2.50 {
+            // During a brief cluster loss the mask may still be held on screen.
+            // Wait for the next valid pair instead of replacing a registered
+            // estimate with an RGB-only prediction pinned to the screen.
+            let waitingForPair = synchronizedDepth && hasFreshLiDAR &&
+                (latestGeometry?.capturedAt != now || latestGeometry?.projection == nil)
+            if thermalOk && !saliencyInFlight && !waitingForPair {
+                if lastSaliencyTime == 0 || (salElapsed >= minSaliencyInterval && checkMoved()) || salElapsed >= 1.8 {
                     needSal = true
                     saliencyInFlight = true
                     lastSaliencyTime = now
@@ -1017,7 +1025,7 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
 
         guard wantParallax || wantSaliency || wantVisionFallback else { return }
 
-        // Render ONE tiny 384 px image shared across parallax / MacroNet2026 density / RGB-only Vision
+        // Render ONE tiny 384 px image shared across parallax / CalorieMap2026 density / RGB-only Vision
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer).oriented(rawW > rawH ? .right : .up)
         let extent = ciImage.extent
         guard extent.width > 0, extent.height > 0 else {
@@ -1049,27 +1057,23 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
         }
 
         if wantSaliency {
-            let liveGeo6Snap: [Float]? = bufferLock.withLock {
-                let fresh = (now - latestLiveDepthTime) <= 0.85
-                guard fresh, let zGrid = latestDepthGridZ, let hGrid = latestDepthGridH else { return nil }
-                return PortionNeuralEstimator.buildGeo6(
-                    uprightWidth: LiveDepthAnalysis.maskWidth,
-                    uprightHeight: LiveDepthAnalysis.maskHeight,
-                    heightsMM: hGrid,
-                    zMM: zGrid,
-                    tanHalfFOV: latestTanHalfFOV
-                )
+            // ARKit supplies RGB and depth together. Never pair a new AR frame with
+            // the previous frame's depth. AVFoundation delivers them independently.
+            let geometry = bufferLock.withLock {
+                latestGeometry?.matched(to: now, synchronized: synchronizedDepth)
             }
             Task.detached(priority: .utility) { [weak self] in
                 defer {
                     self?.bufferLock.withLock { self?.saliencyInFlight = false }
                 }
                 guard let self, self.active, !self.isBarcodeModeActive else { return }
-                if let dense = await PortionNeuralEstimator.shared.liveDenseCalorieField(from: thumbImage, liveGeo6: liveGeo6Snap) {
-                    self.realityRenderer?.updateLiveDenseCalorieField(dense, timestamp: CACurrentMediaTime())
-                } else if let sal12 = await PortionNeuralEstimator.shared.liveSaliencyMap(from: thumbImage) {
-                    self.realityRenderer?.updateLiveSaliency(sal12, timestamp: CACurrentMediaTime())
-                }
+                let liveGeo6Snap = geometry?.geo6
+                guard let dense = await PortionNeuralEstimator.shared.liveDenseCalorieField(
+                    from: thumbImage, liveGeo6: liveGeo6Snap
+                ) else { return }
+                self.realityRenderer?.updateLiveDenseCalorieField(
+                    dense, reference: thumbImage.cgImage, timestamp: now, geometry: liveGeo6Snap == nil ? nil : geometry
+                )
             }
         }
 
@@ -1358,13 +1362,17 @@ extension CameraSessionController: AVCaptureDepthDataOutputDelegate {
             clusterMask: depthClusterer.featheredMask,
             timestamp: now
         )
-        let depthGridCopy = depthClusterer.gridZ
-        let heightGridCopy = depthClusterer.gridH
+        cacheOverlayDepth(analysis, at: now)
+    }
+
+    // Both engines use the same atomic snapshot. All grids are copied on write
+    // before the depth queue processes another frame.
+    private func cacheOverlayDepth(_ analysis: LiveDepthAnalysis, at time: TimeInterval,
+                                   cameraPositionMM: SIMD3<Float>? = nil) {
+        let geometry = depthClusterer.overlayGeometry(analysis, at: time, cameraPositionMM: cameraPositionMM)
         bufferLock.withLock {
-            latestLiveDepthTime = now
-            latestDepthGridZ = depthGridCopy
-            latestDepthGridH = heightGridCopy
-            if let tanHalfFOV { latestTanHalfFOV = tanHalfFOV }
+            latestLiveDepthTime = time
+            latestGeometry = geometry
         }
     }
 }
@@ -1520,12 +1528,7 @@ extension CameraSessionController {
                     timestamp: now,
                     rawDepthPixelBuffer: rawDepth
                 )
-                let depthGridCopy = depthClusterer.gridZ
-                bufferLock.withLock {
-                    latestLiveDepthTime = now
-                    latestDepthGridZ = depthGridCopy
-                    if let tanHalfFOV { latestTanHalfFOV = tanHalfFOV }
-                }
+                cacheOverlayDepth(analysis, at: now, cameraPositionMM: hasExactSLAM ? arCamPosMM : nil)
             }
         }
 
@@ -1542,7 +1545,7 @@ extension CameraSessionController {
             zoomScale: arZoom
         )
 
-        // 4. Lightweight low-frequency parallax + MacroNet-2026 saliency (ONLY after frame is already presented!)
+        // 4. Lightweight low-frequency parallax + CalorieMap2026 density after presentation
         scheduleThumbWork(
             pixelBuffer: pixelBuffer,
             rawW: rawW,
@@ -1550,7 +1553,8 @@ extension CameraSessionController {
             uprightAspect: uprightAspect,
             now: now,
             minParallaxInterval: 0.70,
-            minSaliencyInterval: 1.25
+            minSaliencyInterval: 0.40,
+            synchronizedDepth: true
         )
     }
 

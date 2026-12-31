@@ -1651,8 +1651,29 @@ final class Checks: XCTestCase {
     XCTAssertEqual(clusterer.featheredMask[1 * mw + (mw / 2)], 0)
     XCTAssertEqual(clusterer.featheredMask[(mh * 18 / 100) * mw + (mw * 85 / 100)], 0)
 
+    // The model must see aligned height and range data from the very same AR frame.
+    let pos = SIMD3<Float>(123, -73, 51)
+    let geometry = try XCTUnwrap(clusterer.overlayGeometry(analysis, at: 123, cameraPositionMM: pos))
+    XCTAssertEqual(geometry.geo6?.count, 6 * 64 * 64)
+    XCTAssertNotNil(geometry.matched(to: 123, synchronized: true))
+    XCTAssertNil(geometry.matched(to: 123.01, synchronized: true))
+    XCTAssertNotNil(geometry.matched(to: 123.04, synchronized: false))
+    XCTAssertNil(geometry.matched(to: 123.2, synchronized: false))
+    XCTAssertNil(geometry.matched(to: 122.99, synchronized: false))
+    let projection = try XCTUnwrap(geometry.projection)
+    for uv in [SIMD2<Float>(0.5, 0.5), SIMD2(0.22, 0.77), SIMD2(0.89, 0.11)] {
+      let xy = (uv * 2 - 1) * analysis.tanHalfFOV
+      let ray = SIMD3(xy.x, xy.y, Float(1)) * 480
+      let world = pos + SIMD3(simd_dot(analysis.basisR, ray), simd_dot(analysis.basisU, ray), simd_dot(analysis.basisF, ray))
+      let q = projection * SIMD4(world, 1)
+      XCTAssertEqual(q.z, 480, accuracy: 0.001)
+      XCTAssertEqual(q.x / q.z + 0.5, uv.x, accuracy: 0.0001)
+      XCTAssertEqual(q.y / q.z + 0.5, uv.y, accuracy: 0.0001)
+    }
+
     // 5. Empty room (> 1.3 m everywhere) must produce zero overlay signal immediately
     let room = clusterer.analyzeRaw(srcW: srcW, srcH: srcH, videoUprightAspect: 0.75) { _, _ in 1650.0 }
+    XCTAssertNil(clusterer.overlayGeometry(room, at: 124))
     XCTAssertFalse(room.hasSignal, "Empty far room must never trigger foreground overlay")
     XCTAssertTrue(clusterer.featheredMask.allSatisfy { $0 == 0 })
 
@@ -1801,6 +1822,44 @@ final class Checks: XCTestCase {
           XCTAssertGreaterThan(coolSideBlue, coolSideRed, "Low calorie-density dots must stay cool cyan")
           XCTAssertGreaterThan(warmSideRed, warmSideBlue, "High calorie-density dots must shift warm amber/coral")
         }
+
+        // Exercise the same pose-aware Metal path as the live preview. Move the
+        // view 120 mm towards the target. Its rays now hit a different surface.
+        renderer.resetState(clearDrawable: false)
+        let t1 = CACurrentMediaTime()
+        renderer.updateLiveDepth(pixelBuffer: depthPB, pixelFormat: kCVPixelFormatType_DepthFloat32,
+          analysis: tableAnalysis, clusterMask: clusterer.featheredMask, timestamp: t1)
+        let snapshot = try XCTUnwrap(clusterer.overlayGeometry(tableAnalysis, at: t1, cameraPositionMM: .zero))
+        let dense = PortionNeuralEstimator.DenseCalorieField(
+          width: 192, height: 192, kcalPerGram: Array(repeating: 4.5, count: 192 * 192),
+          foodProb: Array(repeating: 1, count: 192 * 192), saliency12: [])
+        renderer.updateLiveDenseCalorieField(dense, timestamp: t1, geometry: snapshot)
+        func colorCount(_ camera: SIMD3<Float>) throws -> Int {
+          let pixels = try XCTUnwrap(renderer.renderOffscreenForTesting(
+            videoPixelBuffer: videoPB, outWidth: 390, outHeight: 844, now: t1, cameraPosWorld: camera))
+          var n = 0
+          for i in stride(from: 0, to: pixels.count, by: 4) {
+            if Int(pixels[i+2]) - Int(pixels[i]) > 12 { n += 1 }
+          }
+          return n
+        }
+        let colored = try colorCount(.zero)
+        XCTAssertGreaterThan(colored, 100)
+        let forward = SIMD3(tableAnalysis.basisR.z, tableAnalysis.basisU.z, tableAnalysis.basisF.z)
+        XCTAssertLessThan(try colorCount(forward * 120), colored / 10)
+        // Same range, completely different appearance. No old hot spots should survive.
+        let black = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { ctx in
+          UIColor.black.setFill()
+          ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        renderer.updateLiveDenseCalorieField(dense, reference: try XCTUnwrap(black.cgImage),
+          timestamp: t1, geometry: snapshot)
+        XCTAssertLessThan(try colorCount(.zero), colored / 10)
+        renderer.resetState(clearDrawable: false)
+        renderer.updateLiveDenseCalorieField(dense, timestamp: t1, geometry: snapshot)
+        renderer.updateLiveDepth(pixelBuffer: depthPB, pixelFormat: kCVPixelFormatType_DepthFloat32,
+          analysis: tableAnalysis, clusterMask: clusterer.featheredMask, timestamp: t1)
+        XCTAssertEqual(try colorCount(.zero), 0, "A result from the previous session must be ignored")
 
         // 8b. Verify 3-DoF worldBasis invariance under 25° yaw rotation + 6-DoF odometry translation recovery
         let yawAngle: Float = 25.0 * .pi / 180.0
