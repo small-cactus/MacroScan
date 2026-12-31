@@ -1761,6 +1761,7 @@ struct CameraView: View {
     @StateObject private var controller = CameraSessionController()
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
     @Namespace private var captureNS
     private var motion: AppMotion { AppMotion(reduceMotion) }
     @Binding private var selectedMode: ScanMode
@@ -1797,117 +1798,36 @@ struct CameraView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            // Live viewfinder
-            viewfinderLayer
-                .ignoresSafeArea()
-
-            // Zero-copy native-Retina Metal 3D surface projection (< 0.8 ms GPU, 0% main thread, zero ANE heat)
-            if controller.authState == .authorized && captureStyle != .barcode {
-                RealityMetalOverlayView(
-                    renderer: controller.realityRenderer,
-                    capturePulseToken: capturePulseToken
-                )
-                .ignoresSafeArea()
-            }
-
-            // Subtle shutter flash pulse
-            Color.white
-                .opacity(flashPulseOpacity)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-
-            // Center barcode reticle or framing guides
-            if controller.authState == .authorized {
-                reticleOverlay
-                    .allowsHitTesting(false)
-            }
-
-            // Top & Bottom Liquid Glass HUD
-            VStack(spacing: 0) {
-                topHUD
-                    .padding(.horizontal, 18)
-                    .padding(.top, 12)
-
-                if showTips {
-                    tipBanner
-                        .padding(.horizontal, 18)
-                        .padding(.top, 12)
-                        .transition(motion.blurFade)
-                }
-
-                if subscription.scanDebugEnabled && controller.authState == .authorized {
-                    lidarDebugStatusPill
-                        .padding(.top, 10)
-                        .allowsHitTesting(false)
-                        .transition(motion.blurFade)
-                }
-
-                if let barcode = controller.detectedBarcode {
-                    barcodePill(barcode)
-                        .padding(.top, 14)
-                        .transition(motion.blurFade)
-                }
-
-                // True High-Res Textured EWA 3D Gaussian Splat HUD (top-left below close button)
-                if controller.authState == .authorized && captureStyle != .barcode {
-                    HStack {
-                        ZStack(alignment: .bottomLeading) {
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .fill(Color.black.opacity(0.38))
-                            GaussianSplatHUDView(renderer: controller.realityRenderer)
-                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(Color.cyan)
-                                    .frame(width: 5, height: 5)
-                                Text("3D")
-                                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(.white.opacity(0.9))
-                            }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(.black.opacity(0.45), in: Capsule())
-                            .padding(6)
-                        }
-                        .frame(width: 104, height: 138)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .strokeBorder(.white.opacity(0.22), lineWidth: 0.75)
-                        )
-                        .shadow(color: .black.opacity(0.28), radius: 10, y: 4)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                        Spacer()
+            if controller.authState == .denied {
+                permissionDeniedView
+                    .overlay(alignment: .topLeading) {
+                        closeButton.padding(.leading, 18).padding(.top, 8)
                     }
-                    .padding(.leading, 16)
-                    .padding(.top, 10)
+            } else {
+                GeometryReader { proxy in
+                    // Give the live image and Metal projection identical bounds. On short
+                    // screens the header floats over the image to preserve framing.
+                    let size = proxy.size
+                    let minimumControls: CGFloat = 78 + 52 + 8 + 10 // shutter, picker, inset and gaps
+                    let height = min(size.width * 4 / 3, max(0, size.height - minimumControls))
+                    let headroom = min(68, max(0, size.height - height - minimumControls - 10))
+                    VStack(spacing: 0) {
+                        viewfinder
+                            .frame(height: height)
+                            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                            .padding(.top, headroom)
+                            .overlay(alignment: .top) { cameraHeader }
+                        Spacer(minLength: 6)
+                        shutterRow
+                            .padding(.horizontal, 36)
+                            .frame(maxWidth: 460)
+                        Spacer(minLength: 4)
+                        captureStylePicker
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
+                    }
+                    .frame(width: size.width, height: size.height)
                 }
-
-                Spacer()
-
-                if guideFirstPhoto && !framingTipFinished && !showTips && captureStyle == .food && controller.authState == .authorized {
-                    GuideLettering(text: FirstMealStep.capture.caption, size: 24, delay: 0.09)
-                        .foregroundStyle(.white)
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                        .padding(.horizontal, 22)
-                        .frame(maxWidth: .infinity)
-                        .shadow(color: .black, radius: 2, y: 1)
-                        .padding(.bottom, 14)
-                        .background {
-                            LinearGradient(colors: [.clear, .black.opacity(0.46), .clear],
-                                           startPoint: .top, endPoint: .bottom)
-                                .frame(height: 100).ignoresSafeArea(.container, edges: .horizontal)
-                        }
-                        .allowsHitTesting(false)
-                        .task {
-                            do { try await Task.sleep(for: .seconds(5)) } catch { return }
-                            withAnimation(motion.fade) { framingTipFinished = true }
-                        }
-                }
-
-                bottomControls
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 22)
             }
 
             if isLoadingLibraryPhoto {
@@ -1921,11 +1841,12 @@ struct CameraView: View {
                 }
             }
         }
-        .animation(motion.control, value: controller.detectedBarcode)
+        .animation(reduceMotion ? nil : motion.control, value: controller.detectedBarcode)
         .animation(motion.fade, value: isLoadingLibraryPhoto)
-        .animation(motion.control, value: selectedMode)
+        .animation(reduceMotion ? nil : motion.control, value: selectedMode)
         .preferredColorScheme(.dark)
         .statusBarHidden(false)
+        .interactiveDismissDisabled()
         .onAppear {
             visible = true
             controller.isBarcodeModeActive = (captureStyle == .barcode)
@@ -1961,6 +1882,121 @@ struct CameraView: View {
         }
     }
 
+    private var viewfinder: some View {
+        ZStack {
+            viewfinderLayer
+
+            if controller.authState == .authorized {
+                if captureStyle == .barcode {
+                    barcodeGuide
+                        .transition(motion.blurFade)
+                } else {
+                    RealityMetalOverlayView(
+                        renderer: controller.realityRenderer,
+                        capturePulseToken: capturePulseToken
+                    )
+                }
+
+                VStack(spacing: 8) {
+                    Spacer()
+                    if guideFirstPhoto && !framingTipFinished && !showTips && captureStyle == .food {
+                        framingTip
+                    }
+                    zoomPresetPill
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 12)
+                .background(alignment: .bottom) {
+                    LinearGradient(colors: [.clear, .black.opacity(0.32)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 114)
+                }
+            }
+
+            Color.white.opacity(flashPulseOpacity)
+                .allowsHitTesting(false)
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { swipe in
+            let delta = swipe.translation
+            guard abs(delta.width) > max(44, abs(delta.height) * 1.5),
+                  let current = CameraCaptureStyle.allCases.firstIndex(of: captureStyle) else { return }
+            let forward = (delta.width < 0) == (layoutDirection == .leftToRight)
+            let next = current + (forward ? 1 : -1)
+            if CameraCaptureStyle.allCases.indices.contains(next) {
+                chooseStyle(CameraCaptureStyle.allCases[next])
+            }
+        })
+    }
+
+    private var cameraHeader: some View {
+        VStack(spacing: 10) {
+            topHUD
+            if showTips {
+                tipBanner
+                    .padding(.top, 16)
+                    .transition(motion.blurFade)
+            }
+            if subscription.scanDebugEnabled && controller.authState == .authorized {
+                lidarDebugStatusPill
+                    .allowsHitTesting(false)
+                    .transition(motion.blurFade)
+            }
+            // The Metal layer is transparent until there is a live 3D scene.
+            if controller.authState == .authorized && captureStyle != .barcode && !showTips {
+                GaussianSplatHUDView(renderer: controller.realityRenderer)
+                    .frame(width: 90, height: 116)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 8)
+    }
+
+    private func chooseStyle(_ style: CameraCaptureStyle) {
+        guard style != captureStyle, !controller.isCapturing, !isLoadingLibraryPhoto else { return }
+        Haptics.tick()
+        withAnimation(reduceMotion ? nil : motion.control) {
+            captureStyle = style
+        }
+    }
+
+    private var framingTip: some View {
+        GuideLettering(text: FirstMealStep.capture.caption, size: 24, delay: 0.09)
+            .foregroundStyle(.white)
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .padding(.horizontal, 22)
+            .frame(maxWidth: .infinity)
+            .shadow(color: .black, radius: 2, y: 1)
+            .padding(.bottom, 6)
+            .background {
+                LinearGradient(colors: [.clear, .black.opacity(0.46), .clear],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 100).ignoresSafeArea(.container, edges: .horizontal)
+            }
+            .allowsHitTesting(false)
+            .task {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                withAnimation(motion.fade) { framingTipFinished = true }
+            }
+    }
+
+    private var closeButton: some View {
+        Button {
+            Haptics.selection()
+            closeView()
+        } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .macroGlass(in: Circle(), interactive: true)
+        }
+        .buttonStyle(ResponsivePress())
+        .accessibilityLabel("Close Camera")
+    }
+
     // MARK: - Viewfinder States
 
     @ViewBuilder
@@ -1974,9 +2010,7 @@ struct CameraView: View {
                 ProgressView()
                     .tint(.white.opacity(0.75))
             }
-        case .denied:
-            permissionDeniedView
-        case .unavailable:
+        case .denied, .unavailable:
             Color.black
         }
     }
@@ -2031,38 +2065,53 @@ struct CameraView: View {
                 }
                 .padding(.top, 4)
             }
-            .padding(.bottom, 70)
+            .padding(.horizontal, 20)
         }
     }
 
     // MARK: - Reticle Overlay
 
-    @ViewBuilder
-    private var reticleOverlay: some View {
-        if captureStyle == .barcode {
-            VStack {
-                Spacer()
-                ZStack {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(
-                            controller.detectedBarcode != nil ? MacroPalette.protein : Color.white.opacity(0.75),
-                            lineWidth: controller.detectedBarcode != nil ? 2.5 : 1.75
-                        )
-                        .frame(width: 280, height: 156)
-
-                    if controller.detectedBarcode == nil {
-                        Text("Align package barcode")
-                            .roundedFont(13, weight: .semibold)
-                            .foregroundStyle(.white.opacity(0.85))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .macroGlass(in: Capsule())
-                            .offset(y: 102)
-                    }
+    private var barcodeGuide: some View {
+        VStack(spacing: 16) {
+            BarcodeCorners()
+                .stroke(controller.detectedBarcode == nil ? .white : MacroPalette.protein,
+                        style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .shadow(color: .black.opacity(0.55), radius: 3, y: 1)
+                .aspectRatio(2.1, contentMode: .fit)
+                .frame(maxWidth: 300)
+            Group {
+                if let code = controller.detectedBarcode {
+                    barcodePill(code)
+                } else {
+                    Text("Align package barcode")
+                        .roundedFont(14, weight: .semibold)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(.black.opacity(0.62), in: Capsule())
                 }
-                Spacer()
-                Spacer()
             }
+            .frame(height: 40)
+        }
+        .padding(.horizontal, 36)
+        .accessibilityElement(children: .combine)
+        .allowsHitTesting(false)
+    }
+
+    private struct BarcodeCorners: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            for dx: CGFloat in [-1, 1] {
+                for dy: CGFloat in [-1, 1] {
+                    let x = dx > 0 ? rect.minX : rect.maxX
+                    let y = dy > 0 ? rect.minY : rect.maxY
+                    path.move(to: CGPoint(x: x + 38 * dx, y: y))
+                    path.addArc(tangent1End: CGPoint(x: x, y: y),
+                                tangent2End: CGPoint(x: x, y: y + 38 * dy), radius: 17)
+                    path.addLine(to: CGPoint(x: x, y: y + 38 * dy))
+                }
+            }
+            return path
         }
     }
 
@@ -2071,18 +2120,7 @@ struct CameraView: View {
     private var topHUD: some View {
         MacroGlassContainer(spacing: 10) {
             HStack {
-                Button {
-                    Haptics.selection()
-                    closeView()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .macroGlass(in: Circle(), interactive: true)
-                }
-                .buttonStyle(ResponsivePress())
-                .accessibilityLabel("Close Camera")
+                closeButton
 
                 Spacer()
 
@@ -2227,86 +2265,75 @@ struct CameraView: View {
 
     // MARK: - Bottom Liquid Glass Controls
 
-    private var bottomControls: some View {
-        VStack(spacing: 16) {
-            // Zoom presets (only when physical camera is active)
-            if controller.authState == .authorized {
-                zoomPresetPill
-            }
-
-            // 3-option mode capsule: Food | Barcode | Circle
-            captureStyleCapsule
-
-            // Shutter row: Flash | Apple Shutter | Photo Library
-            MacroGlassContainer(spacing: 16) {
-                HStack(spacing: 0) {
-                    if controller.authState != .unavailable {
-                        Button {
-                            Haptics.selection()
-                            controller.cycleFlash()
-                        } label: {
-                            Image(systemName: controller.flashSetting.symbolName)
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(controller.flashSetting == .on ? MacroPalette.paywallYellowGlow : .white)
-                                .frame(width: 52, height: 52)
-                                .contentShape(Circle())
-                                .macroGlass(in: Circle(), interactive: true)
-                        }
-                        .buttonStyle(ResponsivePress())
-                        .opacity(controller.authState == .authorized ? 1 : 0.45)
-                        .disabled(controller.authState != .authorized)
-                        .accessibilityLabel(controller.flashSetting.accessibilityLabel)
-
-                        Spacer()
+    private var shutterRow: some View {
+        MacroGlassContainer(spacing: 16) {
+            HStack(spacing: 0) {
+                if controller.authState != .unavailable {
+                    Button {
+                        Haptics.selection()
+                        controller.cycleFlash()
+                    } label: {
+                        Image(systemName: controller.flashSetting.symbolName)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(controller.flashSetting == .on ? MacroPalette.paywallYellowGlow : .white)
+                            .frame(width: 52, height: 52)
+                            .contentShape(Circle())
+                            .macroGlass(in: Circle(), interactive: true)
                     }
-                    shutterButton
-                    if controller.authState != .unavailable {
-                        Spacer()
+                    .buttonStyle(ResponsivePress())
+                    .opacity(controller.authState == .authorized ? 1 : 0.45)
+                    .disabled(controller.authState != .authorized)
+                    .accessibilityLabel(controller.flashSetting.accessibilityLabel)
 
-                        PhotosPicker(selection: $pickedPhotoItem, matching: .images, preferredItemEncoding: .current) {
-                            Image(systemName: "photo.on.rectangle")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 52, height: 52)
-                                .contentShape(Circle())
-                                .macroGlass(in: Circle(), interactive: true)
-                        }
-                        .disabled(controller.isCapturing)
-                        .accessibilityLabel("Choose Photo from Library")
+                    Spacer()
+                }
+                shutterButton
+                if controller.authState != .unavailable {
+                    Spacer()
+
+                    PhotosPicker(selection: $pickedPhotoItem, matching: .images, preferredItemEncoding: .current) {
+                        Image(systemName: "photo.on.rectangle")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 52, height: 52)
+                            .contentShape(Circle())
+                            .macroGlass(in: Circle(), interactive: true)
                     }
+                    .disabled(controller.isCapturing)
+                    .accessibilityLabel("Choose Photo from Library")
                 }
             }
-            .padding(.horizontal, 14)
         }
     }
 
     private var zoomPresetPill: some View {
-        HStack(spacing: 4) {
-            ForEach(zoomPresets, id: \.self) { preset in
-                let isSelected = abs(controller.activeZoomPreset - preset) < 0.05
-                let isAvailable = preset >= 1.0 || controller.supportsUltraWide
+        HStack(spacing: 0) {
+            ForEach(zoomPresets.filter { $0 >= 1 || controller.supportsUltraWide }, id: \.self) { preset in
+                let selected = abs(controller.activeZoomPreset - preset) < 0.05
                 Button {
-                    guard isAvailable else { return }
+                    guard !selected else { return }
                     Haptics.selection()
-                    withAnimation(motion.control) {
-                        controller.setZoomPreset(preset)
-                    }
+                    controller.setZoomPreset(preset)
                 } label: {
-                    Text(zoomLabel(preset, selected: isSelected))
-                        .roundedFont(12, weight: .bold)
-                        .foregroundStyle(isSelected ? Color.black : Color.white.opacity(isAvailable ? 0.88 : 0.35))
-                        .frame(width: 38, height: 32)
-                        .background(
-                            Circle()
-                                .fill(isSelected ? Color.white : Color.clear)
-                        )
+                    Text(zoomLabel(preset, selected: selected))
+                        .roundedFont(selected ? 14 : 12, weight: .bold)
+                        .foregroundStyle(selected ? Color.yellow : .white)
+                        .frame(width: 36, height: 36)
+                        .background {
+                            if selected {
+                                Circle().fill(.white.opacity(0.16))
+                                    .matchedGeometryEffect(id: "lens", in: captureNS)
+                            }
+                        }
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(ResponsivePress())
-                .disabled(!isAvailable)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(4)
-        .macroGlass(in: Capsule())
+        .background(.black.opacity(0.62), in: Capsule())
+        .animation(reduceMotion ? nil : motion.control, value: controller.activeZoomPreset)
     }
 
     private func zoomLabel(_ value: Double, selected: Bool) -> String {
@@ -2314,38 +2341,33 @@ struct CameraView: View {
         return selected ? "\(base)×" : base
     }
 
-    private var captureStyleCapsule: some View {
+    private var captureStylePicker: some View {
         HStack(spacing: 4) {
             ForEach(CameraCaptureStyle.allCases) { style in
                 let active = captureStyle == style
                 Button {
-                    guard !active else { return }
-                    Haptics.tick()
-                    withAnimation(motion.control) {
-                        captureStyle = style
-                    }
+                    chooseStyle(style)
                 } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: style.symbolName)
-                            .font(.system(size: 12, weight: .semibold))
-                        Text(style.title)
-                            .roundedFont(13, weight: .bold)
-                    }
-                    .foregroundStyle(active ? Color.black : Color.white.opacity(0.88))
-                    .padding(.horizontal, 14)
-                    .frame(height: 36)
-                    .background {
-                        if active {
-                            Capsule().fill(.white)
-                                .matchedGeometryEffect(id: "captureStyle", in: captureNS)
+                    Text(style.title)
+                        .roundedFont(15, weight: .bold)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                        .foregroundStyle(active ? Color.yellow : .white)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Capsule())
+                        .background {
+                            if active {
+                                Capsule().fill(.white.opacity(0.14))
+                                    .matchedGeometryEffect(id: "captureStyle", in: captureNS)
+                            }
                         }
-                    }
                 }
                 .buttonStyle(ResponsivePress())
+                .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
         .padding(4)
-        .macroGlass(in: Capsule())
+        .frame(maxWidth: 328)
     }
 
     private var canCapture: Bool {

@@ -533,7 +533,8 @@ final class Journeys: XCTestCase {
     let app = launch("camera", camera: "denied")
     XCTAssertTrue(app.buttons["Open Settings"].waitForExistence(timeout: 7))
     XCTAssertTrue(app.buttons["Choose from Library"].exists)
-    XCTAssertFalse(app.buttons["Take Photo"].isEnabled)
+    XCTAssertFalse(app.buttons["Take Photo"].exists)
+    XCTAssertFalse(app.buttons["Choose Photo from Library"].exists)
     tap(app.buttons["Close Camera"])
   }
 
@@ -554,6 +555,35 @@ final class Journeys: XCTestCase {
       }
       XCTAssertFalse(app.buttons["offer.purchase"].exists)
     }
+  }
+
+  func testViewfinderSwipesAndStableShutter() {
+    let app = launch("camera", camera: "frame")
+    let shutter = app.buttons["Take Photo"]
+    XCTAssertTrue(shutter.waitForExistence(timeout: 8))
+    let center = shutter.frame.midY
+    let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.23, dy: 0.42))
+    let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.77, dy: 0.42))
+    let short = right.withOffset(CGVector(dx: -30, dy: 0))
+    right.press(forDuration: 0.1, thenDragTo: short)
+    XCTAssertTrue(app.buttons["Food"].isSelected)
+    right.press(forDuration: 0.1, thenDragTo: left)
+    XCTAssertTrue(app.buttons["Barcode"].isSelected)
+    let barcode = app.buttons["Scan package barcode"]
+    XCTAssertFalse(barcode.isEnabled)
+    XCTAssertEqual(barcode.frame.midY, center, accuracy: 1)
+    tap(app.buttons["Toggle Photography Tips"])
+    XCTAssertTrue(app.staticTexts["Barcode + label scan"].exists)
+    XCTAssertEqual(barcode.frame.midY, center, accuracy: 1)
+    tap(app.buttons["Toggle Photography Tips"])
+    right.press(forDuration: 0.1, thenDragTo: left)
+    XCTAssertTrue(app.buttons["Circle"].isSelected)
+    XCTAssertEqual(shutter.frame.midY, center, accuracy: 1)
+    left.press(forDuration: 0.1, thenDragTo: right)
+    XCTAssertTrue(app.buttons["Barcode"].isSelected)
+    tap(app.buttons["Food"])
+    XCTAssertTrue(shutter.isEnabled)
+    tap(app.buttons["Close Camera"])
   }
 
   func testCameraModesAndFailedCapture() {
