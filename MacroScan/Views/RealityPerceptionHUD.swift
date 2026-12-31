@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import CoreVideo
 import Metal
 import QuartzCore
@@ -1986,6 +1987,8 @@ final class MetalRealityRenderer {
     private var displayScale: Float = 3.0
     private var paused = false
 
+    // Only publish availability changes. SwiftUI never receives individual frames.
+    let sceneAvailable = CurrentValueSubject<Bool, Never>(false)
     private weak var splatLayer: CAMetalLayer?
     private var splatDrawableWidth: Int = 0
     private var splatDrawableHeight: Int = 0
@@ -2211,7 +2214,11 @@ final class MetalRealityRenderer {
     func setPaused(_ flag: Bool) {
         stateLock.withLock {
             paused = flag
-            if flag { hasTemporalHistory = false }
+            if flag {
+                hasTemporalHistory = false
+                lastFoodSignalTime = 0
+                if sceneAvailable.value { sceneAvailable.send(false) }
+            }
         }
     }
 
@@ -2248,6 +2255,7 @@ final class MetalRealityRenderer {
 
     func attachSplatLayer(_ layer: CAMetalLayer?) {
         stateLock.withLock {
+            if layer == nil { splatAnchoredNeedsReset = true }
             splatLayer = layer
             if let layer {
                 layer.device = device
@@ -2303,6 +2311,7 @@ final class MetalRealityRenderer {
             hasSplatCenter = false
             hasSplatAnchorWorld = false
             splatAnchoredNeedsReset = true
+            if sceneAvailable.value { sceneAvailable.send(false) }
             splatAlpha = 0
             lastFoodSignalTime = 0
             splatLastClearedEmpty = false
@@ -2590,12 +2599,13 @@ final class MetalRealityRenderer {
         let fadeRate: Float = wantVisible ? min(1.0, dt * 24.0) : min(1.0, dt * 14.0)
         signalAlpha += (targetAlpha - signalAlpha) * fadeRate
 
-        // 100% ABSOLUTE Style B Top-Left 3D Gaussian Splat HUD visibility (active on 0.5×, 1×, AND 2×!):
+        // Hold the control through brief depth gaps while reframing.
         let has3DScene = depthFresh || useSynthWide
         if has3DScene {
             lastFoodSignalTime = now
         }
         let splatHoldActive = has3DScene || (lastFoodSignalTime > 0 && (now - lastFoodSignalTime) <= 0.38)
+        if splatHoldActive != sceneAvailable.value { sceneAvailable.send(splatHoldActive) }
         let targetSplatAlpha: Float = splatHoldActive ? 1.0 : 0.0
         let splatFadeRate: Float = splatHoldActive ? min(1.0, dt * 26.0) : min(1.0, dt * 8.0)
         splatAlpha += (targetSplatAlpha - splatAlpha) * splatFadeRate
@@ -4185,6 +4195,13 @@ final class MetalRealityRenderer {
                 foodA = a + foodA * inv;
             }
 
+            // Surface geometry includes hands and utensils. Keep these points quiet
+            // and reserve the strongest contrast for likely food near the center.
+            float foodConfidence = mix(0.48f, smoothstep(0.12f, 0.72f, rawFoodProb), salBlend);
+            float radial = 1.0f - smoothstep(0.25f, 0.60f, length(in.uv - 0.5f));
+            float emphasis = mix(0.13f, 0.70f, foodConfidence) * mix(0.45f, 1.0f, radial);
+            foodRGB *= emphasis;
+            foodA *= emphasis;
             float invFood = 1.0f - foodA;
             outRGB = foodRGB + outRGB * invFood;
             outA = foodA + outA * invFood;

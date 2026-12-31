@@ -587,6 +587,25 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Close Camera"])
   }
 
+  func testDepthPreviewStaysOptional() {
+    let app = launch("camera", camera: "depth-preview")
+    let preview = app.buttons["camera.depth"]
+    XCTAssertTrue(preview.waitForExistence(timeout: 8))
+    XCTAssertFalse(preview.isSelected)
+    let shutter = app.buttons["Take Photo"]
+    let center = shutter.frame.midY
+    tap(preview)
+    XCTAssertTrue(preview.isSelected)
+    XCTAssertEqual(shutter.frame.midY, center, accuracy: 1)
+    tap(preview)
+    XCTAssertFalse(preview.isSelected)
+    tap(app.buttons["Barcode"])
+    XCTAssertFalse(preview.exists)
+    tap(app.buttons["Food"])
+    XCTAssertFalse(preview.exists)
+    tap(app.buttons["Close Camera"])
+  }
+
   func testBarcodeReadsWithoutShutter() {
     let app = launch("camera", camera: "barcode")
     tap(app.buttons["Toggle Photography Tips"])

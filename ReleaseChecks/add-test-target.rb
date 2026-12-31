@@ -48,6 +48,9 @@ def inject(source, anchor, replacement)
 end
 inject(source, 'authState = .unavailable', <<~'SWIFT')
     switch ProcessInfo.processInfo.environment["CHECK_CAMERA"] {
+    case "depth-preview":
+        authState = .authorized
+        realityRenderer?.sceneAvailable.send(true)
     case "barcode", "frame", "error": authState = .authorized
     case "denied": authState = .denied
     default: authState = .unavailable

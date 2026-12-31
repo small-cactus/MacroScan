@@ -1947,15 +1947,11 @@ struct CameraView: View {
                     .allowsHitTesting(false)
                     .transition(motion.blurFade)
             }
-            // The Metal layer is transparent until there is a live 3D scene.
-            if controller.authState == .authorized && captureStyle != .barcode && !showTips {
-                GaussianSplatHUDView(renderer: controller.realityRenderer)
-                    .frame(width: 90, height: 116)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .padding(.top, 20)
+            if controller.authState == .authorized, captureStyle == .food, !showTips,
+               let renderer = controller.realityRenderer {
+                DepthPreviewControl(renderer: renderer)
+                    .padding(.top, 16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 18)
@@ -2494,6 +2490,61 @@ struct CameraView: View {
             onClose()
         } else {
             dismiss()
+        }
+    }
+}
+
+/// Keep the image clear until the user wants to inspect the surface. Mounting
+/// the Metal inset only when expanded also avoids drawing a second scene.
+private struct DepthPreviewControl: View {
+    let renderer: MetalRealityRenderer
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var available = false
+    @State private var expanded = false
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if available {
+                Button {
+                    Haptics.selection()
+                    expanded.toggle()
+                } label: {
+                    ZStack(alignment: .topLeading) {
+                        if expanded {
+                            GaussianSplatHUDView(renderer: renderer)
+                                .frame(width: 114, height: 148)
+                                .background(.black.opacity(0.45))
+                                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                        .strokeBorder(.white.opacity(0.4), lineWidth: 1)
+                                }
+                                .allowsHitTesting(false)
+                                .transition(.scale(scale: 0.35, anchor: .topLeading).combined(with: .opacity))
+                        }
+                        HStack(spacing: 5) {
+                            Image(systemName: expanded ? "minus" : "cube")
+                            if !expanded { Text(verbatim: "3D") }
+                        }
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .frame(width: expanded ? 28 : 62, height: expanded ? 28 : 32)
+                        .background(.black.opacity(0.62), in: Capsule())
+                        .padding(expanded ? 8 : 0)
+                    }
+                    .frame(minWidth: 44, minHeight: 44, alignment: .topLeading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: "3D"))
+                .accessibilityAddTraits(expanded ? .isSelected : [])
+                .accessibilityIdentifier("camera.depth")
+            }
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.9), value: expanded)
+        .onReceive(renderer.sceneAvailable.receive(on: DispatchQueue.main)) { ready in
+            available = ready
+            if !ready { expanded = false }
         }
     }
 }
