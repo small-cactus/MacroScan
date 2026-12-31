@@ -2357,7 +2357,7 @@ struct CameraView: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .background(.black.opacity(0.62), in: Capsule())
+        .macroGlass(in: Capsule(), interactive: true, tint: .black.opacity(0.36))
         .animation(reduceMotion ? nil : motion.control, value: controller.activeZoomPreset)
     }
 
@@ -2393,6 +2393,7 @@ struct CameraView: View {
         }
         .padding(4)
         .frame(maxWidth: 328)
+        .macroGlass(in: Capsule(), interactive: true)
     }
 
     private var canCapture: Bool {
@@ -2505,6 +2506,29 @@ private struct DepthPreviewControl: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var available = false
     @State private var expanded = false
+    @State private var activity = MetalRealityRenderer.PreviewActivity.idle
+
+    private var title: Text {
+        switch activity {
+        case .measuring: Text("Measuring in 3D")
+        case .analyzing: Text("On-device analysis")
+        case .idle: Text(verbatim: "3D")
+        }
+    }
+
+    private var status: some View {
+        HStack(spacing: 6) {
+            Image(systemName: expanded ? "minus" : available ? "cube" : "cpu")
+                .foregroundStyle(expanded || activity == .idle ? Color.white : .yellow)
+            if !expanded { title.lineLimit(1).minimumScaleFactor(0.8) }
+        }
+        .font(.system(size: 13, weight: .semibold, design: .rounded))
+        .foregroundStyle(.white)
+        .padding(.horizontal, expanded ? 0 : 13)
+        .frame(minWidth: expanded ? 32 : 62, minHeight: 34)
+        .macroGlass(in: Capsule(), interactive: available, tint: .black.opacity(0.36))
+        .padding(expanded ? 8 : 0)
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -2526,26 +2550,26 @@ private struct DepthPreviewControl: View {
                                 .allowsHitTesting(false)
                                 .transition(.scale(scale: 0.35, anchor: .topLeading).combined(with: .opacity))
                         }
-                        HStack(spacing: 5) {
-                            Image(systemName: expanded ? "minus" : "cube")
-                            if !expanded { Text(verbatim: "3D") }
-                        }
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .frame(width: expanded ? 28 : 62, height: expanded ? 28 : 32)
-                        .background(.black.opacity(0.62), in: Capsule())
-                        .padding(expanded ? 8 : 0)
+                        status
                     }
                     .frame(minWidth: 44, minHeight: 44, alignment: .topLeading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: "3D"))
+                .accessibilityLabel(title)
                 .accessibilityAddTraits(expanded ? .isSelected : [])
                 .accessibilityIdentifier("camera.depth")
+            } else if activity == .analyzing {
+                status
+                    .frame(minHeight: 44)
+                    .allowsHitTesting(false)
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: activity)
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.9), value: expanded)
+        .onAppear { renderer.setPreviewReduceMotion(reduceMotion) }
+        .onChange(of: reduceMotion) { renderer.setPreviewReduceMotion($0) }
+        .onReceive(renderer.previewActivity.receive(on: DispatchQueue.main)) { activity = $0 }
         .onReceive(renderer.sceneAvailable.receive(on: DispatchQueue.main)) { ready in
             available = ready
             if !ready { expanded = false }

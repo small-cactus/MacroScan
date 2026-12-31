@@ -2041,6 +2041,22 @@ final class MetalRealityRenderer {
     private var paused = false
 
     // Only publish availability changes. SwiftUI never receives individual frames.
+    enum PreviewActivity: Equatable { case idle, measuring, analyzing }
+    let previewActivity = CurrentValueSubject<PreviewActivity, Never>(.idle)
+    private var lastMeasurement: TimeInterval?
+    private var firstMeasurement: TimeInterval?
+    private var previewReduceMotion = false
+
+    func setPreviewReduceMotion(_ enabled: Bool) {
+        stateLock.withLock { previewReduceMotion = enabled }
+    }
+
+    private func clearPreviewActivity() {
+        firstMeasurement = nil
+        lastMeasurement = nil
+        if previewActivity.value != .idle { previewActivity.send(.idle) }
+    }
+
     let sceneAvailable = CurrentValueSubject<Bool, Never>(false)
     private weak var splatLayer: CAMetalLayer?
     private var splatDrawableWidth: Int = 0
@@ -2274,6 +2290,7 @@ final class MetalRealityRenderer {
                 saliencyBlend = 0
                 densityProjection = nil
                 lastFoodSignalTime = 0
+                clearPreviewActivity()
                 if sceneAvailable.value { sceneAvailable.send(false) }
             }
         }
@@ -2370,6 +2387,7 @@ final class MetalRealityRenderer {
             hasSplatCenter = false
             hasSplatAnchorWorld = false
             splatAnchoredNeedsReset = true
+            clearPreviewActivity()
             if sceneAvailable.value { sceneAvailable.send(false) }
             splatAlpha = 0
             lastFoodSignalTime = 0
@@ -2659,8 +2677,21 @@ final class MetalRealityRenderer {
         let targetSalBlend: Float = salFresh ? 1.0 : 0.0
         saliencyBlend += (targetSalBlend - saliencyBlend) * min(1.0, dt * 4.5)
 
-        let targetAlpha: Float = wantVisible ? 1.0 : 0.0
-        let fadeRate: Float = wantVisible ? min(1.0, dt * 24.0) : min(1.0, dt * 14.0)
+        // Show what is being measured once, then let the camera get out of
+        // the way. A synthesized wide-angle plane is not a depth measurement.
+        if depthFresh && now - liveDepthTime < 0.12 && depthAnalysis?.hasSignal == true {
+            if firstMeasurement == nil { firstMeasurement = now }
+            lastMeasurement = now
+        }
+        let measuring = depthFresh && lastMeasurement.map { now - $0 < 0.35 } == true
+        let activity: PreviewActivity = measuring ? .measuring :
+            (salFresh && hasDenseSaliency && !depthFresh ? .analyzing : .idle)
+        if previewActivity.value != activity { previewActivity.send(activity) }
+
+        let intro = measuring && !previewReduceMotion && firstMeasurement.map { now - $0 < 1.15 } == true
+        let inspecting = splatLayer != nil
+        let targetAlpha: Float = wantVisible ? (inspecting ? 1 : (intro ? 0.85 : 0)) : 0
+        let fadeRate: Float = min(1, dt * (inspecting ? 20 : 9))
         signalAlpha += (targetAlpha - signalAlpha) * fadeRate
 
         // Hold the control through brief depth gaps while reframing.
@@ -2679,7 +2710,7 @@ final class MetalRealityRenderer {
             splatAnchoredNeedsReset = true
         }
 
-        if !drawVideoBackground && signalAlpha < 0.01 && !wantVisible {
+        if !drawVideoBackground && signalAlpha < 0.01 && targetAlpha == 0 && !inspecting {
             signalAlpha = 0
             let shouldClear = !lastClearedEmpty
             lastClearedEmpty = true

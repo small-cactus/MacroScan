@@ -51,6 +51,10 @@ inject(source, 'authState = .unavailable', <<~'SWIFT')
     case "depth-preview":
         authState = .authorized
         realityRenderer?.sceneAvailable.send(true)
+        realityRenderer?.previewActivity.send(.measuring)
+    case "local-preview":
+        authState = .authorized
+        realityRenderer?.previewActivity.send(.analyzing)
     case "barcode", "frame", "error": authState = .authorized
     case "denied": authState = .denied
     default: authState = .unavailable

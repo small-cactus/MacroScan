@@ -587,10 +587,21 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Close Camera"])
   }
 
+  func testLocalPreviewKeepsShutterAvailableWithoutClaimingDepth() {
+    let app = launch("camera", dark: true, large: true, camera: "local-preview")
+    XCTAssertTrue(app.staticTexts["On-device analysis"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["camera.depth"].exists)
+    XCTAssertTrue(app.buttons["Take Photo"].isHittable)
+    tap(app.buttons["Barcode"])
+    XCTAssertFalse(app.staticTexts["On-device analysis"].exists)
+    XCTAssertTrue(app.staticTexts["Scans automatically"].exists)
+  }
+
   func testDepthPreviewStaysOptional() {
     let app = launch("camera", camera: "depth-preview")
     let preview = app.buttons["camera.depth"]
     XCTAssertTrue(preview.waitForExistence(timeout: 8))
+    XCTAssertEqual(preview.label, "Measuring in 3D")
     XCTAssertFalse(preview.isSelected)
     let shutter = app.buttons["Take Photo"]
     let center = shutter.frame.midY
