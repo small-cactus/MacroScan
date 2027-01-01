@@ -1148,6 +1148,16 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Continue"])
     XCTAssertTrue(app.staticTexts["Recently uploaded"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.staticTexts["Your daily plan"].exists)
+
+    // The first render with a persisted profile builds the journal directly.
+    // A forced route would start on Welcome and miss this launch path.
+    app.terminate()
+    app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launchEnvironment = [:]
+    app.launch()
+    XCTAssertTrue(app.staticTexts["Recently uploaded"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 5))
+    XCTAssertEqual(app.state, .runningForeground)
   }
 
   func testSetupAnswerRows() {

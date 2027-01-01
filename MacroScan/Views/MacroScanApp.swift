@@ -84,6 +84,15 @@ struct MacroScanApp: App {
 
 // MARK: - Root Navigation & Authentic iOS 26 Liquid Glass Tab Bar + Morphing Right-Hand Scan Button
 
+// Defer large branches until SwiftUI evaluates that layer. Building the shell,
+// tab switch and meal preview inline exhausts the iPhone main-thread stack
+// on a returning user's first render, even when the preview is hidden.
+private struct JournalLayer<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+}
+
 struct RootTabContainer: View {
     @EnvironmentObject private var journal: JournalStore
     @EnvironmentObject private var subscription: SubscriptionManager
@@ -170,7 +179,7 @@ struct RootTabContainer: View {
                 .transition(motion.setup)
                 .zIndex(1)
             } else {
-                mainAppShell
+                JournalLayer { mainAppShell }
                     .transition(motion.journal)
                     .opacity(hasLaunched ? 1 : 0.52)
                     .offset(y: hasLaunched || reduceMotion ? 0 : 9)
@@ -438,39 +447,41 @@ struct RootTabContainer: View {
         let coachMenu = guide == .method && scanMenuExpanded
         let coachReview = review != nil && review?.job.id == guidedJob && !paused
         return ZStack(alignment: .bottom) {
-            Group {
+            JournalLayer {
                 switch selectedTab {
                 case .home:
-                    HomeView(
-                        selectedTab: $selectedTab,
-                        arrivingFromSetup: arrivingFromSetup,
-                        selectedDayKey: $homeDay,
-                        // The queue suspends a preview during an edit. Hold its
-                        // projection until the replacement or cancellation arrives.
-                        reviewMeal: previewFixTarget?.meal ?? review?.meal,
-                        reviewPaused: paused,
-                        canPresentScanResponse: canPresentScanResponse,
-                        dismissedPreviewJobId: $dismissedFloatingPreviewJobId,
-                        onOpenManual: {
-                            manualMealText = ""
-                            showTypeMealSheet = true
-                        },
-                        onOpenCircle: { image in
-                            circleImageWrapper = CircleImageWrapper(
-                                photo: MealPhoto(image: image),
-                                barcode: nil,
-                                mode: journal.scanMode
-                            )
-                        },
-                        onOpenHistory: {
-                            insightsSection = .history
-                            selectedTab = .insights
-                        }
-                    )
+                    JournalLayer {
+                        HomeView(
+                            selectedTab: $selectedTab,
+                            arrivingFromSetup: arrivingFromSetup,
+                            selectedDayKey: $homeDay,
+                            // The queue suspends a preview during an edit. Hold its
+                            // projection until the replacement or cancellation arrives.
+                            reviewMeal: previewFixTarget?.meal ?? review?.meal,
+                            reviewPaused: paused,
+                            canPresentScanResponse: canPresentScanResponse,
+                            dismissedPreviewJobId: $dismissedFloatingPreviewJobId,
+                            onOpenManual: {
+                                manualMealText = ""
+                                showTypeMealSheet = true
+                            },
+                            onOpenCircle: { image in
+                                circleImageWrapper = CircleImageWrapper(
+                                    photo: MealPhoto(image: image),
+                                    barcode: nil,
+                                    mode: journal.scanMode
+                                )
+                            },
+                            onOpenHistory: {
+                                insightsSection = .history
+                                selectedTab = .insights
+                            }
+                        )
+                    }
                 case .insights:
-                    InsightsView(initialSection: $insightsSection)
+                    JournalLayer { InsightsView(initialSection: $insightsSection) }
                 case .profile:
-                    ProfileView(showSettingsSheet: $openSettingsOnProfile)
+                    JournalLayer { ProfileView(showSettingsSheet: $openSettingsOnProfile) }
                 }
             }
             .accessibilityHidden(scanMenuExpanded || reviewing || coachPlus)
@@ -543,40 +554,42 @@ struct RootTabContainer: View {
                         }
                     }
 
-                MealPreviewSheet(
-                    job: active.job,
-                    meal: active.meal,
-                    onConfirm: {
-                        withAnimation(motion.handoff) {
-                            journal.commitPreview(jobId: active.job.id)
-                            dismissedFloatingPreviewJobId = nil
+                JournalLayer {
+                    MealPreviewSheet(
+                        job: active.job,
+                        meal: active.meal,
+                        onConfirm: {
+                            withAnimation(motion.handoff) {
+                                journal.commitPreview(jobId: active.job.id)
+                                dismissedFloatingPreviewJobId = nil
+                            }
+                        },
+                        onDiscard: {
+                            withAnimation(motion.handoff) {
+                                journal.discardPreview(jobId: active.job.id)
+                                dismissedFloatingPreviewJobId = nil
+                            }
+                        },
+                        onFix: {
+                            previewFixTarget = MealCorrection(meal: active.meal,
+                                                              previewID: active.job.id)
+                        },
+                        onInspectDetails: {
+                            inspectedPreviewMeal = (active.meal, active.job.id)
+                        },
+                        paused: paused,
+                        impact: journal.impact(of: active.meal, preview: true),
+                        debugRecord: subscription.scanDebugEnabled ? journal.debugRecord(for: active.job.id) : nil,
+                        onInspectDebug: subscription.scanDebugEnabled ? {
+                            inspectedDebugRecordID = active.job.id
+                        } : nil,
+                        onDismiss: {
+                            withAnimation(motion.handoff) {
+                                dismissedFloatingPreviewJobId = active.job.id
+                            }
                         }
-                    },
-                    onDiscard: {
-                        withAnimation(motion.handoff) {
-                            journal.discardPreview(jobId: active.job.id)
-                            dismissedFloatingPreviewJobId = nil
-                        }
-                    },
-                    onFix: {
-                        previewFixTarget = MealCorrection(meal: active.meal,
-                                                          previewID: active.job.id)
-                    },
-                    onInspectDetails: {
-                        inspectedPreviewMeal = (active.meal, active.job.id)
-                    },
-                    paused: paused,
-                    impact: journal.impact(of: active.meal, preview: true),
-                    debugRecord: subscription.scanDebugEnabled ? journal.debugRecord(for: active.job.id) : nil,
-                    onInspectDebug: subscription.scanDebugEnabled ? {
-                        inspectedDebugRecordID = active.job.id
-                    } : nil,
-                    onDismiss: {
-                        withAnimation(motion.handoff) {
-                            dismissedFloatingPreviewJobId = active.job.id
-                        }
-                    }
-                )
+                    )
+                }
                 .environmentObject(journal)
                 .id(active.job.id)
                 .mealGuideTarget(.review)
