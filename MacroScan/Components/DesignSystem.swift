@@ -338,6 +338,7 @@ struct GuideLettering: View {
     let text: String
     let size: CGFloat
     let delay: Double
+    var lifting: Bool? = nil
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var finished = false
 
@@ -349,10 +350,10 @@ struct GuideLettering: View {
             .fontDesign(nil)
             .font(.custom(PenStrokes.face, size: size, relativeTo: .title2))
             .mask {
-                if reduced || finished {
+                if reduced || (finished && lifting == nil) {
                     Rectangle()
                 } else {
-                    IngredientStroke(ink: PenStrokes(text: text), delay: delay,
+                    IngredientStroke(ink: PenStrokes(text: text), lifting: lifting == true, delay: delay,
                                      duration: duration, lettering: text)
                 }
             }

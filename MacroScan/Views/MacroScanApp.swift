@@ -1145,6 +1145,11 @@ private struct FirstMealAnnotation: View {
     var review: ScanJob? = nil
     @Environment(\.layoutDirection) private var direction
 
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var lifting = false
+    @State private var showedAllowance = false
+
     var body: some View {
         let isPlus = step == .add
         let tipY = target.minY - (isPlus ? 17 : 12)
@@ -1165,23 +1170,28 @@ private struct FirstMealAnnotation: View {
                         .frame(width: diameter, height: diameter)
                         .position(x: targetX, y: target.midY)
                 }
-                if let explanation = review?.guideExplanation {
-                    Text(verbatim: explanation)
-                        .font(.system(.subheadline, design: .rounded, weight: .medium))
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .frame(width: size.width - 64)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .position(x: size.width * 0.5, y: tipY - height - 85)
+                // Write each localized line with the same pen as the rest of the
+                // walkthrough. Lift both lines before starting the gift message.
+                Group {
+                    if let explanation = review?.guideExplanation, !showedAllowance {
+                        VStack(spacing: 1) {
+                            ForEach(Array(explanation.components(separatedBy: "\n").enumerated()), id: \.offset) { index, line in
+                                GuideLettering(text: line, size: 26, delay: 0.08 + 0.55 * Double(index), lifting: lifting)
+                            }
+                        }
+                        .offset(y: -16)
+                    } else {
+                        lettering
+                    }
                 }
-                lettering
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
                     .foregroundStyle(.white)
                     .lineLimit(1).minimumScaleFactor(0.56)
                     .frame(width: size.width - 42)
                     .shadow(color: .black.opacity(0.24), radius: 2, y: 1)
                     .rotationEffect(.degrees(direction == .rightToLeft ? 4 : -4))
                     .position(x: size.width * 0.5, y: tipY - height - 32)
-                IngredientStroke(ink: FirstMealArrow(loop: isPlus), delay: lettering.finish,
+                IngredientStroke(ink: FirstMealArrow(loop: isPlus), delay: review?.guideExplanation == nil ? lettering.finish : 1.18,
                                  duration: isPlus ? 0.34 : 0.28)
                     .frame(width: max(34, tipX - startX), height: height)
                     .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
@@ -1190,8 +1200,21 @@ private struct FirstMealAnnotation: View {
             .frame(width: size.width, height: size.height)
             .onAppear {
                 if UIAccessibility.isVoiceOverRunning {
-                    UIAccessibility.post(notification: .announcement, argument: step.caption)
+                    let announcement = [review?.guideExplanation, caption].compactMap { $0 }.joined(separator: " ")
+                    UIAccessibility.post(notification: .announcement, argument: announcement)
                 }
+            }
+            .task(id: scenePhase) {
+                guard scenePhase == .active, review?.guideExplanation != nil, !showedAllowance else { return }
+                lifting = false
+                do {
+                    try await Task.sleep(for: .seconds(3.2))
+                    if !reduced {
+                        lifting = true
+                        try await Task.sleep(for: .milliseconds(400))
+                    }
+                    showedAllowance = true
+                } catch { return }
             }
         }
     }

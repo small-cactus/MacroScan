@@ -962,7 +962,9 @@ final class Journeys: XCTestCase {
     capture("Guide framing")
     tap(shutter)
     XCTAssertTrue(button(app, containing: "Salmon bowl").waitForExistence(timeout: 15))
-    Thread.sleep(forTimeInterval: 1.6) // Let the guide finish drawing.
+    Thread.sleep(forTimeInterval: 1.55)
+    capture("Guide allowance")
+    Thread.sleep(forTimeInterval: 2.75)
     XCTAssertTrue(button(app, containing: "Salmon bowl").exists)
     capture("Guide review")
     tap(app.buttons["Fix estimate"])
