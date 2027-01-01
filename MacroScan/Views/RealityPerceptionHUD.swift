@@ -1977,7 +1977,7 @@ final class MetalRealityRenderer {
     }
 
     private struct SplatBuildUniforms {
-        var centerTable: SIMD4<Float> // (centerRelX, centerRelY, centerRelZ, tableYMM)
+        var centerTable: SIMD4<Float> // (reserved, reserved, matched observation flag, tableYMM)
         var depthCrop: SIMD4<Float>   // (cropX0, cropY0, cropW, cropH)
         var planeABC: SIMD4<Float>    // (planeA, planeB, planeC, isDisparity)
         var fovFlags: SIMD4<Float>    // (tanHalfX, tanHalfY, videoRotatedCW, isBGRAVideo)
@@ -4524,7 +4524,7 @@ final class MetalRealityRenderer {
     };
 
     struct SplatBuildUniforms {
-        float4 centerTable;     // (0, 0, 0, tableYMM)
+        float4 centerTable;     // (0, 0, matched observation flag, tableYMM)
         float4 depthCrop;       // (cropX0, cropY0, cropW, cropH)
         float4 planeABC;        // (planeA, planeB, planeC, isDisparity)
         float4 fovFlags;        // (tanHalfX, tanHalfY, videoRotatedCW, isBGRAVideo)
@@ -4588,23 +4588,20 @@ final class MetalRealityRenderer {
         return sampleValidDepthMM(depthTex, rawDepthUV, u.planeABC.w > 0.5f);
     }
 
-    // The reference grid follows measured points on the supporting plane.
-    // Never draw a grid over missing depth or carry it with camera motion.
-    static inline float3 supportColor(float2 mm, float2 uv) {
-        float2 cell = abs(fract(mm / 25.0f + 0.5f) - 0.5f) * 25.0f;
-        float line = 1.0f - smoothstep(0.35f, 1.8f, min(cell.x, cell.y));
+    // A sparse set of measured points lets the camera glass show through.
+    // Fade the outer samples so the edge of the sensor never draws a rectangle.
+    static inline float surfaceDot(float2 mm, float2 uv) {
+        float2 cell = (fract(mm / 20.0f + 0.5f) - 0.5f) * 20.0f;
         float edge = min(min(uv.x, uv.y), min(1.0f - uv.x, 1.0f - uv.y));
-        return float3(0.105f) + line * 0.32f * smoothstep(0.0f, 0.14f, edge);
+        return (1.0f - smoothstep(0.6f, 2.7f, length(cell))) * smoothstep(0.0f, 0.14f, edge);
     }
 
     static inline float3 liveSurfaceColor(float3 rgb, float3 relative, float2 uv,
                                          constant SplatBuildUniforms& u) {
-        float edge = min(min(uv.x, uv.y), min(1.0f - uv.x, 1.0f - uv.y));
         float height = relative.y - u.centerTable.w;
-        float3 support = supportColor(relative.xz + u.camPosWorld.xz, uv);
-        // Retain some color on shallow objects like sliced vegetables.
-        float colorWeight = 0.65f + 0.35f * smoothstep(2.0f, 25.0f, height);
-        return mix(float3(0.105f), mix(support, rgb, colorWeight), smoothstep(0.0f, 0.12f, edge));
+        float dot = surfaceDot(relative.xz + u.camPosWorld.xz, uv);
+        float weight = 1.0f - smoothstep(2.0f, 25.0f, height);
+        return mix(rgb, float3(1.0f), dot * weight * 0.55f);
     }
 
     // 192×256 = 49,152 Full Native-LiDAR Resolution Anisotropic 3D Gaussians (100% absolute camera mm!)
@@ -4685,15 +4682,18 @@ final class MetalRealityRenderer {
 
         // Store live camera UV + exact uvScalePerMM = 1 / (2 * z * tanHalf) for full-HD textured 3DGS sampling!
         float uvScalePerMM = 0.5f / max(60.0f, zMM * max(u.fovFlags.x, u.fovFlags.y));
+        float opacity = 0.96f;
         if (matched && !food) {
-            rgb = supportColor(float2(dot(pCam, u.basisR.xyz), dot(pCam, u.basisF.xyz)), uv);
+            float2 mm = float2(dot(pCam, u.basisR.xyz), dot(pCam, u.basisF.xyz));
+            opacity = 0.075f * surfaceDot(mm, uv);
+            rgb = float3(1.0f);
             uvScalePerMM = 0.0f;
         } else if (!matched && u.camPosWorld.w > 0.5f && u.limits.y > 0.5f) {
             float3 relative = float3(dot(pCam, u.basisR.xyz), dot(pCam, u.basisU.xyz), dot(pCam, u.basisF.xyz));
             rgb = liveSurfaceColor(rgb, relative, uv, u);
             uvScalePerMM = 0.0f;
         }
-        splats[idx].meanOpacity = float4(pCam, 0.96f);
+        splats[idx].meanOpacity = float4(pCam, opacity);
         splats[idx].covA = covA;
         splats[idx].covB = float4(covB.x, covB.y, uv.x, uv.y);
         splats[idx].colorDUV = float4(rgb, uvScalePerMM);
@@ -5077,6 +5077,7 @@ final class MetalRealityRenderer {
         }
         float3 rgb = clamp(acc.rgb / max(acc.a, 1e-4f), 0.0f, 1.0f);
         float splatA = clamp((1.0f - exp(-acc.a * 3.2f)) * u.params.z, 0.0f, 1.0f);
+        splatA *= 1.0f - smoothstep(0.82f, 1.0f, length(in.ndc));
         return half4(half3(rgb * splatA), half(splatA));
     }
     """

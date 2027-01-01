@@ -2532,41 +2532,45 @@ private struct DepthPreviewControl: View {
         }
     }
 
-    private var status: some View {
-        HStack(spacing: 6) {
-            Image(systemName: available ? "cube" : "cpu")
-                .foregroundStyle(activity == .idle ? Color.white : .yellow)
-            title.lineLimit(1).minimumScaleFactor(0.8)
-            if expanded {
-                Image(systemName: "minus")
-                    .font(.system(size: 12, weight: .bold))
-                    .accessibilityHidden(true)
-            }
-        }
-        .font(.system(size: 13, weight: .semibold, design: .rounded))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 13)
-        .frame(minWidth: 62, minHeight: 34)
-    }
-
     private var panel: some View {
-        VStack(spacing: 0) {
-            status
+        // A single piece of glass grows into a lens. Keep the Metal surface
+        // square during the morph so the food never stretches with the label.
+        ZStack {
             if expanded {
                 GaussianSplatHUDView(renderer: renderer)
-                    .frame(width: 152, height: 114)
-                    .background(Color(white: 0.105))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .padding([.horizontal, .bottom], 5)
+                    .frame(width: 132, height: 132)
                     .allowsHitTesting(false)
-                    .transition(.scale(scale: 0.7, anchor: .top).combined(with: .opacity))
+                    .transition(reduceMotion ? .identity : .asymmetric(
+                        insertion: .scale(scale: 0.32, anchor: .top).combined(with: .opacity)
+                            .animation(.spring(response: 0.32, dampingFraction: 0.96).delay(0.08)),
+                        removal: .scale(scale: 0.24, anchor: .top).combined(with: .opacity)
+                            .animation(.easeOut(duration: 0.14))
+                    ))
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: available ? "cube.fill" : "cpu")
+                        .symbolRenderingMode(.hierarchical)
+                    title.lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .roundedFont(14, weight: .semibold)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(minWidth: 62, minHeight: 36)
+                .transition(reduceMotion ? .identity : .asymmetric(
+                    insertion: .opacity.animation(.easeOut(duration: 0.13).delay(0.16)),
+                    removal: .opacity.animation(.easeOut(duration: 0.065))
+                ))
             }
         }
-        .macroGlass(in: RoundedRectangle(cornerRadius: 19, style: .continuous),
-                    interactive: available, tint: .black.opacity(0.36))
-        .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+        .clipShape(Capsule())
+        .macroGlass(in: Capsule(), interactive: available, tint: .black.opacity(0.21))
+        .overlay {
+            Capsule().strokeBorder(.white.opacity(expanded ? 0.48 : 0), lineWidth: 1.5)
+                .padding(3)
+                .allowsHitTesting(false)
+        }
         .frame(minHeight: 44, alignment: .top)
-        .contentShape(Rectangle())
+        .contentShape(Capsule())
     }
 
     var body: some View {
@@ -2578,7 +2582,7 @@ private struct DepthPreviewControl: View {
                     Haptics.selection()
                     presentation = expanded ? .closed : .manual
                 } label: { panel }
-                .buttonStyle(.plain)
+                .buttonStyle(ResponsivePress())
                 .accessibilityLabel(title)
                 .accessibilityAddTraits(expanded ? .isSelected : [])
                 .accessibilityIdentifier("camera.depth")
