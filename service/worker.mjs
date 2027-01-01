@@ -232,8 +232,10 @@ async function handler(request, env, ctx) {
 
 async function executeScan(request, env, ctx, profile, data, refund = async () => {}) {
   const includeDepthDebug = Boolean(env.INTERNAL_BUILD) && request.headers.get("X-Scan-Debug") === "1";
-  const run = (progress, signal) =>
-    analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(profile), env.IMAGES, progress, signal, includeDepthDebug);
+  const run = async (progress, signal) => {
+    const result = await analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(profile), env.IMAGES, progress, signal, includeDepthDebug);
+    return refund.gifted && (result.food || result.reused === true) ? { ...result, tutorialGift: true } : result;
+  };
   const titles = request.headers.get("X-Scan-Title") === "1";
   if ((titles || data.mode !== "fast") && request.headers.get("Accept") === "application/x-ndjson")
     return streamScan(run, refund, ctx, titles, request.headers.get("X-Scan-Labels") === "1");
@@ -252,8 +254,17 @@ async function executeScan(request, env, ctx, profile, data, refund = async () =
 // Only the authenticated request handler resolves the StoreKit product.
 export async function runScan(request, env, ctx, account, now, product, data, verifiedDownload = null) {
   // A beta scan never touches the tester's real free counter or a subscription.
-  const refund = isInternalDownload(verifiedDownload, now, env.INTERNAL_BUILD) ? async () => {} :
-    await reserve(env.DB, account, now, product, data.mode, data.selection);
+  const internal = isInternalDownload(verifiedDownload, now, env.INTERNAL_BUILD);
+  const requestID = request.headers.get("X-Scan-Request");
+  let recovery;
+  if (!internal && (!product || product === "macroscan_plus") && /^[a-f0-9-]{36}$/i.test(requestID ?? "")) {
+    // Never use a client request ID alone as a credit for a different meal.
+    const key = await hash(JSON.stringify([account.id, requestID, data.mode, data.selection, data.image,
+      data.description, data.barcode, data.hint, data.componentGrams, data.useSavedPortion]));
+    recovery = { key, tutorial: request.headers.get("X-Scan-Tutorial") === "1" };
+  }
+  const refund = internal ? async () => {} :
+    await reserve(env.DB, account, now, product, data.mode, data.selection, recovery);
   if (!refund) return fail("upgrade", 402);
   return executeScan(request, env, ctx, account.profile, data, refund);
 }

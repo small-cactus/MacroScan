@@ -46,12 +46,15 @@ export function accessFor(now, product) {
   };
 }
 
-export async function reserve(db, account, now, product, mode, selection) {
+export async function reserve(db, account, now, product, mode, selection, recovery) {
   const rule = accessFor(now, product);
   if (mode !== "fast" && !rule.detailed) return null;
   if (selection && selection !== "all" && !rule.circle) return null;
   const accurate = Number(mode === "accurate"), search = Number(mode === "search");
   const args = [account.id, rule.window];
+  if (recovery && !rule.unlimited) {
+    return reserveRecoverable(db, account.id, now, rule, accurate, search, recovery, !product);
+  }
   // D1 executes the reset and conditional increment in one transaction.
   const [, result] = await db.batch([
     db.prepare("UPDATE accounts SET day=?, scans=0, accurate=0, searches=0 WHERE id=? AND day IS NOT ?")
@@ -64,4 +67,46 @@ export async function reserve(db, account, now, product, mode, selection) {
   return () => db.prepare("UPDATE accounts SET scans=max(scans-1,0), accurate=max(accurate-?,0), " +
       "searches=max(searches-?,0) WHERE id=? AND day=?")
     .bind(accurate, search, ...args).run();
+}
+
+// A recoverable scan uses an opaque, account- and input-bound key in the
+// existing expiring throttle store. No meals or results are stored here.
+// n = 0 (ordinary) or 1 (introductory) before reservation. Adding two per
+// attempt preserves that bit. Only the first attempt increments the counter.
+// D1 serializes all four statements together, including concurrent first scans.
+async function reserveRecoverable(db, id, now, rule, accurate, search, recovery, free) {
+  const day = rule.window;
+  const bucket = "scan:" + recovery.key;
+  const statement = (sql, ...args) => db.prepare(sql).bind(...args);
+  const gift = Number(free && recovery.tutorial && !accurate && !search);
+  const [, , , receipt] = await db.batch([
+    statement("UPDATE accounts SET day=?, scans=0, accurate=0, searches=0 WHERE id=? AND day IS NOT ?", day, id, day),
+    statement("INSERT INTO throttles(bucket,n,expires) " +
+      "SELECT ?, CASE WHEN ?=1 AND started=0 AND scans=0 THEN 1 ELSE 0 END, ? " +
+      "FROM accounts WHERE id=? AND scans<? ON CONFLICT(bucket) DO UPDATE " +
+      "SET n=excluded.n, expires=excluded.expires WHERE throttles.expires<=?", bucket, gift, now + dayMs, id, rule.limit, now),
+    statement("UPDATE accounts SET scans=scans+1-(SELECT n FROM throttles WHERE bucket=?), " +
+      "accurate=accurate+?, searches=searches+?, started=? WHERE id=? AND " +
+      "EXISTS (SELECT 1 FROM throttles WHERE bucket=? AND n IN (0,1))",
+      bucket, accurate, search, now, id, bucket),
+    statement("UPDATE throttles SET n=n+2 WHERE bucket=? AND n<6 AND expires>? RETURNING n",
+      bucket, now)
+  ]);
+  const n = receipt.results?.[0]?.n;
+  if (!n) return null;
+  const gifted = n % 2 === 1;
+  const refund = async () => {
+    // A disconnected first stream may finish after its replacement. The
+    // replacement still owns the reservation. Never refund a delivered retry.
+    if (n >= 4) return;
+    await db.batch([
+      statement("UPDATE accounts SET scans=max(scans-?,0), accurate=max(accurate-?,0), " +
+        "searches=max(searches-?,0), started=CASE WHEN ?=1 AND started=? THEN 0 ELSE started END " +
+        "WHERE id=? AND day=? AND EXISTS (SELECT 1 FROM throttles WHERE bucket=? AND n=?)",
+        Number(!gifted), accurate, search, Number(gifted), now, id, day, bucket, n),
+      statement("DELETE FROM throttles WHERE bucket=? AND n=?", bucket, n)
+    ]);
+  };
+  refund.gifted = gifted;
+  return refund;
 }

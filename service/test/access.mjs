@@ -115,3 +115,61 @@ test("only recent sandbox downloads for the exact internal build qualify", () =>
     {transactionId:"1"}, {productId:"macroscan_plus"}
   ]) assert.equal(isInternalDownload({...proof,...change}, now),false);
 });
+
+function recoverableAccount() {
+  const sql = new DatabaseSync(":memory:");
+  sql.exec("CREATE TABLE accounts (id TEXT PRIMARY KEY, day TEXT, scans INTEGER, accurate INTEGER, searches INTEGER, started INTEGER); " +
+    "CREATE TABLE throttles (bucket TEXT PRIMARY KEY,n INTEGER,expires INTEGER); " +
+    "INSERT INTO accounts VALUES ('test','',0,0,0,0)");
+  const db = {
+    prepare: q => ({ bind: (...args) => () => ({ results: sql.prepare(q).all(...args) }) }),
+    batch: statements => statements.map(s => s())
+  };
+  return {
+    scan: (key, tutorial = false, at = now) => reserve(db, guest, at, null, "fast", "all", { key, tutorial }),
+    count: () => sql.prepare("SELECT scans FROM accounts").get().scans,
+    db,
+  };
+}
+
+test("only one tutorial gift, then three regular checks regardless of retries or UTC reset", async () => {
+  const {scan, count, db} = recoverableAccount();
+  for (const [mode, selection] of [["search","all"],["accurate","all"],["fast","include"]])
+    assert.equal(await reserve(db, guest, now, null, mode, selection, {key:"locked", tutorial:true}), null);
+  const results = await Promise.all(Array.from({length:6}, (_, i) => scan(String(i), true)));
+  assert.equal(results.filter(r => r?.gifted).length, 1);
+  assert.equal(results.filter(Boolean).length, 4);
+  assert.equal(count(), 3);
+  assert.equal((await scan("0",true)).gifted, true);
+  assert.equal((await scan("1")).gifted, false);
+  assert.equal(count(), 3);
+  assert.equal(await scan("new",true), null);
+  assert.equal((await scan("0",true,now+dayMs)).gifted, false);
+  assert.equal(count(), 1);
+});
+
+test("failed tutorial is returned, canceled stream cannot refund a recovery in progress", async () => {
+  const {scan,count} = recoverableAccount();
+  const first = await scan("a",true);
+  await first();
+  assert.equal((await scan("b",true)).gifted,true);
+  const lost = await scan("c");
+  const retry = await scan("c");
+  assert.ok(retry);
+  await lost();
+  assert.equal(count(),1);
+  assert.ok(await scan("c"));
+  assert.equal(await scan("c"),null);
+  assert.equal(count(),1);
+  const failed = await scan("d");
+  await failed();
+  assert.equal(count(),1);
+  assert.equal((await scan("e",true)).gifted,false);
+});
+
+test("a returning account cannot request a free tutorial after using a normal scan", async () => {
+  const {scan,count} = recoverableAccount();
+  assert.ok(await scan("ordinary"));
+  assert.equal((await scan("tutorial",true)).gifted,false);
+  assert.equal(count(),2);
+});
