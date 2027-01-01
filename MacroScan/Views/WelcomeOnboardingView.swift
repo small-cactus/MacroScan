@@ -2215,7 +2215,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
             path.addCurve(to: point(0.68, 0.57), control1: point(0.57, 0.38), control2: point(0.60, 0.40))
             path.addCurve(to: point(1, 1), control1: point(0.80, 0.825), control2: point(0.86, 1))
 
-            // A loose pen loop, then a separate flick for the two uneven wings.
+            // Sweep back toward the slow start, then flick the tip in a second stroke.
             let sign: CGFloat = gaining ? -1 : 1
             let tip = CGPoint(x: early.x + 2, y: early.y - sign * 10)
             let tail = CGPoint(x: bounds.width * 0.62, y: gaining ? bounds.height - 2 : 2)
@@ -2224,14 +2224,13 @@ private struct WeightGoalTrace: UIViewRepresentable {
             }
             let pointer = CGMutablePath()
             pointer.move(to: tail)
-            pointer.addCurve(to: ink(0.52, 0.55), control1: ink(0.94, 0.33), control2: ink(0.69, 0.80))
-            pointer.addCurve(to: ink(0.58, 0.05), control1: ink(0.40, 0.37), control2: ink(0.47, -0.05))
-            pointer.addCurve(to: ink(0.46, 0.46), control1: ink(0.69, 0.15), control2: ink(0.60, 0.54))
-            pointer.addCurve(to: tip, control1: ink(0.31, 0.38), control2: ink(0.16, 0.16))
-            pointer.move(to: CGPoint(x: tip.x + 3, y: tip.y - sign * 14))
-            pointer.addQuadCurve(to: tip, control: CGPoint(x: tip.x + 2, y: tip.y - sign * 6))
-            pointer.addQuadCurve(to: CGPoint(x: tip.x + 16, y: tip.y - sign * 3),
-                                 control: CGPoint(x: tip.x + 9, y: tip.y - sign * 4))
+            pointer.addCurve(to: ink(0.71, 0.28), control1: ink(0.98, 0.16), control2: ink(0.83, 0.30))
+            pointer.addCurve(to: ink(0.29, 0.23), control1: ink(0.55, 0.25), control2: ink(0.47, 0.10))
+            pointer.addCurve(to: tip, control1: ink(0.16, 0.32), control2: ink(0.06, 0.59))
+            pointer.move(to: CGPoint(x: tip.x + 5, y: tip.y - sign * 14))
+            pointer.addQuadCurve(to: tip, control: CGPoint(x: tip.x + 1, y: tip.y - sign * 7))
+            pointer.addQuadCurve(to: CGPoint(x: tip.x + 17, y: tip.y - sign),
+                                 control: CGPoint(x: tip.x + 7, y: tip.y - sign * 3))
 
             // Resizing or changing accessibility settings must leave the
             // finished graphic in place, without replaying the arrival.
