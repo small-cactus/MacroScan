@@ -537,6 +537,275 @@
         }
       }
     },
+    "%@ in about %@": {
+      "comment": "Estimated weight at the chosen weekly pace. First argument is target weight with unit. Second is the localized duration.",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ خلال نحو %2$@"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "প্রায় %2$@ পরে %1$@"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ en aproximadament %2$@"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ přibližně za %2$@"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ om cirka %2$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ in etwa %2$@"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ σε περίπου %2$@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ in about %2$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ en aproximadamente %2$@"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ noin %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ dans environ %2$@"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "લગભગ %2$@માં %1$@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ בעוד כ־%2$@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "करीब %2$@ में %1$@"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ za otprilike %2$@"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ nagyjából %2$@ múlva"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ dalam sekitar %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ tra circa %2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "約%2$@で%1$@"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಸುಮಾರು %2$@ಗಳಲ್ಲಿ %1$@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "약 %2$@ 후 %1$@"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ഏകദേശം %2$@ കൊണ്ട് %1$@"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सुमारे %2$@ नंतर %1$@"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ dalam kira-kira %2$@"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ om omtrent %2$@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ over ongeveer %2$@"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ପ୍ରାୟ %2$@ ପରେ %1$@"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਲਗਭਗ %2$@ ਵਿੱਚ %1$@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ za około %2$@"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ em cerca de %2$@"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ în aproximativ %2$@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ примерно через %2$@"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ približne za %2$@"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ čez približno %2$@"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ om ungefär %2$@"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "சுமார் %2$@ கழித்து %1$@"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "సుమారు %2$@ తర్వాత %1$@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ ในอีกประมาณ %2$@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yaklaşık %2$@ sonra %1$@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ приблизно через %2$@"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تقریباً %2$@ میں %1$@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ sau khoảng %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "约%2$@后达到%1$@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "約 %2$@後達到 %1$@"
+          }
+        }
+      }
+    },
     "%@ %@": {
       "shouldTranslate": false
     },
@@ -89811,274 +90080,6 @@
         }
       }
     },
-    "One week at a time.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "خذها أسبوعًا بأسبوع."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "এক এক সপ্তাহ করে এগিয়ে চলুন।"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Setmana a setmana."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Týden po týdnu."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tag én uge ad gangen."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Woche für Woche."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Μία εβδομάδα τη φορά."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "One week at a time."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Una semana a la vez."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Viikko kerrallaan."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Une semaine à la fois."
-          }
-        },
-        "gu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "એક સમયે એક અઠવાડિયા પર ધ્યાન આપો."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "נתקדם שבוע אחרי שבוע."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "एक बार में एक हफ़्ते पर ध्यान दें।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tjedan po tjedan."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Egyszerre csak egy hétre figyelj."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jalani minggu demi minggu."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Una settimana alla volta."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "まずは1週間ずつ。"
-          }
-        },
-        "kn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ಒಂದೊಂದು ವಾರವಾಗಿ ಮುಂದೆ ಸಾಗೋಣ."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "한 주씩 차근차근 해 봐요."
-          }
-        },
-        "ml": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ഓരോ ആഴ്ചയായി മുന്നേറാം."
-          }
-        },
-        "mr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "एका वेळी एका आठवड्यावर लक्ष द्या."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fokus pada satu minggu dahulu."
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ta én uke om gangen."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Week voor week."
-          }
-        },
-        "or": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ଗୋଟିଏ ଗୋଟିଏ ସପ୍ତାହ କରି ଆଗକୁ ବଢ଼ନ୍ତୁ।"
-          }
-        },
-        "pa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ਇੱਕ ਵੇਲੇ ਇੱਕ ਹਫ਼ਤੇ ’ਤੇ ਧਿਆਨ ਦਿਓ।"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tydzień po tygodniu."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uma semana de cada vez."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ia-o săptămână cu săptămână."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Двигайтесь к цели неделя за неделей."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Týždeň po týždni."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Teden za tednom."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ta en vecka i taget."
-          }
-        },
-        "ta": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "வாரம் வாரமாக முன்னேறலாம்."
-          }
-        },
-        "te": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ఒక్కో వారం చొప్పున ముందుకు సాగుదాం."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ค่อย ๆ ไปทีละสัปดาห์"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Her seferinde bir haftaya odaklan."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Рухайтеся до мети тиждень за тижнем."
-          }
-        },
-        "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ایک وقت میں ایک ہفتے پر توجہ دیں۔"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cứ từng tuần một nhé."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "我们一周一周来。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "一步一步，每週慢慢來。"
-          }
-        }
-      }
-    },
     "One big favor": {
       "localizations": {
         "ar": {
@@ -98919,6 +98920,274 @@
           "stringUnit": {
             "state": "translated",
             "value": "個人檔案"
+          }
+        }
+      }
+    },
+    "Progress isn’t always easy. We’ll do our best to make it a little easier.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التقدّم ليس سهلًا دائمًا. سنبذل قصارى جهدنا لنجعل الطريق أسهل عليك قليلًا."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এগিয়ে যাওয়া সব সময় সহজ নয়। পথটা একটু সহজ করতে আমরা যথাসাধ্য চেষ্টা করব।"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avançar no sempre és fàcil. Farem tot el que puguem perquè et sigui una mica més fàcil."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dělat pokroky není vždy snadné. Uděláme vše pro to, abychom vám to trochu usnadnili."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det er ikke altid let at gøre fremskridt. Vi vil gøre vores bedste for at gøre det lidt lettere for dig."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fortschritte zu machen ist nicht immer leicht. Wir tun unser Bestes, um es dir etwas leichter zu machen."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η πρόοδος δεν είναι πάντα εύκολη. Θα κάνουμε ό,τι μπορούμε για να σε διευκολύνουμε λίγο."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progress isn’t always easy. We’ll do our best to make it a little easier."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avanzar no siempre es fácil. Haremos todo lo posible para que te resulte un poco más fácil."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edistyminen ei ole aina helppoa. Teemme parhaamme, jotta se olisi sinulle vähän helpompaa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progresser n’est pas toujours facile. On fera de notre mieux pour vous faciliter un peu la tâche."
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "પ્રગતિ કરવી હંમેશાં સરળ નથી હોતી. અમે તમારા માટે આ સફર થોડી સરળ બનાવવાનો પૂરો પ્રયાસ કરીશું."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא תמיד קל להתקדם. נעשה כל שביכולתנו כדי להקל עליך קצת."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आगे बढ़ना हमेशा आसान नहीं होता। हम आपकी राह थोड़ी आसान बनाने की पूरी कोशिश करेंगे।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Napredak nije uvijek lak. Dat ćemo sve od sebe da ti malo olakšamo."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haladni nem mindig könnyű. Mindent megteszünk, hogy egy kicsit könnyebb legyen."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Membuat kemajuan tidak selalu mudah. Kami akan berusaha sebaik mungkin untuk sedikit memudahkan langkahmu."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fare progressi non è sempre facile. Faremo del nostro meglio per renderti il percorso un po’ più semplice."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "思うように進まない日もあります。少しでも続けやすくなるよう、精いっぱいお手伝いします。"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಮುನ್ನಡೆಯುವುದು ಯಾವಾಗಲೂ ಸುಲಭವಲ್ಲ. ನಿಮ್ಮ ಹಾದಿಯನ್ನು ಸ್ವಲ್ಪ ಸುಲಭಗೊಳಿಸಲು ನಮ್ಮ ಕೈಲಾದಷ್ಟು ಪ್ರಯತ್ನಿಸುತ್ತೇವೆ."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "꾸준히 나아가는 게 늘 쉽지는 않아요. 조금이라도 더 수월하도록 최선을 다해 도울게요."
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "മുന്നേറുന്നത് എപ്പോഴും എളുപ്പമല്ല. നിങ്ങളുടെ യാത്ര അൽപ്പം എളുപ്പമാക്കാൻ ഞങ്ങളാൽ കഴിയുന്നതെല്ലാം ചെയ്യും."
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "प्रगती करणं नेहमीच सोपं नसतं. तुमचा प्रवास थोडा सोपा करण्यासाठी आम्ही पुरेपूर प्रयत्न करू."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bukan selalu mudah untuk maju. Kami akan berusaha sebaik mungkin untuk memudahkan perjalanan anda."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det er ikke alltid lett å gjøre fremskritt. Vi skal gjøre vårt beste for å gjøre det litt lettere for deg."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vooruitgang boeken is niet altijd makkelijk. We doen ons best om het je wat makkelijker te maken."
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ଆଗକୁ ବଢ଼ିବା ସବୁବେଳେ ସହଜ ନୁହେଁ। ଆପଣଙ୍କ ପାଇଁ ଏହାକୁ ଟିକେ ସହଜ କରିବାକୁ ଆମେ ଯଥାସାଧ୍ୟ ଚେଷ୍ଟା କରିବୁ।"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਅੱਗੇ ਵਧਣਾ ਹਮੇਸ਼ਾ ਸੌਖਾ ਨਹੀਂ ਹੁੰਦਾ। ਅਸੀਂ ਤੁਹਾਡਾ ਰਾਹ ਥੋੜ੍ਹਾ ਸੌਖਾ ਬਣਾਉਣ ਦੀ ਪੂਰੀ ਕੋਸ਼ਿਸ਼ ਕਰਾਂਗੇ।"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Robienie postępów nie zawsze jest łatwe. Zrobimy wszystko, żeby choć trochę Ci to ułatwić."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progredir nem sempre é fácil. Vamos fazer o possível para facilitar um pouco o seu caminho."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu e mereu ușor să faci progrese. Vom face tot ce putem ca să-ți fie puțin mai ușor."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Двигаться вперёд не всегда легко. Мы постараемся сделать этот путь немного проще."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Robiť pokroky nie je vždy ľahké. Urobíme všetko pre to, aby sme vám to trochu uľahčili."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Napredovati ni vedno lahko. Potrudili se bomo, da ti bo vsaj malo lažje."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det är inte alltid lätt att göra framsteg. Vi ska göra vårt bästa för att göra det lite lättare för dig."
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "முன்னேறுவது எப்போதும் எளிதல்ல. உங்கள் பயணத்தைச் சற்றே எளிதாக்க எங்களால் முடிந்ததெல்லாம் செய்வோம்."
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ముందుకు సాగడం ఎప్పుడూ సులభం కాదు. మీ ప్రయాణాన్ని కాస్త సులభతరం చేయడానికి మా వంతు ప్రయత్నం చేస్తాం."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การก้าวไปข้างหน้าไม่ได้ง่ายเสมอไป เราจะพยายามอย่างเต็มที่เพื่อให้คุณก้าวต่อได้ง่ายขึ้นอีกนิด"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İlerlemek her zaman kolay değil. İşini biraz olsun kolaylaştırmak için elimizden geleni yapacağız."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Рухатися вперед не завжди легко. Ми зробимо все, щоб трохи полегшити вам цей шлях."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آگے بڑھنا ہمیشہ آسان نہیں ہوتا۔ ہم آپ کا راستہ تھوڑا آسان بنانے کی پوری کوشش کریں گے۔"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không phải lúc nào việc tiến bộ cũng dễ dàng. Chúng tôi sẽ cố gắng hết sức để giúp bạn thấy nhẹ nhàng hơn một chút."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进步并不总是那么容易。我们会尽力让你每一步都走得轻松一点。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "進步不一定容易。我們會盡力讓你每一步都走得輕鬆一點。"
           }
         }
       }

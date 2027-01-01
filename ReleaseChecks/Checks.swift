@@ -407,6 +407,19 @@ final class Checks: XCTestCase {
     XCTAssertNil(MacroScanAPI.quadrantTiles(from: jpeg, budget: jpeg.utf8.count))
   }
 
+  func testWeightTimelineUsesTheSelectedPace() {
+    let loss = OnboardingPaceOption.lossOptions
+    let gain = OnboardingPaceOption.gainOptions
+    XCTAssertEqual(loss[2].estimatedDuration(from: 165, to: 162, unit: .lb), "2 weeks")
+    XCTAssertEqual(loss[0].estimatedDuration(from: 165, to: 162, unit: .lb), "6 weeks")
+    XCTAssertEqual(loss[1].estimatedDuration(from: 165, to: 164, unit: .lb), "1 week")
+    XCTAssertEqual(loss[3].estimatedDuration(from: 165, to: 164, unit: .lb), "4 days")
+    XCTAssertEqual(loss[1].estimatedDuration(from: 190, to: 164, unit: .lb), "6 months")
+    XCTAssertEqual(gain[1].estimatedDuration(from: 75, to: 78, unit: .kg), "13 weeks")
+    XCTAssertEqual(gain[3].estimatedDuration(from: 75, to: 78, unit: .kg), "7 weeks")
+    XCTAssertNil(gain[1].estimatedDuration(from: 75, to: 75, unit: .kg))
+  }
+
   func testWeightTargetIsNotAWeighIn() throws {
     let prefs = UserDefaults.standard
     let key = "ms_target_weight_kg"

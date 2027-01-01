@@ -105,7 +105,7 @@ private enum OnboardingGoal: String, CaseIterable, Identifiable {
     }
 }
 
-private struct OnboardingPaceOption: Identifiable, Hashable {
+struct OnboardingPaceOption: Identifiable, Hashable {
     let id: String
     let lbPerWeek: Double
 
@@ -113,6 +113,25 @@ private struct OnboardingPaceOption: Identifiable, Hashable {
         let rate = useMetric ? WeightUnit.lb.kilograms(lbPerWeek) : lbPerWeek
         let amount = rate.formatted(.number.precision(.fractionLength(1...2)))
         return useMetric ? String(localized: "\(amount) kg / week") : String(localized: "\(amount) lb / week")
+    }
+
+    // Project the chosen pace in its original units, before display rounding.
+    func estimatedDuration(from start: Int, to target: Int, unit: WeightUnit) -> String? {
+        guard start != target, lbPerWeek.isFinite, lbPerWeek > 0 else { return nil }
+        let difference = abs(Double(target) - Double(start))
+        let weeks = difference / unit.display(WeightUnit.lb.kilograms(lbPerWeek))
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full
+        if weeks < 2 && weeks != 1 {
+            formatter.allowedUnits = .day
+            return formatter.string(from: DateComponents(day: Int((weeks * 7).rounded())))
+        } else if weeks < 26 {
+            formatter.allowedUnits = .weekOfMonth
+            return formatter.string(from: DateComponents(weekOfMonth: Int(weeks.rounded())))
+        } else {
+            formatter.allowedUnits = .month
+            return formatter.string(from: DateComponents(month: Int((weeks * 12 / 52).rounded())))
+        }
     }
 
     /// Daily kcal delta (3500 kcal ≈ 1 lb)
@@ -333,7 +352,8 @@ struct WelcomeOnboardingView: View {
                         stepActions
                             .transition(motion.row)
                             .setupEntrance(continueIndex)
-                            .id(visit)
+                            // The same Continue button stays put while the target is confirmed.
+                            .id(step == .targetWeight ? nil : visit)
                             .transition(questionTransition)
                     }
                 }
@@ -768,10 +788,19 @@ struct WelcomeOnboardingView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Your daily plan").roundedFont(32, weight: .bold).tracking(-0.6)
                         .setupEntrance(1)
-                    Text(chosenTarget.map { objective + "  →  " + targetReadout($0) } ?? objective)
-                        .font(.headline).setupSubtitle(light: MacroPalette.caption)
-                        .padding(.top, 8)
-                        .setupEntrance(2)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(objective)
+                            .font(.headline).setupSubtitle(light: MacroPalette.caption)
+                        if let chosenTarget, let duration = selectedPace.estimatedDuration(
+                            from: startingWeight, to: chosenTarget, unit: weightUnit
+                        ) {
+                            Text("\(targetReadout(chosenTarget)) in about \(duration)")
+                                .font(.system(.headline, design: .rounded, weight: .semibold))
+                                .accessibilityIdentifier("plan.weightTimeline")
+                        }
+                    }
+                    .padding(.top, 8)
+                    .setupEntrance(2)
 
                     Spacer(minLength: 24)
                     PlanEnergyRing(plan: plan, diameter: diameter)
@@ -2008,68 +2037,202 @@ private struct WeightGoalConfirmation: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drawn = false
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("You can do this.")
-                    .roundedFont(34, weight: .bold).tracking(-0.6)
-                    .accessibilityAddTraits(.isHeader)
-                Text("One week at a time.")
-                    .font(.system(.title3, design: .rounded, weight: .medium))
-                    .setupSubtitle()
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .setupEntrance(1)
-            GeometryReader { geo in
-                let w = geo.size.width
-                let h = geo.size.height
-                let left = CGPoint(x: w * 0.13, y: h * (gaining ? 0.68 : 0.32))
-                let right = CGPoint(x: w - left.x, y: h - left.y)
-                let arc = Path { path in
-                    path.move(to: left)
-                    path.addCurve(to: right, control1: CGPoint(x: w * 0.48, y: left.y),
-                                  control2: CGPoint(x: w * 0.52, y: right.y))
-                }
-                let show = reduceMotion || drawn
-                ZStack {
-                    ZStack {
-                        arc.stroke(Color.primary.opacity(0.12), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [2, 8]))
-                        arc.trim(from: 0, to: show ? 1 : 0)
-                            .stroke(.primary, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                            .animation(reduceMotion ? nil : .timingCurve(0.32, 0.04, 0.27, 1, duration: 0.64).delay(0.12), value: drawn)
-                        Circle().fill(.primary).frame(width: 14, height: 14).position(left)
-                        ZStack {
-                            Circle().fill(.primary.opacity(0.08)).frame(width: 52, height: 52)
-                            Circle().fill(Color(uiColor: .systemBackground)).frame(width: 24, height: 24)
-                            Circle().strokeBorder(.primary, lineWidth: 5).frame(width: 24, height: 24)
-                        }
-                        .scaleEffect(show ? 1 : 0.1).opacity(show ? 1 : 0)
-                        .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.74).delay(0.61), value: drawn)
-                        .position(right)
-                    }
-                    .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
-                    .accessibilityHidden(true)
+    private var show: Bool { drawn || reduceMotion }
 
-                    endpoint("Today", start, isGoal: false, width: w)
-                        .position(x: direction == .rightToLeft ? w * 0.76 : w * 0.24, y: left.y - min(64, h * 0.18))
-                    endpoint("Target weight", target, isGoal: true, width: w)
-                        .position(x: direction == .rightToLeft ? w * 0.24 : w * 0.76, y: right.y - min(79, h * 0.19))
+    var body: some View {
+        GeometryReader { geo in
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("You can do this.")
+                            .roundedFont(34, weight: .bold).tracking(-0.6)
+                            .accessibilityAddTraits(.isHeader)
+                        Text("Progress isn’t always easy. We’ll do our best to make it a little easier.")
+                            .font(.system(.body, design: .rounded, weight: .medium))
+                            .setupSubtitle()
+                            .lineSpacing(2)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilitySortPriority(3)
+                    .setupEntrance(1)
+
+                    Spacer(minLength: 26)
+                    endpoint(isGoal: gaining)
+                    WeightGoalTrace(gaining: gaining, reduceMotion: reduceMotion)
+                        .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
+                        .frame(height: max(144, min(geo.size.width * 0.7, geo.size.height * 0.40)))
+                        .accessibilityHidden(true)
+                    endpoint(isGoal: !gaining)
+                    Spacer(minLength: 26)
                 }
-                .setupEntrance(2)
-                .onAppear { drawn = true }
+                .frame(minHeight: geo.size.height)
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { drawn = true }
     }
 
-    private func endpoint(_ label: LocalizedStringKey, _ weight: String, isGoal: Bool, width: CGFloat) -> some View {
+    private func endpoint(isGoal: Bool) -> some View {
         VStack(alignment: isGoal ? .trailing : .leading, spacing: 3) {
-            Text(label).font(.subheadline.weight(.medium)).foregroundStyle(MacroPalette.caption)
-            Text(weight).roundedFont(isGoal ? 38 : 27, weight: .bold)
+            Text(isGoal ? "Target weight" : "Today")
+                .font(.subheadline.weight(.medium)).foregroundStyle(MacroPalette.caption)
+            Text(isGoal ? target : start).roundedFont(isGoal ? 38 : 27, weight: .bold)
+                .lineLimit(1).minimumScaleFactor(0.64)
         }
-        .lineLimit(1).minimumScaleFactor(0.56)
-        .frame(width: width * 0.48, alignment: isGoal ? .trailing : .leading)
+        .frame(maxWidth: .infinity, alignment: isGoal ? .trailing : .leading)
         .accessibilityElement(children: .combine)
+        .accessibilitySortPriority(isGoal ? 1 : 2)
+        .offset(y: show ? 0 : (isGoal == gaining ? 10 : -10))
+        .scaleEffect(show ? 1 : 0.94, anchor: isGoal ? .trailing : .leading)
+        .opacity(show ? 1 : 0)
+        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.84)
+            .delay(isGoal ? 0.87 : 0.16), value: drawn)
+    }
+}
+
+// Keep the pen and ink on the render server. Both animations use the same
+// path, duration and easing so SwiftUI layout work can't separate them.
+private struct WeightGoalTrace: UIViewRepresentable {
+    let gaining: Bool
+    let reduceMotion: Bool
+
+    func makeUIView(context: Context) -> TraceView { TraceView() }
+
+    func updateUIView(_ view: TraceView, context: Context) {
+        view.configure(gaining: gaining, reduceMotion: reduceMotion)
+    }
+
+    final class TraceView: UIView {
+        private let line = CAShapeLayer()
+        private let origin = CALayer()
+        private let pen = CALayer()
+        private let halo = CALayer()
+        private var gaining = false
+        private var reduceMotion = false
+        private var lastSize = CGSize.zero
+        private var presented = false
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            line.fillColor = nil
+            line.lineWidth = 4
+            line.lineCap = .round
+            layer.addSublayer(line)
+            let gold = UIColor(red: 1, green: 0.71, blue: 0.09, alpha: 1)
+            for (circle, radius) in [(origin, CGFloat(6)), (halo, 25), (pen, 12)] {
+                circle.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
+                circle.cornerRadius = radius
+                layer.addSublayer(circle)
+            }
+            halo.backgroundColor = gold.withAlphaComponent(0.20).cgColor
+            pen.backgroundColor = gold.cgColor
+            pen.borderWidth = 5
+            applyInk()
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        private func applyInk() {
+            let ink = UIColor.label.resolvedColor(with: traitCollection).cgColor
+            line.strokeColor = ink
+            origin.backgroundColor = ink
+            pen.borderColor = ink
+        }
+
+        override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+            super.traitCollectionDidChange(previous)
+            if traitCollection.hasDifferentColorAppearance(comparedTo: previous) { applyInk() }
+        }
+
+        func configure(gaining: Bool, reduceMotion: Bool) {
+            if self.gaining != gaining { lastSize = .zero }
+            if reduceMotion && !self.reduceMotion { finish() }
+            self.gaining = gaining
+            self.reduceMotion = reduceMotion
+            setNeedsLayout()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { finish() } else { setNeedsLayout() }
+        }
+
+        private func finish() {
+            for part in [line, origin, halo, pen] { part.removeAllAnimations() }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard window != nil, bounds.width > 0, bounds.height > 62, lastSize != bounds.size else { return }
+            lastSize = bounds.size
+            let inset = min(46, bounds.width * 0.13)
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: inset + x * (bounds.width - 2 * inset),
+                        y: 31 + (gaining ? 1 - y : y) * (bounds.height - 62))
+            }
+            let path = CGMutablePath()
+            path.move(to: point(0, 0))
+            path.addCurve(to: point(0.22, 0.31), control1: point(0.10, 0), control2: point(0.12, 0.31))
+            path.addCurve(to: point(0.34, 0.23), control1: point(0.27, 0.31), control2: point(0.29, 0.23))
+            path.addCurve(to: point(0.61, 0.76), control1: point(0.46, 0.23), control2: point(0.48, 0.76))
+            path.addCurve(to: point(0.72, 0.69), control1: point(0.65, 0.76), control2: point(0.68, 0.69))
+            path.addCurve(to: point(1, 1), control1: point(0.83, 0.69), control2: point(0.83, 1))
+
+            // Resizing or changing accessibility settings must leave the
+            // finished graphic in place, without replaying the arrival.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            finish()
+            line.frame = bounds
+            line.path = path
+            origin.position = point(0, 0)
+            pen.position = point(1, 1)
+            halo.position = pen.position
+            guard !presented else { return }
+            presented = true
+            guard !reduceMotion else { return }
+
+            let begin = layer.convertTime(CACurrentMediaTime(), from: nil) + 0.30
+            let travel = 0.92
+            let easing = CAMediaTimingFunction(controlPoints: 0.36, 0.04, 0.32, 1)
+            let appear = CABasicAnimation(keyPath: "transform.scale")
+            appear.fromValue = 0
+            appear.toValue = 1
+            appear.beginTime = begin - 0.16
+            appear.duration = 0.16
+            appear.fillMode = .backwards
+            origin.add(appear, forKey: "appear")
+
+            let draw = CABasicAnimation(keyPath: "strokeEnd")
+            draw.fromValue = 0
+            draw.toValue = 1
+            draw.duration = travel
+            draw.beginTime = begin
+            draw.timingFunction = easing
+            draw.fillMode = .backwards
+            line.add(draw, forKey: "draw")
+
+            let move = CAKeyframeAnimation(keyPath: "position")
+            move.path = path
+            move.calculationMode = .paced
+            move.duration = travel
+            move.beginTime = begin
+            move.timingFunction = easing
+            move.fillMode = .backwards
+            for part in [pen, halo] {
+                part.add(move, forKey: "travel")
+                let settle = CAKeyframeAnimation(keyPath: "transform.scale")
+                settle.values = part === pen ? [0, 0.74, 0.74, 1.13, 1] : [0, 0.68, 0.68, 1.22, 1]
+                settle.keyTimes = [0, 0.13, 0.76, 0.87, 1]
+                settle.calculationMode = .linear
+                settle.beginTime = begin - 0.10
+                settle.duration = (travel + 0.10) / 0.76
+                settle.fillMode = .backwards
+                part.add(settle, forKey: "settle")
+            }
+        }
     }
 }
 
