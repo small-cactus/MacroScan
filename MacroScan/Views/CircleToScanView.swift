@@ -149,8 +149,7 @@ struct CircleToScanView: View {
                     .foregroundStyle(.white.opacity(0.76))
                     .padding(.top, 12)
                     .padding(.bottom, 10)
-                    .contentTransition(.opacity)
-                    .animation(motion.fade, value: selectionSummary)
+                    .contentTransition(.identity)
 
                 bottomControlPill
                     .padding(.horizontal, 16)

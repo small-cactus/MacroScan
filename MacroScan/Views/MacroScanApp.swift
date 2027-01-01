@@ -177,11 +177,11 @@ struct RootTabContainer: View {
                     forcedOnboardingStep = .welcome
                 })
                 .id(forcedOnboardingStep)
-                .transition(motion.setup)
+                .transition(.identity)
                 .zIndex(1)
             } else {
                 JournalLayer { mainAppShell }
-                    .transition(motion.journal)
+                    .transition(.identity)
                     .opacity(hasLaunched ? 1 : 0.52)
                     .offset(y: hasLaunched || reduceMotion ? 0 : 9)
                     .animation(reduceMotion ? motion.fade : .easeOut(duration: 0.34), value: hasLaunched)
@@ -501,7 +501,7 @@ struct RootTabContainer: View {
             }
             .accessibilityHidden(scanMenuExpanded || reviewing || coachPlus)
             .id(selectedTab)
-            .transition(motion.blurFade)
+            .transition(motion.replacement)
             .animation(motion.tab, value: selectedTab)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -638,6 +638,7 @@ struct RootTabContainer: View {
                     FirstMealAnnotation(step: step, target: proxy[anchor], size: proxy.size,
                                         review: coachReview ? review?.job : nil)
                         .id(review?.job.edited == true ? "edited" : String(describing: step))
+                        .transition(.identity)
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -1184,6 +1185,7 @@ private struct FirstMealAnnotation: View {
                         lettering
                     }
                 }
+                    .transition(.identity)
                     .dynamicTypeSize(...DynamicTypeSize.xLarge)
                     .foregroundStyle(.white)
                     .lineLimit(1).minimumScaleFactor(0.56)

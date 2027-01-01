@@ -326,7 +326,7 @@ struct WelcomeOnboardingView: View {
     }
 
     private var questionTransition: AnyTransition {
-        reduceMotion ? .opacity : .asymmetric(
+        reduceMotion ? .identity : .asymmetric(
             insertion: .identity,
             removal: .offset(y: -10).combined(with: motion.blurFade).animation(.easeOut(duration: 0.105))
         )
@@ -335,24 +335,21 @@ struct WelcomeOnboardingView: View {
     var body: some View {
         ZStack {
             if step == .loading {
-                BlackLiquidLoadingView {
+                PlanLoadingView {
                     Haptics.play(.saved)
                     withAnimation(motion.handoff) {
                         step = .blueprint
                     }
                 }
-                .transition(reduceMotion ? .opacity : .asymmetric(
-                    insertion: motion.blurFade,
+                .transition(reduceMotion ? .identity : .asymmetric(
+                    insertion: .identity,
                     removal: .modifier(active: PlanReveal(remaining: 0), identity: PlanReveal(remaining: 1))
                         .animation(.timingCurve(0.32, 0.04, 0.23, 1, duration: 0.48))
                 ))
                 .zIndex(3)
             } else if step == .welcome {
                 WelcomeLanding(animateEntrance: advancing, onContinue: advance)
-                    .transition(reduceMotion ? .opacity : .asymmetric(
-                        insertion: .offset(y: -22).combined(with: .opacity),
-                        removal: .offset(y: -32).combined(with: motion.blurFade).animation(.easeInOut(duration: 0.24))
-                    ))
+                    .transition(motion.replacement)
                     .zIndex(1)
             } else {
                 VStack(spacing: 0) {
@@ -367,10 +364,10 @@ struct WelcomeOnboardingView: View {
                     }
                 }
                 .background(MacroCanvasBackground())
-                .transition(motion.journal)
+                .transition(.identity)
             }
         }
-        .background(MacroPalette.canvas(for: colorScheme).ignoresSafeArea())
+        .background(MacroCanvasBackground().ignoresSafeArea())
         .fontDesign(.rounded)
         .onAppear { LocalMetrics.reach(step) }
         .onChange(of: step) { LocalMetrics.reach($0) }
@@ -1631,9 +1628,9 @@ private struct PromiseMessagesStep: View {
         ZStack(alignment: .leading) {
             if let date = readAt {
                 Text("Read \(date.formatted(date: .omitted, time: .shortened))")
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(AppMotion(reduced).replacement)
             } else {
-                Text("Delivered").transition(.move(edge: .top).combined(with: .opacity))
+                Text("Delivered").transition(.identity)
             }
         }
         .font(.caption.weight(.semibold))
@@ -1760,20 +1757,24 @@ private struct PracticeScan: View {
         VStack(spacing: 12) {
             if step == .review {
                 Text("Your practice estimate")
+                    .transition(.identity)
                     .font(.title.bold()).accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($readResult)
                     .padding(.horizontal, 14)
                 Text("Try adding this sample bowl. It won’t be saved.")
+                    .transition(.identity)
                     .setupSubtitle(light: .primary)
                     .padding(.horizontal, 14)
             } else {
                 Text("Try a practice scan")
+                    .transition(.identity)
                     .font(.title.bold()).accessibilityAddTraits(.isHeader)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14)
                     .setupEntrance(1)
                 Text("Fit the whole dish in the frame, including any sides, sauces and drinks.")
+                    .transition(.identity)
                     .setupSubtitle(light: .primary)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1806,7 +1807,7 @@ private struct PracticeScan: View {
                         ScanProgressHeader(job: demo)
                             .scanTraySurface()
                             .accessibilityIdentifier("PracticeProgress")
-                            .transition(motion.tray)
+                            .transition(.asymmetric(insertion: motion.tray, removal: .identity))
                     }
                 }
                 .frame(height: 94)
@@ -3305,7 +3306,7 @@ private struct WelcomePhoto: View {
                 if selection == food {
                     Text("\(values.calories) calories")
                         .roundedFont(compact ? 16 : 19, weight: .bold)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.84).combined(with: .offset(y: -6)).combined(with: .opacity))
+                        .transition(AppMotion(reduceMotion).replacement)
                 } else {
                     HStack(spacing: 5) {
                         macro("Protein", values.protein, compact)
@@ -3314,7 +3315,7 @@ private struct WelcomePhoto: View {
                         Spacer(minLength: 0)
                         macro("Fat", values.fat, compact)
                     }
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.92).combined(with: .offset(y: 7)).combined(with: .opacity))
+                    .transition(AppMotion(reduceMotion).replacement)
                 }
             }
             .frame(height: compact ? 32 : 39)
@@ -3337,9 +3338,9 @@ private struct WelcomePhoto: View {
     }
 }
 
-// MARK: - Unique Non-Linear Black Liquid Wave Loading Screen (Realistic Bursty Compute + Guaranteed 100% Completion!)
+// MARK: - Plan progress
 
-private struct BlackLiquidLoadingView: View {
+private struct PlanLoadingView: View {
     let onFinished: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -3395,24 +3396,16 @@ private struct BlackLiquidLoadingView: View {
             }
 
             ZStack {
-                Color.white
-
-                // Layer 1: Jet-black readout visible above the rising black water
-                centerReadout(percent: percent, status: statusText, color: .black)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                // Realistic dual-crest sloshing black liquid wave
+                // Keep the page opaque throughout the reveal. Only the water
+                // moves behind the single readout, including at 100 percent.
+                MacroCanvasBackground()
                 LiquidWaveShape(progress: fill, phase: phase * 0.72 + 1.5, amplitude: reduceMotion ? 0 : 12)
-                    .fill(Color.black.opacity(0.28))
+                    .fill(Color.primary.opacity(0.045))
                 LiquidWaveShape(progress: fill, phase: phase, amplitude: reduceMotion ? 0 : 17)
-                    .fill(Color.black)
-
-                // Layer 2: Identical centered readout in pure WHITE, sharing exact full-screen wave mask!
-                centerReadout(percent: percent, status: statusText, color: .white)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .mask(
-                        LiquidWaveShape(progress: fill, phase: phase, amplitude: reduceMotion ? 0 : 17)
-                    )
+                    .fill(Color.primary.opacity(0.085))
+                centerReadout(percent: percent, status: statusText)
+                    .contentTransition(.identity)
+                    .transaction { $0.animation = nil }
             }
             .ignoresSafeArea()
             .onChange(of: percent) { p in
@@ -3438,16 +3431,16 @@ private struct BlackLiquidLoadingView: View {
         }
     }
 
-    private func centerReadout(percent: Int, status: String, color: Color) -> some View {
+    private func centerReadout(percent: Int, status: String) -> some View {
         VStack(spacing: 10) {
             Text(Double(percent) / 100, format: .percent.precision(.fractionLength(0)))
                 .font(.system(size: 74, weight: .heavy, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(color)
+                .foregroundStyle(.primary)
 
             Text(status)
                 .font(.system(size: 16, weight: .semibold, design: .rounded))
-                .foregroundStyle(color.opacity(0.75))
+                .foregroundStyle(.primary.opacity(0.75))
         }
     }
 }

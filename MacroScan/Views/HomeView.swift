@@ -220,12 +220,13 @@ struct HomeView: View {
             .setupEntrance(0, enabled: arrivingFromSetup)
             VStack(alignment: .leading, spacing: 0) {
                 weekAtAGlanceStrip.padding(.top, 14)
-                    .setupEntrance(1, enabled: arrivingFromSetup)
+                    .setupEntrance(1, enabled: arrivingFromSetup, staysVisible: true)
                 calorieSummary.padding(.top, 10)
-                    .setupEntrance(2, enabled: arrivingFromSetup)
+                    .setupEntrance(2, enabled: arrivingFromSetup, staysVisible: true)
                 macroPaginatedSection.padding(.top, 25)
                     .setupEntrance(3, enabled: arrivingFromSetup)
                 Text(isViewingToday ? "Today’s meals" : "Meals" as LocalizedStringKey)
+                    .contentTransition(.identity)
                     .font(.system(size: 17.5, weight: .bold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 25)
@@ -234,7 +235,7 @@ struct HomeView: View {
 
                 LazyVStack(spacing: 12) {
                     if activeDayMeals.isEmpty {
-                        emptyHistoryPlaceholderCard.transition(motion.blurFade)
+                        emptyHistoryPlaceholderCard.transition(.identity)
                     }
                     ForEach(activeDayMeals) { meal in
                         compactMealCard(meal: meal)
@@ -257,7 +258,7 @@ struct HomeView: View {
                 }
                 if journal.pendingJobs.contains(where: { !$0.inlineEdit }) {
                     pendingTray
-                        .transition(motion.tray)
+                        .transition(.asymmetric(insertion: motion.tray, removal: .identity))
                 }
             }
             .padding(.horizontal, 16)
@@ -451,7 +452,7 @@ struct HomeView: View {
                     Text("\(journal.streak)")
                         .font(.system(size: 14, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .contentTransition(reduceMotion ? .opacity : .numericText())
+                        .contentTransition(.identity)
                         .foregroundStyle(.primary)
                 }
             }
@@ -473,7 +474,7 @@ struct HomeView: View {
                     Text("\(journal.streak)")
                         .font(.system(size: 14, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .contentTransition(reduceMotion ? .opacity : .numericText())
+                        .contentTransition(.identity)
                         .foregroundStyle(.primary)
                 }
                 .padding(.horizontal, 12)
@@ -679,7 +680,7 @@ struct HomeView: View {
             VStack(spacing: 1) {
                 Text(valueText)
                     .opacity(readoutOpacity)
-                    .contentTransition(previewMeal != nil || reduceMotion ? .opacity : .numericText())
+                    .contentTransition(.identity)
                     .font(.system(size: 19, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
@@ -687,7 +688,7 @@ struct HomeView: View {
                     .minimumScaleFactor(0.8)
 
                 Text(caption)
-                    .contentTransition(.opacity)
+                    .contentTransition(.identity)
                     .font(.system(size: 12.5, weight: .medium, design: .rounded))
                     .foregroundStyle(MacroPalette.caption)
                     .multilineTextAlignment(.center)
@@ -917,6 +918,7 @@ struct ScanProgressHeader: View {
             .frame(width: 40, height: 40)
             ScanTrail(job: job, count: count)
                 .id("trail-" + job.id)
+                .transition(.identity)
             if let expanded {
                 Image(systemName: "chevron.up")
                     .font(.caption.bold()).foregroundStyle(MacroPalette.caption)
@@ -965,13 +967,6 @@ private struct ScanTrail: View {
         .fixedSize(horizontal: limit > 0, vertical: true)
     }
 
-    private var stepTransition: AnyTransition {
-        if reduced { return .identity }
-        let soften = AppMotion(false).blurFade
-        return .asymmetric(insertion: .offset(y: 8).combined(with: soften),
-                           removal: .offset(y: -8).combined(with: soften))
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: headline)
@@ -979,7 +974,7 @@ private struct ScanTrail: View {
                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 .minimumScaleFactor(0.8)
                 .id(headline)
-                .transition(stepTransition)
+                .transition(AppMotion(reduced).replacement)
             ViewThatFits(in: .horizontal) {
                 if !typeSize.isAccessibilitySize {
                     breadcrumbs(limit: 3)

@@ -1735,7 +1735,7 @@ struct CorrectionEditor: View {
                     .monospacedDigit()
                     .accessibilityLabel(Text(verbatim: reading))
                     .accessibilityIdentifier("correction.calories")
-                    .contentTransition(reduceMotion ? .opacity : .numericText())
+                    .contentTransition(.identity)
                     .overlay(alignment: .trailing) {
                         if estimating != nil && estimating == draft {
                             ProgressView().controlSize(.mini).offset(x: 20)

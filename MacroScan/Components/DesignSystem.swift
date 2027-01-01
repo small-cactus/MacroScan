@@ -211,26 +211,17 @@ struct AppMotion {
         )
     }
 
-    // Give the outgoing screen a shorter exit so its text clears before the next settles.
-    var setup: AnyTransition {
-        reduced ? .opacity : .asymmetric(
-            insertion: .offset(y: 22).combined(with: .opacity),
-            removal: .offset(y: -16).combined(with: blurFade).animation(.easeIn(duration: 0.17))
-        )
-    }
-
-    var journal: AnyTransition {
-        reduced ? .opacity : .asymmetric(
-            insertion: .identity,
-            removal: .scale(scale: 0.985).combined(with: .opacity).animation(exit)
-        )
+    // Swap the opaque page in one frame. Its own rows animate into place.
+    // Never composite two snapshots of the same title or value.
+    var replacement: AnyTransition {
+        reduced ? .identity : .asymmetric(insertion: .offset(y: 5), removal: .identity)
     }
 
     func page(forward: Bool) -> AnyTransition {
         let distance: CGFloat = forward ? 12 : -12
-        return reduced ? .opacity : .asymmetric(
-            insertion: .offset(x: distance).combined(with: blurFade),
-            removal: .offset(x: -distance).combined(with: blurFade).animation(exit)
+        return reduced ? .identity : .asymmetric(
+            insertion: .offset(x: distance),
+            removal: .identity
         )
     }
 }
@@ -900,14 +891,15 @@ struct NutrientPages<Primary: View, Secondary: View>: View {
 private struct SetupEntrance: ViewModifier {
     let index: Int
     let enabled: Bool
+    let staysVisible: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var arrived = false
 
     func body(content: Content) -> some View {
         let visible = arrived || !enabled || reduceMotion
         content
-            .opacity(visible ? 1 : 0)
-            .blur(radius: visible ? 0 : 2.5)
+            .opacity(visible || staysVisible ? 1 : 0)
+            .blur(radius: visible || staysVisible ? 0 : 2.5)
             .scaleEffect(visible ? 1 : 0.985, anchor: .top)
             .offset(y: visible ? 0 : 18)
             .animation(reduceMotion || !enabled ? nil :
@@ -918,8 +910,8 @@ private struct SetupEntrance: ViewModifier {
 }
 
 extension View {
-    func setupEntrance(_ index: Int, enabled: Bool = true) -> some View {
-        modifier(SetupEntrance(index: index, enabled: enabled))
+    func setupEntrance(_ index: Int, enabled: Bool = true, staysVisible: Bool = false) -> some View {
+        modifier(SetupEntrance(index: index, enabled: enabled, staysVisible: index == 0 || staysVisible))
     }
 }
 
@@ -942,6 +934,7 @@ private struct MealImpactRing: View {
                     .rotationEffect(.degrees(360 * impact.start - 90))
             }
             Text(impact.percentage)
+                .contentTransition(.identity)
                 .font(.system(size: 24, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.55)
@@ -964,7 +957,6 @@ struct CalorieReadout: View {
     var readoutOpacity: Double = 1
     var impact: MealImpact? = nil
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -974,13 +966,14 @@ struct CalorieReadout: View {
             VStack(spacing: 18) {
                 Text(label)
                     .accessibilityHidden(impact != nil && goal > 0)
-                    .contentTransition(.opacity)
+                    .contentTransition(.identity)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(impact == nil ? MacroPalette.caption : MacroPalette.calories)
 
                 Group {
                     if let impact, impact.goal > 0 {
                         MealImpactRing(impact: impact)
+                            .transition(.identity)
                     } else {
                         MacroRingView(progress: progress,
                                       size: 94, lineWidth: 9, color: .primary) {
@@ -988,6 +981,7 @@ struct CalorieReadout: View {
                                 .font(.system(size: 30, weight: .semibold))
                                 .foregroundStyle(.primary)
                         }
+                        .transition(.identity)
                     }
                 }
             }
@@ -995,6 +989,7 @@ struct CalorieReadout: View {
             VStack(spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(amount.formatted())
+                        .contentTransition(.identity)
                         .opacity(readoutOpacity)
                         .font(.system(size: 48, weight: .bold, design: .rounded))
                         .foregroundStyle(.primary)
@@ -1010,13 +1005,15 @@ struct CalorieReadout: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.68)
                 .frame(maxWidth: .infinity)
+                // Replace both numbers as one laid-out row. Animating the old
+                // goal position independently can put it underneath wider digits.
                 .id(amount)
-                .transition(AppMotion(reduceMotion).blurFade)
+                .transition(.identity)
 
                 Text(caption)
                     .font(.system(size: 17.5, weight: .semibold, design: .rounded))
                     .foregroundStyle(MacroPalette.caption)
-                    .contentTransition(.opacity)
+                    .contentTransition(.identity)
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 34)
