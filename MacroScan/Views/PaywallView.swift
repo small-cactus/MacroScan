@@ -182,9 +182,10 @@ struct PaywallView: View {
                 }
                 .clipShape(OfferTopCorners(radius: usesSheet ? (firstMeal ? 35 : 43) * scale : 0))
                 .padding(.top, inset)
-                .offset(y: showing || reduced ? 0 : usesSheet ? 64 * scale : (entered ? 14 : 0))
-                .opacity(!usesSheet || showing ? 1 : 0)
-                .animation(!showing ? exit : reduced ? .easeOut(duration: 0.15) :
+                // Keep Home's numbers behind solid paper for the entire handoff.
+                // The content still reveals in sequence inside the moving sheet.
+                .offset(y: showing ? 0 : usesSheet ? height - inset : (entered && !reduced ? 14 : 0))
+                .animation(reduced && usesSheet ? nil : !showing ? exit : reduced ? .easeOut(duration: 0.15) :
                     .timingCurve(0.2, 0.78, 0.22, 1, duration: usesSheet ? 0.45 : 0.25), value: showing)
             }
             .frame(width: width, height: height)
