@@ -31,6 +31,7 @@ struct ProfileView: View {
     #if INTERNAL_TESTFLIGHT
     @State private var previewWelcome = false
     #endif
+    @State private var editingTarget = false
     @State private var showGoalsEditor = false
     @State private var showDeleteConfirmation = false
     @State private var isDeletingAccount = false
@@ -81,6 +82,7 @@ struct ProfileView: View {
                         unlimitedPromoSection.transition(AppMotion(reduceMotion).row)
                     }
                     goalsCard
+                    targetWeightButton
                     weekSection
                     restoreSection
                 }
@@ -274,6 +276,37 @@ struct ProfileView: View {
             .buttonStyle(ResponsivePress())
             .accessibilityLabel("Change name")
             .accessibilityValue(visibleName)
+        }
+    }
+
+    private var targetWeightButton: some View {
+        let unit = journal.weightUnit
+        return Button {
+            Haptics.play(.unfold)
+            isNameFocused = false
+            editingTarget = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "target")
+                Text("Target weight")
+                Spacer(minLength: 2)
+                if let target = journal.targetWeightKg {
+                    Text(unit.display(target).formatted(.number.precision(.fractionLength(0...2))) + " " + unit.localizedSymbol)
+                        .monospacedDigit().bold()
+                }
+                Image(systemName: journal.targetWeightKg == nil ? "plus" : "chevron.forward")
+                    .font(.caption.bold()).foregroundStyle(MacroPalette.caption)
+            }
+            .font(.subheadline.weight(.medium)).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("weight.target")
+        .buttonStyle(ResponsivePress())
+        .padding(.horizontal, 18)
+        .padding(.vertical, 6)
+        .macroCard(22)
+        .sheet(isPresented: $editingTarget) {
+            WeightEditor(date: nil, unit: unit) { _ in }
+                .macroPanel([.height(journal.targetWeightKg == nil ? 235 : 278), .large])
         }
     }
 

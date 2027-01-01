@@ -147,7 +147,7 @@ struct NutritionExample {
     var explanation: String {
         if isUS {
             let source = region == "US" ? "" : "🇺🇸 US · "
-            return source + String(localized: "The FDA allows all nutrition labels to be up to 20% off! That's wayyyyy more than macroscans 2%!")
+            return source + String(localized: "The FDA allows all nutrition labels to be up to 20% off! That's way more than MacroScan’s 2%!")
         }
         if usesCatalogStory {
             return String(localized: "regional.label.example")

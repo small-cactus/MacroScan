@@ -220,7 +220,7 @@ struct HomeView: View {
                     .setupEntrance(2, enabled: arrivingFromSetup)
                 macroPaginatedSection.padding(.top, 25)
                     .setupEntrance(3, enabled: arrivingFromSetup)
-                Text("Recently uploaded")
+                Text(isViewingToday ? "Today’s meals" : "Meals" as LocalizedStringKey)
                     .font(.system(size: 17.5, weight: .bold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 25)
@@ -783,7 +783,7 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Recently uploaded
+    // MARK: - Meals for the selected day
 
     private func compactMealCard(meal: MealEntry) -> some View {
         let isAutoLogged = journal.recentAutoLoggedId == meal.scanId

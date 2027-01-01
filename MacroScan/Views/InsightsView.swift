@@ -119,7 +119,6 @@ struct InsightsView: View {
     private var motion: AppMotion { AppMotion(reduceMotion) }
     @State private var timeframe: InsightsTimeframe = .week
     @State private var selectedDayKey: String?
-    @State private var showGoalsSheet = false
 
     // History state
     @FocusState private var searchingMeals: Bool
@@ -218,22 +217,7 @@ struct InsightsView: View {
         NavigationStack {
             ScrollView(.vertical, showsIndicators: false) {
                 MacroHeader {
-                    if initialSection == .analytics {
-                        Button {
-                            Haptics.selection()
-                            showGoalsSheet = true
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "target")
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                Text("Goals")
-                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                            }
-                            .padding(.horizontal, 15).frame(height: 38)
-                            .macroGlass(in: Capsule(), interactive: true)
-                        }
-                        .buttonStyle(ResponsivePress())
-                    } else if !canStartFirstMeal || hasHistoryFilters {
+                    if initialSection == .history && (!canStartFirstMeal || hasHistoryFilters) {
                         Menu {
                             Button {
                                 Haptics.selection()
@@ -290,12 +274,6 @@ struct InsightsView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(MacroCanvasBackground())
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $showGoalsSheet) {
-                DailyGoalsPanel(initialGoals: journal.goals ?? .default) { updated in
-                    journal.saveGoals(updated)
-                    Haptics.success()
-                }
-            }
             .sheet(isPresented: $showDatePickerSheet) {
                 InsightsDateFilterSheet(selectedDate: $selectedFilterDate)
                     .macroPanel([.height(420), .large])
@@ -784,7 +762,7 @@ struct InsightsView: View {
 
 // MARK: - Weight history
 
-private extension WeightUnit {
+extension WeightUnit {
     var localizedSymbol: String {
         let formatter = MeasurementFormatter()
         formatter.unitStyle = .medium
@@ -808,7 +786,6 @@ private struct WeightTrend: View {
         let date: Date
         var id: Date { date }
     }
-    @State private var editingTarget = false
     @State private var editor: EditDay?
     @State private var deleting: WeightPoint?
     @Environment(\.scenePhase) private var scenePhase
@@ -908,25 +885,6 @@ private struct WeightTrend: View {
             }
             .pickerStyle(.segmented)
             .onChange(of: span) { _ in selected = nil; Haptics.tick() }
-            Button {
-                Haptics.play(.unfold)
-                editingTarget = true
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "target")
-                    Text("Target weight")
-                    Spacer(minLength: 2)
-                    if let target = journal.targetWeightKg {
-                        Text(unit.display(target).formatted(.number.precision(.fractionLength(0...2))) + " " + unit.localizedSymbol)
-                            .monospacedDigit().bold()
-                    }
-                    Image(systemName: journal.targetWeightKg == nil ? "plus" : "chevron.forward")
-                        .font(.caption.bold()).foregroundStyle(MacroPalette.caption)
-                }
-                .font(.subheadline.weight(.medium)).frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .accessibilityIdentifier("weight.target")
-            .buttonStyle(ResponsivePress())
         }
         .animation(AppMotion(reduceMotion).control, value: span)
         .animation(AppMotion(reduceMotion).handoff, value: journal.weights)
@@ -945,10 +903,6 @@ private struct WeightTrend: View {
                 journal.removeWeight(on: point.date)
                 selected = nil
             }
-        }
-        .sheet(isPresented: $editingTarget) {
-            WeightEditor(date: nil, unit: unit) { _ in }
-                .macroPanel([.height(journal.targetWeightKg == nil ? 235 : 278), .large])
         }
         .sheet(item: $editor) { point in
             WeightEditor(date: point.date, unit: unit) { date in
@@ -1056,7 +1010,7 @@ private struct WeightTrend: View {
     }
 }
 
-private struct WeightEditor: View {
+struct WeightEditor: View {
     @EnvironmentObject private var journal: JournalStore
     @Environment(\.dismiss) private var dismiss
     // Only a weigh-in has a date. A target never creates or edits a graph point.

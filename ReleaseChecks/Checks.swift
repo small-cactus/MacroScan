@@ -677,7 +677,7 @@ final class Checks: XCTestCase {
           }
           XCTAssertTrue(translated["% Daily Value*"]?.contains("%") == true, language)
           let explanation = try XCTUnwrap(translated.first { $0.key.hasPrefix("The FDA allows") })
-          let emphasis = try XCTUnwrap(translated["wayyyyy"])
+          let emphasis = try XCTUnwrap(translated["way"])
           XCTAssertTrue(explanation.value.contains(emphasis), language)
         }
         for (key, source) in english {

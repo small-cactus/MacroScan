@@ -292,7 +292,7 @@ struct WelcomeOnboardingView: View {
         case .body: 4
         case .gender, .goal: 5
         case .activity: 2 + OnboardingActivity.allCases.count
-        case .pace: 3 + activePaceOptions.count
+        case .pace: confirmingTarget ? 3 : 3 + activePaceOptions.count
         case .blueprint: 6
         case .welcome, .loading: 0
         }
@@ -362,7 +362,7 @@ struct WelcomeOnboardingView: View {
                             .transition(motion.row)
                             .setupEntrance(continueIndex)
                             // The same Continue button stays put while the target is confirmed.
-                            .id(step == .targetWeight ? nil : visit)
+                            .id(step == .pace ? nil : visit)
                             .transition(questionTransition)
                     }
                 }
@@ -379,7 +379,7 @@ struct WelcomeOnboardingView: View {
 
     private func advance() {
         guard canContinueCurrentStep else { return }
-        if step != .blueprint { Haptics.play(step == .targetWeight && !confirmingTarget ? .saved : .unfold) }
+        if step != .blueprint { Haptics.play(step == .pace && !confirmingTarget ? .saved : .unfold) }
         advancing = true
         withAnimation(step == .welcome || step == .blueprint ? motion.setupHandoff : motion.handoff) { goNext() }
     }
@@ -730,7 +730,24 @@ struct WelcomeOnboardingView: View {
         useMetric ? String(localized: "\(amount) kg") : String(localized: "\(amount) lb")
     }
 
-    @ViewBuilder private var targetStep: some View {
+    private var targetStep: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("What weight are you aiming for?")
+                .roundedFont(32, weight: .bold).tracking(-0.6)
+                .accessibilityAddTraits(.isHeader)
+                .setupEntrance(1)
+            TargetWeightScale(
+                value: Binding(get: { chosenTarget ?? startingWeight }, set: { value in
+                    targetKg = value == startingWeight ? nil : weightUnit.kilograms(Double(value))
+                }),
+                range: targetRange,
+                readout: targetReadout(chosenTarget ?? startingWeight)
+            )
+            .setupEntrance(2)
+        }
+    }
+
+    @ViewBuilder private var paceStep: some View {
         if confirmingTarget, let chosenTarget {
             let difference = abs(chosenTarget - startingWeight)
             let change = !useMetric && difference > 1 ? String(localized: "\(difference) lbs") : targetReadout(difference)
@@ -740,27 +757,13 @@ struct WelcomeOnboardingView: View {
                 milestones: selectedPace.chartMilestones(from: startingWeight, to: chosenTarget, unit: weightUnit)
             )
         } else {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("What weight are you aiming for?")
-                    .roundedFont(32, weight: .bold).tracking(-0.6)
-                    .accessibilityAddTraits(.isHeader)
-                    .setupEntrance(1)
-
-                TargetWeightScale(
-                    value: Binding(get: { chosenTarget ?? startingWeight }, set: { value in
-                        targetKg = value == startingWeight ? nil : weightUnit.kilograms(Double(value))
-                    }),
-                    range: targetRange,
-                    readout: targetReadout(chosenTarget ?? startingWeight)
-                )
-                .setupEntrance(2)
-            }
+            paceOptions
         }
     }
 
     // MARK: - Pace and plan
 
-    private var paceStep: some View {
+    private var paceOptions: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 24) {
                 planHeading("Choose your pace", "Your pace sets how much we adjust your daily calories.")
@@ -820,7 +823,7 @@ struct WelcomeOnboardingView: View {
                         planTarget(String(localized: "Fat"), plan.fats, MacroPalette.fatIcon, MacroPalette.fat)
                     }
                     .setupEntrance(4)
-                    Text("You can adjust these targets in Insights.")
+                    Text("You can adjust these targets in Profile.")
                         .font(.subheadline.weight(.medium)).setupSubtitle(light: MacroPalette.caption)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
@@ -915,11 +918,13 @@ struct WelcomeOnboardingView: View {
         case .body: step = .age
         case .activity: step = .body
         case .goal: step = .activity
-        case .targetWeight:
+        case .targetWeight: step = .goal
+        case .pace:
             if confirmingTarget { confirmingTarget = false }
-            else { step = .goal }
-        case .pace: step = .targetWeight
-        case .blueprint: step = (goal == .maintain ? .goal : .pace)
+            else { step = .targetWeight }
+        case .blueprint:
+            confirmingTarget = false
+            step = goal == .maintain ? .goal : .pace
         default: step = .welcome
         }
     }
@@ -944,14 +949,15 @@ struct WelcomeOnboardingView: View {
             }
         case .targetWeight:
             guard chosenTarget != nil else { return }
-            if confirmingTarget {
-                confirmingTarget = false
-                step = .pace
-            } else {
-                confirmingTarget = true
-            }
+            confirmingTarget = false
+            step = .pace
         case .pace:
-            step = .loading
+            if !confirmingTarget, chosenTarget != nil {
+                confirmingTarget = true
+            } else {
+                confirmingTarget = false
+                step = .loading
+            }
         case .blueprint:
             finishOnboarding(with: activeBlueprintGoals)
         default:
@@ -1131,7 +1137,7 @@ private struct LabelExplanation: View {
 
     var body: some View {
         let copy = example.explanation
-        let mark = example.isUS ? copy.range(of: String(localized: "wayyyyy")) :
+        let mark = example.isUS ? copy.range(of: String(localized: "way")) :
             copy.range(of: #"[±%]?\p{Nd}+(?:[.,]\p{Nd}+)?\s*[%％٪]|%\p{Nd}+"#, options: .regularExpression) ??
             copy.range(of: #"\p{Nd}+(?:[.,]\p{Nd}+)?"#, options: .regularExpression)
         if let range = mark {
@@ -1527,7 +1533,7 @@ private struct PromiseMessagesStep: View {
     private let messages: [LocalizedStringKey] = [
         "This app is made by humans, for humans.",
         "There’s never ANY ads.",
-        "The app is always free.",
+        "We have a super generous free tier.",
         "And, we never sell your data to ANYONE.",
         "Would you take a second to rate us?"
     ]

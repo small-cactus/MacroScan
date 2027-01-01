@@ -101873,270 +101873,270 @@
         }
       }
     },
-    "Recently uploaded": {
+    "Today’s meals": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "آخر التحميلات"
+            "value": "وجبات اليوم"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "সাম্প্রতিক আপলোড"
+            "value": "আজকের খাবার"
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "Càrregues recents"
+            "value": "Àpats d’avui"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nedávno nahrané"
+            "value": "Dnešní jídla"
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Senest uploadet"
+            "value": "Dagens måltider"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zuletzt hochgeladen"
+            "value": "Heutige Mahlzeiten"
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Πρόσφατες μεταφορτώσεις"
+            "value": "Σημερινά γεύματα"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recently uploaded"
+            "value": "Today’s meals"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Últimas subidas"
+            "value": "Comidas de hoy"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Viimeksi ladatut"
+            "value": "Tämän päivän ateriat"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ajouts récents"
+            "value": "Repas du jour"
           }
         },
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "તાજેતરના અપલોડ"
+            "value": "આજનું ભોજન"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הועלו לאחרונה"
+            "value": "הארוחות של היום"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "हाल के अपलोड"
+            "value": "आज के भोजन"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nedavno preneseno"
+            "value": "Današnji obroci"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Legutóbbi feltöltések"
+            "value": "Mai étkezések"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Baru diunggah"
+            "value": "Makanan hari ini"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Caricamenti recenti"
+            "value": "Pasti di oggi"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近のアップロード"
+            "value": "今日の食事"
           }
         },
         "kn": {
           "stringUnit": {
             "state": "translated",
-            "value": "ಇತ್ತೀಚಿನ ಅಪ್‌ಲೋಡ್‌ಗಳು"
+            "value": "ಇಂದಿನ ಊಟ"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "최근 업로드"
+            "value": "오늘의 식사"
           }
         },
         "ml": {
           "stringUnit": {
             "state": "translated",
-            "value": "സമീപകാല അപ്‌ലോഡുകൾ"
+            "value": "ഇന്നത്തെ ഭക്ഷണം"
           }
         },
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "अलीकडील अपलोड"
+            "value": "आजचं जेवण"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muat naik terkini"
+            "value": "Hidangan hari ini"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nylig lastet opp"
+            "value": "Dagens måltider"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recent geüpload"
+            "value": "Maaltijden van vandaag"
           }
         },
         "or": {
           "stringUnit": {
             "state": "translated",
-            "value": "ସଦ୍ୟ ଅପଲୋଡ୍"
+            "value": "ଆଜିର ଭୋଜନ"
           }
         },
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਹਾਲੀਆ ਅੱਪਲੋਡ"
+            "value": "ਅੱਜ ਦੇ ਭੋਜਨ"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ostatnio przesłane"
+            "value": "Dzisiejsze posiłki"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Envios recentes"
+            "value": "Refeições de hoje"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Încărcate recent"
+            "value": "Mesele de azi"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Недавние загрузки"
+            "value": "Приёмы пищи сегодня"
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nedávno nahrané"
+            "value": "Dnešné jedlá"
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nedavno naloženo"
+            "value": "Današnji obroki"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nyligen uppladdat"
+            "value": "Dagens måltider"
           }
         },
         "ta": {
           "stringUnit": {
             "state": "translated",
-            "value": "சமீபத்திய பதிவேற்றங்கள்"
+            "value": "இன்றைய உணவுகள்"
           }
         },
         "te": {
           "stringUnit": {
             "state": "translated",
-            "value": "ఇటీవలి అప్‌లోడ్‌లు"
+            "value": "నేటి భోజనాలు"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "อัปโหลดล่าสุด"
+            "value": "มื้ออาหารวันนี้"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Son yüklenenler"
+            "value": "Bugünkü öğünler"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Останні завантаження"
+            "value": "Сьогоднішні прийоми їжі"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "حالیہ اپ لوڈز"
+            "value": "آج کے کھانے"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đã tải lên gần đây"
+            "value": "Bữa ăn hôm nay"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近上传"
+            "value": "今日餐食"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "最近上傳"
+            "value": "今日餐點"
           }
         }
       }
@@ -124385,7 +124385,7 @@
         }
       }
     },
-    "The FDA allows all nutrition labels to be up to 20% off! That's wayyyyy more than macroscans 2%!": {
+    "The FDA allows all nutrition labels to be up to 20% off! That's way more than MacroScan’s 2%!": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -124432,7 +124432,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The FDA allows all nutrition labels to be up to 20% off! That's wayyyyy more than macroscans 2%!"
+            "value": "The FDA allows all nutrition labels to be up to 20% off! That's way more than MacroScan’s 2%!"
           }
         },
         "es": {
@@ -124653,270 +124653,270 @@
         }
       }
     },
-    "The app is always free.": {
+    "We have a super generous free tier.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "التطبيق مجاني دائمًا."
+            "value": "خطتنا المجانية تمنحك الكثير."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "অ্যাপটি সবসময়ই বিনামূল্যে ব্যবহার করা যাবে।"
+            "value": "আমাদের ফ্রি প্ল্যানে অনেক কিছু পাবেন।"
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’app sempre és gratuïta."
+            "value": "El pla gratuït inclou un munt de coses."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aplikace je vždycky zdarma."
+            "value": "Nabízíme toho hodně i zdarma."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Appen er altid gratis."
+            "value": "Du får rigtig meget gratis."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die App ist immer kostenlos."
+            "value": "Schon die kostenlose Version bietet richtig viel."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Η εφαρμογή είναι πάντα δωρεάν."
+            "value": "Το δωρεάν πακέτο μας προσφέρει πάρα πολλά."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The app is always free."
+            "value": "We have a super generous free tier."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La app siempre es gratis."
+            "value": "Nuestro plan gratis incluye un montón de cosas."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Appi on aina ilmainen."
+            "value": "Ilmaisversiollakin saat tosi paljon."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’app est toujours gratuite."
+            "value": "Notre formule gratuite est très généreuse."
           }
         },
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "ઍપ હંમેશાં મફત રહેશે."
+            "value": "અમારા મફત પ્લાનમાં ઘણું બધું મળે છે."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "היישום תמיד בחינם."
+            "value": "גם במסלול החינמי מקבלים המון."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ऐप हमेशा मुफ़्त रहेगा।"
+            "value": "हमारे मुफ़्त प्लान में बहुत कुछ मिलता है।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aplikacija je uvijek besplatna."
+            "value": "Naš besplatni paket nudi stvarno puno."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Az app mindig ingyenes."
+            "value": "Az ingyenes csomagunk is rengeteget kínál."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aplikasi ini selalu gratis."
+            "value": "Paket gratis kami punya banyak fitur."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’app è sempre gratis."
+            "value": "Il nostro piano gratuito offre davvero tanto."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "アプリはいつでも無料です。"
+            "value": "無料プランでもたっぷり使えます。"
           }
         },
         "kn": {
           "stringUnit": {
             "state": "translated",
-            "value": "ಆ್ಯಪ್ ಯಾವಾಗಲೂ ಉಚಿತ."
+            "value": "ನಮ್ಮ ಉಚಿತ ಪ್ಲಾನ್‌ನಲ್ಲಿ ಸಾಕಷ್ಟು ಸೌಲಭ್ಯಗಳಿವೆ."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "앱은 언제나 무료예요."
+            "value": "무료 플랜도 정말 알차요."
           }
         },
         "ml": {
           "stringUnit": {
             "state": "translated",
-            "value": "ആപ്പ് എപ്പോഴും സൗജന്യമായിരിക്കും."
+            "value": "ഞങ്ങളുടെ സൗജന്യ പ്ലാനിൽ ഒട്ടേറെ സൗകര്യങ്ങളുണ്ട്."
           }
         },
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "ॲप नेहमीच मोफत असेल."
+            "value": "आमच्या मोफत प्लॅनमध्ये बरंच काही मिळतं."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aplikasi ini sentiasa percuma."
+            "value": "Pelan percuma kami menawarkan banyak ciri."
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Appen er alltid gratis."
+            "value": "Du får utrolig mye gratis."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "De app is altijd gratis."
+            "value": "Ons gratis abonnement biedt heel veel."
           }
         },
         "or": {
           "stringUnit": {
             "state": "translated",
-            "value": "ଆପ୍ ସବୁବେଳେ ମାଗଣା ରହିବ।"
+            "value": "ଆମ ମାଗଣା ପ୍ଲାନ୍‌ରେ ଅନେକ କିଛି ମିଳେ।"
           }
         },
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਐਪ ਹਮੇਸ਼ਾ ਮੁਫ਼ਤ ਰਹੇਗੀ।"
+            "value": "ਸਾਡੇ ਮੁਫ਼ਤ ਪਲਾਨ ਵਿੱਚ ਬਹੁਤ ਕੁਝ ਮਿਲਦਾ ਹੈ।"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aplikacja jest zawsze bezpłatna."
+            "value": "Nasz darmowy plan daje naprawdę dużo."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "O app é sempre grátis."
+            "value": "Nosso plano grátis oferece muita coisa."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aplicația e mereu gratuită."
+            "value": "Planul nostru gratuit oferă foarte multe."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Приложение всегда бесплатно."
+            "value": "Даже в бесплатной версии очень много возможностей."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apka je vždy zadarmo."
+            "value": "Aj zadarmo toho ponúkame naozaj veľa."
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aplikacija je vedno brezplačna."
+            "value": "Naš brezplačni paket ponuja res veliko."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Appen är alltid gratis."
+            "value": "Du får riktigt mycket gratis."
           }
         },
         "ta": {
           "stringUnit": {
             "state": "translated",
-            "value": "இந்தச் செயலி எப்போதும் இலவசம்."
+            "value": "எங்கள் இலவசத் திட்டத்திலும் நிறைய வசதிகள் உண்டு."
           }
         },
         "te": {
           "stringUnit": {
             "state": "translated",
-            "value": "ఈ యాప్ ఎప్పటికీ ఉచితమే."
+            "value": "మా ఉచిత ప్లాన్‌లో చాలా సదుపాయాలున్నాయి."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "แอปนี้ใช้ฟรีตลอดไป"
+            "value": "แผนฟรีของเราให้คุณใช้ได้เยอะมาก"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uygulama her zaman ücretsiz."
+            "value": "Ücretsiz planımızda da pek çok özellik var."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Застосунок завжди безкоштовний."
+            "value": "Навіть у безкоштовному плані є дуже багато можливостей."
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "یہ ایپ ہمیشہ مفت رہے گی۔"
+            "value": "ہمارے مفت پلان میں بہت کچھ ملتا ہے۔"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ứng dụng luôn miễn phí."
+            "value": "Gói miễn phí của chúng tôi có rất nhiều tính năng."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这款 App 永远免费。"
+            "value": "免费版也有超多功能。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這款 App 永遠免費。"
+            "value": "免費版也有超多功能。"
           }
         }
       }
@@ -145837,270 +145837,270 @@
         }
       }
     },
-    "You can adjust these targets in Insights.": {
+    "You can adjust these targets in Profile.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يمكنك تعديل هذه الأهداف في «الإحصاءات»."
+            "value": "يمكنك تعديل هذه الأهداف في «الملف الشخصي»."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "‘পরিসংখ্যান’ থেকে এই লক্ষ্যগুলো বদলাতে পারবেন।"
+            "value": "‘প্রোফাইল’ থেকে এই লক্ষ্যগুলো বদলাতে পারবেন।"
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pots ajustar aquests objectius a Tendències."
+            "value": "Pots ajustar aquests objectius a Perfil."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tyto cíle můžeš upravit v sekci Statistiky."
+            "value": "Tyto cíle můžeš upravit v sekci Profil."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du kan justere målene under Indsigt."
+            "value": "Du kan justere målene under Profil."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du kannst diese Ziele unter „Trends“ anpassen."
+            "value": "Du kannst diese Ziele unter „Profil“ anpassen."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Μπορείς να αλλάξεις αυτούς τους στόχους στην καρτέλα «Ανάλυση»."
+            "value": "Μπορείς να αλλάξεις αυτούς τους στόχους στην καρτέλα «Προφίλ»."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You can adjust these targets in Insights."
+            "value": "You can adjust these targets in Profile."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Puedes ajustar estos objetivos en Tendencias."
+            "value": "Puedes ajustar estos objetivos en Perfil."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voit muuttaa tavoitteita kohdassa Tilastot."
+            "value": "Voit muuttaa tavoitteita kohdassa Profiili."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tu peux modifier ces objectifs dans Tendances."
+            "value": "Tu peux modifier ces objectifs dans Profil."
           }
         },
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "તમે “આંકડા” માં આ લક્ષ્યો બદલી શકો છો."
+            "value": "તમે “પ્રોફાઇલ” માં આ લક્ષ્યો બદલી શકો છો."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "אפשר לשנות את היעדים האלה בכרטיסייה ״נתונים״."
+            "value": "אפשר לשנות את היעדים האלה בכרטיסייה ״פרופיל״."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "आप “आँकड़े” में ये लक्ष्य बदल सकते हैं।"
+            "value": "आप “प्रोफ़ाइल” में ये लक्ष्य बदल सकते हैं।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ove ciljeve možeš prilagoditi u odjeljku Statistika."
+            "value": "Ove ciljeve možeš prilagoditi u odjeljku Profil."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "A célokat a Statisztikák lapon módosíthatod."
+            "value": "A célokat a Profil lapon módosíthatod."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kamu bisa menyesuaikan target ini di tab Analisis."
+            "value": "Kamu bisa menyesuaikan target ini di tab Profil."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Puoi modificare questi obiettivi in Tendenze."
+            "value": "Puoi modificare questi obiettivi in Profilo."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "目標は「分析」で変更できます。"
+            "value": "目標は「プロフィール」で変更できます。"
           }
         },
         "kn": {
           "stringUnit": {
             "state": "translated",
-            "value": "‘ಅಂಕಿಅಂಶ’ ವಿಭಾಗದಲ್ಲಿ ಈ ಗುರಿಗಳನ್ನು ಬದಲಿಸಬಹುದು."
+            "value": "‘ಪ್ರೊಫೈಲ್’ ವಿಭಾಗದಲ್ಲಿ ಈ ಗುರಿಗಳನ್ನು ಬದಲಿಸಬಹುದು."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "‘분석’에서 목표를 조정할 수 있어요."
+            "value": "‘프로필’에서 목표를 조정할 수 있어요."
           }
         },
         "ml": {
           "stringUnit": {
             "state": "translated",
-            "value": "‘കണക്കുകൾ’ വിഭാഗത്തിൽ ഈ ലക്ഷ്യങ്ങൾ മാറ്റാം."
+            "value": "‘പ്രൊഫൈൽ’ വിഭാഗത്തിൽ ഈ ലക്ഷ്യങ്ങൾ മാറ്റാം."
           }
         },
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "तुम्ही “आकडेवारी” मध्ये ही ध्येये बदलू शकता."
+            "value": "तुम्ही “प्रोफाइल” मध्ये ही ध्येये बदलू शकता."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Anda boleh melaraskan sasaran ini dalam tab Analisis."
+            "value": "Anda boleh melaraskan sasaran ini dalam tab Profil."
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du kan endre målene under Innsikt."
+            "value": "Du kan endre målene under Profil."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Je kunt deze doelen wijzigen bij Inzichten."
+            "value": "Je kunt deze doelen wijzigen bij Profiel."
           }
         },
         "or": {
           "stringUnit": {
             "state": "translated",
-            "value": "‘ପରିସଂଖ୍ୟାନ’ରେ ଏହି ଲକ୍ଷ୍ୟଗୁଡ଼ିକ ବଦଳାଇପାରିବେ।"
+            "value": "‘ପ୍ରୋଫାଇଲ୍’ରେ ଏହି ଲକ୍ଷ୍ୟଗୁଡ଼ିକ ବଦଳାଇପାରିବେ।"
           }
         },
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਤੁਸੀਂ “ਅੰਕੜੇ” ਵਿੱਚ ਇਹ ਟੀਚੇ ਬਦਲ ਸਕਦੇ ਹੋ।"
+            "value": "ਤੁਸੀਂ “ਪ੍ਰੋਫ਼ਾਈਲ” ਵਿੱਚ ਇਹ ਟੀਚੇ ਬਦਲ ਸਕਦੇ ਹੋ।"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Możesz zmienić te cele na karcie „Analiza”."
+            "value": "Możesz zmienić te cele na karcie „Profil”."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ajuste essas metas em Tendências."
+            "value": "Ajuste essas metas em Perfil."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Poți ajusta aceste obiective în Statistici."
+            "value": "Poți ajusta aceste obiective în Profil."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Эти цели можно изменить в разделе «Анализ»."
+            "value": "Эти цели можно изменить в разделе «Профиль»."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tieto ciele môžeš upraviť v časti Štatistiky."
+            "value": "Tieto ciele môžeš upraviť v časti Profil."
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Te cilje lahko spremeniš v razdelku Statistika."
+            "value": "Te cilje lahko spremeniš v razdelku Profil."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du kan ändra målen under Insikter."
+            "value": "Du kan ändra målen under Profil."
           }
         },
         "ta": {
           "stringUnit": {
             "state": "translated",
-            "value": "‘புள்ளிவிவரம்’ பகுதியில் இந்த இலக்குகளை மாற்றலாம்."
+            "value": "‘சுயவிவரம்’ பகுதியில் இந்த இலக்குகளை மாற்றலாம்."
           }
         },
         "te": {
           "stringUnit": {
             "state": "translated",
-            "value": "‘గణాంకాలు’ విభాగంలో ఈ లక్ష్యాలను సర్దుబాటు చేయవచ్చు."
+            "value": "‘ప్రొఫైల్’ విభాగంలో ఈ లక్ష్యాలను సర్దుబాటు చేయవచ్చు."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "คุณปรับเป้าหมายเหล่านี้ได้ในแท็บสถิติ"
+            "value": "คุณปรับเป้าหมายเหล่านี้ได้ในแท็บโปรไฟล์"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu hedefleri Analiz sekmesinden değiştirebilirsin."
+            "value": "Bu hedefleri Profil sekmesinden değiştirebilirsin."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ці цілі можна змінити в розділі «Аналіз»."
+            "value": "Ці цілі можна змінити в розділі «Профіль»."
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "آپ «اعداد و شمار» میں یہ اہداف بدل سکتے ہیں۔"
+            "value": "آپ «پروفائل» میں یہ اہداف بدل سکتے ہیں۔"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bạn có thể điều chỉnh các mục tiêu này trong mục Phân tích."
+            "value": "Bạn có thể điều chỉnh các mục tiêu này trong mục Hồ sơ."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你可以在“趋势”中调整这些目标。"
+            "value": "你可以在“我的”中调整这些目标。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "你可以在「趨勢」中調整這些目標。"
+            "value": "你可以在「個人檔案」中調整這些目標。"
           }
         }
       }
@@ -153877,7 +153877,7 @@
         }
       }
     },
-    "wayyyyy": {
+    "way": {
       "comment": "Exact emphasis within the translated FDA sentence. Choose the local phrase expressing the contrast.",
       "localizations": {
         "ar": {
@@ -153925,7 +153925,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "wayyyyy"
+            "value": "way"
           }
         },
         "es": {

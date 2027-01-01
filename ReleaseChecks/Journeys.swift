@@ -1164,7 +1164,7 @@ final class Journeys: XCTestCase {
     let app = launch("blueprint", dark: true)
     XCTAssertTrue(app.staticTexts["Your daily plan"].waitForExistence(timeout: 5))
     tap(app.buttons["Continue"])
-    XCTAssertTrue(app.staticTexts["Recently uploaded"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Today’s meals"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.staticTexts["Your daily plan"].exists)
 
     // The first render with a persisted profile builds the journal directly.
@@ -1173,7 +1173,7 @@ final class Journeys: XCTestCase {
     app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     app.launchEnvironment = [:]
     app.launch()
-    XCTAssertTrue(app.staticTexts["Recently uploaded"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.staticTexts["Today’s meals"].waitForExistence(timeout: 8))
     XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 5))
     XCTAssertEqual(app.state, .runningForeground)
   }
@@ -1191,22 +1191,12 @@ final class Journeys: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.35))
         capture("Target weight")
         tap(app.buttons["Continue"])
-        XCTAssertTrue(app.staticTexts["Losing 3 lbs is completely possible!"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Choose your pace"].exists)
+        XCTAssertTrue(app.staticTexts["Choose your pace"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Losing 3 lbs is completely possible!"].exists)
         tap(app.buttons["Back"])
         XCTAssertTrue(ruler.waitForExistence(timeout: 5))
         XCTAssertEqual(ruler.value as? String, "162 lb")
         tap(app.buttons["Continue"])
-        XCTAssertTrue(app.staticTexts["Losing 3 lbs is completely possible!"].waitForExistence(timeout: 5))
-        RunLoop.current.run(until: Date().addingTimeInterval(1.1))
-        XCTAssertTrue(app.staticTexts["Based on what you’ve shared, this goal is well within your reach."].exists)
-        XCTAssertTrue(app.staticTexts["Progress starts slowly as you build new habits."].exists)
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "3 weeks")).firstMatch.exists)
-        capture("Target confirmation")
-        tap(app.buttons["Continue"])
-        XCTAssertTrue(app.staticTexts["Choose your pace"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["Losing 3 lbs is completely possible!"].exists)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
         capture("Target pace")
       }
       let answer = app.buttons[title]
@@ -1214,8 +1204,16 @@ final class Journeys: XCTestCase {
       XCTAssertGreaterThanOrEqual(answer.frame.height.rounded(), 68)
       answer.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.91)).tap()
       XCTAssertTrue(answer.isSelected)
-      if title != "1.5 lb / week" { tap(app.buttons["Continue"]) }
+      tap(app.buttons["Continue"])
     }
+    XCTAssertTrue(app.staticTexts["Losing 3 lbs is completely possible!"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["Choose your pace"].exists)
+    RunLoop.current.run(until: Date().addingTimeInterval(1.1))
+    XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "2 weeks")).firstMatch.exists)
+    capture("Target confirmation")
+    tap(app.buttons["Back"])
+    XCTAssertTrue(app.buttons["1.5 lb / week"].isSelected)
+    tap(app.buttons["Continue"])
     tap(app.buttons["Continue"])
     let estimate = app.staticTexts["plan.weightTimeline"]
     XCTAssertTrue(estimate.waitForExistence(timeout: 15))
@@ -1224,6 +1222,7 @@ final class Journeys: XCTestCase {
     capture("Saved plan")
     tap(app.buttons["Back"])
     tap(app.buttons["0.5 lb / week"])
+    tap(app.buttons["Continue"])
     tap(app.buttons["Continue"])
     XCTAssertTrue(estimate.waitForExistence(timeout: 15))
     XCTAssertEqual(estimate.label, "162 lb in about 6 weeks")
@@ -1236,11 +1235,11 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(app.buttons["Lose Weight"].isSelected)
   }
 
-  func testInsightsWeightTarget() {
-    let app = launch("insights")
+  func testProfileWeightTarget() {
+    let app = launch("profile")
     let target = app.buttons["weight.target"]
     XCTAssertTrue(target.waitForExistence(timeout: 7))
-    let weighIn = app.buttons["Edit today"].exists
+    XCTAssertTrue(app.buttons["Daily goals"].exists)
     tap(target)
     let input = app.textFields["Target weight"]
     XCTAssertTrue(input.waitForExistence(timeout: 6))
@@ -1251,15 +1250,15 @@ final class Journeys: XCTestCase {
     let update = app.buttons["Update weight"]
     tap(update.exists ? update : app.buttons["Save weight"])
     XCTAssertTrue(target.waitForExistence(timeout: 5))
-    XCTAssertEqual(app.buttons["Edit today"].exists, weighIn)
-    capture("Insights target")
+    XCTAssertTrue(app.buttons["Daily goals"].exists)
+    capture("Profile target")
     tap(target)
     XCTAssertTrue(input.waitForExistence(timeout: 5))
     XCTAssertEqual(input.value as? String, "152")
     tap(app.buttons["Delete entry"])
     tap(app.buttons["Delete weight"])
     XCTAssertTrue(target.waitForExistence(timeout: 5))
-    XCTAssertEqual(app.buttons["Edit today"].exists, weighIn)
+    XCTAssertTrue(app.buttons["Daily goals"].exists)
   }
 
   func testMetricWeightTargetAndMaintenance() {
@@ -1279,17 +1278,17 @@ final class Journeys: XCTestCase {
     RunLoop.current.run(until: Date().addingTimeInterval(0.35))
     capture("Gain target")
     tap(app.buttons["Continue"])
+    XCTAssertTrue(app.staticTexts["Choose your pace"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["Gaining 3 kg is completely possible!"].exists)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+    capture("Gain pace")
+    tap(app.buttons["Continue"])
     XCTAssertTrue(app.staticTexts["Gaining 3 kg is completely possible!"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.staticTexts["Choose your pace"].exists)
     RunLoop.current.run(until: Date().addingTimeInterval(1.1))
     XCTAssertTrue(app.staticTexts["Progress starts slowly as you build new habits."].exists)
     XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "13 weeks")).firstMatch.exists)
     capture("Gain confirmation")
-    tap(app.buttons["Continue"])
-    XCTAssertTrue(app.staticTexts["Choose your pace"].waitForExistence(timeout: 5))
-    XCTAssertFalse(app.staticTexts["Gaining 3 kg is completely possible!"].exists)
-    RunLoop.current.run(until: Date().addingTimeInterval(0.35))
-    capture("Gain pace")
     tap(app.buttons["Continue"])
     let estimate = app.staticTexts["plan.weightTimeline"]
     XCTAssertTrue(estimate.waitForExistence(timeout: 15))
@@ -1492,7 +1491,7 @@ final class Journeys: XCTestCase {
     XCTAssertTrue(app.staticTexts["Even labels are estimates."].waitForExistence(timeout: 5))
     XCTAssertTrue(app.descendants(matching: .any)["250 calories on the label. Up to 300 calories per serving on average."].exists)
     XCTAssertFalse(app.buttons["How we tested"].exists)
-    XCTAssertTrue(app.staticTexts["The FDA allows all nutrition labels to be up to 20% off! That's wayyyyy more than macroscans 2%!"].exists)
+    XCTAssertTrue(app.staticTexts["The FDA allows all nutrition labels to be up to 20% off! That's way more than MacroScan’s 2%!"].exists)
     capture("Nutrition label")
     tap(app.buttons["Continue"])
     let shutter = app.buttons["Take practice photo"]
@@ -1522,7 +1521,7 @@ final class Journeys: XCTestCase {
     for text in [
       "This app is made by humans, for humans.",
       "There’s never ANY ads.",
-      "The app is always free.",
+      "We have a super generous free tier.",
       "And, we never sell your data to ANYONE."
     ] {
       XCTAssertTrue(app.staticTexts[text].exists, text)
