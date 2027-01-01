@@ -2070,19 +2070,12 @@ private struct WeightGoalConfirmation: View {
         GeometryReader { geo in
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        headline
-                            .roundedFont(32, weight: .bold).tracking(-0.6)
-                            .accessibilityAddTraits(.isHeader)
-                        Text("For the options you picked, this is a very achievable goal.")
-                            .font(.system(.title3, design: .rounded, weight: .semibold))
-                            .setupSubtitle()
-                            .accessibilityAddTraits(.isHeader)
-                            .lineSpacing(2)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilitySortPriority(3)
-                    .setupEntrance(1)
+                    headline
+                        .roundedFont(32, weight: .bold).tracking(-0.6)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilitySortPriority(3)
+                        .setupEntrance(1)
 
                     Spacer(minLength: typeSize.isAccessibilitySize ? 16 : 26)
                     endpoint(isGoal: gaining)
@@ -2093,6 +2086,16 @@ private struct WeightGoalConfirmation: View {
                     dayLabels(width: geo.size.width)
                     endpoint(isGoal: !gaining)
                     Spacer(minLength: typeSize.isAccessibilitySize ? 16 : 26)
+
+                    Text("For the options you picked, this is a very achievable goal.")
+                        .font(.system(.title3, design: .rounded, weight: .semibold))
+                        .setupSubtitle()
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, typeSize.isAccessibilitySize ? 8 : 16)
+                        .setupEntrance(3)
                 }
                 .frame(minHeight: geo.size.height)
             }
