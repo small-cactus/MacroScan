@@ -2042,8 +2042,8 @@ private struct WeightGoalPlot {
     init(width: CGFloat, gaining: Bool) {
         inset = min(26, width * 0.10)
         span = max(0, width - inset - Self.awardRadius - 3)
-        firstBreak = gaining ? 0.23 : 0.26
-        secondBreak = gaining ? 0.48 : 0.52
+        firstBreak = gaining ? 0.27 : 0.26
+        secondBreak = gaining ? 0.525 : 0.52
     }
 }
 
@@ -2107,9 +2107,12 @@ private struct WeightGoalConfirmation: View {
     private func graphHeight(in size: CGSize) -> CGFloat {
         // Give larger text room before the confirmation needs to scroll.
         if typeSize.isAccessibilitySize { return max(116, min(132, size.height * 0.23)) }
-        return gaining
-            ? max(132, min(size.width * 0.44, size.height * 0.30))
-            : max(146, min(size.width * 0.54, size.height * 0.38))
+        if gaining {
+            let plot = WeightGoalPlot(width: size.width, gaining: true)
+            // Reserve 31 points for the award and 10 below the fill.
+            return max(132, min(41 + plot.span * 0.51, size.height * 0.38))
+        }
+        return max(146, min(size.width * 0.54, size.height * 0.38))
     }
 
     private func dayLabels(width: CGFloat) -> some View {
@@ -2205,6 +2208,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
         private let strokeGradient = CAGradientLayer()
         private let line = CAShapeLayer()
         private let origin = CALayer()
+        private let checkpoints = [CALayer(), CALayer()]
         private let pen = CALayer()
         private let trophy = CALayer()
         private let laurels = CALayer()
@@ -2223,7 +2227,6 @@ private struct WeightGoalTrace: UIViewRepresentable {
             reveal.backgroundColor = UIColor.black.cgColor
             reveal.anchorPoint = CGPoint(x: 1, y: 0.5)
             line.fillColor = nil
-            line.lineWidth = 3.5
             line.lineJoin = .round
             line.lineCap = .round
             line.strokeColor = UIColor.black.cgColor
@@ -2234,6 +2237,12 @@ private struct WeightGoalTrace: UIViewRepresentable {
             arrow.lineJoin = .round
             arrow.lineCap = .round
             layer.addSublayer(arrow)
+            for dot in checkpoints {
+                dot.bounds = CGRect(x: 0, y: 0, width: 12, height: 12)
+                dot.cornerRadius = 6
+                dot.borderWidth = 2
+                layer.addSublayer(dot)
+            }
             for (circle, radius) in [(origin, CGFloat(10)), (pen, 16)] {
                 circle.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
                 circle.cornerRadius = radius
@@ -2281,6 +2290,10 @@ private struct WeightGoalTrace: UIViewRepresentable {
             ]
             origin.borderColor = ink
             origin.backgroundColor = (traitCollection.userInterfaceStyle == .dark ? UIColor.black : .white).cgColor
+            for dot in checkpoints {
+                dot.borderColor = ink
+                dot.backgroundColor = origin.backgroundColor
+            }
             laurels.backgroundColor = warm.cgColor
             pen.backgroundColor = warm.cgColor
         }
@@ -2304,7 +2317,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
         }
 
         private func finish() {
-            for part in [arrow, line, reveal, origin, pen, trophy, laurels] { part.removeAllAnimations() }
+            for part in [arrow, line, reveal, origin, pen, trophy, laurels] + checkpoints { part.removeAllAnimations() }
         }
 
         override func layoutSubviews() {
@@ -2315,29 +2328,30 @@ private struct WeightGoalTrace: UIViewRepresentable {
             let span = plot.span
             guard span > 0 else { return }
             let baseline = bounds.maxY - 10
-            let bottom = gaining ? bounds.maxY - 31 : baseline - min(span * 0.15, bounds.height * 0.25)
+            let bottom = gaining ? baseline - (baseline - 31) * 0.31 : baseline - min(span * 0.15, bounds.height * 0.25)
             func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
                 CGPoint(x: plot.inset + x * span, y: 31 + (gaining ? 1 - y : y) * (bottom - 31))
             }
             // The bends also anchor the section boundaries and the note's arrow.
             let firstBreak = plot.firstBreak
             let secondBreak = plot.secondBreak
-            let early = point(firstBreak, gaining ? 0.02 : 0.055)
+            let early = point(firstBreak, gaining ? 0.065 : 0.055)
+            let middle = point(secondBreak, 0.46)
             let path = CGMutablePath()
             path.move(to: point(0, 0))
             if gaining {
-                path.addCurve(to: early, control1: point(0.08, 0), control2: point(0.15, -0.01))
-                path.addCurve(to: point(secondBreak, 0.34), control1: point(0.34, 0.06), control2: point(0.39, 0.30))
-                path.addCurve(to: point(0.68, 0.57), control1: point(0.57, 0.38), control2: point(0.60, 0.40))
-                path.addCurve(to: point(1, 1), control1: point(0.80, 0.825), control2: point(0.86, 1))
+                // Shared tangents keep the rise continuous through both milestones.
+                path.addCurve(to: early, control1: point(0.09, 0.012), control2: point(0.21, 0.025))
+                path.addCurve(to: middle, control1: point(0.33, 0.105), control2: point(0.425, 0.31))
+                path.addCurve(to: point(1, 1), control1: point(0.685, 0.70), control2: point(0.84, 0.96))
             } else {
                 path.addCurve(to: early, control1: point(0.10, 0), control2: point(0.18, 0.015))
-                path.addCurve(to: point(secondBreak, 0.46), control1: point(0.34, 0.095), control2: point(0.42, 0.32))
+                path.addCurve(to: middle, control1: point(0.34, 0.095), control2: point(0.42, 0.32))
                 path.addCurve(to: point(1, 1), control1: point(0.68, 0.684), control2: point(0.83, 1))
             }
 
             // Sweep back toward the slow start, then flick the tip in a second stroke.
-            let tip = CGPoint(x: early.x + 2, y: early.y - 10)
+            let tip = CGPoint(x: early.x + 2, y: early.y - (gaining ? 14 : 10))
             let tail = CGPoint(x: bounds.width * (gaining ? 0.34 : 0.62), y: 2)
             func ink(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
                 CGPoint(x: tip.x + (tail.x - tip.x) * x, y: tail.y + (tip.y - tail.y) * y)
@@ -2371,7 +2385,12 @@ private struct WeightGoalTrace: UIViewRepresentable {
             arrow.frame = bounds
             arrow.path = pointer
             line.frame = bounds
+            line.lineWidth = gaining ? 3 : 3.5
             line.path = path
+            for (dot, position) in zip(checkpoints, [early, middle]) {
+                dot.isHidden = !gaining
+                dot.position = position
+            }
             // Reserve room for the round cap and a small gap before the leaves.
             let clearance = WeightGoalPlot.awardRadius + line.lineWidth / 2 + 2
             line.strokeEnd = max(0, 1 - clearance / span)
@@ -2414,6 +2433,14 @@ private struct WeightGoalTrace: UIViewRepresentable {
             appear.duration = 0.16
             appear.fillMode = .backwards
             origin.add(appear, forKey: "appear")
+            if gaining {
+                // Reveal each ring just as the eased pen clears its center.
+                for (dot, phase) in zip(checkpoints, [0.27, 0.39]) {
+                    appear.beginTime = begin + travel * phase
+                    appear.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    dot.add(appear, forKey: "appear")
+                }
+            }
 
             // Match the pen's travel until the cap, then hold while the pen
             // and the shaded area finish the last few points to the trophy.
