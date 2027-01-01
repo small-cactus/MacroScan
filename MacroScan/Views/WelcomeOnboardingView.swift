@@ -2130,6 +2130,10 @@ private struct WeightGoalTrace: UIViewRepresentable {
     }
 
     final class TraceView: UIView {
+        private let area = CALayer()
+        private let silhouette = CAShapeLayer()
+        private let shading = CAGradientLayer()
+        private let reveal = CALayer()
         private let arrow = CAShapeLayer()
         private let line = CAShapeLayer()
         private let origin = CALayer()
@@ -2143,6 +2147,12 @@ private struct WeightGoalTrace: UIViewRepresentable {
         override init(frame: CGRect) {
             super.init(frame: frame)
             isUserInteractionEnabled = false
+            layer.addSublayer(area)
+            area.mask = silhouette
+            area.addSublayer(shading)
+            shading.mask = reveal
+            reveal.backgroundColor = UIColor.black.cgColor
+            reveal.anchorPoint = CGPoint(x: 1, y: 0.5)
             line.fillColor = nil
             line.lineWidth = 3.5
             line.lineJoin = .round
@@ -2172,6 +2182,13 @@ private struct WeightGoalTrace: UIViewRepresentable {
             let ink = UIColor.label.resolvedColor(with: traitCollection).cgColor
             arrow.strokeColor = ink
             line.strokeColor = ink
+            let neutral = UIColor(cgColor: ink)
+            let warm = UIColor(red: 1, green: 0.63, blue: 0.10, alpha: 1)
+            shading.colors = [
+                neutral.withAlphaComponent(0.045).cgColor, neutral.withAlphaComponent(0.075).cgColor,
+                neutral.withAlphaComponent(0.12).cgColor, neutral.withAlphaComponent(0.085).cgColor,
+                warm.withAlphaComponent(0.14).cgColor, warm.withAlphaComponent(0.32).cgColor
+            ]
             origin.backgroundColor = ink
             pen.borderColor = ink
         }
@@ -2195,7 +2212,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
         }
 
         private func finish() {
-            for part in [arrow, line, origin, halo, pen] { part.removeAllAnimations() }
+            for part in [arrow, line, reveal, origin, halo, pen] { part.removeAllAnimations() }
         }
 
         override func layoutSubviews() {
@@ -2250,8 +2267,26 @@ private struct WeightGoalTrace: UIViewRepresentable {
             arrow.path = pointer
             line.frame = bounds
             line.path = path
-            origin.position = point(0, 0)
-            pen.position = point(1, 1)
+            // Close the exact stroke to the baseline. Paired stops separate
+            // the three phases without placing markers across the line.
+            let start = point(0, 0), end = point(1, 1)
+            let fill = CGMutablePath()
+            fill.addPath(path)
+            fill.addLine(to: CGPoint(x: end.x, y: bounds.maxY - 4))
+            fill.addLine(to: CGPoint(x: start.x, y: bounds.maxY - 4))
+            fill.closeSubpath()
+            area.frame = bounds
+            silhouette.frame = bounds
+            silhouette.path = fill
+            shading.frame = bounds
+            shading.startPoint = CGPoint(x: start.x / bounds.width, y: 0.5)
+            shading.endPoint = CGPoint(x: end.x / bounds.width, y: 0.5)
+            let secondBreak: NSNumber = gaining ? 0.48 : 0.56
+            shading.locations = [0, 0.23, 0.23, secondBreak, secondBreak, 1]
+            reveal.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height * 2)
+            reveal.position = end
+            origin.position = start
+            pen.position = end
             halo.position = pen.position
             guard !presented else { return }
             presented = true
@@ -2292,6 +2327,8 @@ private struct WeightGoalTrace: UIViewRepresentable {
             move.beginTime = begin
             move.timingFunction = easing
             move.fillMode = .backwards
+            // The mask's trailing edge travels with the pen, including on steep slopes.
+            reveal.add(move, forKey: "travel")
             for part in [pen, halo] {
                 part.add(move, forKey: "travel")
                 let settle = CAKeyframeAnimation(keyPath: "transform.scale")
