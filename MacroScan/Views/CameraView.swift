@@ -2542,9 +2542,9 @@ private struct DepthPreviewControl: View {
                     .allowsHitTesting(false)
                     .transition(reduceMotion ? .identity : .asymmetric(
                         insertion: .scale(scale: 0.32, anchor: .top).combined(with: .opacity)
-                            .animation(.spring(response: 0.32, dampingFraction: 0.96).delay(0.08)),
+                            .animation(.spring(response: 0.32, dampingFraction: 0.96).delay(0.045)),
                         removal: .scale(scale: 0.24, anchor: .top).combined(with: .opacity)
-                            .animation(.easeOut(duration: 0.14))
+                            .animation(.easeOut(duration: 0.17))
                     ))
             } else {
                 HStack(spacing: 6) {
@@ -2557,8 +2557,8 @@ private struct DepthPreviewControl: View {
                 .padding(.horizontal, 14)
                 .frame(minWidth: 62, minHeight: 36)
                 .transition(reduceMotion ? .identity : .asymmetric(
-                    insertion: .opacity.animation(.easeOut(duration: 0.13).delay(0.16)),
-                    removal: .opacity.animation(.easeOut(duration: 0.065))
+                    insertion: .opacity.animation(.easeOut(duration: 0.13).delay(0.095)),
+                    removal: .opacity.animation(.easeIn(duration: 0.10))
                 ))
             }
         }
