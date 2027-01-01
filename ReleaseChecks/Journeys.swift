@@ -602,14 +602,18 @@ final class Journeys: XCTestCase {
     let preview = app.buttons["camera.depth"]
     XCTAssertTrue(preview.waitForExistence(timeout: 8))
     XCTAssertEqual(preview.label, "Measuring in 3D")
-    XCTAssertFalse(preview.isSelected)
     let shutter = app.buttons["Take Photo"]
     let center = shutter.frame.midY
+    XCTAssertFalse(preview.isSelected)
+    XCTAssertTrue(shutter.isHittable)
     tap(preview)
     XCTAssertTrue(preview.isSelected)
+    XCTAssertTrue(shutter.isHittable)
     XCTAssertEqual(shutter.frame.midY, center, accuracy: 1)
     tap(preview)
     XCTAssertFalse(preview.isSelected)
+    tap(preview)
+    XCTAssertTrue(preview.isSelected)
     tap(app.buttons["Barcode"])
     XCTAssertFalse(preview.exists)
     tap(app.buttons["Food"])

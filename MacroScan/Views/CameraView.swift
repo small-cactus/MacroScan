@@ -1754,6 +1754,7 @@ struct CameraView: View {
     let initialUseCircle: Bool
     let guideFirstPhoto: Bool
     @State private var framingTipFinished = false
+    @State private var showedDepthPreview = false
     let onCapture: (MealPhoto, String?, ScanMode, Bool) -> Void
     var onClose: (() -> Void)? = nil
 
@@ -1953,7 +1954,10 @@ struct CameraView: View {
             }
             if controller.authState == .authorized, captureStyle == .food, !showTips,
                let renderer = controller.realityRenderer {
-                DepthPreviewControl(renderer: renderer)
+                DepthPreviewControl(renderer: renderer, didPreview: $showedDepthPreview,
+                                    canPreview: (!guideFirstPhoto || framingTipFinished) &&
+                                        controller.activeZoomPreset == 1 && !controller.isCapturing &&
+                                        !showingLibrary && !isLoadingLibraryPhoto)
                     .padding(.top, 16)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -2499,14 +2503,26 @@ struct CameraView: View {
     }
 }
 
-/// Keep the image clear until the user wants to inspect the surface. Mounting
-/// the Metal inset only when expanded also avoids drawing a second scene.
+/// One short inspection per camera presentation. A manual inspection has
+/// no timeout, even when reopened before the automatic one would have ended.
 private struct DepthPreviewControl: View {
     let renderer: MetalRealityRenderer
+    @Binding var didPreview: Bool
+    let canPreview: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.scenePhase) private var phase
     @State private var available = false
-    @State private var expanded = false
     @State private var activity = MetalRealityRenderer.PreviewActivity.idle
+    @State private var presentation = Presentation.closed
+    @State private var readyToInspect = false
+
+    private enum Presentation { case closed, automatic, manual }
+    private var expanded: Bool { presentation != .closed }
+    private var eligible: Bool {
+        canPreview && readyToInspect && available && (activity == .measuring || presentation == .automatic)
+            && !reduceMotion && !voiceOver && phase == .active
+    }
 
     private var title: Text {
         switch activity {
@@ -2518,61 +2534,85 @@ private struct DepthPreviewControl: View {
 
     private var status: some View {
         HStack(spacing: 6) {
-            Image(systemName: expanded ? "minus" : available ? "cube" : "cpu")
-                .foregroundStyle(expanded || activity == .idle ? Color.white : .yellow)
-            if !expanded { title.lineLimit(1).minimumScaleFactor(0.8) }
+            Image(systemName: available ? "cube" : "cpu")
+                .foregroundStyle(activity == .idle ? Color.white : .yellow)
+            title.lineLimit(1).minimumScaleFactor(0.8)
+            if expanded {
+                Image(systemName: "minus")
+                    .font(.system(size: 12, weight: .bold))
+                    .accessibilityHidden(true)
+            }
         }
         .font(.system(size: 13, weight: .semibold, design: .rounded))
         .foregroundStyle(.white)
-        .padding(.horizontal, expanded ? 0 : 13)
-        .frame(minWidth: expanded ? 32 : 62, minHeight: 34)
-        .macroGlass(in: Capsule(), interactive: available, tint: .black.opacity(0.36))
-        .padding(expanded ? 8 : 0)
+        .padding(.horizontal, 13)
+        .frame(minWidth: 62, minHeight: 34)
+    }
+
+    private var panel: some View {
+        VStack(spacing: 0) {
+            status
+            if expanded {
+                GaussianSplatHUDView(renderer: renderer)
+                    .frame(width: 152, height: 114)
+                    .background(Color(white: 0.105))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding([.horizontal, .bottom], 5)
+                    .allowsHitTesting(false)
+                    .transition(.scale(scale: 0.7, anchor: .top).combined(with: .opacity))
+            }
+        }
+        .macroGlass(in: RoundedRectangle(cornerRadius: 19, style: .continuous),
+                    interactive: available, tint: .black.opacity(0.36))
+        .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+        .frame(minHeight: 44, alignment: .top)
+        .contentShape(Rectangle())
     }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             if available {
                 Button {
+                    didPreview = true
+                    if !expanded { renderer.finishInspection() }
                     Haptics.selection()
-                    expanded.toggle()
-                } label: {
-                    ZStack(alignment: .topLeading) {
-                        if expanded {
-                            GaussianSplatHUDView(renderer: renderer)
-                                .frame(width: 114, height: 148)
-                                .background(.black.opacity(0.45))
-                                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                        .strokeBorder(.white.opacity(0.4), lineWidth: 1)
-                                }
-                                .allowsHitTesting(false)
-                                .transition(.scale(scale: 0.35, anchor: .topLeading).combined(with: .opacity))
-                        }
-                        status
-                    }
-                    .frame(minWidth: 44, minHeight: 44, alignment: .topLeading)
-                    .contentShape(Rectangle())
-                }
+                    presentation = expanded ? .closed : .manual
+                } label: { panel }
                 .buttonStyle(.plain)
                 .accessibilityLabel(title)
                 .accessibilityAddTraits(expanded ? .isSelected : [])
                 .accessibilityIdentifier("camera.depth")
             } else if activity == .analyzing {
-                status
-                    .frame(minHeight: 44)
-                    .allowsHitTesting(false)
+                panel.allowsHitTesting(false)
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: activity)
-        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.9), value: expanded)
+        .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.91), value: expanded)
         .onAppear { renderer.setPreviewReduceMotion(reduceMotion) }
         .onChange(of: reduceMotion) { renderer.setPreviewReduceMotion($0) }
+        .onReceive(renderer.inspectionReady.receive(on: DispatchQueue.main)) { readyToInspect = $0 }
+        .onDisappear {
+            if didPreview { renderer.finishInspection() }
+        }
         .onReceive(renderer.previewActivity.receive(on: DispatchQueue.main)) { activity = $0 }
         .onReceive(renderer.sceneAvailable.receive(on: DispatchQueue.main)) { ready in
             available = ready
-            if !ready { expanded = false }
+            if !ready { presentation = .closed }
+        }
+        .task(id: eligible) {
+            guard eligible else {
+                if presentation == .automatic { presentation = .closed }
+                return
+            }
+            guard !didPreview else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(80))
+                guard !didPreview, presentation == .closed, renderer.beginInspection() else { return }
+                didPreview = true
+                presentation = .automatic
+                try await Task.sleep(for: .milliseconds(2550))
+                if presentation == .automatic { presentation = .closed }
+            } catch { return }
         }
     }
 }

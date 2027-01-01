@@ -1579,6 +1579,38 @@ final class Checks: XCTestCase {
     XCTAssertEqual(Int(frame.overlayImage?.size.height ?? 0), 120)
   }
 
+  func testLiveInspectionCompensatesForDeviceMovement() {
+    let initial = MetalRealityRenderer.InspectionPose(
+      worldToCamera: simd_float3x3(simd_quatf(angle: 0.31, axis: SIMD3(1, 0, 0))),
+      position: SIMD3(20, 30, -10), pivot: SIMD3(0, 0, 420))
+    for index in 0...60 {
+      let t = Float(index) / 60
+      let current = MetalRealityRenderer.InspectionPose(
+        worldToCamera: simd_float3x3(simd_quatf(angle: 0.52 * t, axis: SIMD3(0, 1, 0))),
+        position: SIMD3(120 * t, -60 * t, 40 * t), pivot: SIMD3(0, 0, 400))
+      let (rotation, origin) = initial.transform(from: current)
+      // A stationary point and a moving point must both stay aligned to the
+      // original inspection camera, independently of device movement.
+      for point in [SIMD3<Float>(40, 10, 450), SIMD3(70 * t, -40 * t, 480)] {
+        let observed = current.worldToCamera * (point - current.position)
+        let expected = initial.worldToCamera * (point - initial.position)
+        XCTAssertLessThan(simd_distance(rotation * (observed - origin), expected), 0.001)
+      }
+    }
+  }
+
+  func testInspectionMovesOnceAndSettles() {
+    let start = MetalRealityRenderer.inspectionAngles(elapsed: 0, reduceMotion: false)
+    let middle = MetalRealityRenderer.inspectionAngles(elapsed: 1, reduceMotion: false)
+    let end = MetalRealityRenderer.inspectionAngles(elapsed: 2.3, reduceMotion: false)
+    XCTAssertLessThan(start.x, middle.x)
+    XCTAssertLessThan(middle.x, end.x)
+    XCTAssertGreaterThan(end.x - start.x, 0.5)
+    XCTAssertEqual(end, MetalRealityRenderer.inspectionAngles(elapsed: 30, reduceMotion: false))
+    XCTAssertEqual(MetalRealityRenderer.inspectionAngles(elapsed: 0, reduceMotion: true),
+                   MetalRealityRenderer.inspectionAngles(elapsed: 1.4, reduceMotion: true))
+  }
+
   func testMetalRealityPipelineAndLiveDepthClusterer() throws {
     // 1. Verify Metal shader compilation, pipeline creation, and end-to-end 420f + DepthFloat16 GPU render
     let maybeRenderer: MetalRealityRenderer? = MTLCreateSystemDefaultDevice() != nil ? MetalRealityRenderer() : nil
@@ -1855,6 +1887,23 @@ final class Checks: XCTestCase {
         renderer.updateLiveDenseCalorieField(dense, reference: try XCTUnwrap(black.cgImage),
           timestamp: t1, geometry: snapshot)
         XCTAssertLessThan(try colorCount(.zero), colored / 10)
+        XCTAssertFalse(renderer.beginInspection(), "A prediction filling every edge is not a framed meal")
+        var probability = [Float](repeating: 0, count: 192 * 192)
+        for y in 68..<124 {
+          for x in 66..<126 { probability[y * 192 + x] = 1 }
+        }
+        let bounded = PortionNeuralEstimator.DenseCalorieField(
+          width: 192, height: 192, kcalPerGram: dense.kcalPerGram, foodProb: probability, saliency12: [])
+        let time = CACurrentMediaTime()
+        renderer.updateLiveDenseCalorieField(bounded, reference: black.cgImage, timestamp: time)
+        XCTAssertFalse(renderer.beginInspection(), "RGB alone must not trigger the orbit")
+        let paired = try XCTUnwrap(clusterer.overlayGeometry(tableAnalysis, at: time, cameraPositionMM: .zero))
+        renderer.updateLiveDenseCalorieField(bounded, reference: black.cgImage, timestamp: time, geometry: paired)
+        XCTAssertTrue(renderer.beginInspection())
+        XCTAssertFalse(renderer.beginInspection(), "Only one orbit can own a frame")
+        renderer.finishInspection()
+        renderer.updateLiveDenseCalorieField(bounded, reference: black.cgImage, timestamp: time, geometry: paired)
+        XCTAssertFalse(renderer.inspectionReady.value, "Do not repeatedly expand while food moves")
         renderer.resetState(clearDrawable: false)
         renderer.updateLiveDenseCalorieField(dense, timestamp: t1, geometry: snapshot)
         renderer.updateLiveDepth(pixelBuffer: depthPB, pixelFormat: kCVPixelFormatType_DepthFloat32,
