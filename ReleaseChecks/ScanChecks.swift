@@ -1805,6 +1805,9 @@ final class ScanChecks: XCTestCase {
   func testLocalResetClearsRelaunchAndCancelsPhotoWithoutRefillingScans() async throws {
     let (journal, plan, photo) = try setupJournal()
     let defaults = UserDefaults.standard
+    // A linked profile requires an existing session. Seed the loopback
+    // session explicitly so an isolated run actually starts the slow upload.
+    _ = try await MacroScanAPI.shared.ensureSession(requiresApple: false)
     journal.saveProfile(name: "Sample", appleLinked: true)
     journal.setAvatar(photo.jpegData(compressionQuality: 0.5))
     journal.saveGoals(.default)

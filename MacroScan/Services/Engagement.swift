@@ -307,7 +307,9 @@ final class MealReminders {
 
     private let center = UNUserNotificationCenter.current()
     private static let ids = Meal.allCases.map(\.id) + ["meal.tomorrow", "meal.return"]
-    private var work: Task<Void, Never>?
+    // Every journal writes to the same notification identifiers. A reset in
+    // a newly opened journal must also supersede the old journal's last add.
+    private static var work: Task<Void, Never>?
 
     static func schedule(lastMeal: Date, now: Date, calendar: Calendar) -> [Reminder] {
         guard lastMeal <= now else { return [] }
@@ -333,7 +335,7 @@ final class MealReminders {
 
     @discardableResult
     func update(lastMeal: Date?) -> Task<Void, Never> {
-        let previous = work
+        let previous = Self.work
         previous?.cancel()
         let task = Task { [center] in
             // Serialize replacements so a late add cannot undo a deletion.
@@ -379,7 +381,7 @@ final class MealReminders {
                 if !Task.isCancelled { LocalMetrics.record(.reminderError) }
             }
         }
-        work = task
+        Self.work = task
         return task
     }
 }

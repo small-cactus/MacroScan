@@ -767,6 +767,9 @@ final class Checks: XCTestCase {
   }
 
   func testUsageCountsStayLocalUntilSentOnce() async throws {
+    // Drain any reminder scheduled by a preceding journal fixture before
+    // measuring the exact events arriving during the asynchronous send.
+    await MealReminders().update(lastMeal: nil).value
     LocalMetrics.reset()
     defer { LocalMetrics.reset() }
     let defaults = UserDefaults.standard
@@ -890,6 +893,15 @@ final class Checks: XCTestCase {
     await service.update(lastMeal: nil).value
     let cleared = await center.pendingNotificationRequests()
     XCTAssertTrue(cleared.isEmpty)
+
+    // A new journal can take over while the old journal is still scheduling.
+    let stale = service.update(lastMeal: now)
+    let reset = MealReminders().update(lastMeal: nil)
+    XCTAssertTrue(stale.isCancelled)
+    await stale.value
+    await reset.value
+    let afterReset = await center.pendingNotificationRequests()
+    XCTAssertTrue(afterReset.isEmpty)
   }
 
   func testTrialReminderNeedsAnOptedInVerifiedTrial() async throws {
