@@ -193,6 +193,7 @@ struct WelcomeOnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var setupTypeSize
     @State private var step: OnboardingStep
     // A fast reversal can return to a step before its previous copy exits.
     // Keep the entrance local to this visit and the answers on the parent.
@@ -789,7 +790,8 @@ struct WelcomeOnboardingView: View {
         let objective = goal == .maintain || goal == nil ? String(localized: "Maintain weight") :
             (goal == .gain ? String(localized: "Gain \(pace)") : String(localized: "Lose \(pace)"))
         return GeometryReader { geo in
-            let diameter = max(178, min(geo.size.width * 0.71, geo.size.height * 0.42))
+            let compact = setupTypeSize.isAccessibilitySize
+            let diameter = max(178, min(geo.size.width * 0.71, geo.size.height * (compact ? 0.30 : 0.42)))
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Your daily plan").roundedFont(32, weight: .bold).tracking(-0.6)
@@ -808,11 +810,11 @@ struct WelcomeOnboardingView: View {
                     .padding(.top, 8)
                     .setupEntrance(2)
 
-                    Spacer(minLength: 24)
+                    Spacer(minLength: compact ? 12 : 24)
                     PlanEnergyRing(plan: plan, diameter: diameter)
                         .frame(maxWidth: .infinity)
                         .setupEntrance(3)
-                    Spacer(minLength: 24)
+                    Spacer(minLength: compact ? 12 : 24)
 
                     HStack(spacing: 10) {
                         planTarget(String(localized: "Protein"), plan.proteins, MacroPalette.proteinIcon, MacroPalette.protein)
@@ -824,8 +826,8 @@ struct WelcomeOnboardingView: View {
                         .font(.subheadline.weight(.medium)).setupSubtitle(light: MacroPalette.caption)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 20)
-                        .padding(.bottom, 22)
+                        .padding(.top, compact ? 12 : 20)
+                        .padding(.bottom, compact ? 10 : 22)
                         .setupEntrance(5)
                 }
                 .frame(minHeight: geo.size.height)
@@ -2133,13 +2135,15 @@ private struct WeightGoalConfirmation: View {
     private func timeLabels(width: CGFloat) -> some View {
         let plot = WeightGoalPlot(width: width, gaining: gaining)
         let breaks: [CGFloat] = [0, plot.firstBreak, plot.secondBreak, 1]
-        return HStack(spacing: 0) {
+        return HStack(alignment: .top, spacing: 0) {
             ForEach(milestones.indices, id: \.self) { index in
                 Text(verbatim: milestones[index])
                     .font(.system(.subheadline, design: .rounded, weight: .medium))
-                    .lineLimit(1)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.65)
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 2)
                     .frame(width: plot.span * (breaks[index + 1] - breaks[index]))
                     .opacity(show ? 1 : 0)
                     .offset(y: show ? 0 : 5)
@@ -3396,17 +3400,19 @@ private struct PlanLoadingView: View {
             }
 
             ZStack {
-                // Keep the page opaque throughout the reveal. Only the water
-                // moves behind the single readout, including at 100 percent.
-                MacroCanvasBackground()
+                Color.white
                 LiquidWaveShape(progress: fill, phase: phase * 0.72 + 1.5, amplitude: reduceMotion ? 0 : 12)
-                    .fill(Color.primary.opacity(0.045))
+                    .fill(Color.black.opacity(0.28))
                 LiquidWaveShape(progress: fill, phase: phase, amplitude: reduceMotion ? 0 : 17)
-                    .fill(Color.primary.opacity(0.085))
+                    .fill(Color.black)
+                // Invert one readout against the water as it passes each glyph.
+                // Isolate the blend so the outgoing mask never samples the plan.
                 centerReadout(percent: percent, status: statusText)
                     .contentTransition(.identity)
                     .transaction { $0.animation = nil }
+                    .blendMode(.difference)
             }
+            .compositingGroup()
             .ignoresSafeArea()
             .onChange(of: percent) { p in
                 if p >= 25 && lastMilestone < 25 {
@@ -3436,11 +3442,13 @@ private struct PlanLoadingView: View {
             Text(Double(percent) / 100, format: .percent.precision(.fractionLength(0)))
                 .font(.system(size: 74, weight: .heavy, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(.primary)
+                .foregroundStyle(.white)
 
             Text(status)
                 .font(.system(size: 16, weight: .semibold, design: .rounded))
-                .foregroundStyle(.primary.opacity(0.75))
+                .foregroundStyle(.white.opacity(0.75))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 18)
         }
     }
 }
