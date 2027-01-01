@@ -1199,7 +1199,7 @@ final class Journeys: XCTestCase {
         tap(app.buttons["Continue"])
         XCTAssertTrue(app.staticTexts["You can do this."].waitForExistence(timeout: 5))
         RunLoop.current.run(until: Date().addingTimeInterval(1.1))
-        XCTAssertTrue(app.staticTexts["Progress isn’t always easy. We’ll do our best to make it a little easier."].exists)
+        XCTAssertTrue(app.staticTexts["Every meal you log is a step toward your goal. We’re with you all the way."].exists)
         capture("Target confirmation")
         tap(app.buttons["Continue"])
         XCTAssertTrue(app.staticTexts["Choose your pace"].waitForExistence(timeout: 5))

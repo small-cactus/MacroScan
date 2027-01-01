@@ -2047,7 +2047,7 @@ private struct WeightGoalConfirmation: View {
                         Text("You can do this.")
                             .roundedFont(34, weight: .bold).tracking(-0.6)
                             .accessibilityAddTraits(.isHeader)
-                        Text("Progress isn’t always easy. We’ll do our best to make it a little easier.")
+                        Text("Every meal you log is a step toward your goal. We’re with you all the way.")
                             .font(.system(.body, design: .rounded, weight: .medium))
                             .setupSubtitle()
                             .lineSpacing(2)
@@ -2103,6 +2103,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
     }
 
     final class TraceView: UIView {
+        private let guides = CAShapeLayer()
         private let line = CAShapeLayer()
         private let origin = CALayer()
         private let pen = CALayer()
@@ -2115,8 +2116,12 @@ private struct WeightGoalTrace: UIViewRepresentable {
         override init(frame: CGRect) {
             super.init(frame: frame)
             isUserInteractionEnabled = false
+            guides.fillColor = nil
+            guides.lineWidth = 1
+            layer.addSublayer(guides)
             line.fillColor = nil
-            line.lineWidth = 4
+            line.lineWidth = 3.5
+            line.lineJoin = .miter
             line.lineCap = .round
             layer.addSublayer(line)
             let gold = UIColor(red: 1, green: 0.71, blue: 0.09, alpha: 1)
@@ -2135,6 +2140,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
 
         private func applyInk() {
             let ink = UIColor.label.resolvedColor(with: traitCollection).cgColor
+            guides.strokeColor = ink.copy(alpha: 0.10)
             line.strokeColor = ink
             origin.backgroundColor = ink
             pen.borderColor = ink
@@ -2159,25 +2165,32 @@ private struct WeightGoalTrace: UIViewRepresentable {
         }
 
         private func finish() {
-            for part in [line, origin, halo, pen] { part.removeAllAnimations() }
+            for part in [guides, line, origin, halo, pen] { part.removeAllAnimations() }
         }
 
         override func layoutSubviews() {
             super.layoutSubviews()
             guard window != nil, bounds.width > 0, bounds.height > 62, lastSize != bounds.size else { return }
             lastSize = bounds.size
-            let inset = min(46, bounds.width * 0.13)
+            let inset = min(26, bounds.width * 0.10)
             func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
                 CGPoint(x: inset + x * (bounds.width - 2 * inset),
                         y: 31 + (gaining ? 1 - y : y) * (bounds.height - 62))
             }
+            let grid = CGMutablePath()
+            for row in 0...4 {
+                let y = point(0, CGFloat(row) / 4).y
+                grid.move(to: CGPoint(x: 0, y: y))
+                grid.addLine(to: CGPoint(x: bounds.width, y: y))
+            }
+            // Illustrate a trend with small fluctuations between the two chosen weights.
             let path = CGMutablePath()
-            path.move(to: point(0, 0))
-            path.addCurve(to: point(0.22, 0.31), control1: point(0.10, 0), control2: point(0.12, 0.31))
-            path.addCurve(to: point(0.34, 0.23), control1: point(0.27, 0.31), control2: point(0.29, 0.23))
-            path.addCurve(to: point(0.61, 0.76), control1: point(0.46, 0.23), control2: point(0.48, 0.76))
-            path.addCurve(to: point(0.72, 0.69), control1: point(0.65, 0.76), control2: point(0.68, 0.69))
-            path.addCurve(to: point(1, 1), control1: point(0.83, 0.69), control2: point(0.83, 1))
+            path.addLines(between: [
+                point(0, 0), point(0.06, 0.11), point(0.11, 0.08), point(0.18, 0.23),
+                point(0.24, 0.26), point(0.30, 0.36), point(0.37, 0.30), point(0.45, 0.51),
+                point(0.51, 0.55), point(0.56, 0.52), point(0.64, 0.68), point(0.70, 0.70),
+                point(0.77, 0.84), point(0.83, 0.79), point(0.92, 0.94), point(1, 1)
+            ])
 
             // Resizing or changing accessibility settings must leave the
             // finished graphic in place, without replaying the arrival.
@@ -2185,6 +2198,8 @@ private struct WeightGoalTrace: UIViewRepresentable {
             CATransaction.setDisableActions(true)
             defer { CATransaction.commit() }
             finish()
+            guides.frame = bounds
+            guides.path = grid
             line.frame = bounds
             line.path = path
             origin.position = point(0, 0)
@@ -2204,6 +2219,13 @@ private struct WeightGoalTrace: UIViewRepresentable {
             appear.duration = 0.16
             appear.fillMode = .backwards
             origin.add(appear, forKey: "appear")
+            let reveal = CABasicAnimation(keyPath: "opacity")
+            reveal.fromValue = 0
+            reveal.toValue = 1
+            reveal.beginTime = appear.beginTime
+            reveal.duration = 0.24
+            reveal.fillMode = .backwards
+            guides.add(reveal, forKey: "reveal")
 
             let draw = CABasicAnimation(keyPath: "strokeEnd")
             draw.fromValue = 0
