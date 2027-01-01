@@ -1678,6 +1678,7 @@ final class ScanChecks: XCTestCase {
     journal.saveProfile(name: "Sample", appleLinked: true)
     journal.setAvatar(photo.jpegData(compressionQuality: 0.5))
     journal.saveGoals(.default)
+    journal.setWeightTarget(70)
     XCTAssertTrue(journal.logWeight(73, in: .kg, on: Date()))
     journal.injectDebugPreviewJob()
     journal.repeatMeal(try XCTUnwrap(journal.activePreviewJob?.meal))
@@ -1711,6 +1712,7 @@ final class ScanChecks: XCTestCase {
     }
     let fresh = JournalStore()
     for store in [journal, fresh] {
+      XCTAssertNil(store.targetWeightKg)
       XCTAssertTrue(store.entries.isEmpty && store.jobs.isEmpty && store.weights.isEmpty)
       XCTAssertTrue(store.previewBeforeLogging)
       XCTAssertFalse(store.circleToScanEnabled || store.isOnboarded || store.hasEverScanned)

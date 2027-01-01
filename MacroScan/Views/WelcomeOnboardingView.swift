@@ -148,6 +148,7 @@ enum OnboardingStep: String, Hashable {
     case body
     case activity
     case goal
+    case targetWeight
     case pace
     case loading
     case blueprint
@@ -183,6 +184,8 @@ struct WelcomeOnboardingView: View {
     @State private var weightLbsInt: Int = 165
     @State private var weightKgInt: Int = 75
     @State private var activity: OnboardingActivity? = nil
+    @State private var targetKg: Double?
+    @State private var confirmingTarget = false
     @State private var goal: OnboardingGoal? = nil
     @State private var selectedPace: OnboardingPaceOption = OnboardingPaceOption.lossOptions[1]
 
@@ -192,13 +195,12 @@ struct WelcomeOnboardingView: View {
         _step = State(initialValue: initialStep)
     }
 
-    /// Progress bar ALWAYS assumes the full flow (including Pace) up front so picking Lose/Gain
-    /// never shrinks progress — and picking Maintain smoothly INCREASES progress by skipping Pace!
+    // Maintenance uses the current weight and skips both target and pace.
     private var questionSequence: [OnboardingStep] {
         if goal == .maintain {
             return [.accuracy, .labels, .practice, .privacy, .gender, .age, .body, .activity, .goal, .blueprint]
         }
-        return [.accuracy, .labels, .practice, .privacy, .gender, .age, .body, .activity, .goal, .pace, .blueprint]
+        return [.accuracy, .labels, .practice, .privacy, .gender, .age, .body, .activity, .goal, .targetWeight, .pace, .blueprint]
     }
 
     private var progressFraction: Double {
@@ -246,7 +248,8 @@ struct WelcomeOnboardingView: View {
         switch step {
         case .gender: return gender != nil
         case .activity: return activity != nil
-        case .goal: return goal != nil
+        case .goal: return goal.map(canSelectGoal) ?? false
+        case .targetWeight: return chosenTarget != nil
         default: return true
         }
     }
@@ -257,7 +260,7 @@ struct WelcomeOnboardingView: View {
         case .labels: 6
         case .practice: 5
         case .privacy: 2
-        case .age: 3
+        case .age, .targetWeight: 3
         case .body: 4
         case .gender, .goal: 5
         case .activity: 2 + OnboardingActivity.allCases.count
@@ -347,7 +350,7 @@ struct WelcomeOnboardingView: View {
 
     private func advance() {
         guard canContinueCurrentStep else { return }
-        if step != .blueprint { Haptics.play(.unfold) }
+        if step != .blueprint { Haptics.play(step == .targetWeight && !confirmingTarget ? .saved : .unfold) }
         advancing = true
         withAnimation(step == .welcome || step == .blueprint ? motion.setupHandoff : motion.handoff) { goNext() }
     }
@@ -401,6 +404,7 @@ struct WelcomeOnboardingView: View {
                     ScrollView(showsIndicators: false) { activityStep }
                         .scrollBounceBehavior(.basedOnSize)
                 case .goal: ScrollView(showsIndicators: false) { goalStep }.scrollBounceBehavior(.basedOnSize)
+                case .targetWeight: targetStep
                 case .pace: paceStep
                 case .blueprint: blueprintStep
                 default: EmptyView()
@@ -526,7 +530,7 @@ struct WelcomeOnboardingView: View {
 
             MeasurementControl(
                 title: "Weight", readout: weightReadout,
-                value: weightBinding, range: useMetric ? 36...165 : 79...364,
+                value: weightBinding, range: weightBounds,
                 major: 10, spacing: 36
             )
             .setupEntrance(3)
@@ -651,6 +655,7 @@ struct WelcomeOnboardingView: View {
                         symbol: item.symbol,
                         selected: goal == item
                     ) {
+                        if item != goal { targetKg = nil }
                         goal = item
                         if item == .gain {
                             selectedPace = OnboardingPaceOption.gainOptions[1]
@@ -658,10 +663,72 @@ struct WelcomeOnboardingView: View {
                             selectedPace = OnboardingPaceOption.lossOptions[1]
                         }
                     }
+                    .disabled(!canSelectGoal(item))
+                    .opacity(canSelectGoal(item) ? 1 : 0.4)
                     .setupEntrance(index + 2)
                 }
             }
             Spacer()
+        }
+    }
+
+    private var weightUnit: WeightUnit { useMetric ? .kg : .lb }
+
+    private var weightBounds: ClosedRange<Int> { useMetric ? 36...165 : 79...364 }
+    private var startingWeight: Int { useMetric ? weightKgInt : weightLbsInt }
+
+    private func canSelectGoal(_ direction: OnboardingGoal) -> Bool {
+        switch direction {
+        case .lose: startingWeight > weightBounds.lowerBound
+        case .gain: startingWeight < weightBounds.upperBound
+        case .maintain: true
+        }
+    }
+
+    private var targetRange: ClosedRange<Int> {
+        goal == .gain ? startingWeight...weightBounds.upperBound : weightBounds.lowerBound...startingWeight
+    }
+
+    // Preserve the physical target across Back and unit changes. If a changed
+    // starting weight overtakes the target, ask for a fresh choice.
+    private var chosenTarget: Int? {
+        guard let targetKg else { return nil }
+        let amount = Int(weightUnit.display(targetKg).rounded())
+        return targetRange.contains(amount) && amount != startingWeight ? amount : nil
+    }
+
+    private func targetReadout(_ amount: Int) -> String {
+        useMetric ? String(localized: "\(amount) kg") : String(localized: "\(amount) lb")
+    }
+
+    @ViewBuilder private var targetStep: some View {
+        if confirmingTarget, let chosenTarget {
+            WeightGoalConfirmation(start: weightReadout, target: targetReadout(chosenTarget),
+                                   gaining: goal == .gain)
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("What weight are you aiming for?")
+                        .roundedFont(32, weight: .bold).tracking(-0.6)
+                        .accessibilityAddTraits(.isHeader)
+                    HStack(spacing: 6) {
+                        Text("Today")
+                        Text(weightReadout).bold()
+                    }
+                    .font(.subheadline).setupSubtitle()
+                    .accessibilityElement(children: .combine)
+                }
+                .setupEntrance(1)
+
+                TargetWeightScale(
+                    value: Binding(get: { chosenTarget ?? startingWeight }, set: { value in
+                        targetKg = value == startingWeight ? nil : weightUnit.kilograms(Double(value))
+                    }),
+                    range: targetRange,
+                    readout: targetReadout(chosenTarget ?? startingWeight)
+                )
+                .setupEntrance(2)
+            }
         }
     }
 
@@ -701,7 +768,7 @@ struct WelcomeOnboardingView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Your daily plan").roundedFont(32, weight: .bold).tracking(-0.6)
                         .setupEntrance(1)
-                    Text(objective)
+                    Text(chosenTarget.map { objective + "  →  " + targetReadout($0) } ?? objective)
                         .font(.headline).setupSubtitle(light: MacroPalette.caption)
                         .padding(.top, 8)
                         .setupEntrance(2)
@@ -813,7 +880,10 @@ struct WelcomeOnboardingView: View {
         case .body: step = .age
         case .activity: step = .body
         case .goal: step = .activity
-        case .pace: step = .goal
+        case .targetWeight:
+            if confirmingTarget { confirmingTarget = false }
+            else { step = .goal }
+        case .pace: step = .targetWeight
         case .blueprint: step = (goal == .maintain ? .goal : .pace)
         default: step = .welcome
         }
@@ -835,7 +905,15 @@ struct WelcomeOnboardingView: View {
             if goal == .maintain {
                 step = .loading
             } else {
+                step = .targetWeight
+            }
+        case .targetWeight:
+            guard chosenTarget != nil else { return }
+            if confirmingTarget {
+                confirmingTarget = false
                 step = .pace
+            } else {
+                confirmingTarget = true
             }
         case .pace:
             step = .loading
@@ -850,6 +928,11 @@ struct WelcomeOnboardingView: View {
     private func finishOnboarding(with goals: DailyGoals) {
         LocalMetrics.record(.onboardingComplete)
         journal.saveGoals(goals)
+        if goal == .maintain {
+            journal.setWeightTarget(weightUnit.kilograms(Double(startingWeight)))
+        } else if let chosenTarget {
+            journal.setWeightTarget(weightUnit.kilograms(Double(chosenTarget)))
+        }
         if journal.profile == nil {
             journal.saveProfile(name: "Guest")
         }
@@ -1851,6 +1934,145 @@ private struct VerticalScrollNumberPicker: View {
     }
 }
 
+private struct TargetWeightScale: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    let readout: String
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width * 0.61
+            ZStack(alignment: .leading) {
+                ScaleScroll(selection: $value, range: range, style: .targetWeight)
+                    .id(range)
+                    .mask(LinearGradient(colors: [.clear, .black, .black, .black, .black, .black, .clear],
+                                         startPoint: .top, endPoint: .bottom))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Target weight").font(.subheadline.weight(.semibold))
+                        .foregroundStyle(MacroPalette.caption)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(value.formatted(.number.grouping(.never)))
+                            .font(.system(size: 76, weight: .bold, design: .rounded))
+                            .monospacedDigit().contentTransition(.numericText())
+                        Text(verbatim: readout.filter { !$0.isNumber }.trimmingCharacters(in: .whitespaces))
+                            .font(.system(size: 29, weight: .semibold, design: .rounded))
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                }
+                .frame(width: width, alignment: .leading)
+                .offset(y: -16)
+                .allowsHitTesting(false)
+
+                HStack(spacing: 14) {
+                    adjustment(-1)
+                    adjustment(1)
+                }
+                .offset(y: min(92, geo.size.height * 0.33))
+
+                Capsule().frame(width: min(80, geo.size.width * 0.22), height: 4)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .allowsHitTesting(false)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Target weight")
+            .accessibilityValue(readout)
+            .accessibilityAdjustableAction { direction in change(direction == .increment ? 1 : -1) }
+        }
+    }
+
+    private func adjustment(_ delta: Int) -> some View {
+        Button { change(delta) } label: {
+            Image(systemName: delta > 0 ? "plus" : "minus")
+                .font(.system(size: 19, weight: .semibold))
+                .frame(width: 52, height: 52)
+                .background(.primary.opacity(0.07), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(ResponsivePress(scale: 0.92))
+        .disabled(!range.contains(value + delta))
+        .opacity(range.contains(value + delta) ? 1 : 0.34)
+    }
+
+    private func change(_ delta: Int) {
+        guard range.contains(value + delta) else { return }
+        value += delta
+        Haptics.selection()
+    }
+}
+
+private struct WeightGoalConfirmation: View {
+    let start: String
+    let target: String
+    let gaining: Bool
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drawn = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("You can do this.")
+                    .roundedFont(34, weight: .bold).tracking(-0.6)
+                    .accessibilityAddTraits(.isHeader)
+                Text("One week at a time.")
+                    .font(.system(.title3, design: .rounded, weight: .medium))
+                    .setupSubtitle()
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .setupEntrance(1)
+            GeometryReader { geo in
+                let w = geo.size.width
+                let h = geo.size.height
+                let left = CGPoint(x: w * 0.13, y: h * (gaining ? 0.68 : 0.32))
+                let right = CGPoint(x: w - left.x, y: h - left.y)
+                let arc = Path { path in
+                    path.move(to: left)
+                    path.addCurve(to: right, control1: CGPoint(x: w * 0.48, y: left.y),
+                                  control2: CGPoint(x: w * 0.52, y: right.y))
+                }
+                let show = reduceMotion || drawn
+                ZStack {
+                    ZStack {
+                        arc.stroke(Color.primary.opacity(0.12), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [2, 8]))
+                        arc.trim(from: 0, to: show ? 1 : 0)
+                            .stroke(.primary, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                            .animation(reduceMotion ? nil : .timingCurve(0.32, 0.04, 0.27, 1, duration: 0.64).delay(0.12), value: drawn)
+                        Circle().fill(.primary).frame(width: 14, height: 14).position(left)
+                        ZStack {
+                            Circle().fill(.primary.opacity(0.08)).frame(width: 52, height: 52)
+                            Circle().fill(Color(uiColor: .systemBackground)).frame(width: 24, height: 24)
+                            Circle().strokeBorder(.primary, lineWidth: 5).frame(width: 24, height: 24)
+                        }
+                        .scaleEffect(show ? 1 : 0.1).opacity(show ? 1 : 0)
+                        .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.74).delay(0.61), value: drawn)
+                        .position(right)
+                    }
+                    .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
+                    .accessibilityHidden(true)
+
+                    endpoint("Today", start, isGoal: false, width: w)
+                        .position(x: direction == .rightToLeft ? w * 0.76 : w * 0.24, y: left.y - min(64, h * 0.18))
+                    endpoint("Target weight", target, isGoal: true, width: w)
+                        .position(x: direction == .rightToLeft ? w * 0.24 : w * 0.76, y: right.y - min(79, h * 0.19))
+                }
+                .setupEntrance(2)
+                .onAppear { drawn = true }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func endpoint(_ label: LocalizedStringKey, _ weight: String, isGoal: Bool, width: CGFloat) -> some View {
+        VStack(alignment: isGoal ? .trailing : .leading, spacing: 3) {
+            Text(label).font(.subheadline.weight(.medium)).foregroundStyle(MacroPalette.caption)
+            Text(weight).roundedFont(isGoal ? 38 : 27, weight: .bold)
+        }
+        .lineLimit(1).minimumScaleFactor(0.56)
+        .frame(width: width * 0.48, alignment: isGoal ? .trailing : .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct MeasurementControl: View {
     let title: LocalizedStringKey
     let readout: String
@@ -1930,6 +2152,7 @@ private struct ScaleScroll: UIViewRepresentable {
 
     enum Style {
         case age
+        case targetWeight
         case ruler(major: Int, spacing: CGFloat)
     }
 
@@ -1954,6 +2177,8 @@ private struct ScaleScroll: UIViewRepresentable {
 
     final class NumberScroll: UIScrollView, UIScrollViewDelegate {
         private let range: ClosedRange<Int>
+        private let verticalRuler: Bool
+        private let rtl: Bool
         private let horizontal: Bool
         private let reverse: Bool
         private let spacing: CGFloat
@@ -1968,7 +2193,14 @@ private struct ScaleScroll: UIViewRepresentable {
         init(range: ClosedRange<Int>, value: Int, style: Style, rtl: Bool) {
             self.range = range
             self.value = value
+            self.rtl = rtl
+            if case .targetWeight = style { verticalRuler = true } else { verticalRuler = false }
             switch style {
+            case .targetWeight:
+                horizontal = false
+                reverse = true
+                spacing = 28
+                major = 5
             case .age:
                 horizontal = false
                 reverse = false
@@ -1988,9 +2220,24 @@ private struct ScaleScroll: UIViewRepresentable {
             delegate = self
             let font = UIFont.monospacedDigitSystemFont(ofSize: 56, weight: .bold)
             let rounded = UIFont(descriptor: font.fontDescriptor.withDesign(.rounded) ?? font.fontDescriptor, size: 56)
-            for number in range {
+            for number in markRange {
                 let mark: UIView
-                if horizontal {
+                if verticalRuler {
+                    let big = number.isMultiple(of: major)
+                    let line = UIView(frame: CGRect(x: 0, y: 0, width: big ? 54 : 28, height: big ? 2.6 : 1.6))
+                    line.layer.cornerRadius = line.bounds.height / 2
+                    line.backgroundColor = UIColor.label.withAlphaComponent(big ? 0.55 : 0.24)
+                    if big && range.contains(number) {
+                        let label = UILabel()
+                        label.text = number.formatted(.number.grouping(.never))
+                        label.font = UIFont.monospacedDigitSystemFont(ofSize: 16, weight: .medium)
+                        label.textColor = .secondaryLabel
+                        label.sizeToFit()
+                        label.center = CGPoint(x: rtl ? 66 + label.bounds.width / 2 : -12 - label.bounds.width / 2, y: line.bounds.midY)
+                        line.addSubview(label)
+                    }
+                    mark = line
+                } else if horizontal {
                     let big = number.isMultiple(of: major)
                     let middle = number.isMultiple(of: major / 2)
                     mark = UIView(frame: CGRect(x: 0, y: 0, width: big ? 2.2 : 1.5,
@@ -2021,14 +2268,25 @@ private struct ScaleScroll: UIViewRepresentable {
             let length = CGFloat(range.count - 1) * spacing
             contentSize = CGSize(width: bounds.width + (horizontal ? length : 0),
                                  height: bounds.height + (horizontal ? 0 : length))
-            for (number, mark) in zip(range, marks) {
+            for (number, mark) in zip(markRange, marks) {
                 let offset = position(of: number)
+                if verticalRuler {
+                    let inset = mark.bounds.width / 2
+                    mark.center = CGPoint(x: rtl ? inset : bounds.width - inset, y: bounds.height / 2 + offset)
+                    continue
+                }
                 mark.center = horizontal
                     ? CGPoint(x: bounds.width / 2 + offset, y: bounds.height - mark.bounds.height / 2)
                     : CGPoint(x: bounds.width / 2, y: bounds.height / 2 + offset)
             }
             select(value, animated: false)
             updateAppearance()
+        }
+
+        // Decorative ticks finish the ruler at either stop, without adding
+        // selectable values on the wrong side of today's measurement.
+        private var markRange: ClosedRange<Int> {
+            verticalRuler ? (range.lowerBound - 18)...(range.upperBound + 18) : range
         }
 
         private func position(of number: Int) -> CGFloat {
@@ -2050,6 +2308,7 @@ private struct ScaleScroll: UIViewRepresentable {
 
         @objc private func tapped(_ gesture: UITapGestureRecognizer) {
             let location = gesture.location(in: self)
+            if verticalRuler && (rtl ? location.x : bounds.width - location.x) > bounds.width * 0.4 { return }
             let target = number(at: horizontal ? location.x - bounds.width / 2 : location.y - bounds.height / 2)
             // Commit at touch-up so an immediate Continue uses the tapped value.
             // During a drag the readout tracks the finger without animation lag.
@@ -2095,6 +2354,14 @@ private struct ScaleScroll: UIViewRepresentable {
 
         private func updateAppearance() {
             guard !horizontal else { return }
+            if verticalRuler {
+                for (number, tick) in zip(markRange, marks) {
+                    let distance = abs(tick.center.y - bounds.midY)
+                    guard distance <= bounds.height / 2 + spacing else { continue }
+                    tick.alpha = (range.contains(number) ? 1 : 0.28) * min(1, distance / spacing)
+                }
+                return
+            }
             for label in marks {
                 let distance = abs(label.center.y - bounds.midY) / spacing
                 guard distance < 4 else { continue }

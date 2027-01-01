@@ -407,6 +407,33 @@ final class Checks: XCTestCase {
     XCTAssertNil(MacroScanAPI.quadrantTiles(from: jpeg, budget: jpeg.utf8.count))
   }
 
+  func testWeightTargetIsNotAWeighIn() throws {
+    let prefs = UserDefaults.standard
+    let key = "ms_target_weight_kg"
+    let prior = prefs.object(forKey: key)
+    defer { prefs.set(prior, forKey: key) }
+    prefs.removeObject(forKey: key)
+    let journal = JournalStore()
+    XCTAssertNil(journal.targetWeightKg)
+    let measurements = journal.weights
+    let goals = journal.goals
+    journal.setWeightTarget(WeightUnit.lb.kilograms(162))
+    let reopened = JournalStore()
+    let kg = try XCTUnwrap(reopened.targetWeightKg)
+    XCTAssertEqual(WeightUnit.lb.display(kg), 162, accuracy: 0.001)
+    XCTAssertEqual(kg, 73.48, accuracy: 0.01)
+    for invalid in [-1.0, 0, .nan, .infinity, 1001] {
+      reopened.setWeightTarget(invalid)
+      XCTAssertEqual(reopened.targetWeightKg, kg)
+    }
+    reopened.setWeightTarget(71)
+    XCTAssertEqual(JournalStore().targetWeightKg, 71)
+    reopened.setWeightTarget(nil)
+    XCTAssertNil(JournalStore().targetWeightKg)
+    XCTAssertEqual(reopened.weights, measurements)
+    XCTAssertEqual(reopened.goals, goals)
+  }
+
   func testLocalWeightInput() {
     for text in ["70.25", "70,25", "٧٠٫٢٥", "۷۰٫۲۵", "７０.２５", "७०.२५", "৭০.২৫"] {
       XCTAssertEqual(WeightUnit.kg.parse(text), 70.25, text)

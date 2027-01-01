@@ -1180,7 +1180,32 @@ final class Journeys: XCTestCase {
 
   func testSetupAnswerRows() {
     let app = launch("activity", large: true)
+    let ruler = app.otherElements["Target weight"]
     for title in ["Intense daily training", "Lose Weight", "1.5 lb / week"] {
+      if title == "1.5 lb / week" {
+        XCTAssertTrue(ruler.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["Continue"].isEnabled)
+        ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+          .withOffset(CGVector(dx: 0, dy: 84)).tap()
+        XCTAssertEqual(ruler.value as? String, "162 lb")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        capture("Target weight")
+        tap(app.buttons["Continue"])
+        XCTAssertTrue(app.staticTexts["You can do this."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Choose your pace"].exists)
+        tap(app.buttons["Back"])
+        XCTAssertTrue(ruler.waitForExistence(timeout: 5))
+        XCTAssertEqual(ruler.value as? String, "162 lb")
+        tap(app.buttons["Continue"])
+        XCTAssertTrue(app.staticTexts["You can do this."].waitForExistence(timeout: 5))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.65))
+        capture("Target confirmation")
+        tap(app.buttons["Continue"])
+        XCTAssertTrue(app.staticTexts["Choose your pace"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["You can do this."].exists)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        capture("Target pace")
+      }
       let answer = app.buttons[title]
       XCTAssertTrue(answer.waitForExistence(timeout: 5))
       XCTAssertGreaterThanOrEqual(answer.frame.height.rounded(), 68)
@@ -1189,8 +1214,75 @@ final class Journeys: XCTestCase {
       if title != "1.5 lb / week" { tap(app.buttons["Continue"]) }
     }
     tap(app.buttons["Back"])
+    XCTAssertTrue(ruler.waitForExistence(timeout: 5))
+    XCTAssertEqual(ruler.value as? String, "162 lb")
+    tap(app.buttons["Back"])
     XCTAssertTrue(app.buttons["Lose Weight"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["Lose Weight"].isSelected)
+  }
+
+  func testInsightsWeightTarget() {
+    let app = launch("insights")
+    let target = app.buttons["weight.target"]
+    XCTAssertTrue(target.waitForExistence(timeout: 7))
+    let weighIn = app.buttons["Edit today"].exists
+    tap(target)
+    let input = app.textFields["Target weight"]
+    XCTAssertTrue(input.waitForExistence(timeout: 6))
+    if let existing = input.value as? String, !existing.isEmpty, existing != input.placeholderValue {
+      input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
+    }
+    input.typeText("152")
+    let update = app.buttons["Update weight"]
+    tap(update.exists ? update : app.buttons["Save weight"])
+    XCTAssertTrue(target.waitForExistence(timeout: 5))
+    XCTAssertEqual(app.buttons["Edit today"].exists, weighIn)
+    capture("Insights target")
+    tap(target)
+    XCTAssertTrue(input.waitForExistence(timeout: 5))
+    XCTAssertEqual(input.value as? String, "152")
+    tap(app.buttons["Delete entry"])
+    tap(app.buttons["Delete weight"])
+    XCTAssertTrue(target.waitForExistence(timeout: 5))
+    XCTAssertEqual(app.buttons["Edit today"].exists, weighIn)
+  }
+
+  func testMetricWeightTargetAndMaintenance() {
+    let app = launch("body", dark: true)
+    tap(app.buttons["Metric"])
+    tap(app.buttons["Continue"])
+    tap(app.buttons["Intense daily training"])
+    tap(app.buttons["Continue"])
+    tap(app.buttons["Build & Gain"])
+    tap(app.buttons["Continue"])
+    let ruler = app.otherElements["Target weight"]
+    XCTAssertTrue(ruler.waitForExistence(timeout: 5))
+    XCTAssertEqual(ruler.value as? String, "75 kg")
+    ruler.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+      .withOffset(CGVector(dx: 0, dy: -84)).tap()
+    XCTAssertEqual(ruler.value as? String, "78 kg")
+    RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+    capture("Gain target")
+    tap(app.buttons["Continue"])
+    XCTAssertTrue(app.staticTexts["You can do this."].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["Choose your pace"].exists)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.65))
+    capture("Gain confirmation")
+    tap(app.buttons["Continue"])
+    XCTAssertTrue(app.staticTexts["Choose your pace"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["You can do this."].exists)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+    capture("Gain pace")
+    tap(app.buttons["Back"])
+    tap(app.buttons["Back"])
+    tap(app.buttons["Lose Weight"])
+    tap(app.buttons["Continue"])
+    XCTAssertTrue(ruler.waitForExistence(timeout: 5))
+    XCTAssertEqual(ruler.value as? String, "75 kg")
+    tap(app.buttons["Back"])
+    tap(app.buttons["Maintain Weight"])
+    tap(app.buttons["Continue"])
+    XCTAssertTrue(app.staticTexts["Your daily plan"].waitForExistence(timeout: 15))
   }
 
   func testOnboardingFlickCarriesPastFingerTravel() {

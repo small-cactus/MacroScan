@@ -12,6 +12,7 @@ final class JournalStore: ObservableObject {
     @Published private(set) var avatar: UIImage?
     // One measurement per local calendar day. Unit changes never round stored values.
     @Published private(set) var weights: [String: Double] = [:]
+    @Published private(set) var targetWeightKg: Double?
     @Published private(set) var weightUnit: WeightUnit = .preferred()
     @Published var scanMode: ScanMode = .fast
     @Published var previewBeforeLogging: Bool = true
@@ -296,6 +297,13 @@ final class JournalStore: ObservableObject {
     }
 
     // MARK: - Persistence & Profile Updates
+
+    // A goal is independent of the dated measurements and the calorie budget.
+    func setWeightTarget(_ kilograms: Double?) {
+        if let kilograms, !(0.1...1000).contains(kilograms) { return }
+        targetWeightKg = kilograms
+        defaults.set(kilograms, forKey: "ms_target_weight_kg")
+    }
 
     @discardableResult
     func logWeight(_ value: Double, in unit: WeightUnit, on date: Date) -> Bool {
@@ -1247,6 +1255,7 @@ final class JournalStore: ObservableObject {
         profile = nil
         avatar = nil
         weights = [:]
+        setWeightTarget(nil)
         weightUnit = .preferred()
         scanMode = paidScanModes ? .accurate : .fast
         previewBeforeLogging = true
@@ -1335,6 +1344,8 @@ final class JournalStore: ObservableObject {
     }
 
     private func loadState() {
+        let savedTarget = defaults.double(forKey: "ms_target_weight_kg")
+        targetWeightKg = (0.1...1000).contains(savedTarget) ? savedTarget : nil
         weights = defaults.dictionary(forKey: "ms_weight_kg") as? [String: Double] ?? [:]
         weightUnit = WeightUnit(rawValue: defaults.string(forKey: "ms_weight_unit") ?? "") ?? .preferred()
         avatar = defaults.data(forKey: "ms_avatar").flatMap { UIImage(data: $0) }

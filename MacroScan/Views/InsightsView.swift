@@ -808,6 +808,7 @@ private struct WeightTrend: View {
         let date: Date
         var id: Date { date }
     }
+    @State private var editingTarget = false
     @State private var editor: EditDay?
     @State private var deleting: WeightPoint?
     @Environment(\.scenePhase) private var scenePhase
@@ -907,6 +908,25 @@ private struct WeightTrend: View {
             }
             .pickerStyle(.segmented)
             .onChange(of: span) { _ in selected = nil; Haptics.tick() }
+            Button {
+                Haptics.play(.unfold)
+                editingTarget = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "target")
+                    Text("Target weight")
+                    Spacer(minLength: 2)
+                    if let target = journal.targetWeightKg {
+                        Text(unit.display(target).formatted(.number.precision(.fractionLength(0...2))) + " " + unit.localizedSymbol)
+                            .monospacedDigit().bold()
+                    }
+                    Image(systemName: journal.targetWeightKg == nil ? "plus" : "chevron.forward")
+                        .font(.caption.bold()).foregroundStyle(MacroPalette.caption)
+                }
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("weight.target")
+            .buttonStyle(ResponsivePress())
         }
         .animation(AppMotion(reduceMotion).control, value: span)
         .animation(AppMotion(reduceMotion).handoff, value: journal.weights)
@@ -925,6 +945,10 @@ private struct WeightTrend: View {
                 journal.removeWeight(on: point.date)
                 selected = nil
             }
+        }
+        .sheet(isPresented: $editingTarget) {
+            WeightEditor(date: nil, unit: unit) { _ in }
+                .macroPanel([.height(journal.targetWeightKg == nil ? 235 : 278), .large])
         }
         .sheet(item: $editor) { point in
             WeightEditor(date: point.date, unit: unit) { date in
@@ -1035,7 +1059,8 @@ private struct WeightTrend: View {
 private struct WeightEditor: View {
     @EnvironmentObject private var journal: JournalStore
     @Environment(\.dismiss) private var dismiss
-    let date: Date
+    // Only a weigh-in has a date. A target never creates or edits a graph point.
+    let date: Date?
     @State var unit: WeightUnit
     var onChange: (Date?) -> Void
     @State private var input = ""
@@ -1043,13 +1068,21 @@ private struct WeightEditor: View {
     @State private var dayChanged = false
     @FocusState private var focused: Bool
 
-    private var existing: Double? { journal.weights[AppDateKey.key(for: date)] }
+    private var existing: Double? {
+        guard let date else { return journal.targetWeightKg }
+        return journal.weights[AppDateKey.key(for: date)]
+    }
+
+    private var title: String {
+        if date == nil { return String(localized: "Target weight") }
+        return existing == nil ? String(localized: "Log weight") : String(localized: "Update weight")
+    }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
                 HStack {
-                    Text(existing == nil ? String(localized: "Log weight") : String(localized: "Update weight")).font(.title2.bold())
+                    Text(title).font(.title2.bold())
                     Spacer()
                     PanelCloseButton()
                 }
@@ -1057,7 +1090,7 @@ private struct WeightEditor: View {
                     TextField(0.formatted(.number.precision(.fractionLength(1))), text: $input)
                         .font(.system(.largeTitle, design: .rounded, weight: .bold))
                         .keyboardType(.decimalPad).focused($focused)
-                        .accessibilityLabel("Weight")
+                        .accessibilityLabel(date == nil ? Text("Target weight") : Text("Weight"))
                     Picker("Units", selection: $unit) {
                         ForEach(WeightUnit.allCases, id: \.self) { Text($0.localizedSymbol).tag($0) }
                     }
@@ -1069,11 +1102,15 @@ private struct WeightEditor: View {
                 }
                 Button {
                     guard let amount = unit.parse(input) else { return }
-                    guard journal.logWeight(amount, in: unit, on: date) else {
-                        dayChanged = true
-                        return
+                    if let date {
+                        guard journal.logWeight(amount, in: unit, on: date) else {
+                            dayChanged = true
+                            return
+                        }
+                        onChange(Calendar.current.startOfDay(for: date))
+                    } else {
+                        journal.setWeightTarget(unit.kilograms(amount))
                     }
-                    onChange(Calendar.current.startOfDay(for: date))
                     Haptics.play(.saved)
                     dismiss()
                 } label: {
@@ -1089,8 +1126,12 @@ private struct WeightEditor: View {
                         .font(.subheadline)
                         .confirmationDialog("Delete this weight?", isPresented: $confirming) {
                             Button("Delete weight", role: .destructive) {
-                                journal.removeWeight(on: date)
-                                onChange(nil)
+                                if let date {
+                                    journal.removeWeight(on: date)
+                                    onChange(nil)
+                                } else {
+                                    journal.setWeightTarget(nil)
+                                }
                                 dismiss()
                             }
                         }
