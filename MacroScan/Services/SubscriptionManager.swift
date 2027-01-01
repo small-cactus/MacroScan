@@ -90,6 +90,7 @@ final class SubscriptionManager: ObservableObject {
     @Published var alertMessage: String?
 
     private(set) var offerImage: UIImage?
+    private(set) var typedOffer = false
     private(set) var hasPendingMeal = false
     private var onPaywallDismiss: ((Bool) -> Void)?
     private var hasShownOnboardingOffer = false
@@ -228,7 +229,7 @@ final class SubscriptionManager: ObservableObject {
     }
     #endif
 
-    func presentPaywall(placement: String = "fortune", image: UIImage? = nil,
+    func presentPaywall(placement: String = "fortune", image: UIImage? = nil, typed: Bool = false,
                         hasPendingMeal: Bool = false, onDismiss: ((Bool) -> Void)? = nil) {
         guard !isUnlimited, !paywallPresented else { return }
         if placement == "first-meal" {
@@ -241,6 +242,7 @@ final class SubscriptionManager: ObservableObject {
             hasShownOnboardingOffer = true
         }
         offerImage = image
+        typedOffer = typed
         self.hasPendingMeal = hasPendingMeal
         self.paywallPlacement = placement
         self.onPaywallDismiss = onDismiss

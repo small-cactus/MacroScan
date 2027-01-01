@@ -1027,125 +1027,24 @@ struct CalorieReadout: View {
     }
 }
 
-// MARK: - Meal review countdown
+// MARK: - Meal review
 
-struct AutoAddCountdownButton: View {
+struct AddMealButton: View {
     static let height: CGFloat = 60
-    private static let diameter: CGFloat = 40
-    private static let inset = (height - diameter) / 2
-    let jobId: String
-    var paused: Bool = false
     let onConfirm: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-
-    private static let duration: TimeInterval = 15
-    @State private var remaining = Self.duration
-    @State private var fired = false
-    @State private var lastTick = Date()
-    @Environment(\.scenePhase) private var scenePhase
-
-    private let timer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
-
-    private var progress: Double {
-        max(0, min(1, remaining / Self.duration))
-    }
-
-    private var secondsLeft: Int {
-        max(1, Int(ceil(remaining)))
-    }
-
     var body: some View {
-        Button {
-            triggerConfirm()
-        } label: {
-            HStack(spacing: Self.inset) {
-                Text("Add to Today")
-                    .font(.system(size: 16.5, weight: .bold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity)
-                    // Balance the visual weight of the timer without moving the ring.
-                    .padding(.leading, Self.diameter / 2)
-
-                countdown
-            }
-            // Keep the ring concentric with the capsule's trailing end.
-            .padding(.horizontal, Self.inset)
-            .foregroundStyle(colorScheme == .dark ? Color(red: 0.08, green: 0.08, blue: 0.09) : Color.white)
-            .frame(maxWidth: .infinity)
-            .frame(height: Self.height)
-            .background(
-                Capsule()
-                    .fill(colorScheme == .dark ? Color(red: 0.93, green: 0.93, blue: 0.95) : Color(red: 0.10, green: 0.10, blue: 0.11))
-            )
+        Button(action: onConfirm) {
+            Text("Add to Today")
+                .roundedFont(16.5, weight: .bold)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: Self.height)
+                .foregroundStyle(Color(uiColor: .systemBackground))
+                .background(Color(uiColor: .label), in: Capsule())
         }
         .buttonStyle(ResponsivePress())
-        .accessibilityLabel("Add to Today, auto-adding in \(secondsLeft) seconds")
-        .onChange(of: jobId) { _ in
-            fired = false
-            remaining = Self.duration
-            lastTick = Date()
-        }
-        .onAppear {
-            fired = false
-            remaining = Self.duration
-            lastTick = Date()
-        }
-        .onChange(of: scenePhase) { _ in lastTick = Date() }
-        .onChange(of: paused) { _ in lastTick = Date() }
-        .onReceive(timer) { now in
-            guard scenePhase == .active, !paused, !fired else {
-                lastTick = now
-                return
-            }
-            let delta = min(0.25, max(0, now.timeIntervalSince(lastTick)))
-            lastTick = now
-            remaining = max(0, remaining - delta)
-            if remaining <= 0.001 {
-                triggerConfirm()
-            }
-        }
-    }
-
-    private var countdown: some View {
-        let stroke: CGFloat = 2.5
-        let ink: Color = colorScheme == .dark ? .black : .white
-        return ZStack {
-            Circle().strokeBorder(ink.opacity(0.26), lineWidth: stroke)
-            Circle()
-                .inset(by: stroke / 2)
-                .trim(from: 0, to: CGFloat(progress))
-                .stroke(ink, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(reduceMotion ? nil : .linear(duration: 0.05), value: progress)
-
-            // A long translation of “seconds” must never spill outside the ring.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 0.5) {
-                    Text("\(secondsLeft)")
-                    Text("s")
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .offset(y: -1)
-                }.fixedSize()
-                Text("\(secondsLeft)")
-            }
-            .font(.system(size: 14, weight: .heavy, design: .rounded))
-            .monospacedDigit()
-            .frame(width: Self.diameter - 10)
-        }
-        .frame(width: Self.diameter, height: Self.diameter)
-        .accessibilityHidden(true)
-    }
-
-    private func triggerConfirm() {
-        guard !fired else { return }
-        fired = true
-        onConfirm()
     }
 }
-
 
 // Shared by the paywall wordmark and the compact trial badge on Profile.
 struct UnlimitedPillStyle: ViewModifier {

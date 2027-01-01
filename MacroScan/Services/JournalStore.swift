@@ -82,7 +82,117 @@ final class JournalStore: ObservableObject {
         editQuestions.removeAll()
     }
 
-    @Published var jobs: [ScanJob] = []
+    @Published var jobs: [ScanJob] = [] {
+        didSet {
+            // Progress events may arrive many times a second. Write only durable transitions.
+            guard !jobs.elementsEqual(oldValue, by: {
+                $0.id == $1.id && $0.status == $1.status &&
+                $0.recoveryInput?.prepared == $1.recoveryInput?.prepared
+            }) else { return }
+            savePendingMeals()
+        }
+    }
+
+    private var pendingURL: URL {
+        journalFileURL.deletingLastPathComponent().appendingPathComponent("pending-meals-v1.json")
+    }
+
+    private var backgrounded = false
+    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+
+    private func savePendingMeals() {
+        let snapshot = jobs
+        let file = pendingURL
+        Self.diskQueue.async {
+            let records = snapshot.compactMap(PendingMeal.init)
+            guard !records.isEmpty else {
+                try? FileManager.default.removeItem(at: file)
+                return
+            }
+            do {
+                var url = file
+                let data = try JSONEncoder().encode(records)
+                try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try url.setResourceValues(values)
+            } catch {
+                // Leave the last atomic snapshot intact. Never log the meal or request.
+                NSLog("Could not save the pending meal queue.")
+            }
+        }
+    }
+
+    private func restorePendingMeals() {
+        guard analysisEnabled, let data = try? Data(contentsOf: pendingURL),
+              let saved = try? JSONDecoder().decode([PendingMeal].self, from: data) else { return }
+        let committed = Set(entries.map(\.scanId))
+        let previews = Set(saved.compactMap { $0.meal?.scanId }).subtracting(committed)
+        jobs = saved.compactMap { record in
+            guard !committed.contains(record.id),
+                  record.replaces.map(committed.contains) ?? true,
+                  record.correcting.map(previews.contains) ?? true else { return nil }
+            if let source = record.draft?.reference?.sourceID,
+               source != record.correcting && !committed.contains(source) { return nil }
+            return record.restore()
+        }
+    }
+
+    func canRetry(_ id: String) -> Bool {
+        guard let job = jobs.first(where: { $0.id == id }), job.recoveryInput != nil,
+              case let .failed(_, code) = job.status else { return false }
+        return code == nil || code == "busy" || code == "analysis_failed"
+    }
+
+    func retryJob(_ id: String, subscription: SubscriptionManager) {
+        guard canRetry(id), let index = jobs.firstIndex(where: { $0.id == id }) else { return }
+        jobs[index].status = .scanning
+        resumePendingMeals(subscription: subscription)
+    }
+
+    func resumePendingMeals(subscription: SubscriptionManager) {
+        backgrounded = false
+        guard analysisEnabled else { return }
+        for job in pendingJobs where activeTasks[job.id] == nil {
+            guard let input = job.recoveryInput else { continue }
+            startJob(job.id, input: input, subscription: subscription, replacesId: job.replacesId)
+        }
+    }
+
+    func enteredBackground() {
+        backgrounded = true
+        for index in jobs.indices where jobs[index].status == .scanning {
+            jobs[index].holdForReview = true
+        }
+        guard backgroundTask == .invalid else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Finish meal review") { [weak self] in
+            Task { @MainActor in self?.endBackgroundTask() }
+        }
+        finishBackgroundWritesIfIdle()
+    }
+
+    private func finishBackgroundWritesIfIdle() {
+        guard backgroundTask != .invalid, activeTasks.isEmpty else { return }
+        Self.diskQueue.async { [weak self] in
+            Task { @MainActor in
+                guard let self, self.activeTasks.isEmpty else { return }
+                self.endBackgroundTask()
+            }
+        }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
+    private func startJob(_ id: String, input: ScanInput, subscription: SubscriptionManager, replacesId: String?) {
+        activeTasks[id] = Task {
+            await runScanJob(jobId: id, input: input, subscription: subscription, replacesId: replacesId)
+        }
+    }
+
     @Published var recentAutoLoggedId: String?
     // Ephemeral, memory-only scan diagnostics for TestFlight Scan Debug Mode.
     // Never persisted to disk or included in journal.json.
@@ -154,6 +264,7 @@ final class JournalStore: ObservableObject {
         Self.diskQueue.sync {}
         migrateFromReactNativeIfNeeded()
         loadState()
+        restorePendingMeals()
         defaults.removeObject(forKey: "ms_intro_until")
         defaults.removeObject(forKey: "ms_first_use_day")
         if !entries.isEmpty { defaults.set(true, forKey: "ms_first_meal_logged") }
@@ -357,9 +468,9 @@ final class JournalStore: ObservableObject {
         scanMode = paid ? (defaults.string(forKey: scanModeKey).flatMap(ScanMode.init(rawValue:)) ?? .accurate) : .fast
     }
 
-    func chooseMode(_ mode: ScanMode, subscription: SubscriptionManager) {
+    func chooseMode(_ mode: ScanMode, subscription: SubscriptionManager, typed: Bool = false) {
         guard subscription.canUse(mode) else {
-            subscription.presentPaywall(placement: "mode-menu") { [weak self, weak subscription] purchased in
+            subscription.presentPaywall(placement: "mode-menu", typed: typed) { [weak self, weak subscription] purchased in
                 guard purchased, let subscription, subscription.canUse(mode) else { return }
                 self?.usePaidScanModes(true)
                 self?.setScanMode(mode)
@@ -487,7 +598,8 @@ final class JournalStore: ObservableObject {
         subscription: SubscriptionManager,
         replacesId: String? = nil,
         correctingPreviewID: String? = nil,
-        inlineEditID: String? = nil
+        inlineEditID: String? = nil,
+        guided: Bool = false
     ) {
         var input = submitted
         if let id = correctingPreviewID {
@@ -516,6 +628,8 @@ final class JournalStore: ObservableObject {
                                       status: .failed(message: question, code: "clarify"),
                                       replacesId: replacesId, mode: input.mode)
                     job.inlineEdit = inlineEditID != nil
+                    job.guided = guided
+                    job.source = input.source
                     job.followUp = original == nil ? input : nil
                     jobs.append(job)
                     return
@@ -554,7 +668,7 @@ final class JournalStore: ObservableObject {
             let used = counts?.scans ?? 0
             if atLimit ? !pendingJobs.isEmpty : used + pendingJobs.count >= Self.dailyScanLimit(isPlus: subscription.isPlus) {
                 guard inlineEditID == nil else { return }
-                subscription.alertMessage = String(localized: "Your remaining scans are in progress.")
+                subscription.alertMessage = input.source == .typed ? String(localized: "Analyzing meal") : String(localized: "Your remaining scans are in progress.")
                 return
             }
         }
@@ -579,7 +693,15 @@ final class JournalStore: ObservableObject {
         job.referenceSource = input.reference?.sourceID
         job.correctingPreviewID = correctingPreviewID
         job.inlineEdit = inlineEditID != nil
-        job.source = input.source
+        job.source = original?.isTyped == true ? .typed : input.source
+        if let photo = input.image, input.base64JPEG == nil, input.reference == nil {
+            input.upload = PendingPhoto(photo: photo, detailed: input.mode != .fast)
+        }
+        job.recoveryInput = input
+        let previous = jobs.first { $0.id == correctingPreviewID }
+        job.guided = guided || previous?.guided == true
+        job.gifted = previous?.gifted == true
+        job.edited = previous != nil
         LocalMetrics.scan(.started, source: input.source, mode: input.mode)
         if let edit = input.editMeasurement { LocalMetrics.edit(edit, applied: false) }
         job.record(thumb == nil ? .text : .photo)
@@ -588,10 +710,7 @@ final class JournalStore: ObservableObject {
         LocalMetrics.record(.scanStarted)
         jobs.insert(job, at: 0)
 
-        let task = Task<Void, Never> {
-            await self.runScanJob(jobId: jobId, input: input, subscription: subscription, replacesId: replacesId)
-        }
-        activeTasks[jobId] = task
+        startJob(jobId, input: input, subscription: subscription, replacesId: replacesId)
     }
 
     @discardableResult
@@ -602,6 +721,7 @@ final class JournalStore: ObservableObject {
             guard let index = jobs.firstIndex(where: { $0.id == previewID }),
                   case let .preview(current) = jobs[index].status, current == original,
                   !jobs.contains(where: { $0.correctingPreviewID == previewID }) else { return false }
+            jobs[index].edited = true
             jobs[index].status = .preview(meal)
         } else {
             guard entries.contains(original), !jobs.contains(where: { $0.replacesId == original.scanId }) else { return false }
@@ -623,7 +743,7 @@ final class JournalStore: ObservableObject {
                            replacesId: String?, correctingPreviewID: String?) {
         let generation = resetGeneration
         let photo = input.image ?? input.base64JPEG.flatMap { Data(base64Encoded: $0).flatMap(UIImage.init(data:)) }
-        subscription.presentPaywall(placement: placement, image: photo, hasPendingMeal: true) {
+        subscription.presentPaywall(placement: placement, image: photo, typed: originalMeal(replacesId, correctingPreviewID)?.isTyped ?? (input.source == .typed), hasPendingMeal: true) {
             [weak self, weak subscription] purchased in
             guard purchased, let self, let subscription, subscription.isUnlimited,
                   self.resetGeneration == generation, self.analysisEnabled else { return }
@@ -642,16 +762,25 @@ final class JournalStore: ObservableObject {
     }
 
     private func runScanJob(jobId: String, input: ScanInput, subscription: SubscriptionManager, replacesId: String?) async {
-        defer { activeTasks[jobId] = nil }
+        defer {
+            activeTasks[jobId] = nil
+            finishBackgroundWritesIfIdle()
+        }
+        guard let initialJob = jobs.first(where: { $0.id == jobId }) else { return }
+        let tutorial = initialJob.guided && !initialJob.edited
         let start = Date()
         let detailed = input.mode != .fast
         let editingID = jobs.first(where: { $0.id == jobId })?.correctingPreviewID
         let original = originalMeal(replacesId, editingID)
+        if (replacesId != nil || editingID != nil) && original == nil {
+            cancelJob(id: jobId)
+            return
+        }
         let repeating = input.reference != nil
 
         // Check the result before uploading a photo when the cached allowance is spent.
         // A day rollover or a stale count can still allow this exact request through.
-        if exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) {
+        if !input.prepared && exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) {
             let latest = await MacroScanAPI.shared.readUsage(requiresApple: profile?.appleLinked == true)
             guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
             if let latest, latest.day == AppDateKey.utcDayString() { storeUsage(latest) }
@@ -665,20 +794,14 @@ final class JournalStore: ObservableObject {
         // MacroNet/CalorieMap CoreML inference IN PARALLEL (zero sequential pre-upload waterfall!).
         // Server uses Cloudflare Images for dynamic crops, so redundant 4-quadrant tile uploads are skipped
         // (~8-10x smaller upload payload on slow cellular/Wi-Fi with zero vision quality loss!).
-        let isSlowNet = ScanNetworkMonitor.shared.isConstrainedOrCellular
-        let uploadMaxSide: CGFloat = isSlowNet ? 896 : (detailed ? 1024 : 896)
-        let uploadQuality: CGFloat = isSlowNet ? 0.64 : 0.72
         let captureDebug = subscription.scanDebugEnabled
-        let needsPhotoEvidence = input.image != nil && !repeating && replacesId == nil &&
+        let needsPhotoEvidence = !input.prepared && input.image != nil && !repeating && replacesId == nil &&
             input.selection == "all" && input.hint == nil && input.description == nil && input.barcode == nil
 
         async let preparedBase64Task: String? = Task.detached(priority: .userInitiated) {
             if repeating { return original?.imageUri }
             if let raw = input.base64JPEG, !raw.isEmpty { return raw }
-            if let img = input.image {
-                return MacroScanAPI.prepareJPEG(from: img, maxSide: uploadMaxSide, preferredQuality: uploadQuality)
-            }
-            return nil
+            return input.upload?.jpeg()
         }.value
 
         async let camEvidenceTask: CameraSample.Evidence? = {
@@ -711,7 +834,7 @@ final class JournalStore: ObservableObject {
             jobs[index].record(input.barcode != nil ? .barcode : preparedBase64 == nil ? .analyze : .inspect)
         }
 
-        var cameraEvidence = preparedBase64 != nil ? await camEvidenceTask : nil
+        var evidence = input.prepared ? input.preparedEvidence : (preparedBase64 != nil ? await camEvidenceTask : nil)
         let tiles: [String]? = nil
         let matchResult = await matchTask
         let neuralPrior = preparedBase64 != nil ? await neuralTask : nil
@@ -724,13 +847,13 @@ final class JournalStore: ObservableObject {
         let preferences = homeDefaults
 
         let coherenceFeatureVector: [Float]? = matchResult.vector
-        let recentScanContext: RecentScanContext? = matchResult.match
+        let recentScanContext: RecentScanContext? = input.prepared ? input.preparedContext : matchResult.match
         if let neuralPrior {
-            if var existing = cameraEvidence {
+            if var existing = evidence {
                 existing.neuralPrior = neuralPrior
-                cameraEvidence = existing
+                evidence = existing
             } else {
-                cameraEvidence = CameraSample.Evidence(
+                evidence = CameraSample.Evidence(
                     optics: CameraSample.Optics(),
                     depth: nil,
                     layers: nil,
@@ -739,7 +862,24 @@ final class JournalStore: ObservableObject {
                 )
             }
         }
-        if Task.isCancelled { return }
+        let cameraEvidence = evidence
+        guard !Task.isCancelled, let index = jobs.firstIndex(where: { $0.id == jobId }) else { return }
+        if !input.prepared {
+            var draft = input
+            draft.prepared = true
+            draft.preparedEvidence = cameraEvidence
+            draft.preparedContext = recentScanContext
+            draft.base64JPEG = preparedBase64
+            draft.upload = nil
+            draft.image = nil
+            draft.measurement = nil
+            draft.parallaxImage = nil
+            jobs[index].recoveryInput = draft
+            // A relaunch must send the identical JPEG and reservation token, even if
+            // cellular conditions changed between the two attempts.
+            await withCheckedContinuation { done in Self.diskQueue.async { done.resume() } }
+            guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
+        }
 
         do {
             // Launch the scan request immediately; thumbnail decoding and debug record capture
@@ -759,7 +899,8 @@ final class JournalStore: ObservableObject {
                 transactionJWS: transaction,
                 betaProof: betaProof,
                 requiresApple: requiresApple,
-                includeDepthDebug: captureDebug
+                includeDepthDebug: captureDebug,
+                requestID: initialJob.requestID, tutorial: tutorial
             ) { [weak self] update in
                 guard !Task.isCancelled, let self,
                       let index = self.jobs.firstIndex(where: { $0.id == jobId }) else { return }
@@ -883,7 +1024,6 @@ final class JournalStore: ObservableObject {
                 guard jobs.contains(where: { $0.id == editing }) else { cancelJob(id: jobId); return }
                 forgetQuestions(editing)
                 thumbnails.removeObject(forKey: editing as NSString)
-                jobs.removeAll { $0.id == editing }
             }
             let elapsed = String(format: "%.1f", max(0, Date().timeIntervalSince(start)))
             // Even legacy responses can't infer consumption from a photo or skip its review.
@@ -935,6 +1075,7 @@ final class JournalStore: ObservableObject {
                 confidenceCheck: isEstimatedPhotoMeal ? result.confidenceCheck : nil
             )
 
+            meal.typedEntry = original?.isTyped ?? (initialJob.source == .typed)
             if let reference = input.reference, let original {
                 meal.productName = reference.removing ? food.name ?? original.productName : original.productName
                 meal.hadBarcode = original.hadBarcode
@@ -991,9 +1132,15 @@ final class JournalStore: ObservableObject {
             LocalMetrics.record(.scanSucceeded)
             LocalMetrics.scan(.succeeded, source: input.source, mode: input.mode, elapsed: Date().timeIntervalSince(start))
             if let edit = input.editMeasurement { LocalMetrics.edit(edit, applied: true) }
-            completedScan(input.mode, unlimited: unlimitedAtRequest)
+            if result.tutorialGift {
+                if let index = jobs.firstIndex(where: { $0.id == jobId }) { jobs[index].gifted = true }
+            } else if !input.prepared {
+                completedScan(input.mode, unlimited: unlimitedAtRequest)
+            }
 
-            let shouldPreview = editing != nil || (input.preview && previewBeforeLogging && replacesId == nil && !looksEaten)
+            let returned = jobs.first(where: { $0.id == jobId })?.holdForReview == true
+            let wantsReview = initialJob.guided || returned || input.prepared || (input.preview && previewBeforeLogging)
+            let shouldPreview = editing != nil || (replacesId == nil && wantsReview)
             if let vector = coherenceFeatureVector, replacesId == nil {
                 let ingList = (meal.nutrients.ingredients ?? []).map {
                     RecentScanContext.Ingredient(name: $0.presentation.name, grams: $0.presentation.grams)
@@ -1018,16 +1165,13 @@ final class JournalStore: ObservableObject {
                 updateJob(jobId, status: .preview(meal), label: meal.productName, imageBase64: preparedBase64)
             } else {
                 commitEntry(meal, replacesId: replacesId)
-                if input.preview && previewBeforeLogging && looksEaten {
-                    recentAutoLoggedId = meal.scanId
-                }
                 jobs.removeAll { $0.id == jobId }
             }
+            if input.prepared || result.tutorialGift { refreshUsage() }
             // Publish first. Do not await a helper model on the scan or quota path.
             if food.name?.isEmpty == false && !repeating { prepareQuestions(for: meal) }
         } catch let err as MacroScanAPIError {
             guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
-            if case .canceled = err { return }
             #if MACROSCAN_BETA_ACCESS
             if err.code == "testflight_unavailable" { subscription.setTestFlightUnlimited(false) }
             #endif
@@ -1042,10 +1186,15 @@ final class JournalStore: ObservableObject {
                     return
                 }
             }
+            // If iOS suspended the connection, keep the same request until foreground.
+            if backgrounded, !initialJob.inlineEdit, err.code == nil { return }
             if captureDebug {
                 debugRecords[jobId]?.outcome.state = .failed(err.localizedDescription, err.code)
             }
-            updateJob(jobId, status: .failed(message: err.localizedDescription, code: err.code))
+            let typed = original?.isTyped ?? (initialJob.source == .typed)
+            let message = typed && (err.code == nil || err.code == "busy")
+                ? String(localized: "Couldn’t recheck this meal") : err.localizedDescription
+            updateJob(jobId, status: .failed(message: message, code: err.code))
         } catch {
             if Task.isCancelled { return }
             if captureDebug {
@@ -1071,6 +1220,7 @@ final class JournalStore: ObservableObject {
         let reply = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !reply.isEmpty, let job = jobs.first(where: { $0.id == id }),
               case .failed(_, "clarify") = job.status, var input = job.followUp else { return }
+        input.prepared = false
         let question = input.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let combined = question.isEmpty ? reply : question + " — " + reply
         // Preserve the fresh answer even if the original filled the text field.
@@ -1082,7 +1232,7 @@ final class JournalStore: ObservableObject {
                 ?? MealIntent.resolve(reply, entries: entries).match
         }
         cancelJob(id: id)
-        enqueueMeal(input, subscription: subscription)
+        enqueueMeal(input, subscription: subscription, guided: job.guided)
     }
 
     func commitPreview(jobId: String) {
@@ -1295,6 +1445,12 @@ final class JournalStore: ObservableObject {
             LocalMetrics.scan(.failed, source: job.source, mode: job.mode)
             if job.inlineEdit { LocalMetrics.record(.editFailed) }
         }
+        let parent = job.correctingPreviewID
+        if case .preview = status {
+            job.recoveryInput = nil
+            job.correctingPreviewID = nil
+            job.inlineEdit = false
+        }
         job.status = status
         if let label { job.label = label }
         if let imageBase64 { job.originalImageBase64 = imageBase64 }
@@ -1306,7 +1462,13 @@ final class JournalStore: ObservableObject {
         case .failed: waitForTurn = !job.inlineEdit && firstFailedJob != nil
         default: waitForTurn = false
         }
-        if waitForTurn {
+        if case .preview = status, let parent {
+            // Replace a pending edit and its original in a single durable transition.
+            var reordered = jobs
+            reordered.removeAll { $0.id == parent || $0.id == id }
+            if waitForTurn { reordered.append(job) } else { reordered.insert(job, at: 0) }
+            jobs = reordered
+        } else if waitForTurn {
             var reordered = jobs
             reordered.remove(at: idx)
             reordered.append(job)
@@ -1478,5 +1640,127 @@ final class JournalStore: ObservableObject {
 private extension String {
     var nilIfEmpty: String? {
         isEmpty ? nil : self
+    }
+}
+
+// A pending scan is separate from the journal. Persist the upload-sized JPEG
+// and derived evidence only. Never serialize a raw sensor frame or a receipt.
+private struct PendingMeal: Codable {
+    let id: String
+    let label: String
+    let mode: ScanMode
+    let source: ScanSource
+    let meal: MealEntry?
+    let question: String?
+    let replaces: String?
+    let correcting: String?
+    let request: UUID
+    let guided: Bool
+    let gifted: Bool
+    let edited: Bool
+    let draft: Draft?
+
+    struct Draft: Codable {
+        var jpeg: String?
+        let text, hint, barcode, portionLabel: String?
+        let selection: String
+        let preview, fromGallery, answered, ignoreHistory: Bool
+        let reference: MealReference?
+        let scale: Double
+        let portionScale: Double?
+        let evidence: CameraSample.Evidence?
+        let recent: RecentScanContext?
+        let prepared: Bool
+
+        init(_ input: ScanInput) {
+            jpeg = input.base64JPEG
+            text = input.description
+            hint = input.hint
+            barcode = input.barcode
+            selection = input.selection
+            preview = input.preview
+            fromGallery = input.fromGallery
+            reference = input.reference
+            scale = input.editScale
+            portionScale = input.rescanPortion?.scale
+            portionLabel = input.rescanPortion?.label
+            answered = input.answeredQuestion
+            ignoreHistory = input.ignoreHistory
+            evidence = input.preparedEvidence
+            recent = input.preparedContext
+            prepared = input.prepared
+        }
+
+        func restore(mode: ScanMode) -> ScanInput {
+            var input = ScanInput(base64JPEG: jpeg, description: text, hint: hint, barcode: barcode,
+                                  selection: selection, mode: mode, preview: preview, fromGallery: fromGallery,
+                                  reference: reference, editScale: scale, answeredQuestion: answered,
+                                  ignoreHistory: ignoreHistory)
+            if let portionScale { input.rescanPortion = (portionScale, portionLabel ?? "") }
+            input.preparedEvidence = evidence
+            input.preparedContext = recent
+            input.prepared = prepared
+            return input
+        }
+    }
+
+    init?(_ job: ScanJob) {
+        guard !job.id.hasPrefix("debug-preview-") else { return nil }
+        var input: ScanInput?
+        switch job.status {
+        case .preview(let result):
+            meal = result
+            question = nil
+        case .scanning, .queued, .failed(_, nil), .failed(_, "busy"), .failed(_, "analysis_failed"):
+            guard let active = job.recoveryInput else { return nil }
+            input = active
+            meal = nil
+            question = nil
+        case .failed(let message, "clarify"):
+            guard let followUp = job.followUp else { return nil }
+            input = followUp
+            meal = nil
+            question = message
+        default: return nil
+        }
+        id = job.id
+        label = job.label
+        mode = job.mode
+        source = job.source
+        replaces = job.replacesId
+        correcting = meal == nil ? job.correctingPreviewID : nil
+        request = job.requestID
+        guided = job.guided
+        gifted = job.gifted
+        edited = job.edited
+        var saved = input.map(Draft.init)
+        if saved?.jpeg == nil, let image = input?.image {
+            let upload = input?.upload ?? PendingPhoto(photo: image, detailed: mode != .fast)
+            guard let jpeg = upload.jpeg() else { return nil }
+            saved?.jpeg = jpeg
+        }
+        draft = saved
+    }
+
+    func restore() -> ScanJob? {
+        let input = draft?.restore(mode: mode)
+        let status: ScanJobStatus
+        if let meal { status = .preview(meal) }
+        else if input == nil { return nil }
+        else if let question { status = .failed(message: question, code: "clarify") }
+        else { status = .scanning }
+        var job = ScanJob(id: id, label: label, status: status, replacesId: replaces, mode: mode,
+                          originalDescription: input?.description, originalImageBase64: meal?.imageUri ?? draft?.jpeg,
+                          correctingPreviewID: correcting, followUp: question == nil ? nil : input,
+                          referenceSource: input?.reference?.sourceID, source: source)
+        job.requestID = request
+        job.holdForReview = true
+        job.guided = guided
+        job.gifted = gifted
+        job.edited = edited
+        if question == nil { job.recoveryInput = input }
+        if let jpeg = draft?.jpeg, let data = Data(base64Encoded: jpeg) { job.thumbnail = UIImage(data: data) }
+        if status == .scanning { job.record(draft?.jpeg == nil ? .text : .photo) }
+        return job
     }
 }

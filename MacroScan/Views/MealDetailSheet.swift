@@ -120,7 +120,7 @@ struct MealDetailSheet: View {
     }
 
     private var status: String {
-        if isPreview { return String(localized: "Preview · Auto-add paused") }
+        if isPreview { return String(localized: "Meal preview") }
         let date = isTodayMeal ? String(localized: "Today") : Self.shortDateLabel(meal.parsedDate)
         let time = Self.formatTime(meal.parsedDate)
         return autoLogged ? String(localized: "Auto-logged · \(date) · \(time)") : String(localized: "\(date) · \(time)")
@@ -799,7 +799,7 @@ struct MealDetailSheet: View {
                 metricRow(
                     icon: meal.modeEnum.symbolName,
                     iconColor: .primary,
-                    title: String(localized: "Scan Mode"),
+                    title: meal.isTyped ? String(localized: "Recheck mode") : String(localized: "Scan Mode"),
                     value: meal.modeEnum.label
                 )
                 if meal.hadBarcode == true {
@@ -962,24 +962,17 @@ struct MealDetailSheet: View {
                     .font(.system(size: 16, weight: .semibold, design: .rounded))
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 20)
-                    .frame(height: AutoAddCountdownButton.height)
+                    .frame(height: AddMealButton.height)
                     .macroSurface(in: Capsule(), fallback: Color(.tertiarySystemFill), tint: .white.opacity(0.12))
             }
             .buttonStyle(ResponsivePress())
             .accessibilityIdentifier("detail.discard")
             .accessibilityHint("Closes this estimate without adding it to your journal.")
 
-            Button {
+            AddMealButton {
                 onConfirm?()
                 dismiss()
-            } label: {
-                Text("Add to Today")
-                    .roundedFont(16, weight: .bold)
-                    .frame(maxWidth: .infinity, minHeight: AutoAddCountdownButton.height)
-                    .foregroundStyle(Color(uiColor: .systemBackground))
-                    .background(Color(uiColor: .label), in: Capsule())
             }
-            .buttonStyle(ResponsivePress())
             .accessibilityIdentifier("detail.confirm")
         }
         .padding(.horizontal, 18)
@@ -1501,7 +1494,7 @@ struct CorrectionEditor: View {
                             .accessibilityIdentifier("correction.rescan." + mode.rawValue)
                         }
                     } label: {
-                        Label("Rescan", systemImage: "arrow.triangle.2.circlepath")
+                        Label(meal.isTyped ? "Recheck" : "Rescan" as LocalizedStringKey, systemImage: "arrow.triangle.2.circlepath")
                             .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                             .frame(maxWidth: .infinity, minHeight: 54)
                             .foregroundStyle(Color.primary)

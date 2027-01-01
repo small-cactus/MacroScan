@@ -711,7 +711,7 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Nutrition"])
     // Stay in detail beyond the original auto-add deadline.
     Thread.sleep(forTimeInterval: 7)
-    XCTAssertTrue(app.staticTexts["Preview · Auto-add paused"].exists)
+    XCTAssertTrue(app.staticTexts["Meal preview"].exists)
     tap(app.buttons["detail.discard"])
     XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 5))
     XCTAssertFalse(button(app, containing: "Salmon bowl").exists)
@@ -750,18 +750,70 @@ final class Journeys: XCTestCase {
     capture("HomeReturn")
   }
 
-  func testCameraAutoAddAndUndo() {
+  func testInterruptedTypedRequestReturnsForReview() {
+    let app = launch("typemeal")
+    let field = app.textFields["typed.note"]
+    tap(field)
+    field.typeText("salmon with rice")
+    tap(app.buttons["Estimate meal"])
+    XCTAssertTrue(button(app, containing: "Analyzing meal").waitForExistence(timeout: 6))
+    Thread.sleep(forTimeInterval: 0.6)
+    app.terminate()
+    app.launchArguments = ["--route", "home", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launchEnvironment = [:]
+    app.launch()
+    let preview = button(app, containing: "Salmon bowl, 546")
+    XCTAssertTrue(preview.waitForExistence(timeout: 10))
+    tap(app.buttons["Fix estimate"])
+    XCTAssertEqual(app.buttons["correction.rescan"].label, "Recheck")
+    tap(app.buttons["Cancel"])
+    tap(app.buttons["Not now"])
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 8))
+    XCTAssertFalse(preview.exists)
+    XCTAssertFalse(app.buttons["Add to Today"].exists)
+  }
+
+  func testFirstTypedOffer() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--route", "typemeal", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launchEnvironment = ["CHECK_GOALS": "yes", "CHECK_OFFER": "typed"]
+    app.launch()
+    let field = app.textFields["typed.note"]
+    tap(field)
+    field.typeText("salmon")
+    tap(app.buttons["Estimate meal"])
+    tap(app.buttons["Add to Today"])
+    XCTAssertTrue(app.staticTexts["Love your first log?"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.staticTexts["Love your first scan?"].exists)
+    Thread.sleep(forTimeInterval: 1.2)
+    capture("First typed offer")
+  }
+
+  func testManualReviewSurvivesBackgroundAndRelaunch() {
     let app = captureMeal()
-    XCTAssertTrue(button(app, containing: "auto-adding").exists)
+    let add = app.buttons["Add to Today"]
+    XCTAssertTrue(add.waitForExistence(timeout: 8))
+    Thread.sleep(forTimeInterval: 16)
+    XCTAssertTrue(add.isHittable)
+    XCUIDevice.shared.press(.home)
+    app.activate()
+    XCTAssertTrue(add.waitForExistence(timeout: 5))
+    app.terminate()
+    app.launchArguments = ["--route", "home", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launchEnvironment = [:]
+    app.launch()
+    XCTAssertTrue(add.waitForExistence(timeout: 8))
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 546").exists)
+    capture("Recovered review")
+    tap(add)
     let logged = button(app, containing: "Salmon bowl, Protein")
-    let start = Date()
-    XCTAssertTrue(logged.waitForExistence(timeout: 22))
-    XCTAssertGreaterThan(Date().timeIntervalSince(start), 10)
-    XCTAssertFalse(button(app, containing: "auto-adding").exists)
-    tap(button(app, containing: "Salmon bowl"))
-    tap(app.buttons["Undo log"])
-    XCTAssertTrue(app.buttons["Add meal"].waitForExistence(timeout: 6))
-    XCTAssertFalse(button(app, containing: "Salmon bowl").exists)
+    XCTAssertTrue(logged.waitForExistence(timeout: 6))
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(logged.waitForExistence(timeout: 6))
+    XCTAssertFalse(add.exists)
   }
 
   func testCameraPhotoHasNoArtworkButton() {
@@ -780,7 +832,7 @@ final class Journeys: XCTestCase {
 
   private func assertPhotoMenuClearOfPanel(_ app: XCUIApplication) {
     let menu = app.buttons["detail.photo"]
-    let status = app.staticTexts["Preview · Auto-add paused"]
+    let status = app.staticTexts["Meal preview"]
     XCTAssertTrue(menu.waitForExistence(timeout: 5))
     XCTAssertTrue(status.waitForExistence(timeout: 5))
     XCTAssertTrue(menu.isHittable)
@@ -910,8 +962,15 @@ final class Journeys: XCTestCase {
     capture("Guide framing")
     tap(shutter)
     XCTAssertTrue(button(app, containing: "Salmon bowl").waitForExistence(timeout: 15))
-    Thread.sleep(forTimeInterval: 1.6) // Capture the completed annotation before auto-add.
+    Thread.sleep(forTimeInterval: 1.6) // Let the guide finish drawing.
+    XCTAssertTrue(button(app, containing: "Salmon bowl").exists)
     capture("Guide review")
+    tap(app.buttons["Fix estimate"])
+    tap(app.buttons["Half"])
+    tap(app.buttons["Apply"])
+    XCTAssertTrue(button(app, containing: "Salmon bowl, 273").waitForExistence(timeout: 6))
+    Thread.sleep(forTimeInterval: 1.4)
+    capture("Guide after correction")
     tap(app.buttons["Not now"])
     tap(app.buttons["Add meal"])
     XCTAssertFalse(close.exists)

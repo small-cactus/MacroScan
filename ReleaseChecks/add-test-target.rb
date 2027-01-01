@@ -153,6 +153,7 @@ inject(source, '        loadState()', <<~'SWIFT')
         if ProcessInfo.processInfo.environment["CHECK_GOALS"] == "yes" {
             // Each UI journey seeds its own journal. A previous test's meals can
             // otherwise trigger a review or offer over an unrelated detail view.
+            try? FileManager.default.removeItem(at: pendingURL)
             entries = []
             let firstRun = ProcessInfo.processInfo.environment["CHECK_FIRST_MEAL"] == "yes"
             if firstRun { hasEverScanned = false }
@@ -184,12 +185,13 @@ inject(source, '        loadState()', <<~'SWIFT')
         // flows must present their own paywalls in the UI tests.
         if let offer = ProcessInfo.processInfo.environment["CHECK_OFFER"] {
             profile = nil
+            if offer == "typed" { defaults.removeObject(forKey: "ms_first_meal_logged") }
             if offer == "first-meal" {
                 defaults.removeObject(forKey: "ms_first_meal_logged")
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(1))
                     self.commitEntry(MealEntry(scanId: "first", date: MealEntry.isoString(), productName: "Salmon bowl",
-                        nutrients: FoodNutrients(calories: NutrientAmount(amount: 640))), replacesId: nil)
+                        nutrients: FoodNutrients(calories: NutrientAmount(amount: 640)), typedEntry: false), replacesId: nil)
                 }
             }
             if offer == "last-scan" {

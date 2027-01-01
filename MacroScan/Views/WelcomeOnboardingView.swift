@@ -1719,7 +1719,7 @@ private struct TypingBubble: View {
 }
 
 // The preview uses the production card and buttons. Its sample never enters
-// the journal or the upload queue, even when the countdown finishes.
+// the journal or the upload queue.
 private struct PracticeScan: View {
     private enum Step { case camera, opening, inspecting, review }
     @State private var step = Step.camera
@@ -1729,7 +1729,6 @@ private struct PracticeScan: View {
     private var motion: AppMotion { AppMotion(reduceMotion) }
     let advance: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var framed = false
     @State private var details = false
     @State private var editing = false
@@ -1764,7 +1763,7 @@ private struct PracticeScan: View {
                     .font(.title.bold()).accessibilityAddTraits(.isHeader)
                     .accessibilityFocused($readResult)
                     .padding(.horizontal, 14)
-                Text("Add to Today logs the meal. Just checking? Tap Not now before the 15-second timer ends.")
+                Text("Try adding this sample bowl. It won’t be saved.")
                     .setupSubtitle(light: .primary)
                     .padding(.horizontal, 14)
             } else {
@@ -1868,7 +1867,7 @@ private struct PracticeScan: View {
         .accessibilityLabel("Take practice photo")
     }
 
-    // Simulate the camera events locally. Only the review step owns a countdown.
+    // Simulate the camera events locally.
     @MainActor private func runStep() async throws {
         switch step {
         case .camera:
@@ -1893,7 +1892,6 @@ private struct PracticeScan: View {
                           thumbnail: UIImage(named: "PracticeBowl"), status: .preview(sample), mode: .fast)
         return MealPreviewSheet(job: job, meal: sample, onConfirm: advance, onDiscard: advance,
                                 onFix: { editing = true }, onInspectDetails: { details = true },
-                                paused: details || editing || afterDetails != nil || voiceOver,
                                 onDismiss: retake)
             .multilineTextAlignment(.leading)
     }

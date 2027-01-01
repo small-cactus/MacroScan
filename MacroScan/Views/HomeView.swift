@@ -149,10 +149,15 @@ struct HomeView: View {
             pendingFix == nil && !showStreakSheet
     }
 
+    private var failedJobTitle: LocalizedStringKey {
+        let failed = journal.jobs.first { $0.id == journal.firstFailedJob?.id }
+        return failed?.source == .typed ? "Recheck" : "Scan Couldn't Finish"
+    }
+
     private var failedJobAlertBinding: Binding<Bool> {
         let id = journal.firstFailedJob?.id
         return Binding(get: { availableForResponse && journal.pendingQuestion == nil && id != nil },
-                       set: { if !$0, let id { journal.cancelJob(id: id) } })
+                       set: { _ in })
     }
 
     private var questionBinding: Binding<Bool> {
@@ -316,11 +321,14 @@ struct HomeView: View {
         }
         .mealCorrectionSheet($correction)
         .sheet(isPresented: questionBinding) { MealQuestionSheet() }
-        .alert("Scan Couldn't Finish", isPresented: failedJobAlertBinding, presenting: journal.firstFailedJob) { failed in
+        .alert(failedJobTitle, isPresented: failedJobAlertBinding, presenting: journal.firstFailedJob) { failed in
             if !subscription.isUnlimited, isQuotaError(code: failed.code, message: failed.message) {
-                Button("Upgrade") { subscription.presentPaywall(placement: "no-scans-fortune") }
+                Button("Upgrade") { journal.cancelJob(id: failed.id); subscription.presentPaywall(placement: "no-scans-fortune") }
             }
-            Button("OK", role: .cancel) {}
+            if journal.canRetry(failed.id) {
+                Button("Try again") { journal.retryJob(failed.id, subscription: subscription) }
+            }
+            Button("OK", role: .cancel) { journal.cancelJob(id: failed.id) }
         } message: { failed in
             Text(verbatim: failed.message)
         }
@@ -712,7 +720,7 @@ struct HomeView: View {
             }
             .buttonStyle(ResponsivePress())
             .accessibilityLabel(featured.map { [$0.provisionalTitle ?? "", $0.mode.label, $0.currentStage.title, jobs.count > 1 ? label : ""].filter { !$0.isEmpty }.joined(separator: ", ") } ?? label)
-            .accessibilityHint(expandedQueue ? String(localized: "Hide scans") : String(localized: "Show scans and cancellation controls"))
+            .accessibilityHint(jobs.contains { $0.source == .typed } ? String(localized: "Meals") : (expandedQueue ? String(localized: "Hide scans") : String(localized: "Show scans and cancellation controls")))
 
             if expandedQueue {
                 Divider().padding(.horizontal, 16)
@@ -734,7 +742,7 @@ struct HomeView: View {
                                         .foregroundStyle(MacroPalette.caption).frame(width: 44, height: 44)
                                 }
                                 .buttonStyle(ResponsivePress())
-                                .accessibilityLabel("Cancel scan for \(job.provisionalTitle ?? job.label)")
+                                .accessibilityLabel(Text("Cancel") + Text(verbatim: ", " + (job.provisionalTitle ?? job.label)))
                             }
                             .padding(.horizontal, 12).frame(height: 52)
                             .transition(motion.row)
@@ -1039,7 +1047,6 @@ struct MealPreviewSheet: View {
     let onDiscard: () -> Void
     let onFix: () -> Void
     let onInspectDetails: () -> Void
-    let paused: Bool
     var impact: MealImpact? = nil
     var debugRecord: ScanDebugRecord? = nil
     var onInspectDebug: (() -> Void)? = nil
@@ -1080,7 +1087,7 @@ struct MealPreviewSheet: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .accessibilityHint("View ingredients and nutrition. Pauses auto-add.")
+                .accessibilityHint(Text(job.guideExplanation ?? String(localized: "Details")))
 
                 Button {
                     Haptics.selection()
@@ -1132,7 +1139,7 @@ struct MealPreviewSheet: View {
                 }
                 .buttonStyle(ResponsivePress())
                 .accessibilityIdentifier("preview.debug")
-                .accessibilityHint("Inspect depth map and prediction inputs. Pauses auto-add.")
+                .accessibilityHint("Inspect depth map and prediction inputs.")
             }
 
             HStack(spacing: 10) {
@@ -1144,12 +1151,12 @@ struct MealPreviewSheet: View {
                         .roundedFont(16, weight: .semibold)
                         .lineLimit(1)
                         .padding(.horizontal, 20)
-                        .frame(height: AutoAddCountdownButton.height)
+                        .frame(height: AddMealButton.height)
                         .macroSurface(in: Capsule(), fallback: Color(uiColor: .tertiarySystemFill),
                                       tint: .white.opacity(0.12))
                 }
                 .accessibilityHint("Closes this estimate without adding it to your journal.")
-                AutoAddCountdownButton(jobId: job.id, paused: paused || dragOffset > 0, onConfirm: onConfirm)
+                AddMealButton(onConfirm: onConfirm)
             }
             .buttonStyle(ResponsivePress())
             .padding(.top, 2)
@@ -1608,7 +1615,7 @@ struct TypeMealSheet: View {
 
     private var modeMenu: some View {
         Menu {
-            Picker("Scan mode", selection: $scanMode) {
+            Picker("Recheck mode", selection: $scanMode) {
                 ForEach(ScanMode.allCases) { mode in
                     Label(mode.label, systemImage: subscription.menuSymbol(for: mode)).tag(mode)
                 }
@@ -1624,7 +1631,7 @@ struct TypeMealSheet: View {
             .contentShape(Rectangle())
         }
         .tint(.primary)
-        .accessibilityLabel("Scan mode \(scanMode.label)")
+        .accessibilityLabel(Text("Recheck mode") + Text(verbatim: ", " + scanMode.label))
         .accessibilityIdentifier("typed.scanMode")
     }
 

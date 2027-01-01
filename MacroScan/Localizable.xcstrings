@@ -17979,542 +17979,6 @@
         }
       }
     },
-    "Add to Today logs the meal. Just checking? Tap Not now before the 15-second timer ends.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "اضغط على «إضافة إلى سجل اليوم» لتسجيل الوجبة. تريد التجربة فقط؟ اضغط على «ليس الآن» قبل انتهاء مهلة الـ 15 ثانية."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“আজকের হিসাবে যোগ করুন” চাপলে খাবারটি নথিভুক্ত হবে। শুধু দেখে নিচ্ছেন? 15 সেকেন্ডের টাইমার শেষ হওয়ার আগে “এখন নয়” চাপুন।"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toca «Afegeix a avui» per registrar l’àpat. Només vols veure l’estimació? Toca «Ara no» abans que s’acabin els 15 segons."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Klepnutím na „Přidat na dnešek“ jídlo zapíšete. Jen si to zkoušíte? Než uplyne 15 sekund, klepněte na „Teď ne“."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tryk på »Tilføj i dag« for at registrere måltidet. Vil du bare se resultatet? Tryk på »Ikke nu«, inden de 15 sekunder er gået."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mit „Für heute erfassen“ speicherst du die Mahlzeit. Du willst nur die Schätzung sehen? Tippe vor Ablauf der 15 Sekunden auf „Jetzt nicht“."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Άγγιξε «Προσθήκη για σήμερα» για να καταγράψεις το γεύμα. Θέλεις απλώς να δεις την εκτίμηση; Άγγιξε «Όχι τώρα» πριν περάσουν τα 15 δευτερόλεπτα."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add to Today logs the meal. Just checking? Tap Not now before the 15-second timer ends."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toca «Añadir a hoy» para registrar la comida. ¿Solo quieres ver la estimación? Toca «Ahora no» antes de que pasen los 15 segundos."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kirjaa ateria napauttamalla ”Lisää tälle päivälle”. Haluatko vain nähdä arvion? Napauta ”Ei nyt” ennen kuin 15 sekuntia on kulunut."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Touchez « Ajouter aujourd’hui » pour enregistrer le repas. Vous voulez juste voir l’estimation ? Touchez « Plus tard » avant la fin du décompte de 15 secondes."
-          }
-        },
-        "gu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“આજની નોંધમાં ઉમેરો” ટૅપ કરવાથી ભોજન નોંધાશે. ફક્ત જોઈ રહ્યા છો? 15 સેકન્ડનું ટાઇમર પૂરું થાય એ પહેલાં “હમણાં નહીં” ટૅપ કરો."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הקשה על ״הוספה להיום״ תתעד את הארוחה. רק רצית לראות את ההערכה? יש להקיש על ״לא עכשיו״ לפני שיחלפו 15 שניות."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“आज के लॉग में जोड़ें” टैप करने से खाना दर्ज हो जाएगा। बस देख रहे हैं? 15 सेकंड का टाइमर ख़त्म होने से पहले “अभी नहीं” टैप करें।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dodirni „Dodaj za danas” za unos obroka. Samo isprobavaš? Dodirni „Ne sada” prije nego što istekne 15 sekundi."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A „Hozzáadás mához” gombbal naplózhatod az étkezést. Csak kipróbálod? Koppints a „Most nem” gombra, mielőtt lejár a 15 másodperc."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ketuk “Catat hari ini” untuk mencatat makanan. Hanya ingin mencoba? Ketuk “Nanti saja” sebelum hitung mundur 15 detik berakhir."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tocca «Aggiungi a oggi» per registrare il pasto. Vuoi solo vedere la stima? Tocca «Non ora» prima che scadano i 15 secondi."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「今日の記録に追加」をタップすると食事が記録されます。確認するだけなら、15秒のタイマーが切れる前に「今はしない」をタップしてください。"
-          }
-        },
-        "kn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“ಇಂದಿಗೆ ಸೇರಿಸಿ” ಟ್ಯಾಪ್ ಮಾಡಿದರೆ ಊಟ ದಾಖಲಾಗುತ್ತದೆ. ಸುಮ್ಮನೆ ನೋಡುತ್ತಿದ್ದೀರಾ? 15 ಸೆಕೆಂಡಿನ ಟೈಮರ್ ಮುಗಿಯುವ ಮೊದಲು “ಈಗ ಬೇಡ” ಟ್ಯಾಪ್ ಮಾಡಿ."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "‘오늘 기록에 추가’를 탭하면 식사가 기록됩니다. 확인만 하려면 15초 타이머가 끝나기 전에 ‘나중에’를 탭하세요."
-          }
-        },
-        "ml": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“ഇന്നത്തേതിൽ ചേർക്കുക” ടാപ്പ് ചെയ്താൽ ഭക്ഷണം രേഖപ്പെടുത്തും. വെറുതെ നോക്കുകയാണോ? 15 സെക്കൻഡ് ടൈമർ തീരും മുൻപ് “ഇപ്പോൾ വേണ്ട” ടാപ്പ് ചെയ്യുക."
-          }
-        },
-        "mr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“आजच्या नोंदीत जोडा” टॅप केल्यावर जेवणाची नोंद होईल. फक्त पाहत आहात? 15 सेकंदांचा टाइमर संपण्यापूर्वी “आत्ता नको” टॅप करा."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ketik “Rekod hari ini” untuk merekodkan makanan. Sekadar mencuba? Ketik “Bukan sekarang” sebelum kira detik 15 saat tamat."
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trykk på «Legg til i dag» for å registrere måltidet. Vil du bare se anslaget? Trykk på «Ikke nå» før de 15 sekundene er gått."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tik op ‘Vandaag toevoegen’ om de maaltijd vast te leggen. Wil je alleen de schatting zien? Tik dan op ‘Niet nu’ voordat de 15 seconden om zijn."
-          }
-        },
-        "or": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“ଆଜିର ରେକର୍ଡରେ ଯୋଡ଼ନ୍ତୁ” ଟ୍ୟାପ୍ କଲେ ଭୋଜନ ରେକର୍ଡ ହେବ। କେବଳ ଦେଖୁଛନ୍ତି? 15 ସେକେଣ୍ଡର ଟାଇମର୍ ସରିବା ପୂର୍ବରୁ “ଏବେ ନୁହେଁ” ଟ୍ୟାପ୍ କରନ୍ତୁ।"
-          }
-        },
-        "pa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“ਅੱਜ ਲਈ ਜੋੜੋ” ਟੈਪ ਕਰਨ ਨਾਲ ਖਾਣਾ ਦਰਜ ਹੋ ਜਾਵੇਗਾ। ਬੱਸ ਵੇਖ ਰਹੇ ਹੋ? 15 ਸਕਿੰਟ ਦਾ ਟਾਈਮਰ ਮੁੱਕਣ ਤੋਂ ਪਹਿਲਾਂ “ਹੁਣੇ ਨਹੀਂ” ਟੈਪ ਕਰੋ।"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stuknij „Dodaj na dziś”, aby zapisać posiłek. Chcesz tylko sprawdzić wynik? Stuknij „Nie teraz”, zanim minie 15 sekund."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toque em “Adicionar a hoje” para registrar a refeição. Só quer ver a estimativa? Toque em “Agora não” antes que acabem os 15 segundos."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Atinge „Adaugă pentru azi” pentru a înregistra masa. Vrei doar să vezi rezultatul? Atinge „Nu acum” înainte să expire cele 15 secunde."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Нажмите «Добавить за сегодня», чтобы записать приём пищи. Просто пробуете? Нажмите «Не сейчас», пока не истекли 15 секунд."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Klepnutím na „Pridať na dnes“ jedlo zaznamenáte. Chcete si to len vyskúšať? Skôr než uplynie 15 sekúnd, klepnite na „Teraz nie“."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tapni »Dodaj za danes«, da zabeležiš obrok. Samo preizkušaš? Tapni »Ne zdaj«, preden poteče 15 sekund."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tryck på ”Lägg till idag” för att registrera måltiden. Vill du bara se uppskattningen? Tryck på ”Inte nu” innan de 15 sekunderna har gått."
-          }
-        },
-        "ta": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“இன்றைய பதிவில் சேர்” என்பதைத் தட்டினால் உணவு பதிவாகும். சும்மா பார்க்கிறீர்களா? 15 வினாடி டைமர் முடிவதற்குள் “இப்போது வேண்டாம்” என்பதைத் தட்டவும்."
-          }
-        },
-        "te": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“ఈరోజుకు జోడించండి” నొక్కితే భోజనం నమోదవుతుంది. ఊరికే చూస్తున్నారా? 15 సెకన్ల టైమర్ ముగిసేలోపు “ఇప్పుడు వద్దు” నొక్కండి."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "แตะ “เพิ่มในวันนี้” เพื่อบันทึกมื้อนี้ แค่อยากลองดูใช่ไหม แตะ “ไว้ก่อน” ก่อนจะครบ 15 วินาที"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Öğünü kaydetmek için “Bugüne ekle” seçeneğine dokun. Sadece tahmini mi görmek istiyorsun? 15 saniyelik geri sayım bitmeden “Şimdi değil” seçeneğine dokun."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Торкніть «Додати за сьогодні», щоб записати прийом їжі. Просто пробуєте? Торкніть «Не зараз», доки не минуло 15 секунд."
-          }
-        },
-        "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "”آج کے ریکارڈ میں شامل کریں“ کو ٹیپ کرنے سے کھانا درج ہو جائے گا۔ صرف دیکھ رہے ہیں؟ 15 سیکنڈ کا ٹائمر ختم ہونے سے پہلے ”ابھی نہیں“ کو ٹیپ کریں۔"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chạm vào “Ghi vào hôm nay” để ghi lại bữa ăn. Chỉ muốn thử thôi? Chạm vào “Để sau” trước khi hết 15 giây đếm ngược."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "轻点“记入今天”即可记录这餐。只想看看？请在 15 秒倒计时结束前轻点“暂不添加”。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "點一下「記入今天」就能記錄這一餐。只想看看？請在 15 秒倒數結束前點一下「暫不新增」。"
-          }
-        }
-      }
-    },
-    "Add to Today, auto-adding in %lld seconds": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "إضافة إلى سجل اليوم، ستُضاف الوجبة تلقائيًا بعد %lld ثانية"
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "আজকের হিসাবে যোগ করুন, %lld সেকেন্ড পর নিজে থেকেই যোগ হবে"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Afegeix a avui, s’afegirà automàticament d’aquí a %lld segons"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Přidat na dnešek, automaticky za %lld s"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tilføj i dag, tilføjes automatisk om %lld sekunder"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Für heute erfassen, automatische Erfassung in %lld Sekunden"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Προσθήκη για σήμερα, αυτόματη προσθήκη σε %lld δευτερόλεπτα"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add to Today, auto-adding in %lld seconds"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Añadir a hoy, se añadirá automáticamente en %lld segundos"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lisää tälle päivälle, lisätään automaattisesti %lld sekunnin kuluttua"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajouter aujourd’hui, ajout automatique dans %lld secondes"
-          }
-        },
-        "gu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "આજની નોંધમાં ઉમેરો, %lld સેકન્ડમાં આપમેળે ઉમેરાશે"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הוספה להיום, הארוחה תתווסף אוטומטית בעוד %lld שניות"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "आज के लॉग में जोड़ें, %lld सेकंड में अपने आप जुड़ जाएगा"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dodaj za danas, automatski za %lld s"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hozzáadás mához, automatikusan %lld másodperc múlva"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Catat hari ini, otomatis dicatat dalam %lld detik"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aggiungi a oggi, aggiunta automatica tra %lld secondi"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "今日の記録に追加。%lld秒後に自動追加されます"
-          }
-        },
-        "kn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ಇಂದಿಗೆ ಸೇರಿಸಿ, %lld ಸೆಕೆಂಡುಗಳಲ್ಲಿ ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಸೇರುತ್ತದೆ"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "오늘 기록에 추가, %lld초 후 자동 추가"
-          }
-        },
-        "ml": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ഇന്നത്തേതിൽ ചേർക്കുക, %lld സെക്കൻഡിനുള്ളിൽ സ്വയം ചേർക്കും"
-          }
-        },
-        "mr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "आजच्या नोंदीत जोडा, %lld सेकंदांत आपोआप जोडले जाईल"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rekod hari ini, akan direkodkan secara automatik dalam %lld saat"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Legg til i dag, legges til automatisk om %lld sekunder"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vandaag toevoegen, automatisch over %lld seconden"
-          }
-        },
-        "or": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ଆଜିର ରେକର୍ଡରେ ଯୋଡ଼ନ୍ତୁ, %lld ସେକେଣ୍ଡ ପରେ ଆପେ ଆପେ ଯୋଡ଼ି ହେବ"
-          }
-        },
-        "pa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ਅੱਜ ਲਈ ਜੋੜੋ, %lld ਸਕਿੰਟਾਂ ਵਿੱਚ ਆਪਣੇ ਆਪ ਜੁੜ ਜਾਵੇਗਾ"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dodaj na dziś, automatyczne dodanie za %lld s"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adicionar a hoje, inclusão automática em %lld segundos"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adaugă pentru azi, automat în %lld s"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Добавить за сегодня, автоматическое добавление через %lld с"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pridať na dnes, automaticky o %lld s"
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dodaj za danes, samodejno čez %lld s"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lägg till idag, läggs till automatiskt om %lld sekunder"
-          }
-        },
-        "ta": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "இன்றைய பதிவில் சேர், %lld வினாடிகளில் தானாகச் சேர்க்கப்படும்"
-          }
-        },
-        "te": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ఈరోజుకు జోడించండి, %lld సెకన్లలో ఆటోమేటిక్‌గా జోడించబడుతుంది"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "เพิ่มในวันนี้ จะเพิ่มอัตโนมัติในอีก %lld วินาที"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bugüne ekle, %lld saniye sonra otomatik olarak eklenecek"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Додати за сьогодні, автоматичне додавання через %lld с"
-          }
-        },
-        "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "آج کے ریکارڈ میں شامل کریں، %lld سیکنڈ بعد خودبخود شامل ہو جائے گا"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ghi vào hôm nay, tự động ghi sau %lld giây"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "记入今天，%lld 秒后自动添加"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "記入今天，%lld 秒後自動新增"
-          }
-        }
-      }
-    },
     "Black coffee": {
       "localizations": {
         "en": {
@@ -31107,274 +30571,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "增肌"
-          }
-        }
-      }
-    },
-    "By default, scanning food shows how it affects today’s remaining calories and macros before saving it. Tap Add to Today to log it, or wait for the 15-second auto-add timer. Meals that already look eaten are logged automatically with an Undo option.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "افتراضيًا، يعرض المسح أثر الوجبة في السعرات والمغذيات الكبرى المتبقية لليوم قبل حفظها. اضغط على «إضافة إلى سجل اليوم» أو انتظر ١٥ ثانية لتُضاف تلقائيًا. إذا بدا أنك تناولت الوجبة بالفعل، تُسجّل تلقائيًا مع إمكانية التراجع."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ডিফল্ট সেটিংসে খাবার স্ক্যান করলে সেভ করার আগেই দেখবেন, খাবারটি যোগ করলে আজ কত ক্যালোরি ও ম্যাক্রো বাকি থাকবে। নথিভুক্ত করতে ‘আজকের হিসাবে যোগ করুন’ ট্যাপ করুন বা ১৫ সেকেন্ড অপেক্ষা করুন। সময় শেষ হলে খাবারটি নিজে থেকেই যোগ হবে। খাবারটি ইতিমধ্যে খাওয়া হয়েছে বলে মনে হলে তা সঙ্গে সঙ্গেই নথিভুক্ত হয়। চাইলে তা ফিরিয়ে নিতে পারবেন।"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Per defecte, abans de desar l’àpat veuràs com canvien les calories i els macros que et queden avui. Toca «Afegeix a avui» o espera 15 segons. Si sembla que ja has menjat, l’àpat es registra directament i ho pots desfer."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Po skenování standardně uvidíš, jak jídlo ovlivní dnešní zbývající kalorie a makroživiny. Klepni na Přidat na dnešek nebo počkej 15 sekund na automatické přidání. Pokud už jídlo vypadá snědené, zapíše se automaticky a zápis můžeš vrátit zpět."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Som standard kan du se, hvor mange kalorier og makroer du har tilbage i dag, før du gemmer måltidet. Tryk på “Tilføj i dag”, eller vent 15 sekunder. Måltider, der ser ud til at være spist, registreres straks. Du kan fortryde."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Standardmäßig siehst du vor dem Speichern, wie viele Kalorien und Makros dir heute nach dieser Mahlzeit bleiben. Tippe auf „Für heute erfassen“ oder warte 15 Sekunden. Bereits verzehrt wirkende Mahlzeiten werden sofort erfasst. Du kannst das rückgängig machen."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Από προεπιλογή, όταν σαρώνεις ένα γεύμα, πριν το καταγράψεις βλέπεις πώς θα αλλάξει το σημερινό υπόλοιπο θερμίδων και μακροθρεπτικών. Πάτησε «Προσθήκη για σήμερα» ή περίμενε 15 δευτερόλεπτα για αυτόματη προσθήκη. Τα γεύματα που φαίνεται να έχεις ήδη φάει καταγράφονται αυτόματα, με δυνατότητα αναίρεσης."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "By default, scanning food shows how it affects today’s remaining calories and macros before saving it. Tap Add to Today to log it, or wait for the 15-second auto-add timer. Meals that already look eaten are logged automatically with an Undo option."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Por defecto, antes de guardar la comida verás cómo cambia lo que te queda de calorías y macros para hoy. Toca «Añadir a hoy» o espera 15 segundos. Si parece que ya has comido, se registrará directamente y podrás deshacerlo."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Oletuksena näet ennen tallentamista, paljonko kaloreita ja makroja päivälle jää aterian jälkeen. Napauta Lisää tälle päivälle tai odota 15 sekuntia. Jo syödyiltä näyttävät ateriat kirjataan suoraan. Voit kumota kirjauksen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Par défaut, tu vois combien de calories et de macros il te restera aujourd’hui avant d’enregistrer le repas. Touche « Ajouter aujourd’hui » ou attends 15 secondes. Si le repas semble déjà consommé, il est enregistré automatiquement. Tu peux annuler cet ajout."
-          }
-        },
-        "gu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "સામાન્ય રીતે ભોજન સ્કૅન કરતાં જ, તેને સાચવતાં પહેલાં આજની બાકી કૅલરી અને મૅક્રો પર તેની શું અસર થશે તે દેખાય છે. નોંધવા માટે “આજની નોંધમાં ઉમેરો” પર ટૅપ કરો અથવા ૧૫ સેકન્ડ રાહ જુઓ. એ પછી ભોજન આપમેળે ઉમેરાશે. ભોજન પહેલેથી ખવાયેલું જણાય તો તે આપમેળે નોંધાય છે અને નોંધ પાછી ખેંચવાનો વિકલ્પ મળે છે."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "כברירת מחדל, לפני השמירה מוצג בסריקה איך הארוחה תשפיע על יתרת הקלוריות ואבות המזון להיום. אפשר להקיש על ״הוספה להיום״ או להמתין 15 שניות להוספה אוטומטית. ארוחות שנראות כאילו כבר נאכלו מתועדות אוטומטית עם אפשרות לבטל."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "आम तौर पर खाना स्कैन करने पर, सेव करने से पहले दिखता है कि आज की बची हुई कैलोरी और मैक्रो पर इसका क्या असर होगा। इसे दर्ज करने के लिए “आज के लॉग में जोड़ें” पर टैप करें या 15 सेकंड रुकें। उसके बाद यह अपने आप जुड़ जाएगा। अगर लगता है कि खाना पहले ही खाया जा चुका है, तो यह अपने आप दर्ज हो जाता है। आप इस एंट्री को तुरंत हटा भी सकते हैं।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prije spremanja prema zadanim postavkama vidiš kako obrok utječe na preostale kalorije i makronutrijente za danas. Dodirni Dodaj za danas ili pričekaj 15 sekundi za automatsko dodavanje. Ako obrok izgleda kao da je već pojeden, automatski se bilježi uz mogućnost poništavanja."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alapból beolvasás után, mentés előtt látod, hogyan változik az étkezéssel a mai kalória- és makrókereted. Koppints a Hozzáadás mához gombra, vagy várj 15 másodpercet az automatikus hozzáadásra. Ha az étel már elfogyasztottnak tűnik, az app automatikusan rögzíti. Ezt visszavonhatod."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Secara default, setiap kali kamu memindai makanan, kamu bisa melihat perubahan sisa kalori dan zat gizi makro hari ini sebelum menyimpan. Ketuk “Catat hari ini” atau tunggu 15 detik agar makanan dicatat otomatis. Jika foto menunjukkan bahwa kamu sudah makan, makanan akan langsung dicatat. Kamu bisa mengurungkan pencatatan ini."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Di solito, prima di salvare il pasto vedi come cambiano le calorie e i macro che ti restano oggi. Tocca “Aggiungi a oggi” o attendi 15 secondi. Se il pasto sembra già consumato, viene registrato subito. Puoi annullare l’aggiunta."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "初期設定では、食事をスキャンすると、記録後の今日の残りカロリーと三大栄養素を保存前に確認できます。「今日の記録に追加」をタップするか、15秒後の自動追加をお待ちください。すでに食べたと判断された食事は自動で記録されますが、取り消すこともできます。"
-          }
-        },
-        "kn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ಸಾಮಾನ್ಯವಾಗಿ ಆಹಾರವನ್ನು ಸ್ಕ್ಯಾನ್ ಮಾಡಿದಾಗ, ಉಳಿಸುವ ಮೊದಲೇ ಇಂದಿಗೆ ಉಳಿದ ಕ್ಯಾಲೊರಿ ಮತ್ತು ಮ್ಯಾಕ್ರೋಗಳು ಹೇಗೆ ಬದಲಾಗುತ್ತವೆ ಎಂದು ತೋರಿಸಲಾಗುತ್ತದೆ. ದಾಖಲಿಸಲು ‘ಇಂದಿಗೆ ಸೇರಿಸಿ’ ಒತ್ತಿ ಅಥವಾ ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಸೇರಲು 15 ಸೆಕೆಂಡು ಕಾಯಿರಿ. ಈಗಾಗಲೇ ತಿಂದಂತೆ ಕಾಣುವ ಊಟಗಳು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ದಾಖಲಾಗುತ್ತವೆ. ಆ ದಾಖಲೆಯನ್ನು ರದ್ದುಮಾಡಬಹುದು."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "기본 설정에서는 음식을 스캔하면 저장하기 전에 오늘 남은 칼로리와 3대 영양소가 어떻게 달라지는지 볼 수 있어요. ‘오늘 기록에 추가’를 탭하거나 15초 후 자동으로 추가될 때까지 기다리세요. 이미 먹은 것으로 보이는 식사는 자동으로 기록되며 취소할 수 있어요."
-          }
-        },
-        "ml": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "സാധാരണയായി ഭക്ഷണം സ്കാൻ ചെയ്യുമ്പോൾ, സേവ് ചെയ്യുന്നതിന് മുമ്പേ ഇന്നത്തേക്ക് ബാക്കിയുള്ള കലോറിയും മാക്രോകളും എങ്ങനെ മാറുമെന്ന് കാണിക്കും. രേഖപ്പെടുത്താൻ ‘ഇന്നത്തേതിൽ ചേർക്കുക’ അമർത്തുക അല്ലെങ്കിൽ തനിയെ ചേർക്കാൻ 15 സെക്കൻഡ് കാത്തിരിക്കുക. ഇതിനകം കഴിച്ചതായി തോന്നുന്ന ഭക്ഷണം തനിയെ രേഖപ്പെടുത്തും. ആ രേഖപ്പെടുത്തൽ പഴയപടിയാക്കാം."
-          }
-        },
-        "mr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "सामान्यतः जेवण स्कॅन केल्यावर ते जतन करण्यापूर्वी आजच्या उरलेल्या कॅलरी आणि मॅक्रोवर त्याचा काय परिणाम होईल हे दिसते. जेवण नोंदवण्यासाठी “आजच्या नोंदीत जोडा” वर टॅप करा किंवा १५ सेकंद थांबा. त्यानंतर ते आपोआप जोडले जाईल. जेवण आधीच खाल्लेले दिसल्यास ते आपोआप नोंदवले जाते आणि नोंद पूर्ववत करण्याचा पर्याय मिळतो."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Secara lalai, apabila anda mengimbas makanan, anda akan melihat kesannya pada baki kalori dan makronutrien hari ini sebelum menyimpan. Ketik “Rekod hari ini” atau tunggu 15 saat untuk merekodkannya secara automatik. Hidangan yang kelihatan sudah dimakan akan direkodkan secara automatik dan anda boleh membuat asal tindakan ini."
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Som standard ser du hvor mange kalorier og makroer du har igjen i dag før du lagrer måltidet. Trykk på «Legg til i dag» eller vent 15 sekunder. Måltider som ser ut til å være spist, loggføres med en gang. Du kan angre."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Standaard zie je vóór het opslaan hoeveel calorieën en macro’s je vandaag na de maaltijd overhoudt. Tik op ‘Vandaag toevoegen’ of wacht 15 seconden. Als de maaltijd al opgegeten lijkt, wordt deze meteen vastgelegd. Je kunt dit ongedaan maken."
-          }
-        },
-        "or": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ଡିଫଲ୍ଟ ସେଟିଂସ୍‌ରେ ଭୋଜନ ସ୍କାନ୍ କଲେ ସେଭ୍ କରିବା ପୂର୍ବରୁ ଦେଖିପାରିବେ ଯେ ଏହାକୁ ଯୋଡ଼ିଲେ ଆଜି କେତେ କ୍ୟାଲୋରି ଓ ମାକ୍ରୋ ବାକି ରହିବ। ରେକର୍ଡ କରିବାକୁ ‘ଆଜିର ରେକର୍ଡରେ ଯୋଡ଼ନ୍ତୁ’ ଟ୍ୟାପ୍ କରନ୍ତୁ କିମ୍ବା ୧୫ ସେକେଣ୍ଡ ଅପେକ୍ଷା କରନ୍ତୁ। ସମୟ ସରିଲେ ଭୋଜନ ଆପେ ଆପେ ଯୋଡ଼ି ହେବ। ଆଗରୁ ଖାଇ ସାରିଥିବା ଭଳି ଦେଖାଗଲେ ଭୋଜନ ତୁରନ୍ତ ରେକର୍ଡ ହୁଏ। ଚାହିଁଲେ ଏହାକୁ ଫେରାଇ ନେଇପାରିବେ।"
-          }
-        },
-        "pa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ਆਮ ਤੌਰ ’ਤੇ ਖਾਣਾ ਸਕੈਨ ਕਰਨ ਮਗਰੋਂ, ਸੇਵ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਦਿਸਦਾ ਹੈ ਕਿ ਅੱਜ ਦੀਆਂ ਬਾਕੀ ਕੈਲੋਰੀਆਂ ਤੇ ਮੈਕਰੋ ’ਤੇ ਇਸ ਦਾ ਕੀ ਅਸਰ ਪਵੇਗਾ। ਦਰਜ ਕਰਨ ਲਈ “ਅੱਜ ਲਈ ਜੋੜੋ” ’ਤੇ ਟੈਪ ਕਰੋ ਜਾਂ 15 ਸਕਿੰਟ ਉਡੀਕੋ। ਫਿਰ ਇਹ ਆਪਣੇ ਆਪ ਜੁੜ ਜਾਵੇਗਾ। ਜੇ ਲੱਗੇ ਕਿ ਖਾਣਾ ਪਹਿਲਾਂ ਹੀ ਖਾਧਾ ਜਾ ਚੁੱਕਾ ਹੈ, ਤਾਂ ਇਹ ਆਪਣੇ ਆਪ ਦਰਜ ਹੋ ਜਾਂਦਾ ਹੈ ਤੇ ਤੁਹਾਨੂੰ ਐਂਟਰੀ ਵਾਪਸ ਲੈਣ ਦਾ ਵਿਕਲਪ ਮਿਲਦਾ ਹੈ।"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Domyślnie po zeskanowaniu posiłku widzisz, ile kalorii i makroskładników zostanie na dziś po jego dodaniu. Stuknij „Dodaj na dziś” albo poczekaj 15 sekund, aż aplikacja sama zapisze posiłek. Jeśli wygląda na to, że posiłek jest już zjedzony, zapisze się od razu. Możesz cofnąć ten zapis."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Por padrão, antes de salvar, você vê como a refeição afeta as calorias e os macros que restam hoje. Toque em “Adicionar a hoje” ou aguarde 15 segundos. Se a refeição parecer já consumida, o registro é automático e você pode desfazê-lo."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "În mod implicit, după scanare vezi cum se schimbă caloriile și macronutrienții rămași pentru azi înainte de a salva masa. Apasă Adaugă pentru azi sau așteaptă 15 secunde pentru adăugarea automată. Mesele care par deja consumate se înregistrează automat, cu opțiunea de anulare."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "По умолчанию после сканирования вы видите, сколько калорий и БЖУ останется на сегодня, если добавить блюдо. Нажмите «Добавить за сегодня» или подождите 15 секунд, пока блюдо добавится автоматически. Если по фото видно, что вы уже поели, запись появится сразу. Её можно отменить."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Po skenovaní pred uložením štandardne uvidíš, ako jedlo ovplyvní dnešné zostávajúce kalórie a makroživiny. Klepni na Pridať na dnes alebo počkaj 15 sekúnd na automatické pridanie. Ak jedlo vyzerá zjedené, zapíše sa automaticky a zápis môžeš vrátiť späť."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Privzeto po skeniranju pred shranjevanjem vidiš, kako obrok vpliva na preostale kalorije in makrohranila za danes. Tapni Dodaj za danes ali počakaj 15 sekund na samodejno dodajanje. Obroki, ki so videti že zaužiti, se samodejno zabeležijo, vnos pa lahko razveljaviš."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Som standard ser du hur måltiden påverkar dagens återstående kalorier och makron innan du sparar. Tryck på ”Lägg till idag” eller vänta 15 sekunder. Måltider som ser ut att vara uppätna loggas direkt. Du kan ångra det."
-          }
-        },
-        "ta": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "இயல்பாக, உணவை ஸ்கேன் செய்ததும், அதைச் சேமிக்கும் முன் இன்றைய மீதமுள்ள கலோரிகளும் பேரூட்டங்களும் எப்படி மாறும் என்று காட்டப்படும். பதிவு செய்ய ‘இன்றைய பதிவில் சேர்’ என்பதைத் தட்டவும் அல்லது தானாகச் சேர 15 வினாடிகள் காத்திருக்கவும். ஏற்கெனவே சாப்பிட்டதாகத் தோன்றும் உணவுகள் தானாகப் பதிவாகும். அந்தப் பதிவைச் செயல்தவிர்க்கலாம்."
-          }
-        },
-        "te": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "సాధారణంగా ఆహారాన్ని స్కాన్ చేసినప్పుడు, సేవ్ చేసే ముందే ఈరోజుకు మిగిలిన కేలరీలు, మాక్రోలు ఎలా మారుతాయో చూపిస్తుంది. నమోదు చేయడానికి ‘ఈరోజుకు జోడించండి’ నొక్కండి లేదా ఆటోమేటిక్‌గా జోడించే వరకు 15 సెకన్లు వేచి ఉండండి. ఇప్పటికే తిన్నట్లు కనిపించే భోజనాలు ఆటోమేటిక్‌గా నమోదవుతాయి. ఆ నమోదును వెనక్కి తీసుకోవచ్చు."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ตามค่าเริ่มต้น เมื่อสแกนอาหาร คุณจะเห็นว่าแคลอรีและสารอาหารหลักที่เหลือวันนี้จะเปลี่ยนไปอย่างไรก่อนบันทึก แตะ “เพิ่มในวันนี้” เพื่อบันทึกทันที หรือรอ 15 วินาทีเพื่อให้แอปเพิ่มให้อัตโนมัติ หากดูเหมือนว่ากินอาหารไปแล้ว แอปจะบันทึกให้อัตโนมัติและคุณสามารถเลิกทำได้"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Varsayılan olarak, bir yemeği taradığında kaydetmeden önce bugünkü kalan kalori ve makro besin miktarlarının nasıl değişeceğini görürsün. Kaydetmek için “Bugüne ekle”ye dokun veya otomatik ekleme için 15 saniye bekle. Yenmiş gibi görünen öğünler otomatik kaydedilir. İstersen “Kaydı geri al” seçeneğini kullanabilirsin."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "За замовчуванням після сканування ви бачите, скільки калорій і БЖВ залишиться на сьогодні, якщо додати страву. Натисніть «Додати за сьогодні» або зачекайте 15 секунд, доки страва додасться автоматично. Якщо з фото видно, що ви вже поїли, запис з’явиться одразу. Його можна скасувати."
-          }
-        },
-        "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "عام طور پر اسکین کے بعد محفوظ کرنے سے پہلے دکھایا جاتا ہے کہ کھانے سے آج کی باقی کیلوریز اور میکروز پر کیا اثر پڑے گا۔ «آج کے ریکارڈ میں شامل کریں» پر ٹیپ کریں یا خودکار اندراج کے لیے ۱۵ سیکنڈ انتظار کریں۔ جو کھانا پہلے ہی کھایا ہوا لگے وہ خودبخود درج ہو جاتا ہے۔ آپ اس اندراج کو واپس لے سکتے ہیں۔"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Theo mặc định, khi quét món ăn, bạn sẽ thấy lượng calo và dưỡng chất đa lượng còn lại trong ngày thay đổi ra sao trước khi lưu. Chạm vào “Ghi vào hôm nay” để ghi ngay hoặc chờ 15 giây để ứng dụng tự động ghi. Nếu ảnh cho thấy bạn đã ăn, ứng dụng sẽ tự động ghi và bạn có thể hoàn tác."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "默认情况下，扫描食物后，你会先看到记录这餐后今天还剩多少热量和三大营养素。轻点“记入今天”即可保存，也可以等 15 秒自动添加。看起来已经吃过的餐食会自动记录，你可以撤销。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "依照預設，掃描食物後，你會先看到記錄這餐後今天還剩多少熱量和三大營養素。點一下「記入今天」即可儲存，也可以等 15 秒自動新增。看起來已經吃過的餐點會自動記錄，並可復原。"
           }
         }
       }
@@ -76939,274 +76135,6 @@
         }
       }
     },
-    "Look right?": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "كل شيء صحيح؟"
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ঠিক আছে তো?"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ho veus bé?"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sedí to?"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ser det rigtigt ud?"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Passt das so?"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Σου φαίνεται σωστό;"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Look right?"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Todo bien?"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Näyttääkö oikealta?"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ça vous paraît juste ?"
-          }
-        },
-        "gu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "બરાબર લાગે છે?"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "נראה נכון?"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "सही लग रहा है?"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Izgleda li dobro?"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Így jó lesz?"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sudah sesuai?"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ti torna?"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "これで合ってる？"
-          }
-        },
-        "kn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ಸರಿಯಾಗಿದೆ ಅನಿಸುತ್ತಾ?"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이대로 맞나요?"
-          }
-        },
-        "ml": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ശരിയാണെന്ന് തോന്നുന്നോ?"
-          }
-        },
-        "mr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "बरोबर वाटतंय?"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Betul tak?"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ser det riktig ut?"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Klopt het zo?"
-          }
-        },
-        "or": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ଠିକ୍ ଲାଗୁଛି?"
-          }
-        },
-        "pa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ਠੀਕ ਲੱਗ ਰਿਹਾ ਹੈ?"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wszystko się zgadza?"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parece certo?"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pare corect?"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Всё верно?"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sedí to?"
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Je videti prav?"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ser det rätt ut?"
-          }
-        },
-        "ta": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "சரியாக இருக்கிறதா?"
-          }
-        },
-        "te": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "సరిగ్గా ఉందా?"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ดูถูกต้องไหม?"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Doğru mu?"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Усе правильно?"
-          }
-        },
-        "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "درست لگ رہا ہے؟"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đúng rồi chứ?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "看起来对吗？"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "看起來對嗎？"
-          }
-        }
-      }
-    },
     "Log a meal": {
       "localizations": {
         "ar": {
@@ -97312,274 +96240,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "記錄前預覽"
-          }
-        }
-      }
-    },
-    "Preview · Auto-add paused": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "معاينة · الإضافة التلقائية متوقفة مؤقتًا"
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "প্রিভিউ · স্বয়ংক্রিয়ভাবে যোগ করা আপাতত বন্ধ"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vista prèvia · Registre automàtic en pausa"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Náhled · Automatické přidání pozastaveno"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Visning · Automatisk registrering sat på pause"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vorschau · Automatisches Erfassen pausiert"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Προεπισκόπηση · Παύση αυτόματης προσθήκης"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preview · Auto-add paused"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vista previa · Registro automático en pausa"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esikatselu · Automaattinen lisäys keskeytetty"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aperçu · Ajout auto en pause"
-          }
-        },
-        "gu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "પ્રિવ્યૂ · આપમેળે ઉમેરવાનું થોભાવ્યું છે"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "תצוגה מקדימה · ההוספה האוטומטית מושהית"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "प्रीव्यू · अपने आप जोड़ना रुका है"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pregled · Automatsko dodavanje pauzirano"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Előnézet · Automatikus hozzáadás szüneteltetve"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pratinjau · Pencatatan otomatis dijeda"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anteprima · Aggiunta automatica in pausa"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "プレビュー · 自動追加を一時停止中"
-          }
-        },
-        "kn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ಪೂರ್ವವೀಕ್ಷಣೆ · ಸ್ವಯಂಚಾಲಿತ ಸೇರ್ಪಡೆ ತಾತ್ಕಾಲಿಕವಾಗಿ ನಿಂತಿದೆ"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "미리보기 · 자동 추가 일시 정지"
-          }
-        },
-        "ml": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "പ്രിവ്യൂ · തനിയെ ചേർക്കൽ താൽക്കാലികമായി നിർത്തി"
-          }
-        },
-        "mr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "पूर्वावलोकन · आपोआप जोडणे थांबवले आहे"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pratonton · Penambahan automatik dijeda"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Forhåndsvisning · Automatisk logging satt på pause"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voorbeeld · Automatisch toevoegen gepauzeerd"
-          }
-        },
-        "or": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ପ୍ରିଭ୍ୟୁ · ଆପେ ଆପେ ଯୋଡ଼ିବା ସାମୟିକ ବନ୍ଦ"
-          }
-        },
-        "pa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ਝਲਕ · ਆਪਣੇ ਆਪ ਜੋੜਨਾ ਰੁਕਿਆ ਹੈ"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Podgląd · Automatyczny zapis wstrzymany"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prévia · Registro automático em pausa"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Previzualizare · Adăugare automată în pauză"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Просмотр · Автодобавление на паузе"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Náhľad · Automatické pridanie pozastavené"
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Predogled · Samodejno dodajanje začasno ustavljeno"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Förhandsvisning · Automatisk loggning pausad"
-          }
-        },
-        "ta": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "முன்னோட்டம் · தானாகச் சேர்ப்பது இடைநிறுத்தப்பட்டது"
-          }
-        },
-        "te": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ప్రివ్యూ · ఆటోమేటిక్‌గా జోడించడం ఆగింది"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ดูตัวอย่าง · หยุดการเพิ่มอัตโนมัติชั่วคราว"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Önizleme · Otomatik ekleme duraklatıldı"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Перегляд · Автододавання на паузі"
-          }
-        },
-        "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "پیش منظر · خودکار اندراج عارضی طور پر رکا ہے"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xem trước · Tạm dừng tự động thêm"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "预览 · 自动添加已暂停"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "預覽 · 自動新增已暫停"
           }
         }
       }
@@ -138595,274 +137255,6 @@
         }
       }
     },
-    "View ingredients and nutrition. Pauses auto-add.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "عرض المكونات والقيم الغذائية. يوقف الإضافة التلقائية مؤقتًا."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "উপকরণ ও পুষ্টিতথ্য দেখুন। স্বয়ংক্রিয়ভাবে যোগ করা আপাতত থামবে।"
-          }
-        },
-        "ca": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostra els ingredients i els valors nutricionals. Posa en pausa el registre automàtic."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zobrazit složení a výživové údaje. Pozastaví automatické přidání."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se ingredienser og næringsindhold. Sætter automatisk registrering på pause."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zutaten und Nährwerte ansehen. Pausiert die automatische Erfassung."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Προβολή συστατικών και διατροφικής αξίας. Η αυτόματη προσθήκη τίθεται σε παύση."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "View ingredients and nutrition. Pauses auto-add."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ver ingredientes y datos nutricionales. Pausa el registro automático."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Näytä ainesosat ja ravintoarvot. Keskeyttää automaattisen lisäyksen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Afficher les ingrédients et les valeurs nutritionnelles. Suspend l’ajout automatique."
-          }
-        },
-        "gu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ઘટકો અને પોષણ જુઓ. આપમેળે ઉમેરવાનું થોડા સમય માટે અટકશે."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הצגת רכיבים וערכים תזונתיים. ההוספה האוטומטית תושהה."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "सामग्री और पोषण देखें। अपने आप जोड़ना रुक जाएगा।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pregledaj sastojke i nutritivne vrijednosti. Pauzira automatsko dodavanje."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Összetevők és tápérték megtekintése. Szünetelteti az automatikus hozzáadást."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lihat bahan dan informasi gizi. Pencatatan otomatis akan dijeda."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostra ingredienti e valori nutrizionali. Sospende l’aggiunta automatica."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "食材と栄養情報を表示します。自動追加は一時停止します。"
-          }
-        },
-        "kn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ಪದಾರ್ಥಗಳು ಮತ್ತು ಪೌಷ್ಟಿಕಾಂಶ ನೋಡಿ. ಸ್ವಯಂಚಾಲಿತ ಸೇರ್ಪಡೆ ತಾತ್ಕಾಲಿಕವಾಗಿ ನಿಲ್ಲುತ್ತದೆ."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "재료와 영양 정보를 확인합니다. 자동 추가가 일시 정지됩니다."
-          }
-        },
-        "ml": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ചേരുവകളും പോഷകങ്ങളും കാണുക. തനിയെ ചേർക്കൽ താൽക്കാലികമായി നിർത്തും."
-          }
-        },
-        "mr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "घटक आणि पोषणमूल्ये पाहा. आपोआप जोडणे तात्पुरते थांबेल."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lihat ramuan dan maklumat nutrisi. Penambahan automatik akan dijeda."
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se ingredienser og næringsinnhold. Setter automatisk logging på pause."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bekijk ingrediënten en voedingswaarden. Pauzeert automatisch toevoegen."
-          }
-        },
-        "or": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ଉପାଦାନ ଓ ପୋଷଣ ତଥ୍ୟ ଦେଖନ୍ତୁ। ଆପେ ଆପେ ଯୋଡ଼ିବା ସାମୟିକ ବନ୍ଦ ରହିବ।"
-          }
-        },
-        "pa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ਸਮੱਗਰੀ ਤੇ ਪੋਸ਼ਣ ਵੇਖੋ। ਆਪਣੇ ਆਪ ਜੋੜਨਾ ਕੁਝ ਸਮੇਂ ਲਈ ਰੁਕ ਜਾਵੇਗਾ।"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pokazuje składniki i wartość odżywczą. Wstrzymuje automatyczny zapis."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ver ingredientes e dados nutricionais. Pausa o registro automático."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vezi ingredientele și valorile nutriționale. Pune pe pauză adăugarea automată."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Показывает ингредиенты и пищевую ценность. Приостанавливает автоматическое добавление."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zobraziť zloženie a výživové údaje. Pozastaví automatické pridanie."
-          }
-        },
-        "sl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prikaži sestavine in hranilne vrednosti. Začasno ustavi samodejno dodajanje."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Visa ingredienser och näringsvärden. Pausar automatisk loggning."
-          }
-        },
-        "ta": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "பொருட்களையும் ஊட்டச்சத்துகளையும் பார்க்கலாம். தானாகச் சேர்ப்பது இடைநிறுத்தப்படும்."
-          }
-        },
-        "te": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "పదార్థాలు, పోషక విలువలు చూడండి. ఆటోమేటిక్‌గా జోడించడం తాత్కాలికంగా ఆగుతుంది."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ดูส่วนผสมและข้อมูลโภชนาการ การเพิ่มอัตโนมัติจะหยุดชั่วคราว"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Malzemeleri ve besin değerlerini görüntüle. Otomatik ekleme duraklatılır."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Показує інгредієнти й поживну цінність. Призупиняє автоматичне додавання."
-          }
-        },
-        "ur": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "اجزا اور غذائیت دیکھیں۔ خودکار اندراج عارضی طور پر رک جائے گا۔"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xem nguyên liệu và thông tin dinh dưỡng. Thao tác này tạm dừng việc tự động thêm."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "查看食材和营养信息。自动添加将暂停。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "查看食材與營養資訊。自動新增會暫停。"
-          }
-        }
-      }
-    },
     "View plans": {
       "localizations": {
         "ar": {
@@ -157900,6 +156292,3758 @@
           "stringUnit": {
             "state": "translated",
             "value": "不加醬汁"
+          }
+        }
+      }
+    },
+    "Meal preview": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "معاينة الوجبة"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "খাবারের প্রিভিউ"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vista prèvia de l’àpat"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Náhled jídla"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forhåndsvisning"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mahlzeit prüfen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Προεπισκόπηση γεύματος"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meal preview"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vista previa de la comida"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aterian esikatselu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperçu du repas"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ભોજનની ઝલક"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תצוגה מקדימה"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "भोजन की झलक"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pregled obroka"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Étkezés előnézete"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pratinjau makanan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anteprima pasto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "食事のプレビュー"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಊಟದ ಮುನ್ನೋಟ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "식사 미리보기"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ഭക്ഷണത്തിന്റെ പ്രിവ്യൂ"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जेवणाची झलक"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pratonton hidangan"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forhåndsvisning"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maaltijd bekijken"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ଭୋଜନର ଝଲକ"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਭੋਜਨ ਦੀ ਝਲਕ"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podgląd posiłku"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prévia da refeição"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previzualizare masă"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Просмотр блюда"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Náhľad jedla"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Predogled obroka"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Förhandsvisning"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "உணவு முன்னோட்டம்"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "భోజనం ప్రివ్యూ"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตัวอย่างมื้ออาหาร"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öğün önizlemesi"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перегляд страви"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کھانے کی جھلک"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem trước bữa ăn"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "餐食预览"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "餐點預覽"
+          }
+        }
+      }
+    },
+    "Recheck": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إعادة التحقق"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আবার যাচাই করুন"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Torna a comprovar"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znovu ověřit"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tjek igen"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut prüfen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Νέος έλεγχος"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recheck"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volver a comprobar"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarkista uudelleen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revérifier"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ફરી તપાસો"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בדיקה חוזרת"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फिर जाँचें"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provjeri opet"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Újraellenőrzés"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Periksa lagi"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricontrolla"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再チェック"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಮತ್ತೆ ಪರಿಶೀಲಿಸಿ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 확인"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "വീണ്ടും പരിശോധിക്കുക"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पुन्हा तपासा"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semak semula"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sjekk på nytt"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opnieuw controleren"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ପୁଣି ଯାଞ୍ଚ କରନ୍ତୁ"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਮੁੜ ਜਾਂਚੋ"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprawdź ponownie"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificar de novo"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifică din nou"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить снова"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znova overiť"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znova preveri"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontrollera igen"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "மீண்டும் சரிபார்"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "మళ్లీ తనిఖీ చేయండి"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตรวจอีกครั้ง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekrar kontrol et"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перевірити ще раз"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دوبارہ جانچیں"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra lại"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新核对"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新核對"
+          }
+        }
+      }
+    },
+    "Recheck mode": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "وضع إعادة التحقق"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আবার যাচাইয়ের ধরন"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode de revisió"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Režim ověření"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontroltilstand"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfmodus"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Λειτουργία ελέγχου"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recheck mode"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo de revisión"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarkistustila"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode de vérification"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ફરી તપાસવાનો મોડ"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מצב בדיקה חוזרת"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "दोबारा जाँच का मोड"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Način provjere"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ellenőrzési mód"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode pemeriksaan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modalità di verifica"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再チェックモード"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಮರುಪರಿಶೀಲನೆ ಮೋಡ್"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "재확인 모드"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "പുനഃപരിശോധനാ മോഡ്"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पुन्हा तपासणी मोड"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod semakan"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontrollmodus"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlemodus"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ପୁନଃ ଯାଞ୍ଚ ମୋଡ୍"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਮੁੜ ਜਾਂਚ ਮੋਡ"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb weryfikacji"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo de revisão"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod de verificare"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим проверки"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Režim overenia"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Način preverjanja"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontrolläge"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "மறுசரிபார்ப்பு முறை"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "మళ్లీ తనిఖీ మోడ్"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โหมดตรวจซ้ำ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontrol modu"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Режим перевірки"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دوبارہ جانچ کا موڈ"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chế độ kiểm tra lại"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新核对模式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新核對模式"
+          }
+        }
+      }
+    },
+    "Love your first log?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أعجبك أول تسجيل؟"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "প্রথমবার নথিভুক্ত করে কেমন লাগল?"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "T’ha agradat el primer registre?"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jak se vám líbil první zápis?"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Var du glad for din første registrering?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie war dein erster Eintrag?"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Σου άρεσε η πρώτη καταχώριση;"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Love your first log?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Te gustó tu primer registro?"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Piditkö ensimmäisestä kirjauksesta?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre première saisie vous a plu ?"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "પહેલી નોંધ ગમી?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איך היה הרישום הראשון?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पहली एंट्री कैसी लगी?"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kako ti se sviđa prvi unos?"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tetszett az első bejegyzés?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suka catatan pertamamu?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ti è piaciuta la prima registrazione?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "初めての記録はいかがでしたか？"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಮೊದಲ ದಾಖಲೆ ಇಷ್ಟವಾಯಿತೇ?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "첫 기록은 어땠나요?"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ആദ്യത്തെ രേഖപ്പെടുത്തൽ ഇഷ്ടമായോ?"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पहिली नोंद आवडली?"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suka catatan pertama anda?"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Likte du din første registrering?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beviel je eerste invoer?"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ପ୍ରଥମ ଏଣ୍ଟ୍ରି ଭଲ ଲାଗିଲା କି?"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਪਹਿਲੀ ਐਂਟਰੀ ਕਿਵੇਂ ਲੱਗੀ?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jak podobał Ci się pierwszy wpis?"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gostou do primeiro registro?"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ți-a plăcut prima înregistrare?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как вам первая запись?"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Páčil sa vám prvý zápis?"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ti je bil prvi vnos všeč?"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gillade du din första registrering?"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "முதல் பதிவு பிடித்ததா?"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "మొదటి నమోదు నచ్చిందా?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ชอบการบันทึกครั้งแรกไหม"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İlk kaydını beğendin mi?"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Як вам перший запис?"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پہلا اندراج کیسا لگا؟"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn thích lần ghi đầu tiên chứ?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "喜欢第一次记录的体验吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "喜歡第一次記錄的體驗嗎？"
+          }
+        }
+      }
+    },
+    "Ready to add?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جاهز للإضافة؟"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "যোগ করবেন?"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ho afegim?"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Přidat jídlo?"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klar til at tilføje?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt hinzufügen?"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Να το προσθέσουμε;"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready to add?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Lo añadimos?"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lisätäänkö?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On l’ajoute ?"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ઉમેરવા તૈયાર છો?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "להוסיף עכשיו?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जोड़ने के लिए तैयार हैं?"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodati obrok?"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hozzáadod?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siap ditambahkan?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo aggiungiamo?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "追加しますか？"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಸೇರಿಸೋಣವೇ?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "추가할까요?"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ചേർക്കട്ടേ?"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जोडायचं का?"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sedia untuk tambah?"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klar til å legge til?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toevoegen?"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ଯୋଡ଼ିବେ କି?"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਜੋੜੀਏ?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodajemy?"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vamos adicionar?"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adăugăm masa?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавим?"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pridať jedlo?"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodamo?"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redo att lägga till?"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "சேர்க்கலாமா?"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "చేర్చాలా?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เพิ่มเลยไหม"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekleyelim mi?"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Додаємо?"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شامل کریں؟"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thêm nhé?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要添加吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要加入嗎？"
+          }
+        }
+      }
+    },
+    "This one’s on us!": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذه على حسابنا!"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এটা আমাদের তরফ থেকে!"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aquest cop convidem nosaltres!"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tohle je na nás!"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den her giver vi!"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das geht auf uns!"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αυτό το κερνάμε εμείς!"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This one’s on us!"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¡Esta va por nuestra cuenta!"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämän me tarjoamme!"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On vous l’offre !"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "આ અમારા તરફથી!"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "זה עלינו!"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ये हमारी तरफ़ से!"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovo je na naš račun!"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erre mi hívunk meg!"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yang ini kami traktir!"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo lo offriamo noi!"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今回はサービスです！"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಇದು ನಮ್ಮ ಕಡೆಯಿಂದ!"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이번엔 저희가 드릴게요!"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ഇത് ഞങ്ങളുടെ വക!"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हे आमच्याकडून!"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yang ini kami belanja!"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denne spanderer vi!"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze is van ons!"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ଏଥର ଆମ ତରଫରୁ!"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਇਹ ਸਾਡੇ ਵੱਲੋਂ!"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To od nas!"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essa é por nossa conta!"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asta e din partea noastră!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это за наш счёт!"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toto je na nás!"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To častimo mi!"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den här bjuder vi på!"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "இது எங்கள் பரிசு!"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ఇది మా తరఫున!"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ครั้งนี้เราเลี้ยงเอง!"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu bizden!"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Це за наш рахунок!"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یہ ہماری طرف سے!"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lần này chúng tôi tặng bạn!"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这次我们请！"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這次我們請客！"
+          }
+        }
+      }
+    },
+    "You get 3 free checks a day, by photo or text.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "٣ تحليلات مجانية يوميًا بالصورة أو النص."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ছবি বা লেখা দিয়ে দিনে ৩ বার ফ্রি যাচাই করুন।"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tens 3 anàlisis gratis al dia, amb foto o text."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Každý den máte 3 analýzy zdarma, z fotky nebo textu."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du får 3 gratis tjek om dagen med foto eller tekst."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du hast täglich 3 kostenlose Checks per Foto oder Text."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Έχεις 3 δωρεάν ελέγχους τη μέρα με φωτογραφία ή κείμενο."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You get 3 free checks a day, by photo or text."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tienes 3 análisis gratis al día, con foto o texto."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat päivässä 3 ilmaista tarkistusta kuvalla tai tekstillä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous avez 3 analyses gratuites par jour, par photo ou texte."
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ફોટો કે લખાણથી દરરોજ ૩ મફત તપાસ મળે છે."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש לך 3 בדיקות חינם ביום בתמונה או בטקסט."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोटो या टेक्स्ट से रोज़ 3 जाँच मुफ़्त मिलती हैं।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dnevno imaš 3 besplatne provjere slikom ili tekstom."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naponta 3 ingyenes elemzést kapsz fotó vagy szöveg alapján."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamu dapat 3 pemeriksaan gratis per hari lewat foto atau teks."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai 3 analisi gratis al giorno, con foto o testo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写真やテキストで1日3回まで無料でチェックできます。"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಫೋಟೋ ಅಥವಾ ಪಠ್ಯದ ಮೂಲಕ ದಿನಕ್ಕೆ 3 ಉಚಿತ ಪರಿಶೀಲನೆಗಳು."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진이나 글로 하루 3번 무료로 확인할 수 있어요."
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ഫോട്ടോയോ എഴുത്തോ ഉപയോഗിച്ച് ദിവസം 3 സൗജന്യ പരിശോധനകൾ."
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फोटो किंवा मजकुरातून रोज ३ तपासण्या मोफत मिळतात."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anda dapat 3 semakan percuma sehari dengan foto atau teks."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du får 3 gratis sjekker daglig med bilde eller tekst."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je krijgt dagelijks 3 gratis controles via foto of tekst."
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ଫଟୋ ବା ଲେଖାରେ ଦିନକୁ ୩ଟି ମାଗଣା ଯାଞ୍ଚ ମିଳେ।"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਫ਼ੋਟੋ ਜਾਂ ਲਿਖਤ ਰਾਹੀਂ ਰੋਜ਼ 3 ਮੁਫ਼ਤ ਜਾਂਚਾਂ ਮਿਲਦੀਆਂ ਹਨ।"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masz 3 bezpłatne analizy dziennie ze zdjęcia lub tekstu."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você tem 3 análises grátis por dia, com foto ou texto."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ai 3 verificări gratuite pe zi prin poză sau text."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Каждый день доступны 3 бесплатные проверки по фото или тексту."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denne máte 3 bezplatné analýzy z fotky alebo textu."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na dan imaš 3 brezplačna preverjanja s sliko ali besedilom."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du får 3 gratis kontroller om dagen med foto eller text."
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "படம் அல்லது உரை மூலம் தினமும் 3 இலவசச் சரிபார்ப்புகள்."
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ఫొటో లేదా వచనంతో రోజుకు 3 ఉచిత తనిఖీలు లభిస్తాయి."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตรวจฟรีวันละ 3 ครั้งด้วยรูปหรือข้อความ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotoğraf veya metinle günde 3 ücretsiz kontrol hakkın var."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Щодня доступні 3 безкоштовні перевірки за фото або текстом."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تصویر یا تحریر سے روزانہ 3 مفت جانچیں ملتی ہیں۔"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn có 3 lượt kiểm tra miễn phí mỗi ngày bằng ảnh hoặc chữ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每天可用照片或文字免费分析 3 次。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每天可用照片或文字免費分析 3 次。"
+          }
+        }
+      }
+    },
+    "Try adding this sample bowl. It won’t be saved.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جرّب إضافة هذا الطبق. لن يُحفظ."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "নমুনা খাবারটি যোগ করে দেখুন। এটি সেভ হবে না।"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prova d’afegir aquest plat. No es desarà."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zkuste přidat toto ukázkové jídlo. Neuloží se."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prøv at tilføje denne ret. Den bliver ikke gemt."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge das Beispielgericht hinzu. Es wird nicht gespeichert."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Δοκίμασε να προσθέσεις αυτό το πιάτο. Δεν θα αποθηκευτεί."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try adding this sample bowl. It won’t be saved."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prueba a añadir este plato de ejemplo. No se guardará."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kokeile lisätä tämä esimerkkiateria. Sitä ei tallenneta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essayez d’ajouter ce plat. Il ne sera pas enregistré."
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "આ નમૂનાની વાનગી ઉમેરી જુઓ. તે સચવાશે નહીં."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אפשר לנסות להוסיף את המנה לדוגמה. היא לא תישמר."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस नमूने को जोड़कर देखें। यह सेव नहीं होगा।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probaj dodati ovaj primjer obroka. Neće se spremiti."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próbáld hozzáadni ezt a mintaételt. Nem mentjük el."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coba tambahkan contoh hidangan ini. Tidak akan disimpan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prova ad aggiungere questo piatto. Non verrà salvato."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習用の料理を追加してみましょう。保存はされません。"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಈ ಮಾದರಿ ಊಟವನ್ನು ಸೇರಿಸಿ ನೋಡಿ. ಇದು ಉಳಿಯುವುದಿಲ್ಲ."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연습용 식사를 추가해 보세요. 저장되지 않아요."
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ഈ മാതൃകാ വിഭവം ചേർത്തുനോക്കൂ. ഇത് സേവ് ചെയ്യില്ല."
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हा नमुना पदार्थ जोडून पाहा. तो सेव्ह होणार नाही."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuba tambah contoh hidangan ini. Ia tidak akan disimpan."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prøv å legge til dette eksempelmåltidet. Det blir ikke lagret."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voeg deze voorbeeldmaaltijd eens toe. Die wordt niet opgeslagen."
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ଏହି ନମୁନା ଖାଦ୍ୟଟି ଯୋଡ଼ି ଦେଖନ୍ତୁ। ଏହା ସେଭ୍ ହେବ ନାହିଁ।"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਇਹ ਨਮੂਨਾ ਖਾਣਾ ਜੋੜ ਕੇ ਦੇਖੋ। ਇਹ ਸੇਵ ਨਹੀਂ ਹੋਵੇਗਾ।"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spróbuj dodać ten przykładowy posiłek. Nie zapisze się."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimente adicionar este prato de exemplo. Ele não será salvo."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Încearcă să adaugi acest exemplu. Nu va fi salvat."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попробуйте добавить это блюдо. Оно не сохранится."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skúste pridať toto ukážkové jedlo. Neuloží sa."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poskusi dodati ta vzorčni obrok. Ne bo se shranil."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prova att lägga till den här exempelrätten. Den sparas inte."
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "இந்த மாதிரி உணவைச் சேர்த்துப் பாருங்கள். இது சேமிக்கப்படாது."
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ఈ నమూనా భోజనాన్ని చేర్చి చూడండి. ఇది సేవ్ కాదు."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ลองเพิ่มเมนูตัวอย่างนี้ดู ระบบจะไม่บันทึกไว้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu örnek yemeği eklemeyi dene. Kaydedilmeyecek."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спробуйте додати цю страву для прикладу. Вона не збережеться."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یہ نمونہ کھانا شامل کر کے دیکھیں۔ یہ محفوظ نہیں ہوگا۔"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thử thêm món mẫu này nhé. Món này sẽ không được lưu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试着添加这份示例餐吧。它不会被保存。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試著加入這份範例餐點。系統不會儲存。"
+          }
+        }
+      }
+    },
+    "Keep logging today.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تابع التسجيل اليوم."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আজ আরও খাবার যোগ করুন।"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continua registrant avui."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokračujte v zapisování."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fortsæt med at registrere i dag."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trag heute noch mehr ein."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Συνέχισε τις καταχωρίσεις."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep logging today."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sigue registrando hoy."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jatka kirjaamista tänään."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuez à noter vos repas."
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "આજે વધુ નોંધ કરો."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אפשר להמשיך לרשום היום."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आज और भोजन दर्ज करें।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nastavi bilježiti danas."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folytasd ma a naplózást."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lanjutkan mencatat hari ini."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continua a registrare oggi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今日の記録を続ける"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಇಂದು ದಾಖಲಿಸುವುದನ್ನು ಮುಂದುವರಿಸಿ."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "오늘의 기록을 이어 가세요."
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ഇന്ന് രേഖപ്പെടുത്തുന്നത് തുടരൂ."
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आज नोंदी करत राहा."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teruskan mencatat hari ini."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fortsett å logge i dag."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blijf vandaag bijhouden."
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ଆଜି ଆହୁରି ଲେଖନ୍ତୁ।"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਅੱਜ ਹੋਰ ਦਰਜ ਕਰੋ।"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodaj kolejne posiłki."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue registrando hoje."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuă să înregistrezi azi."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжайте вести дневник."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokračujte v zapisovaní."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danes beleži naprej."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fortsätt logga i dag."
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "இன்றும் தொடர்ந்து பதிவு செய்யுங்கள்."
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ఈరోజు నమోదు కొనసాగించండి."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "บันทึกมื้ออื่นต่อวันนี้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bugün kaydetmeye devam et."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продовжуйте вести щоденник."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آج مزید اندراج کریں۔"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiếp tục ghi bữa ăn hôm nay."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续记录今天的饮食"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繼續記錄今天的飲食"
+          }
+        }
+      }
+    },
+    "You’ve used your free checks for today.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استخدمت كل التحليلات المجانية اليوم."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আজকের ফ্রি যাচাই শেষ।"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Has esgotat les anàlisis gratuïtes d’avui."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dnešní analýzy zdarma jsou vyčerpané."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du har brugt dagens gratis tjek."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine kostenlosen Checks für heute sind aufgebraucht."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Τελείωσαν οι σημερινοί δωρεάν έλεγχοι."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You’ve used your free checks for today."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Has agotado los análisis gratis de hoy."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olet käyttänyt päivän ilmaiset tarkistukset."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous avez utilisé vos analyses gratuites du jour."
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "આજની મફત તપાસ પૂરી થઈ."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ניצלת את כל הבדיקות בחינם להיום."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आज की मुफ़्त जाँच खत्म हो गईं।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nema više besplatnih provjera za danas."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elfogytak a mai ingyenes elemzéseid."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pemeriksaan gratis hari ini sudah habis."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai esaurito le analisi gratuite di oggi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今日の無料チェックを使い切りました。"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಇಂದಿನ ಉಚಿತ ಪರಿಶೀಲನೆಗಳು ಮುಗಿದಿವೆ."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "오늘 무료 확인 횟수를 모두 사용했어요."
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ഇന്നത്തെ സൗജന്യ പരിശോധനകൾ തീർന്നു."
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आजच्या मोफत तपासण्या संपल्या आहेत."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semakan percuma hari ini sudah habis."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du har brukt opp dagens gratis sjekker."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je gratis controles voor vandaag zijn op."
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ଆଜିର ମାଗଣା ଯାଞ୍ଚ ସରିଛି।"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਅੱਜ ਦੀਆਂ ਮੁਫ਼ਤ ਜਾਂਚਾਂ ਖ਼ਤਮ ਹੋ ਗਈਆਂ ਹਨ।"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dzisiejsze bezpłatne analizy już się skończyły."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você já usou as análises grátis de hoje."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ai folosit toate verificările gratuite de azi."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Бесплатные проверки на сегодня закончились."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dnešné bezplatné analýzy ste už využili."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Današnja brezplačna preverjanja so porabljena."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dagens gratis kontroller är slut."
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "இன்றைய இலவசச் சரிபார்ப்புகள் முடிந்துவிட்டன."
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ఈరోజు ఉచిత తనిఖీలు అయిపోయాయి."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ใช้สิทธิ์ตรวจฟรีของวันนี้ครบแล้ว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bugünkü ücretsiz kontrollerini kullandın."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Безкоштовні перевірки на сьогодні закінчилися."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آج کی مفت جانچیں ختم ہو گئیں۔"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đã hết lượt kiểm tra miễn phí hôm nay."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天的免费分析次数已用完。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天的免費分析次數已用完。"
+          }
+        }
+      }
+    },
+    "Updated! Ready to add?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم التعديل! جاهز للإضافة؟"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপডেট হয়েছে! যোগ করবেন?"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualitzat! Ho afegim?"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upraveno! Přidat jídlo?"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opdateret! Klar til at tilføje?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualisiert! Jetzt hinzufügen?"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ενημερώθηκε! Να το προσθέσουμε;"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updated! Ready to add?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¡Actualizado! ¿Lo añadimos?"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Päivitetty! Lisätäänkö?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "C’est modifié ! On l’ajoute ?"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ફેરફાર થયો! ઉમેરવા તૈયાર છો?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עודכן! להוסיף עכשיו?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बदल दिया! जोड़ने के लिए तैयार हैं?"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ažurirano! Dodati obrok?"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frissítve! Hozzáadod?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diperbarui! Siap ditambahkan?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiornato! Lo aggiungiamo?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修正しました！ 追加しますか？"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಬದಲಾಯಿಸಲಾಗಿದೆ! ಸೇರಿಸೋಣವೇ?"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "수정했어요! 추가할까요?"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "മാറ്റി! ചേർക്കട്ടേ?"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बदल केला! जोडायचं का?"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dikemas kini! Sedia untuk tambah?"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oppdatert! Klar til å legge til?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bijgewerkt! Toevoegen?"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ବଦଳିଗଲା! ଯୋଡ଼ିବେ କି?"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਬਦਲ ਦਿੱਤਾ! ਜੋੜੀਏ?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zmieniono! Dodajemy?"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizado! Vamos adicionar?"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizat! Adăugăm masa?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово! Добавим?"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upravené! Pridať jedlo?"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posodobljeno! Dodamo?"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uppdaterat! Redo att lägga till?"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "மாற்றப்பட்டது! சேர்க்கலாமா?"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "మార్చాం! చేర్చాలా?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แก้ไขแล้ว! เพิ่มเลยไหม"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncellendi! Ekleyelim mi?"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оновлено! Додаємо?"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تبدیل ہو گیا! شامل کریں؟"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã cập nhật! Thêm nhé?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已更新！ 要添加吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已更新！ 要加入嗎？"
+          }
+        }
+      }
+    },
+    "You get 3 free scans a day, by photo or text.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "٣ تحليلات مجانية يوميًا بالصورة أو النص."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ছবি বা লেখা দিয়ে দিনে ৩ বার ফ্রি যাচাই করুন।"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tens 3 anàlisis gratis al dia, amb foto o text."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Každý den máte 3 analýzy zdarma, z fotky nebo textu."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du får 3 gratis tjek om dagen med foto eller tekst."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du hast täglich 3 kostenlose Checks per Foto oder Text."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Έχεις 3 δωρεάν ελέγχους τη μέρα με φωτογραφία ή κείμενο."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You get 3 free scans a day, by photo or text."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tienes 3 análisis gratis al día, con foto o texto."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat päivässä 3 ilmaista tarkistusta kuvalla tai tekstillä."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous avez 3 analyses gratuites par jour, par photo ou texte."
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ફોટો કે લખાણથી દરરોજ ૩ મફત તપાસ મળે છે."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש לך 3 בדיקות חינם ביום בתמונה או בטקסט."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फ़ोटो या टेक्स्ट से रोज़ 3 जाँच मुफ़्त मिलती हैं।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dnevno imaš 3 besplatne provjere slikom ili tekstom."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naponta 3 ingyenes elemzést kapsz fotó vagy szöveg alapján."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamu dapat 3 pemeriksaan gratis per hari lewat foto atau teks."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai 3 analisi gratis al giorno, con foto o testo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写真やテキストで1日3回まで無料でチェックできます。"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಫೋಟೋ ಅಥವಾ ಪಠ್ಯದ ಮೂಲಕ ದಿನಕ್ಕೆ 3 ಉಚಿತ ಪರಿಶೀಲನೆಗಳು."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사진이나 글로 하루 3번 무료로 확인할 수 있어요."
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ഫോട്ടോയോ എഴുത്തോ ഉപയോഗിച്ച് ദിവസം 3 സൗജന്യ പരിശോധനകൾ."
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "फोटो किंवा मजकुरातून रोज ३ तपासण्या मोफत मिळतात."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anda dapat 3 semakan percuma sehari dengan foto atau teks."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du får 3 gratis sjekker daglig med bilde eller tekst."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je krijgt dagelijks 3 gratis controles via foto of tekst."
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ଫଟୋ ବା ଲେଖାରେ ଦିନକୁ ୩ଟି ମାଗଣା ଯାଞ୍ଚ ମିଳେ।"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਫ਼ੋਟੋ ਜਾਂ ਲਿਖਤ ਰਾਹੀਂ ਰੋਜ਼ 3 ਮੁਫ਼ਤ ਜਾਂਚਾਂ ਮਿਲਦੀਆਂ ਹਨ।"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masz 3 bezpłatne analizy dziennie ze zdjęcia lub tekstu."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você tem 3 análises grátis por dia, com foto ou texto."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ai 3 verificări gratuite pe zi prin poză sau text."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Каждый день доступны 3 бесплатные проверки по фото или тексту."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denne máte 3 bezplatné analýzy z fotky alebo textu."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na dan imaš 3 brezplačna preverjanja s sliko ali besedilom."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du får 3 gratis kontroller om dagen med foto eller text."
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "படம் அல்லது உரை மூலம் தினமும் 3 இலவசச் சரிபார்ப்புகள்."
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ఫొటో లేదా వచనంతో రోజుకు 3 ఉచిత తనిఖీలు లభిస్తాయి."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตรวจฟรีวันละ 3 ครั้งด้วยรูปหรือข้อความ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotoğraf veya metinle günde 3 ücretsiz kontrol hakkın var."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Щодня доступні 3 безкоштовні перевірки за фото або текстом."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تصویر یا تحریر سے روزانہ 3 مفت جانچیں ملتی ہیں۔"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn có 3 lượt kiểm tra miễn phí mỗi ngày bằng ảnh hoặc chữ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每天可用照片或文字免费分析 3 次。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每天可用照片或文字免費分析 3 次。"
+          }
+        }
+      }
+    },
+    "Your estimate waits for you, even if you close the app. Tap Add to Today to save it or Not now to discard it.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يبقى التقدير متاحًا بعد إغلاق التطبيق. اختر «إضافة إلى سجل اليوم» لحفظه أو «ليس الآن» لتجاهله."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "অ্যাপ বন্ধ করলেও হিসাবটি থাকবে। সেভ করতে “আজকের হিসাবে যোগ করুন” বা বাদ দিতে “এখন নয়” চাপুন।"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’estimació es manté en tancar l’app. Toca «Afegeix a avui» per desarAra nola o «Ara no» per descartarAra nola."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odhad zůstane i po zavření aplikace. Klepnutím na „Přidat na dnešek“ ho uložíte a na „Teď ne“ zahodíte."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dit estimat bliver her, selv når du lukker appen. Vælg “Tilføj i dag” for at gemme eller “Ikke nu” for at kassere."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Schätzung bleibt auch nach dem Schließen der App erhalten. Tippe zum Speichern auf „Für heute erfassen“ oder zum Verwerfen auf „Jetzt nicht“."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η εκτίμηση παραμένει όταν κλείσεις την εφαρμογή. Πάτησε «Προσθήκη για σήμερα» για αποθήκευση ή «Όχι τώρα» για απόρριψη."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your estimate waits for you, even if you close the app. Tap Add to Today to save it or Not now to discard it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La estimación sigue ahí aunque cierres la app. Toca «Añadir a hoy» para guardarla o «Ahora no» para descartarla."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arvio säilyy, vaikka suljet sovelluksen. Tallenna valitsemalla ”Lisää tälle päivälle” tai hylkää valitsemalla ”Ei nyt”."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’estimation reste disponible même après la fermeture de l’app. Touchez « Ajouter aujourd’hui » pour l’enregistrer ou « Plus tard » pour l’ignorer."
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ઍપ બંધ કરો તો પણ અંદાજ રહેશે. સાચવવા માટે “આજની નોંધમાં ઉમેરો” કે કાઢી નાખવા માટે “હમણાં નહીં” દબાવો."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ההערכה נשמרת גם אחרי סגירת האפליקציה. לשמירה בחרו ״הוספה להיום״ ולביטול ״לא עכשיו״."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ऐप बंद करने पर भी अनुमान बना रहेगा। सेव करने के लिए “आज के लॉग में जोड़ें” या हटाने के लिए “अभी नहीं” दबाएँ।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procjena ostaje i kad zatvoriš aplikaciju. Dodirni „Dodaj za danas” za spremanje ili „Ne sada” za odbacivanje."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A becslés az app bezárásakor is megmarad. A „Hozzáadás mához” menti, a „Most nem” elveti."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hasil tetap ada meski aplikasi ditutup. Ketuk “Catat hari ini” untuk menyimpan atau “Nanti saja” untuk membuang."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La stima resta disponibile anche se chiudi l’app. Tocca «Aggiungi a oggi» per salvarla o «Non ora» per scartarla."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリを閉じても推定結果は残ります。「今日の記録に追加」で保存、「今はしない」で破棄できます。"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಆ್ಯಪ್ ಮುಚ್ಚಿದರೂ ಅಂದಾಜು ಉಳಿಯುತ್ತದೆ. ಉಳಿಸಲು “ಇಂದಿಗೆ ಸೇರಿಸಿ” ಅಥವಾ ತೆಗೆದುಹಾಕಲು “ಈಗ ಬೇಡ” ಒತ್ತಿ."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱을 닫아도 결과가 남아 있어요. 저장하려면 ‘오늘 기록에 추가’, 버리려면 ‘나중에’을 누르세요."
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ആപ്പ് അടച്ചാലും കണക്ക് ലഭിക്കും. സേവ് ചെയ്യാൻ “ഇന്നത്തേതിൽ ചേർക്കുക” അല്ലെങ്കിൽ ഒഴിവാക്കാൻ “ഇപ്പോൾ വേണ്ട” അമർത്തുക."
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अ‍ॅप बंद केलं तरी अंदाज राहील. सेव्ह करण्यासाठी “आजच्या नोंदीत जोडा” किंवा काढण्यासाठी “आत्ता नको” दाबा."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anggaran kekal walaupun aplikasi ditutup. Ketik “Rekod hari ini” untuk simpan atau “Bukan sekarang” untuk buang."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anslaget er der selv om du lukker appen. Trykk på «Legg til i dag» for å lagre eller «Ikke nå» for å forkaste."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De schatting blijft staan als je de app sluit. Tik op ‘Vandaag toevoegen’ om op te slaan of ‘Niet nu’ om te verwijderen."
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ଆପ୍ ବନ୍ଦ କଲେ ମଧ୍ୟ ଆକଳନ ରହିବ। ସେଭ୍ ପାଇଁ “ଆଜିର ରେକର୍ଡରେ ଯୋଡ଼ନ୍ତୁ” ବା ବାଦ୍ ଦେବାକୁ “ଏବେ ନୁହେଁ” ଦବାନ୍ତୁ।"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਐਪ ਬੰਦ ਕਰਨ ਮਗਰੋਂ ਵੀ ਅੰਦਾਜ਼ਾ ਰਹੇਗਾ। ਸੇਵ ਕਰਨ ਲਈ “ਅੱਜ ਲਈ ਜੋੜੋ” ਜਾਂ ਹਟਾਉਣ ਲਈ “ਹੁਣੇ ਨਹੀਂ” ਦਬਾਓ।"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wynik pozostaje po zamknięciu aplikacji. Wybierz „Dodaj na dziś”, aby go zapisać, lub „Nie teraz”, aby go odrzucić."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A estimativa fica disponível mesmo se você fechar o app. Toque em “Adicionar a hoje” para salvar ou “Agora não” para descartar."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimarea rămâne și când închizi aplicația. Apasă „Adaugă pentru azi” pentru a o salva sau „Nu acum” pentru a o elimina."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оценка останется, даже если закрыть приложение. Нажмите «Добавить за сегодня», чтобы сохранить её, или «Не сейчас», чтобы удалить."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odhad zostane aj po zatvorení aplikácie. Klepnutím na „Pridať na dnes“ ho uložíte a na „Teraz nie“ zahodíte."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocena ostane tudi po zaprtju aplikacije. Tapni »Dodaj za danes« za shranjevanje ali »Ne zdaj« za zavrnitev."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uppskattningen finns kvar när du stänger appen. Välj ”Lägg till idag” för att spara eller ”Inte nu” för att ta bort."
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "செயலியை மூடினாலும் மதிப்பீடு இருக்கும். சேமிக்க “இன்றைய பதிவில் சேர்” அல்லது நீக்க “இப்போது வேண்டாம்” என்பதைத் தட்டுங்கள்."
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "యాప్ మూసినా అంచనా అలాగే ఉంటుంది. సేవ్ చేయడానికి “ఈరోజుకు జోడించండి” లేదా తొలగించడానికి “ఇప్పుడు వద్దు” నొక్కండి."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปิดแอปแล้วผลยังอยู่ แตะ “เพิ่มในวันนี้” เพื่อบันทึก หรือ “ไว้ก่อน” เพื่อทิ้ง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulamayı kapatsan da tahminin kalır. Kaydetmek için “Bugüne ekle”, silmek için “Şimdi değil” seçeneğine dokun."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оцінка залишиться навіть після закриття застосунку. Натисніть «Додати за сьогодні», щоб зберегти, або «Не зараз», щоб відхилити."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ایپ بند کرنے پر بھی تخمینہ موجود رہے گا۔ محفوظ کرنے کے لیے “آج کے ریکارڈ میں شامل کریں” یا ہٹانے کے لیے “ابھی نہیں” دبائیں۔"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ước tính vẫn còn khi bạn đóng ứng dụng. Nhấn “Ghi vào hôm nay” để lưu hoặc “Để sau” để bỏ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭应用后，估算结果仍会保留。点按“记入今天”保存，或点按“暂不添加”丢弃。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉 App 後，估算結果仍會保留。點一下「記入今天」儲存，或點一下「暫不新增」捨棄。"
+          }
+        }
+      }
+    },
+    "Couldn’t recheck this meal": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذرت إعادة التحقق من الوجبة"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "খাবারটি আবার যাচাই করা যায়নি"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No s’ha pogut tornar a comprovar l’àpat"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jídlo se nepodařilo znovu ověřit"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Måltidet kunne ikke tjekkes igen"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Mahlzeit konnte nicht erneut geprüft werden"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Δεν έγινε νέος έλεγχος του γεύματος"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t recheck this meal"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo volver a comprobar esta comida"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ateriaa ei voitu tarkistaa uudelleen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de revérifier ce repas"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ભોજન ફરી તપાસી શકાયું નહીં"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא הצלחנו לבדוק שוב את הארוחה"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "भोजन की दोबारा जाँच नहीं हो सकी"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ponovna provjera obroka nije uspjela"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nem sikerült újra ellenőrizni az étkezést"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Makanan ini tidak dapat diperiksa lagi"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile ricontrollare questo pasto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "食事を再チェックできませんでした"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಊಟವನ್ನು ಮತ್ತೆ ಪರಿಶೀಲಿಸಲಾಗಲಿಲ್ಲ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "식사를 다시 확인할 수 없어요"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ഭക്ഷണം വീണ്ടും പരിശോധിക്കാനായില്ല"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "भोजन पुन्हा तपासता आले नाही"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hidangan ini tidak dapat disemak semula"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunne ikke sjekke måltidet på nytt"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De maaltijd kon niet opnieuw worden gecontroleerd"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ଭୋଜନ ପୁଣି ଯାଞ୍ଚ କରିହେଲା ନାହିଁ"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਖਾਣੇ ਦੀ ਮੁੜ ਜਾਂਚ ਨਹੀਂ ਹੋ ਸਕੀ"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie udało się ponownie sprawdzić posiłku"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar a refeição de novo"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masa nu a putut fi verificată din nou"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось повторно проверить блюдо"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jedlo sa nepodarilo znova overiť"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obroka ni bilo mogoče znova preveriti"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Måltiden kunde inte kontrolleras igen"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "உணவை மீண்டும் சரிபார்க்க முடியவில்லை"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "భోజనాన్ని మళ్లీ తనిఖీ చేయలేకపోయాం"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตรวจมื้อนี้อีกครั้งไม่ได้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öğün tekrar kontrol edilemedi"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не вдалося перевірити страву ще раз"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کھانے کی دوبارہ جانچ نہیں ہو سکی"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể kiểm tra lại bữa ăn này"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法重新核对这餐"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法重新核對這一餐"
           }
         }
       }

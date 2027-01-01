@@ -248,6 +248,7 @@ async function serve(req, res) {
     result.food.name = "Brown rice bowl";
     result.food.calories.amount = 559;
   }
+  if (req.headers["x-scan-tutorial"] === "1" && req.headers["x-scan-request"]) result.tutorialGift = true;
   if (scenario === "bad nutrients") result.food.calories.amount = -10;
   if (scenario === "huge") result.food.calories.amount = 1e100;
   if (scenario === "missing") delete result.food.fats;
@@ -259,6 +260,11 @@ async function serve(req, res) {
     if (res.destroyed) return;
     res.write(JSON.stringify({ stage }) + "\n");
     await sleep(scenario === "visible" ? 550 : 12);
+  }
+  if (scenario === "salmon with rice" && !resumed.has(req.headers["x-scan-request"])) {
+    resumed.add(req.headers["x-scan-request"]);
+    await sleep(14000, null, { ref: false });
+    if (res.destroyed) return;
   }
   if (scenario === "title") {
     // A stale server may still send a label. The dish title must survive it.

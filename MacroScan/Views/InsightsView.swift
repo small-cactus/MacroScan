@@ -54,9 +54,9 @@ private enum HistoryFilter: String, CaseIterable, Identifiable {
         case .all:
             return true
         case .photos:
-            return meal.nutrients.details?.isTextDescription != true && !(meal.imageUri ?? "").isEmpty
+            return !meal.isTyped && !(meal.imageUri ?? "").isEmpty
         case .typed:
-            return meal.nutrients.details?.isTextDescription == true
+            return meal.isTyped
         case .barcode:
             return meal.hadBarcode == true || meal.scanMetadata?.usedBarcode == true
         case .usda:

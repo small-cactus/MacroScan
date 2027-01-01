@@ -44,7 +44,7 @@ struct EditMeasurement {
     }
 }
 
-enum ScanSource: String { case camera, gallery, barcode, circle, typed, edit, photo }
+enum ScanSource: String, Codable { case camera, gallery, barcode, circle, typed, edit, photo }
 
 // Only fixed names and bounded counts.
 @MainActor

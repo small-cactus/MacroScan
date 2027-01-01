@@ -42,7 +42,7 @@ struct PortionMeter: Sendable {
     return Self(distances: filtered, horizontalSpan: horizontalSpan, verticalSpan: verticalSpan)
   }
 
-  struct HighResVolume: Encodable, Equatable, Sendable {
+  struct HighResVolume: Codable, Equatable, Sendable {
     let areaCM2: Int
     let volAbove10mmCM3: Int
     let volAbove15mmCM3: Int
@@ -671,7 +671,7 @@ struct PortionMeter: Sendable {
 import ImageIO
 
 struct CameraSample: Sendable {
-  struct Optics: Encodable, Equatable, Sendable {
+  struct Optics: Codable, Equatable, Sendable {
     var focalMM: Double?
     var equivalent35MM: Int?
     var aperture: Double?
@@ -684,7 +684,7 @@ struct CameraSample: Sendable {
     }
   }
 
-  struct Grid: Encodable, Equatable, Sendable {
+  struct Grid: Codable, Equatable, Sendable {
     let columns: Int
     let rows: Int
     // Effective focal lengths in grid cells on the upright photo.
@@ -702,7 +702,7 @@ struct CameraSample: Sendable {
     }
   }
 
-  struct NeuralPrior: Encodable, Equatable, Sendable {
+  struct NeuralPrior: Codable, Equatable, Sendable {
     let grams: Double
     let calories: Double
     let sigma: Double
@@ -714,7 +714,7 @@ struct CameraSample: Sendable {
     var fatGrams: Double? = nil
   }
 
-  struct Evidence: Encodable, Equatable, Sendable {
+  struct Evidence: Codable, Equatable, Sendable {
     let optics: Optics
     let depth: Grid?
     let layers: [String]?
@@ -1057,8 +1057,8 @@ import Vision
 
 /// Compact, sanitized summary of a recently scanned visually-matching meal from this session.
 /// Sent only when Apple Vision FeaturePrint confirms a high-confidence multi-angle re-scan.
-struct RecentScanContext: Encodable, Equatable, Sendable {
-  struct Ingredient: Encodable, Equatable, Sendable {
+struct RecentScanContext: Codable, Equatable, Sendable {
+  struct Ingredient: Codable, Equatable, Sendable {
     let name: String
     let grams: Double?
   }

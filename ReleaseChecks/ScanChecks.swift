@@ -52,6 +52,104 @@ final class ScanChecks: XCTestCase {
                       .init(name: "Avocado", grams: 45)], details: MealDetails(servingSize: "1 bowl (340 g)")))
   }
 
+  func testGuidedReviewPersistsExactMealAndEditWithoutLogging() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.enqueueMeal(ScanInput(image: photo), subscription: plan, guided: true)
+    let original = try await preview(journal)
+    XCTAssertTrue(journal.activePreviewJob?.job.gifted == true)
+    XCTAssertEqual(journal.usage?.scans ?? 0, 0)
+    XCTAssertTrue(journal.changePortion(of: original, previewID: original.scanId, scale: 0.5, label: "Half"))
+    journal.chooseArtwork(for: original.scanId, selected: false)
+    let edited = try XCTUnwrap(journal.activePreviewJob?.meal)
+    let fresh = JournalStore()
+    XCTAssertTrue(fresh.entries.isEmpty)
+    XCTAssertTrue(fresh.pendingJobs.isEmpty)
+    let review = try XCTUnwrap(fresh.activePreviewJob)
+    XCTAssertEqual(review.meal, edited)
+    XCTAssertNotNil(review.meal.decodedImage(original: true))
+    XCTAssertTrue(review.job.edited && review.job.guided && review.job.gifted)
+    XCTAssertNil(review.job.guideExplanation)
+    XCTAssertEqual(fresh.todayTotals, MacroTotals())
+    fresh.discardPreview(jobId: review.job.id)
+    XCTAssertTrue(JournalStore().jobs.isEmpty)
+  }
+
+  func testInterruptedPhotoResumesWithSameIdentityAndBytes() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.enqueueMeal(ScanInput(image: photo, hint: "slow"), subscription: plan)
+    try await waitUntil { journal.jobs.first?.recoveryInput?.prepared == true }
+    let first = try XCTUnwrap(journal.pendingJobs.first)
+    let fresh = JournalStore()
+    let copy = try XCTUnwrap(fresh.pendingJobs.first)
+    XCTAssertEqual(first.requestID, copy.requestID)
+    XCTAssertEqual(first.recoveryInput?.base64JPEG, copy.recoveryInput?.base64JPEG)
+    journal.cancelAllJobs()
+    fresh.resumePendingMeals(subscription: plan)
+    fresh.resumePendingMeals(subscription: plan)
+    let restored = try await preview(fresh)
+    XCTAssertEqual(restored.scanId, first.id)
+    XCTAssertEqual(restored.imageUri, first.recoveryInput?.base64JPEG)
+    XCTAssertTrue(fresh.entries.isEmpty)
+    fresh.commitPreview(jobId: first.id)
+    fresh.commitPreview(jobId: first.id)
+    let saved = JournalStore()
+    XCTAssertTrue(saved.jobs.isEmpty)
+    XCTAssertEqual(saved.entries.map(\.scanId), [first.id])
+    saved.clearJournal()
+  }
+
+  func testTypedPastTenseWaitsAndClarificationSurvivesRelaunch() async throws {
+    let (journal, plan, _) = try setupJournal()
+    journal.enqueueMeal(ScanInput(description: "eaten"), subscription: plan)
+    let typed = try await preview(journal)
+    XCTAssertTrue(typed.isTyped)
+    XCTAssertTrue(journal.entries.isEmpty)
+    journal.discardPreview(jobId: typed.scanId)
+    journal.enqueueMeal(ScanInput(description: "Mystery dish"), subscription: plan, guided: true)
+    try await waitUntil { journal.pendingQuestion != nil }
+    let fresh = JournalStore()
+    let question = try XCTUnwrap(fresh.pendingQuestion)
+    XCTAssertEqual(question.followUp?.description, "Mystery dish")
+    fresh.answerQuestion(question.id, answer: "salmon", subscription: plan)
+    let meal = try await preview(fresh)
+    XCTAssertTrue(meal.isTyped)
+    XCTAssertTrue(fresh.activePreviewJob?.job.guided == true)
+    fresh.setAnalysisEnabled(false)
+    XCTAssertTrue(JournalStore().jobs.isEmpty)
+    fresh.setAnalysisEnabled(true)
+  }
+
+  func testBackgroundProtectsAnUnfinishedMealEvenWithInstantLoggingEnabled() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.setPreviewBeforeLogging(false)
+    defer { journal.setPreviewBeforeLogging(true) }
+    journal.enqueueMeal(ScanInput(image: photo, hint: "slow", preview: false), subscription: plan)
+    journal.enteredBackground()
+    let pending = try await preview(journal)
+    journal.resumePendingMeals(subscription: plan)
+    XCTAssertTrue(journal.entries.isEmpty)
+    XCTAssertEqual(journal.activePreviewJob?.job.id, pending.scanId)
+    journal.discardPreview(jobId: pending.scanId)
+    XCTAssertTrue(JournalStore().jobs.isEmpty)
+  }
+
+  func testMultipleReviewsKeepTheirOrderAndDiscardDoesNotResurrectTheFirst() async throws {
+    let (journal, plan, _) = try setupJournal()
+    journal.enqueueMeal(ScanInput(description: "salmon"), subscription: plan)
+    let original = try await preview(journal)
+    journal.enqueueMeal(ScanInput(description: "eggs"), subscription: plan)
+    _ = try await preview(journal)
+    let ids = journal.jobs.map(\.id)
+    XCTAssertEqual(ids.count, 2)
+    XCTAssertEqual(ids.first, original.scanId)
+    let restored = JournalStore()
+    XCTAssertEqual(restored.jobs.map(\.id), ids)
+    restored.discardPreview(jobId: original.scanId)
+    XCTAssertEqual(JournalStore().activePreviewJob?.job.id, ids.last)
+    restored.cancelAllJobs()
+    XCTAssertTrue(JournalStore().jobs.isEmpty)
+  }
+
   func testRecentRepeatSurvivesJournalDateRounding() throws {
     let now = Date(timeIntervalSince1970: 1_760_083_199.9998)
     var meal = bowl()

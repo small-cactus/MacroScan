@@ -176,6 +176,7 @@ struct ScanAPIResponse: Decodable {
         let visualCheck: VisualCheck?
         let neuralReconcile: NeuralReconcile?
     }
+    let tutorialGift: Bool
     let menuPhoto: MenuPhoto?
     let menuCrop: [Int]?
     let orderScreenshot: Bool?
@@ -191,12 +192,13 @@ struct ScanAPIResponse: Decodable {
     let depthDebug: DepthModelDebug?
 
     enum CodingKeys: String, CodingKey {
-        case menuPhoto, menuCrop, orderScreenshot, food, reused, question, model, profile, tools, basis, confidenceCheck, looksEaten, depthDebug
+        case tutorialGift, menuPhoto, menuCrop, orderScreenshot, food, reused, question, model, profile, tools, basis, confidenceCheck, looksEaten, depthDebug
     }
 
     // Auxiliary telemetry and display fields must never discard a valid meal estimate on decode mismatch.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        tutorialGift = (try? c.decode(Bool.self, forKey: .tutorialGift)) == true
         food = try c.decodeIfPresent(FoodNutrients.self, forKey: .food)
         reused = try? c.decodeIfPresent(Bool.self, forKey: .reused)
         question = try? c.decodeIfPresent(String.self, forKey: .question)
@@ -619,6 +621,7 @@ actor MacroScanAPI {
         betaProof: String? = nil,
         requiresApple: Bool,
         includeDepthDebug: Bool = false,
+        requestID: UUID? = nil, tutorial: Bool = false,
         progress: @escaping ScanProgress
     ) async throws -> ScanAPIResponse {
         let body = Self.buildScanPayload(
@@ -640,11 +643,11 @@ actor MacroScanAPI {
         let token = try await ensureSession(requiresApple: requiresApple)
         do {
             return try await post(path: "/scan", body: body, token: token, timeout: timeout,
-                                  includeDepthDebug: includeDepthDebug, progress: progress)
+                                  includeDepthDebug: includeDepthDebug, requestID: requestID, tutorial: tutorial, progress: progress)
         } catch let err as MacroScanAPIError where err.code == "sign_in" {
             let renewed = try await ensureSession(requiresApple: requiresApple, rejected: token)
             return try await post(path: "/scan", body: body, token: renewed, timeout: timeout,
-                                  includeDepthDebug: includeDepthDebug, progress: progress)
+                                  includeDepthDebug: includeDepthDebug, requestID: requestID, tutorial: tutorial, progress: progress)
         }
     }
 
@@ -656,12 +659,17 @@ actor MacroScanAPI {
         token: String?,
         timeout: TimeInterval,
         includeDepthDebug: Bool = false,
+        requestID: UUID? = nil, tutorial: Bool = false,
         progress: ScanProgress? = nil
     ) async throws -> T {
         var req = URLRequest(url: endpoint.appendingPathComponent(path))
         req.httpMethod = "POST"
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let requestID {
+            req.setValue(requestID.uuidString, forHTTPHeaderField: "X-Scan-Request")
+            if tutorial { req.setValue("1", forHTTPHeaderField: "X-Scan-Tutorial") }
+        }
         if includeDepthDebug {
             req.setValue("1", forHTTPHeaderField: "X-Scan-Debug")
         }

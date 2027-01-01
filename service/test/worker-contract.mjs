@@ -62,6 +62,7 @@ test("Worker, full food index and HTTP contract", async (t) => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(`CREATE TABLE accounts(id TEXT PRIMARY KEY,created INTEGER,day TEXT,scans INTEGER,accurate INTEGER,searches INTEGER,started INTEGER);
+    CREATE TABLE throttles(bucket TEXT PRIMARY KEY, n INTEGER, expires INTEGER);
     INSERT INTO accounts VALUES('guest',0,NULL,0,0,0,0)`);
   const env = {
     OPENAI_API_KEY: "offline-only",
@@ -75,6 +76,7 @@ test("Worker, full food index and HTTP contract", async (t) => {
                 return { n: 1 };
               },
               run() {
+                if (sql.includes("RETURNING n")) return { results: db.prepare(sql).all(...args) };
                 return { meta: db.prepare(sql).run(...args) };
               },
             };
@@ -133,7 +135,7 @@ test("Worker, full food index and HTTP contract", async (t) => {
     }
     return complete(answer);
   };
-  async function submit(mode, stream = true, description = "banana", token = "a".repeat(72), titles = false, product = null) {
+  async function submit(mode, stream = true, description = "banana", token = "a".repeat(72), titles = false, product = null, headers = {}) {
     const body = JSON.stringify(typeof description === "string" ? { mode, description } : { mode, ...description });
     const r = new Request("http://localhost/scan", {
       method: "POST",
@@ -141,6 +143,7 @@ test("Worker, full food index and HTTP contract", async (t) => {
       headers: {
         "Content-Length": String(Buffer.byteLength(body)),
         Authorization: "Bearer " + token,
+        ...headers,
         ...(titles && {"X-Scan-Title": "1"}),
         Accept: stream ? "application/x-ndjson" : "application/json",
       },
@@ -157,6 +160,24 @@ test("Worker, full food index and HTTP contract", async (t) => {
     await Promise.all(tasks);
     return { status: res.status, events, last: events.at(-1) };
   }
+  await t.test("first guided Fast response carries a real credit and a retry is bound to the same input", async () => {
+    const headers = {"X-Scan-Request":crypto.randomUUID(), "X-Scan-Tutorial":"1"};
+    const run = text => submit("fast", true, text, undefined, true, null, headers);
+    const count = () => db.prepare("SELECT scans FROM accounts").get().scans;
+    for (let i = 0; i < 2; i++) {
+      const response = await run("100g raw banana");
+      assert.equal(response.status, 200);
+      assert.equal(response.last.result.tutorialGift, true);
+      assert.equal(count(), 0);
+    }
+    const different = await run("130g raw banana");
+    assert.equal(different.last.result.tutorialGift, undefined);
+    assert.equal(count(), 1);
+    await run("130g raw banana");
+    assert.equal(count(), 1);
+    db.exec("DELETE FROM throttles; UPDATE accounts SET started=0,day=NULL,scans=0");
+    requests = 0;
+  });
   await t.test("internal testing needs an Apple signature and preserves free usage", async () => {
     const proof = {bundleId:"com.macroscan.app", receiptType:"Sandbox", applicationVersion:"25", receiptCreationDate:Date.UTC(2026,11,21)};
     const description = "100g raw banana";

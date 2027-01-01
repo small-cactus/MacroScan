@@ -111,7 +111,6 @@ struct RootTabContainer: View {
     // Existing installations already recorded the first opening. A full reset clears this key.
     @AppStorage("ms_scan_orb_opens") private var scanMenuOpens = 0
     @State private var guide: FirstMealStep?
-    @State private var guidedJob: String?
 
     @State private var cameraPresented = false
     @State private var offerCoverPresented = false
@@ -212,7 +211,7 @@ struct RootTabContainer: View {
                 text: $manualMealText,
                 scanMode: Binding(
                     get: { journal.scanMode },
-                    set: { journal.chooseMode($0, subscription: subscription) }
+                    set: { journal.chooseMode($0, subscription: subscription, typed: true) }
                 ),
                 onSubmit: submitManualMeal
             )
@@ -293,6 +292,11 @@ struct RootTabContainer: View {
             }
             journal.refreshUsage()
         }
+        .task(id: subscription.initialStoreCheckComplete) {
+            if subscription.initialStoreCheckComplete && scenePhase == .active {
+                journal.resumePendingMeals(subscription: subscription)
+            }
+        }
         .onReceive(subscription.$activeProductID) { productID in
             journal.usePaidScanModes(productID != nil || subscription.betaScanProof != nil)
         }
@@ -306,7 +310,14 @@ struct RootTabContainer: View {
         .onChange(of: showTypeMealSheet) { if $0 { LocalMetrics.record(.typed) } }
         .onChange(of: insightsSection) { if $0 == .history { LocalMetrics.record(.history) } }
         .onChange(of: scenePhase) { phase in
+            if phase == .background { journal.enteredBackground() }
             if phase == .active {
+                if journal.activePreviewJob != nil || !journal.pendingJobs.isEmpty {
+                    dismissedFloatingPreviewJobId = nil
+                    homeDay = journal.todayKey
+                    if canPresentScanResponse { selectedTab = .home }
+                }
+                if subscription.initialStoreCheckComplete { journal.resumePendingMeals(subscription: subscription) }
                 journal.refreshUsage()
                 journal.refreshMealReminders()
                 Task { await subscription.refreshEntitlements() }
@@ -343,7 +354,7 @@ struct RootTabContainer: View {
                   let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                     .first(where: { $0.activationState == .foregroundActive }),
                   let root = scene.keyWindow?.rootViewController, root.presentedViewController == nil else { return }
-            subscription.presentPaywall(placement: "first-meal", image: journal.thumbnail(for: id) ?? meal.decodedImage())
+            subscription.presentPaywall(placement: "first-meal", image: journal.thumbnail(for: id) ?? meal.decodedImage(), typed: meal.isTyped)
         }
         .task(id: canPromptPostScanReview) {
             guard canPromptPostScanReview else { return }
@@ -397,8 +408,7 @@ struct RootTabContainer: View {
     private var motion: AppMotion { AppMotion(reduceMotion) }
 
     private var visibleReview: (job: ScanJob, meal: MealEntry)? {
-        // Do not project a different meal's calories behind a question or
-        // start its countdown while the user is typing about another photo.
+        // Keep a different meal’s preview out of the way while answering a question.
         guard selectedTab == .home, !scanMenuExpanded, !showTypeMealSheet, !cameraPresented,
               !showPhotoPicker, circleImageWrapper == nil, !subscription.paywallPresented,
               journal.pendingQuestion == nil,
@@ -450,7 +460,7 @@ struct RootTabContainer: View {
             journal.firstFailedJob != nil || subscription.alertMessage != nil
         let coachPlus = guide == .add && canIntroduceMeal
         let coachMenu = guide == .method && scanMenuExpanded
-        let coachReview = review != nil && review?.job.id == guidedJob && !paused
+        let coachReview = review?.job.guided == true && !paused
         return ZStack(alignment: .bottom) {
             JournalLayer {
                 switch selectedTab {
@@ -582,7 +592,6 @@ struct RootTabContainer: View {
                         onInspectDetails: {
                             inspectedPreviewMeal = (active.meal, active.job.id)
                         },
-                        paused: paused,
                         impact: journal.impact(of: active.meal, preview: true),
                         debugRecord: subscription.scanDebugEnabled ? journal.debugRecord(for: active.job.id) : nil,
                         onInspectDebug: subscription.scanDebugEnabled ? {
@@ -626,8 +635,9 @@ struct RootTabContainer: View {
             let step: FirstMealStep? = coachPlus ? .add : coachMenu ? .method : coachReview ? .review : nil
             if let step, let anchor = targets[step] {
                 GeometryReader { proxy in
-                    FirstMealAnnotation(step: step, target: proxy[anchor], size: proxy.size)
-                        .id(step)
+                    FirstMealAnnotation(step: step, target: proxy[anchor], size: proxy.size,
+                                        review: coachReview ? review?.job : nil)
+                        .id(review?.job.edited == true ? "edited" : String(describing: step))
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -638,9 +648,6 @@ struct RootTabContainer: View {
             do { try await Task.sleep(for: .milliseconds(320)) } catch { return }
             guard canIntroduceMeal else { return }
             withAnimation(motion.fade) { guide = .add }
-        }
-        .onChange(of: journal.jobs.map(\.id)) { ids in
-            if let guidedJob, !ids.contains(guidedJob) { self.guidedJob = nil }
         }
         .animation(motion.handoff, value: review?.job.id)
         .animation(motion.handoff, value: journal.pendingJobs.map(\.id))
@@ -927,9 +934,7 @@ struct RootTabContainer: View {
             return
         }
         guide = nil
-        let previous = Set(journal.jobs.map(\.id))
-        journal.enqueueMeal(input, subscription: subscription)
-        guidedJob = journal.jobs.first { !previous.contains($0.id) }?.id
+        journal.enqueueMeal(input, subscription: subscription, guided: true)
     }
 
     // MARK: - Deep Links & Launch Arguments (--route ...)
@@ -1099,7 +1104,7 @@ enum FirstMealStep {
         case .add: return String(localized: "Start here")
         case .method: return String(localized: "Photo or text?")
         case .capture: return String(localized: "Get it all in the shot")
-        case .review: return String(localized: "Look right?")
+        case .review: return String(localized: "Ready to add?")
         }
     }
 }
@@ -1124,10 +1129,20 @@ private extension View {
     }
 }
 
+extension ScanJob {
+    var guideExplanation: String? {
+        guard guided, gifted, !edited else { return nil }
+        return source == .typed
+            ? String(localized: "You get 3 free checks a day, by photo or text.")
+            : String(localized: "You get 3 free scans a day, by photo or text.")
+    }
+}
+
 private struct FirstMealAnnotation: View {
     let step: FirstMealStep
     let target: CGRect
     let size: CGSize
+    var review: ScanJob? = nil
     @Environment(\.layoutDirection) private var direction
 
     var body: some View {
@@ -1138,7 +1153,9 @@ private struct FirstMealAnnotation: View {
         let targetX = direction == .rightToLeft ? size.width - target.midX : target.midX
         let tipX = step == .review ? size.width * 0.65 : targetX
         let startX = min(size.width * (isPlus ? 0.40 : 0.36), tipX - 42)
-        let lettering = GuideLettering(text: step.caption, size: isPlus ? 34 : 30, delay: isPlus ? 0.03 : 0.09)
+        let caption = review?.edited == true ? String(localized: "Updated! Ready to add?") :
+            review?.gifted == true ? String(localized: "This one’s on us!") : step.caption
+        let lettering = GuideLettering(text: caption, size: isPlus ? 34 : 30, delay: isPlus ? 0.03 : 0.09)
         if height > 28 {
             ZStack(alignment: .topLeading) {
                 if isPlus {
@@ -1147,6 +1164,15 @@ private struct FirstMealAnnotation: View {
                         .stroke(.white.opacity(0.94), lineWidth: 2.4)
                         .frame(width: diameter, height: diameter)
                         .position(x: targetX, y: target.midY)
+                }
+                if let explanation = review?.guideExplanation {
+                    Text(verbatim: explanation)
+                        .font(.system(.subheadline, design: .rounded, weight: .medium))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .frame(width: size.width - 64)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .position(x: size.width * 0.5, y: tipY - height - 85)
                 }
                 lettering
                     .foregroundStyle(.white)

@@ -203,7 +203,7 @@ struct FoodNutrients: Codable, Equatable {
     var ingredients: [MealIngredient]?
     var details: MealDetails?
 
-    // Fail a corrupt response before any countdown, total or numeric conversion.
+    // Fail a corrupt response before any preview, total or numeric conversion.
     var isUsableEstimate: Bool {
         guard !MealCopy.clean(name ?? "").isEmpty else { return false }
         let required = [calories, proteins, carbohydrates, fats]
@@ -392,6 +392,10 @@ struct MealEntry: Codable, Identifiable, Equatable {
     }
 
     var id: String { scanId }
+    var typedEntry: Bool?
+    var isTyped: Bool {
+        typedEntry ?? (nutrients.details?.isTextDescription == true || (imageUri == nil && hadBarcode != true))
+    }
 
     /// Clean, human-friendly meal title stripping raw database qualifiers like "(raw)".
     var displayTitle: String {
@@ -661,6 +665,30 @@ struct MealPhoto: Sendable {
     }
 }
 
+// The crash-recovery writer and network task share a single JPEG encode.
+final class PendingPhoto: @unchecked Sendable {
+    private let photo: UIImage
+    private let maxSide: CGFloat
+    private let quality: CGFloat
+    private let lock = NSLock()
+    private var encoded: String?
+
+    init(photo: UIImage, detailed: Bool) {
+        self.photo = photo
+        let constrained = ScanNetworkMonitor.shared.isConstrainedOrCellular
+        maxSide = constrained ? 896 : (detailed ? 1024 : 896)
+        quality = constrained ? 0.64 : 0.72
+    }
+
+    func jpeg() -> String? {
+        lock.withLock {
+            if let encoded { return encoded }
+            encoded = MacroScanAPI.prepareJPEG(from: photo, maxSide: maxSide, preferredQuality: quality)
+            return encoded
+        }
+    }
+}
+
 struct ScanInput {
     var image: UIImage?
     var base64JPEG: String?
@@ -679,6 +707,10 @@ struct ScanInput {
     var editScale: Double = 1
     var answeredQuestion = false
     var ignoreHistory = false
+    var upload: PendingPhoto?
+    var prepared = false
+    var preparedEvidence: CameraSample.Evidence?
+    var preparedContext: RecentScanContext?
 
     var source: ScanSource {
         if hint != nil { return .edit }
@@ -744,6 +776,12 @@ struct ScanJob: Identifiable, Equatable {
     var referenceSource: String?
     var inlineEdit = false
     var source: ScanSource = .photo
+    var requestID = UUID()
+    var recoveryInput: ScanInput?
+    var guided = false
+    var gifted = false
+    var edited = false
+    var holdForReview = false
 
     private(set) var provisionalTitle: String?
     private(set) var trail: [ScanStage] = []

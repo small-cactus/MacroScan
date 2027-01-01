@@ -661,7 +661,7 @@ struct ProfileView: View {
             }
 
             HStack(spacing: 8) {
-                Image(systemName: "timer").foregroundStyle(.primary).frame(width: 24)
+                Image(systemName: "eye").foregroundStyle(.primary).frame(width: 24)
 
                 Toggle(
                     "Preview before logging",
@@ -1310,7 +1310,7 @@ private struct ProfileSupportDetailView: View {
     private let faqs: [FAQItem] = [
         FAQItem(
             question: String(localized: "How does Preview Before Logging work?"),
-            answer: String(localized: "By default, scanning food shows how it affects today’s remaining calories and macros before saving it. Tap Add to Today to log it, or wait for the 15-second auto-add timer. Meals that already look eaten are logged automatically with an Undo option.")
+            answer: String(localized: "Your estimate waits for you, even if you close the app. Tap Add to Today to save it or Not now to discard it.")
         ),
         FAQItem(
             question: String(localized: "How accurate is MacroScan?"),

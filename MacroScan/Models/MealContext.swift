@@ -212,7 +212,7 @@ enum CookingHabit: String, CaseIterable, Codable {
 }
 
 // A choice is anchored to the actual saved version. No image is copied into it.
-struct MealReference: Equatable, Identifiable {
+struct MealReference: Codable, Equatable, Identifiable {
     let sourceID: String
     let index: Int?                 // nil denotes the whole serving
     let name: String

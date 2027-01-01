@@ -397,7 +397,9 @@ struct PaywallView: View {
 
     private func limitContent(_ s: CGFloat) -> some View {
         let detail: String
-        if subscription.isPlus {
+        if subscription.typedOffer {
+            detail = String(localized: "You’ve used your free checks for today.")
+        } else if subscription.isPlus {
             detail = String(localized: "You’ve reached your scan limit for today.")
         } else if pendingMeal {
             detail = selected?.isTrialEligible == true
@@ -424,7 +426,7 @@ struct PaywallView: View {
             }
             .environment(\.layoutDirection, .leftToRight)
             .accessibilityHidden(true)
-            title(String(localized: "Keep scanning today."), detail, scale: s)
+            title(subscription.typedOffer ? String(localized: "Keep logging today.") : String(localized: "Keep scanning today."), detail, scale: s)
         }
         .padding(.top, 42 * s)
     }
@@ -434,7 +436,7 @@ struct PaywallView: View {
             photo(s, diameter: 112)
                 .shadow(color: .brown.opacity(0.18), radius: 8 * s, y: 7 * s)
                 .offerReveal(0, artwork: true)
-            Text("Love your first scan?")
+            Text(subscription.typedOffer ? "Love your first log?" : "Love your first scan?" as LocalizedStringKey)
                 .roundedFont(26 * s * typeScale, weight: .heavy).tracking(-0.72)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 23 * s).offerReveal(1)
@@ -442,11 +444,19 @@ struct PaywallView: View {
                 Group {
                     if plan.freeWeek {
                         let free = Text("7 days free").bold()
-                        Text("Scan as much as you like for\n\(free), then \(plan.periodPriceText).")
+                        if subscription.typedOffer {
+                            Text("Free for 7 days, then auto-renews at \(plan.periodPriceText). Cancel anytime in Settings.")
+                        } else {
+                            Text("Scan as much as you like for\n\(free), then \(plan.periodPriceText).")
+                        }
                     } else if let duration = plan.trialDuration {
                         Text("Free for \(duration), then auto-renews at \(plan.periodPriceText). Cancel anytime.")
                     } else {
-                        Text("Scan as much as you like for \(plan.periodPriceText).")
+                        if subscription.typedOffer {
+                            Text(verbatim: plan.periodPriceText)
+                        } else {
+                            Text("Scan as much as you like for \(plan.periodPriceText).")
+                        }
                     }
                 }
                 .font(.system(size: 16 * max(0.95, s) * typeScale))
@@ -702,7 +712,7 @@ struct PaywallView: View {
                     .accessibilityIdentifier("offer.\(plan.isYearly ? "year" : "month")")
                 }
                 if plans.count == 2 {
-                    Text("Both plans include unlimited scans. Cancel anytime in Settings.")
+                    Text(subscription.typedOffer ? "Unlimited" : "Both plans include unlimited scans. Cancel anytime in Settings." as LocalizedStringKey)
                         .font(.subheadline).foregroundStyle(muted).multilineTextAlignment(.center)
                         .padding(.top, 8)
                 }
