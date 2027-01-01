@@ -99192,7 +99192,7 @@
         }
       }
     },
-    "For the options you picked, this is a very achievable goal.": {
+    "Based on what you’ve shared, this goal is well within your reach.": {
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -99239,7 +99239,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "For the options you picked, this is a very achievable goal."
+            "value": "Based on what you’ve shared, this goal is well within your reach."
           }
         },
         "es": {

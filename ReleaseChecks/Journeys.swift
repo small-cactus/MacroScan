@@ -1199,7 +1199,7 @@ final class Journeys: XCTestCase {
         tap(app.buttons["Continue"])
         XCTAssertTrue(app.staticTexts["Losing 3 lbs is completely possible!"].waitForExistence(timeout: 5))
         RunLoop.current.run(until: Date().addingTimeInterval(1.1))
-        XCTAssertTrue(app.staticTexts["For the options you picked, this is a very achievable goal."].exists)
+        XCTAssertTrue(app.staticTexts["Based on what you’ve shared, this goal is well within your reach."].exists)
         XCTAssertTrue(app.staticTexts["Progress starts slowly as you build new habits."].exists)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "3 weeks")).firstMatch.exists)
         capture("Target confirmation")

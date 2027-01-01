@@ -119,37 +119,28 @@ struct OnboardingPaceOption: Identifiable, Hashable {
     private func estimatedWeeks(from start: Int, to target: Int, unit: WeightUnit) -> Double? {
         guard start != target, lbPerWeek.isFinite, lbPerWeek > 0 else { return nil }
         let difference = abs(Double(target) - Double(start))
-        return difference / unit.display(WeightUnit.lb.kilograms(lbPerWeek))
+        let weeks = difference / unit.display(WeightUnit.lb.kilograms(lbPerWeek))
+        return weeks < 2 ? (weeks * 10).rounded() / 10 : weeks.rounded()
     }
 
     func estimatedDuration(from start: Int, to target: Int, unit: WeightUnit) -> String? {
-        guard let weeks = estimatedWeeks(from: start, to: target, unit: unit) else { return nil }
-        return durationLabel(weeks: weeks)
+        estimatedWeeks(from: start, to: target, unit: unit).map(weekLabel)
     }
 
     func chartMilestones(from start: Int, to target: Int, unit: WeightUnit) -> [String] {
-        guard let weeks = estimatedWeeks(from: start, to: target, unit: unit),
-              let finish = durationLabel(weeks: weeks) else { return [] }
-        // Leave room for the finish when a small change takes a week or less.
-        let days = weeks <= 1 ? [1, 3] : [3, 7]
-        return days.map {
-            DateComponentsFormatter.localizedString(from: DateComponents(day: $0), unitsStyle: .full) ?? $0.formatted()
-        } + [finish]
+        guard let weeks = estimatedWeeks(from: start, to: target, unit: unit) else { return [] }
+        // The two section breaks sit approximately a quarter and halfway across.
+        return [0.25, 0.5, 1].map { fraction in
+            let value = weeks * fraction
+            return weekLabel(weeks >= 3 ? value.rounded() : value)
+        }
     }
 
-    private func durationLabel(weeks: Double) -> String? {
-        let formatter = DateComponentsFormatter()
-        formatter.unitsStyle = .full
-        if weeks < 2 && weeks != 1 {
-            formatter.allowedUnits = .day
-            return formatter.string(from: DateComponents(day: Int((weeks * 7).rounded())))
-        } else if weeks < 26 {
-            formatter.allowedUnits = .weekOfMonth
-            return formatter.string(from: DateComponents(weekOfMonth: Int(weeks.rounded())))
-        } else {
-            formatter.allowedUnits = .month
-            return formatter.string(from: DateComponents(month: Int((weeks * 12 / 52).rounded())))
-        }
+    private func weekLabel(_ weeks: Double) -> String {
+        let precision = weeks == weeks.rounded() ? 0 : (weeks * 10 == (weeks * 10).rounded() ? 1 : 2)
+        return Duration.seconds(weeks * 7 * 24 * 3600).formatted(
+            .units(allowed: [.weeks], width: .wide, fractionalPart: .show(length: precision))
+        )
     }
 
     /// Daily kcal delta (3500 kcal ≈ 1 lb)
@@ -2099,17 +2090,22 @@ private struct WeightGoalConfirmation: View {
                         .accessibilitySortPriority(3)
                         .setupEntrance(1)
 
-                    Spacer(minLength: typeSize.isAccessibilitySize ? 16 : 26)
+                    Spacer(minLength: typeSize.isAccessibilitySize ? 8 : 26)
                     endpoint(isGoal: gaining)
+                    habitNote
+                        .frame(width: geo.size.width * (gaining ? 0.68 : typeSize.isAccessibilitySize ? 1 : 0.76))
+                        .frame(maxWidth: .infinity, alignment: gaining ? .leading : .trailing)
+                        .padding(.top, 3)
+                        .padding(.bottom, -WeightGoalTrace.noteOverlap(gaining: gaining))
                     WeightGoalTrace(gaining: gaining, reduceMotion: reduceMotion)
                         .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
                         .frame(height: graphHeight(in: geo.size))
                         .accessibilityHidden(true)
                     timeLabels(width: geo.size.width)
                     endpoint(isGoal: !gaining)
-                    Spacer(minLength: typeSize.isAccessibilitySize ? 16 : 26)
+                    Spacer(minLength: typeSize.isAccessibilitySize ? 8 : 26)
 
-                    Text("For the options you picked, this is a very achievable goal.")
+                    Text("Based on what you’ve shared, this goal is well within your reach.")
                         .font(.system(.title3, design: .rounded, weight: .semibold))
                         .setupSubtitle()
                         .multilineTextAlignment(.center)
@@ -2155,31 +2151,26 @@ private struct WeightGoalConfirmation: View {
             }
         }
         .padding(.leading, plot.inset)
-        .padding(.bottom, 14)
+        .padding(.bottom, typeSize.isAccessibilitySize ? 6 : 14)
         .accessibilityElement(children: .combine)
         .accessibilitySortPriority(1.25)
     }
 
     private func endpoint(isGoal: Bool) -> some View {
         let aboveChart = isGoal == gaining
-        return HStack(spacing: 12) {
-            if aboveChart && gaining { habitNote }
-            VStack(alignment: isGoal ? .trailing : .leading, spacing: 3) {
-                Text(isGoal ? "Target weight" : "Today")
-                    .font(.subheadline.weight(.medium)).foregroundStyle(MacroPalette.caption)
-                Text(isGoal ? target : start).roundedFont(isGoal ? 38 : 27, weight: .bold)
-                    .lineLimit(1).minimumScaleFactor(0.64)
-            }
-            .layoutPriority(1)
-            .accessibilityElement(children: .combine)
-            .accessibilitySortPriority(isGoal ? 1 : 2)
-            .offset(y: show ? 0 : (aboveChart ? -10 : 10))
-            .scaleEffect(show ? 1 : 0.94, anchor: isGoal ? .trailing : .leading)
-            .opacity(show ? 1 : 0)
-            .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.84)
-                .delay(isGoal ? 0.87 : 0.16), value: drawn)
-            if aboveChart && !gaining { habitNote }
+        return VStack(alignment: isGoal ? .trailing : .leading, spacing: 3) {
+            Text(isGoal ? "Target weight" : "Today")
+                .font(.subheadline.weight(.medium)).foregroundStyle(MacroPalette.caption)
+            Text(isGoal ? target : start).roundedFont(isGoal ? 38 : 27, weight: .bold)
+                .lineLimit(1).minimumScaleFactor(0.64)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilitySortPriority(isGoal ? 1 : 2)
+        .offset(y: show ? 0 : (aboveChart ? -10 : 10))
+        .scaleEffect(show ? 1 : 0.94, anchor: isGoal ? .trailing : .leading)
+        .opacity(show ? 1 : 0)
+        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.84)
+            .delay(isGoal ? 0.87 : 0.16), value: drawn)
         .frame(maxWidth: .infinity, alignment: isGoal ? .trailing : .leading)
     }
 
@@ -2203,6 +2194,9 @@ private struct WeightGoalConfirmation: View {
 // Keep the pen and ink on the render server. Both animations use the same
 // path, duration and easing so SwiftUI layout work can't separate them.
 private struct WeightGoalTrace: UIViewRepresentable {
+    // Let the note use the open side of the plot and start the arrow just below it.
+    static func noteOverlap(gaining: Bool) -> CGFloat { gaining ? 38 : 9 }
+
     static let gold = UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.86, green: 0.66, blue: 0.24, alpha: 1)
@@ -2371,7 +2365,8 @@ private struct WeightGoalTrace: UIViewRepresentable {
 
             // Sweep back toward the slow start, then flick the tip in a second stroke.
             let tip = CGPoint(x: early.x + 2, y: early.y - (gaining ? 14 : 10))
-            let tail = CGPoint(x: bounds.width * (gaining ? 0.34 : 0.62), y: 2)
+            let tail = CGPoint(x: bounds.width * (gaining ? 0.34 : 0.62),
+                               y: WeightGoalTrace.noteOverlap(gaining: gaining) + 3)
             func ink(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
                 CGPoint(x: tip.x + (tail.x - tip.x) * x, y: tail.y + (tip.y - tail.y) * y)
             }
@@ -2379,8 +2374,8 @@ private struct WeightGoalTrace: UIViewRepresentable {
             pointer.move(to: tail)
             if gaining {
                 // Approach the rising line from above, inside the unfilled side.
-                pointer.addCurve(to: tip, control1: CGPoint(x: tail.x - 5, y: tip.y * 0.30),
-                                 control2: CGPoint(x: tip.x - 42, y: tip.y * 0.45))
+                pointer.addCurve(to: tip, control1: CGPoint(x: tail.x - 5, y: ink(0, 0.30).y),
+                                 control2: CGPoint(x: tip.x - 42, y: ink(0, 0.45).y))
                 pointer.move(to: CGPoint(x: tip.x - 16, y: tip.y - 5))
                 pointer.addQuadCurve(to: tip, control: CGPoint(x: tip.x - 7, y: tip.y - 1))
                 pointer.addQuadCurve(to: CGPoint(x: tip.x + 1, y: tip.y - 15),
