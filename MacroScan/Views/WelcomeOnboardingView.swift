@@ -2196,28 +2196,20 @@ private struct WeightGoalTrace: UIViewRepresentable {
             trophy.mask = glyph
             pen.addSublayer(trophy)
 
-            laurels.bounds = CGRect(x: 0, y: 0, width: 66, height: 44)
+            laurels.bounds = CGRect(x: 0, y: 0, width: 64, height: 42)
             laurels.position = CGPoint(x: pen.bounds.midX, y: pen.bounds.midY)
+            let leaves = CALayer()
+            leaves.frame = laurels.bounds
+            let config = UIImage.SymbolConfiguration(pointSize: 42, weight: .semibold)
+            for (name, x) in [("laurel.leading", CGFloat.zero), ("laurel.trailing", laurels.bounds.width - 17)] {
+                let branch = CALayer()
+                branch.frame = CGRect(x: x, y: 0, width: 17, height: laurels.bounds.height)
+                branch.contents = UIImage(systemName: name, withConfiguration: config)?.cgImage
+                leaves.addSublayer(branch)
+            }
+            laurels.mask = leaves
             pen.addSublayer(laurels)
             applyInk()
-        }
-
-        // Bake the fine leaf outlines once per appearance, outside the animation.
-        private func laurelImage(gold: UIColor) -> UIImage {
-            let size = laurels.bounds.size
-            let config = UIImage.SymbolConfiguration(pointSize: 42, weight: .semibold)
-            return UIGraphicsImageRenderer(size: size).image { _ in
-                for (name, x) in [("laurel.leading", CGFloat(1)), ("laurel.trailing", size.width - 18)] {
-                    guard let branch = UIImage(systemName: name, withConfiguration: config) else { continue }
-                    let rect = CGRect(x: x, y: 1, width: 17, height: size.height - 2)
-                    let rim = branch.withTintColor(.white, renderingMode: .alwaysOriginal)
-                    for i in 0..<8 {
-                        let angle = CGFloat(i) * .pi / 4
-                        rim.draw(in: rect.offsetBy(dx: 0.75 * cos(angle), dy: 0.75 * sin(angle)))
-                    }
-                    branch.withTintColor(gold, renderingMode: .alwaysOriginal).draw(in: rect)
-                }
-            }
         }
 
         required init?(coder: NSCoder) { nil }
@@ -2235,7 +2227,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
             ]
             origin.borderColor = ink
             origin.backgroundColor = (traitCollection.userInterfaceStyle == .dark ? UIColor.black : .white).cgColor
-            laurels.contents = laurelImage(gold: warm).cgImage
+            laurels.backgroundColor = warm.cgColor
             pen.backgroundColor = warm.cgColor
             trophy.backgroundColor = origin.backgroundColor
         }
@@ -2328,6 +2320,9 @@ private struct WeightGoalTrace: UIViewRepresentable {
             arrow.path = pointer
             line.frame = bounds
             line.path = path
+            // Reserve room for the round cap and a small gap before the leaves.
+            let clearance = awardRadius + line.lineWidth / 2 + 2
+            line.strokeEnd = max(0, 1 - clearance / span)
             // Close the exact stroke to the baseline. Paired stops separate
             // the three phases without placing markers across the line.
             let start = point(0, 0), end = point(1, 1)
@@ -2368,9 +2363,12 @@ private struct WeightGoalTrace: UIViewRepresentable {
             appear.fillMode = .backwards
             origin.add(appear, forKey: "appear")
 
-            let draw = CABasicAnimation(keyPath: "strokeEnd")
-            draw.fromValue = 0
-            draw.toValue = 1
+            // Match the pen's travel until the cap, then hold while the pen
+            // and the shaded area finish the last few points to the trophy.
+            let draw = CAKeyframeAnimation(keyPath: "strokeEnd")
+            let stop = NSNumber(value: Double(line.strokeEnd))
+            draw.values = [0, stop, stop]
+            draw.keyTimes = [0, stop, 1]
             draw.duration = travel
             draw.beginTime = begin
             draw.timingFunction = easing
