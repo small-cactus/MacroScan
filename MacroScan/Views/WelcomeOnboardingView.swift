@@ -2070,7 +2070,9 @@ private struct WeightGoalConfirmation: View {
                     endpoint(isGoal: gaining)
                     WeightGoalTrace(gaining: gaining, reduceMotion: reduceMotion)
                         .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
-                        .frame(height: max(132, min(geo.size.width * 0.44, geo.size.height * 0.30)))
+                        .frame(height: gaining
+                            ? max(132, min(geo.size.width * 0.44, geo.size.height * 0.30))
+                            : max(146, min(geo.size.width * 0.54, geo.size.height * 0.38)))
                         .accessibilityHidden(true)
                     endpoint(isGoal: !gaining)
                     Spacer(minLength: 26)
@@ -2220,24 +2222,27 @@ private struct WeightGoalTrace: UIViewRepresentable {
             guard window != nil, bounds.width > 0, bounds.height > 62, lastSize != bounds.size else { return }
             lastSize = bounds.size
             let inset = min(26, bounds.width * 0.10)
+            let span = bounds.width - 2 * inset
+            let baseline = bounds.maxY - (gaining ? 4 : 10)
+            let bottom = gaining ? bounds.maxY - 31 : baseline - min(span * 0.15, bounds.height * 0.25)
             func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-                CGPoint(x: inset + x * (bounds.width - 2 * inset),
-                        y: 31 + (gaining ? 1 - y : y) * (bounds.height - 62))
+                CGPoint(x: inset + x * span, y: 31 + (gaining ? 1 - y : y) * (bottom - 31))
             }
-            // A nearly level start, with gentle changes of pace and a soft landing.
-            let early = point(0.23, 0.02)
+            // The bends also anchor the section boundaries and the note's arrow.
+            let firstBreak: CGFloat = gaining ? 0.23 : 0.26
+            let secondBreak: CGFloat = gaining ? 0.48 : 0.52
+            let early = point(firstBreak, gaining ? 0.02 : 0.055)
             let path = CGMutablePath()
             path.move(to: point(0, 0))
-            path.addCurve(to: early, control1: point(0.08, 0), control2: point(0.15, -0.01))
             if gaining {
-                path.addCurve(to: point(0.48, 0.34), control1: point(0.34, 0.06), control2: point(0.39, 0.30))
+                path.addCurve(to: early, control1: point(0.08, 0), control2: point(0.15, -0.01))
+                path.addCurve(to: point(secondBreak, 0.34), control1: point(0.34, 0.06), control2: point(0.39, 0.30))
                 path.addCurve(to: point(0.68, 0.57), control1: point(0.57, 0.38), control2: point(0.60, 0.40))
                 path.addCurve(to: point(1, 1), control1: point(0.80, 0.825), control2: point(0.86, 1))
             } else {
-                // Drop just after the flat start, then ease into the target.
-                path.addCurve(to: point(0.36, 0.46), control1: point(0.286, 0.041), control2: point(0.315, 0.28))
-                path.addCurve(to: point(0.56, 0.84), control1: point(0.405, 0.64), control2: point(0.46, 0.78))
-                path.addCurve(to: point(1, 1), control1: point(0.76, 0.96), control2: point(0.84, 1))
+                path.addCurve(to: early, control1: point(0.10, 0), control2: point(0.18, 0.015))
+                path.addCurve(to: point(secondBreak, 0.46), control1: point(0.34, 0.095), control2: point(0.42, 0.32))
+                path.addCurve(to: point(1, 1), control1: point(0.68, 0.684), control2: point(0.83, 1))
             }
 
             // Sweep back toward the slow start, then flick the tip in a second stroke.
@@ -2272,8 +2277,8 @@ private struct WeightGoalTrace: UIViewRepresentable {
             let start = point(0, 0), end = point(1, 1)
             let fill = CGMutablePath()
             fill.addPath(path)
-            fill.addLine(to: CGPoint(x: end.x, y: bounds.maxY - 4))
-            fill.addLine(to: CGPoint(x: start.x, y: bounds.maxY - 4))
+            fill.addLine(to: CGPoint(x: end.x, y: baseline))
+            fill.addLine(to: CGPoint(x: start.x, y: baseline))
             fill.closeSubpath()
             area.frame = bounds
             silhouette.frame = bounds
@@ -2281,8 +2286,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
             shading.frame = bounds
             shading.startPoint = CGPoint(x: start.x / bounds.width, y: 0.5)
             shading.endPoint = CGPoint(x: end.x / bounds.width, y: 0.5)
-            let secondBreak: NSNumber = gaining ? 0.48 : 0.56
-            shading.locations = [0, 0.23, 0.23, secondBreak, secondBreak, 1]
+            shading.locations = [0, firstBreak, firstBreak, secondBreak, secondBreak, 1].map { NSNumber(value: Double($0)) }
             reveal.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height * 2)
             reveal.position = end
             origin.position = start
