@@ -2154,7 +2154,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
         private let origin = CALayer()
         private let pen = CALayer()
         private let trophy = CALayer()
-        private let halo = CALayer()
+        private let laurels = CALayer()
         private var gaining = false
         private var reduceMotion = false
         private var lastSize = CGSize.zero
@@ -2181,7 +2181,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
             arrow.lineJoin = .round
             arrow.lineCap = .round
             layer.addSublayer(arrow)
-            for (circle, radius) in [(origin, CGFloat(10)), (halo, 25), (pen, 16)] {
+            for (circle, radius) in [(origin, CGFloat(10)), (pen, 16)] {
                 circle.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
                 circle.cornerRadius = radius
                 layer.addSublayer(circle)
@@ -2195,7 +2195,29 @@ private struct WeightGoalTrace: UIViewRepresentable {
             glyph.contents = UIImage(systemName: "trophy.fill", withConfiguration: icon)?.cgImage
             trophy.mask = glyph
             pen.addSublayer(trophy)
+
+            laurels.bounds = CGRect(x: 0, y: 0, width: 66, height: 44)
+            laurels.position = CGPoint(x: pen.bounds.midX, y: pen.bounds.midY)
+            pen.addSublayer(laurels)
             applyInk()
+        }
+
+        // Bake the fine leaf outlines once per appearance, outside the animation.
+        private func laurelImage(gold: UIColor) -> UIImage {
+            let size = laurels.bounds.size
+            let config = UIImage.SymbolConfiguration(pointSize: 42, weight: .semibold)
+            return UIGraphicsImageRenderer(size: size).image { _ in
+                for (name, x) in [("laurel.leading", CGFloat(1)), ("laurel.trailing", size.width - 18)] {
+                    guard let branch = UIImage(systemName: name, withConfiguration: config) else { continue }
+                    let rect = CGRect(x: x, y: 1, width: 17, height: size.height - 2)
+                    let rim = branch.withTintColor(.white, renderingMode: .alwaysOriginal)
+                    for i in 0..<8 {
+                        let angle = CGFloat(i) * .pi / 4
+                        rim.draw(in: rect.offsetBy(dx: 0.75 * cos(angle), dy: 0.75 * sin(angle)))
+                    }
+                    branch.withTintColor(gold, renderingMode: .alwaysOriginal).draw(in: rect)
+                }
+            }
         }
 
         required init?(coder: NSCoder) { nil }
@@ -2213,7 +2235,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
             ]
             origin.borderColor = ink
             origin.backgroundColor = (traitCollection.userInterfaceStyle == .dark ? UIColor.black : .white).cgColor
-            halo.backgroundColor = warm.withAlphaComponent(0.17).cgColor
+            laurels.contents = laurelImage(gold: warm).cgImage
             pen.backgroundColor = warm.cgColor
             trophy.backgroundColor = origin.backgroundColor
         }
@@ -2237,7 +2259,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
         }
 
         private func finish() {
-            for part in [arrow, line, reveal, origin, halo, pen, trophy] { part.removeAllAnimations() }
+            for part in [arrow, line, reveal, origin, pen, trophy, laurels] { part.removeAllAnimations() }
         }
 
         override func layoutSubviews() {
@@ -2245,7 +2267,9 @@ private struct WeightGoalTrace: UIViewRepresentable {
             guard window != nil, bounds.width > 0, bounds.height > 62, lastSize != bounds.size else { return }
             lastSize = bounds.size
             let inset = min(26, bounds.width * 0.10)
-            let span = bounds.width - 2 * inset
+            let awardRadius = laurels.bounds.width / 2
+            let span = bounds.width - inset - awardRadius - 3
+            guard span > 0 else { return }
             let baseline = bounds.maxY - 10
             let bottom = gaining ? bounds.maxY - 31 : baseline - min(span * 0.15, bounds.height * 0.25)
             func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
@@ -2329,7 +2353,6 @@ private struct WeightGoalTrace: UIViewRepresentable {
             reveal.position = end
             origin.position = start
             pen.position = end
-            halo.position = pen.position
             guard !presented else { return }
             presented = true
             guard !reduceMotion else { return }
@@ -2371,17 +2394,14 @@ private struct WeightGoalTrace: UIViewRepresentable {
             move.fillMode = .backwards
             // The mask's trailing edge travels with the pen, including on steep slopes.
             reveal.add(move, forKey: "travel")
-            for part in [pen, halo] {
-                part.add(move, forKey: "travel")
-                let settle = CAKeyframeAnimation(keyPath: "transform.scale")
-                settle.values = part === pen ? [0, 0.48, 0.48, 1.08, 1] : [0, 0.56, 0.56, 1.16, 1]
-                settle.keyTimes = [0, 0.13, 0.76, 0.87, 1]
-                settle.calculationMode = .linear
-                settle.beginTime = begin - 0.10
-                settle.duration = (travel + 0.10) / 0.76
-                settle.fillMode = .backwards
-                part.add(settle, forKey: "settle")
-            }
+            pen.add(move, forKey: "travel")
+            let settle = CAKeyframeAnimation(keyPath: "transform.scale")
+            settle.values = [0, 0.48, 0.48, 1.08, 1]
+            settle.keyTimes = [0, 0.13, 0.76, 0.87, 1]
+            settle.beginTime = begin - 0.10
+            settle.duration = (travel + 0.10) / 0.76
+            settle.fillMode = .backwards
+            pen.add(settle, forKey: "settle")
             let award = CABasicAnimation(keyPath: "transform.scale")
             award.fromValue = 0
             award.toValue = 1
@@ -2390,6 +2410,14 @@ private struct WeightGoalTrace: UIViewRepresentable {
             award.timingFunction = CAMediaTimingFunction(name: .easeOut)
             award.fillMode = .backwards
             trophy.add(award, forKey: "award")
+            let unfurl = CABasicAnimation(keyPath: "transform.scale.y")
+            unfurl.fromValue = 0
+            unfurl.toValue = 1
+            unfurl.beginTime = award.beginTime + 0.07
+            unfurl.duration = 0.24
+            unfurl.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            unfurl.fillMode = .backwards
+            laurels.add(unfurl, forKey: "unfurl")
         }
     }
 }
