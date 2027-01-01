@@ -103,6 +103,24 @@ final class Journeys: XCTestCase {
     XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 6), .completed)
   }
 
+  func testFirstLaunchGoesStraightToMealGuide() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--route", "blueprint", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launchEnvironment["CHECK_GOALS"] = "yes"
+    app.launchEnvironment["CHECK_FIRST_MEAL"] = "yes"
+    app.launchEnvironment["CHECK_OFFER"] = "onboarding"
+    app.launch()
+    tap(app.buttons["Continue"])
+    let close = app.buttons["guide.close"]
+    XCTAssertTrue(close.waitForExistence(timeout: 6))
+    capture("First meal guide")
+    tap(close)
+    // Dismissing the tutorial must not release a queued offer.
+    XCTAssertFalse(app.buttons["offer.purchase"].waitForExistence(timeout: 3.5))
+    XCTAssertTrue(app.buttons["Add meal"].isHittable)
+  }
+
   func testContextualOffers() {
     continueAfterFailure = false
     for placement in ["feature-showcase", "onboarding", "last-scan", "first-meal"] {

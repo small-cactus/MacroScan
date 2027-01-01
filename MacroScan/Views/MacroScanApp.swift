@@ -171,7 +171,9 @@ struct RootTabContainer: View {
                     // The guest profile is already saved when this callback runs.
                     arrivingFromSetup = true
                     selectedTab = .home
-                    onboardingOfferPending = firstSetup
+                    // Reserve first launch for the guide. Never queue an offer
+                    // that can arrive while the user is learning to scan.
+                    onboardingOfferPending = firstSetup && !needsFirstMealGuide
                     forcedWelcome = false
                     forcedOnboardingStep = .welcome
                 })
@@ -427,10 +429,13 @@ struct RootTabContainer: View {
         ReviewTiming.eligibleForPostScan(journal.entries)
     }
 
+    private var needsFirstMealGuide: Bool {
+        scanMenuOpens == 0 && !journal.hasEverScanned && journal.entries.isEmpty && journal.analysisEnabled
+    }
+
     private var canIntroduceMeal: Bool {
-        scanMenuOpens == 0 && !journal.hasEverScanned && journal.entries.isEmpty &&
-        homeDay == journal.todayKey && selectedTab == .home && isIdle &&
-        !onboardingOfferPending && !offerCoverPresented && journal.analysisEnabled
+        needsFirstMealGuide && homeDay == journal.todayKey && selectedTab == .home &&
+        isIdle && !onboardingOfferPending && !offerCoverPresented
     }
 
     private func endGuide() {
