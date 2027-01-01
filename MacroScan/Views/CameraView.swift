@@ -363,7 +363,7 @@ final class CameraSessionController: NSObject, ObservableObject {
     }
 
     /// Switches seamlessly between Apple ARKit 6-DoF VIO SLAM (`Food 1× & 2×` on LiDAR iPhones) and
-    /// `AVCaptureSession` (`0.5×` ultra-wide with unified GPU gravity-plane + 3DGS HUD, `Barcode`, `Circle`, and non-LiDAR iPhones).
+    /// `AVCaptureSession` (`0.5×` ultra-wide with gravity-plane depth, `Barcode`, `Circle`, and non-LiDAR iPhones).
     private func syncCameraEngineLocked() {
         guard active else { return }
         #if !targetEnvironment(simulator) && canImport(ARKit)
@@ -941,7 +941,7 @@ extension CameraSessionController: AVCaptureVideoDataOutputSampleBufferDelegate 
             camPosW = .zero
         }
 
-        // 2. Zero-copy native-Retina Metal overlay + unified 3DGS HUD (synthesizes gravity-plane metric depth on 0.5×!)
+        // 2. The ultra-wide preview uses gravity-plane depth on the same live Metal surface.
         let isUltraWide: Bool = bufferLock.withLock { lockedZoomPreset < 0.95 && lockedFoodMode }
         realityRenderer?.renderFrame(
             videoPixelBuffer: pixelBuffer,
@@ -1427,7 +1427,7 @@ extension CameraSessionController {
     }
 
     /// Vsync-locked zero-starvation ARKit render tick: pulls `arSession.currentFrame`, renders live 60 fps
-    /// viewfinder + 2.1 mm micro-dots + 5 cm tabletop grid + instant 3D Gaussian Splat HUD, and drops `ARFrame`
+    /// viewfinder + 2.1 mm micro-dots + 5 cm tabletop grid + the continuous depth lens, and drops `ARFrame`
     /// immediately so ARKit's camera buffer pool can never stall or freeze.
     private func renderCurrentARFrameOnARQueue() {
         guard active, !isBarcodeModeActive, let frame = arSession.currentFrame else { return }
@@ -1465,7 +1465,7 @@ extension CameraSessionController {
         }
 
         // 2. Analyze clean smoothedSceneDepth for zero-blink foreground lock & tabletop detection,
-        //    while passing raw unsmoothed sceneDepth to GPU splat build & free-space ray carving for 0-lag hands!
+        //    The lens samples the full smoothed depth field independently of the cluster mask.
         let hasExactSLAM: Bool
         if case .normal = frame.camera.trackingState {
             hasExactSLAM = true
@@ -1525,14 +1525,13 @@ extension CameraSessionController {
                     pixelFormat: smoothFmt,
                     analysis: analysis,
                     clusterMask: depthClusterer.featheredMask,
-                    timestamp: now,
-                    rawDepthPixelBuffer: rawDepth
+                    timestamp: now
                 )
                 cacheOverlayDepth(analysis, at: now, cameraPositionMM: hasExactSLAM ? arCamPosMM : nil)
             }
         }
 
-        // 3. Zero-copy 60 fps Metal render: main live camera + clean tabletop plane + food micro-dots + true 3DGS HUD
+        // 3. Zero-copy 60 fps Metal render: main live camera + clean tabletop plane + food micro-dots + live depth lens
         //    Smooth GPU zoomScale keeps 1× and 2× 100% unified inside ARKit with full LiDAR & 0 ms switch latency!
         let arZoom: Float = bufferLock.withLock { Float(max(1.0, lockedZoomPreset)) }
         realityRenderer?.renderFrame(
@@ -2503,8 +2502,7 @@ struct CameraView: View {
     }
 }
 
-/// One short inspection per camera presentation. A manual inspection has
-/// no timeout, even when reopened before the automatic one would have ended.
+/// Expand once per session. Only the user or leaving Food mode closes it.
 private struct DepthPreviewControl: View {
     let renderer: MetalRealityRenderer
     @Binding var didPreview: Bool
@@ -2514,13 +2512,11 @@ private struct DepthPreviewControl: View {
     @Environment(\.scenePhase) private var phase
     @State private var available = false
     @State private var activity = MetalRealityRenderer.PreviewActivity.idle
-    @State private var presentation = Presentation.closed
+    @State private var expanded = false
     @State private var readyToInspect = false
 
-    private enum Presentation { case closed, automatic, manual }
-    private var expanded: Bool { presentation != .closed }
     private var eligible: Bool {
-        canPreview && readyToInspect && available && (activity == .measuring || presentation == .automatic)
+        canPreview && readyToInspect && available
             && !reduceMotion && !voiceOver && phase == .active
     }
 
@@ -2537,14 +2533,13 @@ private struct DepthPreviewControl: View {
         // square during the morph so the food never stretches with the label.
         ZStack {
             if expanded {
-                GaussianSplatHUDView(renderer: renderer)
+                LiveLensView(renderer: renderer)
                     .frame(width: 132, height: 132)
+                    .clipShape(Circle())
                     .allowsHitTesting(false)
                     .transition(reduceMotion ? .identity : .asymmetric(
-                        insertion: .scale(scale: 0.32, anchor: .top).combined(with: .opacity)
-                            .animation(.spring(response: 0.32, dampingFraction: 0.96).delay(0.045)),
-                        removal: .scale(scale: 0.24, anchor: .top).combined(with: .opacity)
-                            .animation(.easeOut(duration: 0.17))
+                        insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.125)),
+                        removal: .opacity.animation(.easeOut(duration: 0.10))
                     ))
             } else {
                 HStack(spacing: 6) {
@@ -2558,7 +2553,7 @@ private struct DepthPreviewControl: View {
                 .frame(minWidth: 62, minHeight: 36)
                 .transition(reduceMotion ? .identity : .asymmetric(
                     insertion: .opacity.animation(.easeOut(duration: 0.13).delay(0.095)),
-                    removal: .opacity.animation(.easeIn(duration: 0.10))
+                    removal: .opacity.animation(.easeOut(duration: 0.07))
                 ))
             }
         }
@@ -2580,7 +2575,7 @@ private struct DepthPreviewControl: View {
                     didPreview = true
                     if !expanded { renderer.finishInspection() }
                     Haptics.selection()
-                    presentation = expanded ? .closed : .manual
+                    expanded.toggle()
                 } label: { panel }
                 .buttonStyle(ResponsivePress())
                 .accessibilityLabel(title)
@@ -2601,22 +2596,14 @@ private struct DepthPreviewControl: View {
         .onReceive(renderer.previewActivity.receive(on: DispatchQueue.main)) { activity = $0 }
         .onReceive(renderer.sceneAvailable.receive(on: DispatchQueue.main)) { ready in
             available = ready
-            if !ready { presentation = .closed }
+            if !ready { expanded = false }
         }
         .task(id: eligible) {
-            guard eligible else {
-                if presentation == .automatic { presentation = .closed }
-                return
-            }
-            guard !didPreview else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(80))
-                guard !didPreview, presentation == .closed, renderer.beginInspection() else { return }
-                didPreview = true
-                presentation = .automatic
-                try await Task.sleep(for: .milliseconds(2550))
-                if presentation == .automatic { presentation = .closed }
-            } catch { return }
+            guard eligible, !didPreview else { return }
+            do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+            guard !didPreview, !expanded, renderer.beginInspection() else { return }
+            didPreview = true
+            expanded = true
         }
     }
 }

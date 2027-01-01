@@ -1579,36 +1579,19 @@ final class Checks: XCTestCase {
     XCTAssertEqual(Int(frame.overlayImage?.size.height ?? 0), 120)
   }
 
-  func testLiveInspectionCompensatesForDeviceMovement() {
-    let initial = MetalRealityRenderer.InspectionPose(
-      worldToCamera: simd_float3x3(simd_quatf(angle: 0.31, axis: SIMD3(1, 0, 0))),
-      position: SIMD3(20, 30, -10), pivot: SIMD3(0, 0, 420))
-    for index in 0...60 {
-      let t = Float(index) / 60
-      let current = MetalRealityRenderer.InspectionPose(
-        worldToCamera: simd_float3x3(simd_quatf(angle: 0.52 * t, axis: SIMD3(0, 1, 0))),
-        position: SIMD3(120 * t, -60 * t, 40 * t), pivot: SIMD3(0, 0, 400))
-      let (rotation, origin) = initial.transform(from: current)
-      // A stationary point and a moving point must both stay aligned to the
-      // original inspection camera, independently of device movement.
-      for point in [SIMD3<Float>(40, 10, 450), SIMD3(70 * t, -40 * t, 480)] {
-        let observed = current.worldToCamera * (point - current.position)
-        let expected = initial.worldToCamera * (point - initial.position)
-        XCTAssertLessThan(simd_distance(rotation * (observed - origin), expected), 0.001)
-      }
+  func testLensKeepsOffsetThroughZoomAndDepthLoss() {
+    let lens = MetalRealityRenderer.LensUniforms(fov: SIMD2(0.5, 0.75), zoom: 1, videoRotated: false,
+                                                 bgra: true, depth: nil, strength: 1)
+    XCTAssertGreaterThan(lens.eye.x, 0)
+    XCTAssertLessThan(lens.eye.y, 0)
+    XCTAssertGreaterThan(lens.eye.z, 0)
+    XCTAssertEqual(lens.optics.w, 0)
+    for zoom: Float in [1, 1.5, 2] {
+      let moved = MetalRealityRenderer.LensUniforms(fov: SIMD2(0.6, 0.8), zoom: zoom,
+        videoRotated: true, bgra: false, depth: nil, strength: 0)
+      XCTAssertEqual(moved.eye, lens.eye)
+      XCTAssertEqual(moved.optics.z, zoom)
     }
-  }
-
-  func testInspectionMovesOnceAndSettles() {
-    let start = MetalRealityRenderer.inspectionAngles(elapsed: 0, reduceMotion: false)
-    let middle = MetalRealityRenderer.inspectionAngles(elapsed: 1, reduceMotion: false)
-    let end = MetalRealityRenderer.inspectionAngles(elapsed: 2.3, reduceMotion: false)
-    XCTAssertLessThan(start.x, middle.x)
-    XCTAssertLessThan(middle.x, end.x)
-    XCTAssertGreaterThan(end.x - start.x, 0.5)
-    XCTAssertEqual(end, MetalRealityRenderer.inspectionAngles(elapsed: 30, reduceMotion: false))
-    XCTAssertEqual(MetalRealityRenderer.inspectionAngles(elapsed: 0, reduceMotion: true),
-                   MetalRealityRenderer.inspectionAngles(elapsed: 1.4, reduceMotion: true))
   }
 
   func testMetalRealityPipelineAndLiveDepthClusterer() throws {
@@ -1887,7 +1870,7 @@ final class Checks: XCTestCase {
         renderer.updateLiveDenseCalorieField(dense, reference: try XCTUnwrap(black.cgImage),
           timestamp: t1, geometry: snapshot)
         XCTAssertLessThan(try colorCount(.zero), colored / 10)
-        XCTAssertFalse(renderer.beginInspection(), "A prediction filling every edge is not a framed meal")
+        XCTAssertTrue(renderer.inspectionReady.value, "A full-frame estimate must not hide the scene")
         var probability = [Float](repeating: 0, count: 192 * 192)
         for y in 68..<124 {
           for x in 66..<126 { probability[y * 192 + x] = 1 }
@@ -1896,7 +1879,7 @@ final class Checks: XCTestCase {
           width: 192, height: 192, kcalPerGram: dense.kcalPerGram, foodProb: probability, saliency12: [])
         let time = CACurrentMediaTime()
         renderer.updateLiveDenseCalorieField(bounded, reference: black.cgImage, timestamp: time)
-        XCTAssertFalse(renderer.beginInspection(), "RGB alone must not trigger the orbit")
+        XCTAssertFalse(renderer.beginInspection(), "RGB alone must not open the depth lens")
         let paired = try XCTUnwrap(clusterer.overlayGeometry(tableAnalysis, at: time - 1.0 / 30, cameraPositionMM: .zero))
         renderer.updateLiveDenseCalorieField(bounded, reference: black.cgImage,
           timestamp: time, geometry: paired)
@@ -1905,7 +1888,7 @@ final class Checks: XCTestCase {
         let current = try XCTUnwrap(clusterer.overlayGeometry(tableAnalysis, at: currentTime, cameraPositionMM: .zero))
         renderer.updateLiveDenseCalorieField(bounded, timestamp: currentTime, geometry: current)
         XCTAssertTrue(renderer.beginInspection(), "Opening requires a current detection, not a stored photograph")
-        XCTAssertFalse(renderer.beginInspection(), "Only one turn can run at a time")
+        XCTAssertFalse(renderer.beginInspection(), "Do not auto-open twice")
         renderer.finishInspection()
         renderer.updateLiveDenseCalorieField(bounded, timestamp: currentTime, geometry: current)
         XCTAssertFalse(renderer.inspectionReady.value, "Do not repeatedly expand while food moves")
@@ -2082,18 +2065,18 @@ final class Checks: XCTestCase {
         }
         CVPixelBufferUnlockBaseAddress(bottleVideoPB, [])
 
-        let tSplat = CACurrentMediaTime() + 0.5
+        let lensTime = CACurrentMediaTime() + 0.5
         renderer.resetState(clearDrawable: false)
         renderer.updateLiveDepth(
           pixelBuffer: bottleDepthPB,
           pixelFormat: kCVPixelFormatType_DepthFloat32,
           analysis: bottleAnalysis,
           clusterMask: clusterer.featheredMask,
-          timestamp: tSplat
+          timestamp: lensTime
         )
 
         // Verify tabletop lined reference grid lights up horizontal desk at bottom while vertical wall at top stays strictly 0!
-        if let deskBGRA = renderer.renderOffscreenForTesting(videoPixelBuffer: bottleVideoPB, outWidth: 780, outHeight: 1688, displayScale: 2.0, now: tSplat) {
+        if let deskBGRA = renderer.renderOffscreenForTesting(videoPixelBuffer: bottleVideoPB, outWidth: 780, outHeight: 1688, displayScale: 2.0, now: lensTime) {
           var wallLit = 0
           for y in 60..<220 {
             for x in 100..<680 {
@@ -2113,28 +2096,21 @@ final class Checks: XCTestCase {
           XCTAssertGreaterThan(deskLinePx, 300, "Horizontal tabletop must render world-locked lined reference grid")
         }
 
-        // Verify Style B 3D Gaussian Splat HUD renders photorealistic warm splats at 0° and rotated 35° yaw!
-        let splat0 = renderer.renderSplatOffscreenForTesting(videoPixelBuffer: bottleVideoPB, size: 224, yawRad: 0.0, pitchRad: 0.74, now: tSplat)
-        let splat35 = renderer.renderSplatOffscreenForTesting(videoPixelBuffer: bottleVideoPB, size: 224, yawRad: 0.61, pitchRad: 0.74, now: tSplat + 0.03)
-        XCTAssertNotNil(splat0, "3D Gaussian Splat HUD offscreen render must succeed")
-        XCTAssertNotNil(splat35, "3D Gaussian Splat HUD rotated render must succeed")
-        if let splat0, let splat35 {
-          var opaqueSplats = 0
-          var warmSplats = 0
-          for i in stride(from: 0, to: splat0.count, by: 4) {
-            let b = splat0[i], r = splat0[i + 2], a = splat0[i + 3]
-            if a > 140 {
-              opaqueSplats += 1
-              if r > b { warmSplats += 1 }
-            }
-          }
-          XCTAssertGreaterThan(opaqueSplats, 400, "3D Gaussian Splat HUD must render photorealistic splats of the foreground object")
-          XCTAssertGreaterThan(warmSplats, 300, "3D Gaussian Splat HUD must preserve true warm photographic camera RGB")
-          var diffPx = 0
-          for i in stride(from: 0, to: splat0.count, by: 4) {
-            if abs(Int(splat0[i + 3]) - Int(splat35[i + 3])) > 30 { diffPx += 1 }
-          }
-          XCTAssertGreaterThan(diffPx, 20, "3D Gaussian Splat HUD must visibly rotate in 3D when camera yaw changes")
+        // Even an empty mask and missing depth must retain live color across
+        // the entire lens. The camera layer clips the square target to glass.
+        let scene = try XCTUnwrap(renderer.renderLensOffscreenForTesting(
+          videoPixelBuffer: bottleVideoPB, now: lensTime))
+        renderer.updateLiveDepth(pixelBuffer: bottleDepthPB, pixelFormat: kCVPixelFormatType_DepthFloat32,
+          analysis: bottleAnalysis, clusterMask: clusterer.featheredMask.map { _ in 0 }, timestamp: lensTime)
+        let empty = try XCTUnwrap(renderer.renderLensOffscreenForTesting(
+          videoPixelBuffer: bottleVideoPB, now: lensTime))
+        XCTAssertTrue(scene == empty, "The lens must be independent of the foreground mask")
+        let fallback = try XCTUnwrap(renderer.renderLensOffscreenForTesting(
+          videoPixelBuffer: bottleVideoPB, now: lensTime + 4))
+        for pixels in [scene, fallback] {
+          XCTAssertTrue(stride(from: 0, to: pixels.count, by: 4).allSatisfy {
+            pixels[$0 + 3] == 255 && pixels[$0 + 2] > pixels[$0]
+          }, "A flat warm live image must fill the lens without gaps")
         }
 
         // 11. Verify Apple ARKit 6-DoF VIO SLAM coordinate conversion (`arKitWorldBasis`) keeps static world points
@@ -2257,9 +2233,13 @@ final class Checks: XCTestCase {
           clusterMask: clusterer.featheredMask,
           timestamp: tLR
         )
-        if let lrHUD = renderer.renderSplatOffscreenForTesting(
-          videoPixelBuffer: bottleVideoPB, size: 224, yawRad: 0.0, pitchRad: arPitch45, now: tLR
+        if let lrHUD = renderer.renderLensOffscreenForTesting(
+          videoPixelBuffer: bottleVideoPB, size: 224, now: tLR
         ) {
+          let flat = try XCTUnwrap(renderer.renderLensOffscreenForTesting(
+            videoPixelBuffer: bottleVideoPB, now: tLR + 2))
+          XCTAssertTrue(flat != lrHUD, "Measured depth must contribute parallax")
+          XCTAssertTrue(flat != fallback, "New video must replace the previous image during depth loss")
           var leftRed = 0, leftBlue = 0, rightRed = 0, rightBlue = 0
           for y in 0..<224 {
             for x in 0..<224 {
