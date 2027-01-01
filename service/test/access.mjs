@@ -75,6 +75,22 @@ test("midnight resets the quota even within the first 24 hours, but the download
   assert.equal(await use(now + dayMs), null);
 });
 
+test("external TestFlight 61 requires the scoped beta service and a valid sandbox download", () => {
+  const proof = { applicationVersion: "61", receiptType: "Sandbox", bundleId: "com.macroscan.app",
+    appAppleId: 6848914305, receiptCreationDate: now };
+  assert.equal(isInternalDownload(proof, now, "60,61"), true);
+  for (const scope of [undefined, "", "60", "610"]) {
+    assert.equal(isInternalDownload(proof, now, scope), false);
+  }
+  for (const change of [{ receiptType: "Production" }, { environment: "Production" },
+    { applicationVersion: "62" }, { bundleId: bundleID }, { appAppleId: 6496864219 },
+    { receiptCreationDate: now - 91 * dayMs }]) {
+    assert.equal(isInternalDownload({ ...proof, ...change }, now, "60,61,62"), false);
+  }
+  const sunset = Date.UTC(2027, 3, 2);
+  assert.equal(isInternalDownload({ ...proof, receiptCreationDate: sunset - 1 }, sunset, "61"), false);
+});
+
 test("only recent sandbox downloads for the exact internal build qualify", () => {
   const proof = {applicationVersion:"25", receiptType:"Sandbox", bundleId:"com.macroscan.app", receiptCreationDate:now};
   assert.equal(isInternalDownload(proof, now), true);

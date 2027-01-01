@@ -249,13 +249,13 @@ private struct DeleteResponse: Decodable {
 actor MacroScanAPI {
     static let shared = MacroScanAPI()
 
-    // External testing shares the tutorial-capable scanner without enabling
-    // the internal subscription override. Standard archives stay on production.
+    // TestFlight builds using the signed sandbox override share one scanner.
+    // Standard archives stay on production even when the build number matches.
     nonisolated static func scanEndpoint(build: String?) -> URL {
         #if MACROSCAN_BETA_ACCESS
-        if build == "29" || build == "30" || build == "31" || build == "32" || build == "33" || build == "34" || build == "35" || build == "36" || build == "37" || build == "38" || build == "39" || build == "40" || build == "41" || build == "42" || build == "43" || build == "44" || build == "45" || build == "46" || build == "47" || build == "48" || build == "49" || build == "50" || build == "51" || build == "52" || build == "53" || build == "54" || build == "55" || build == "56" || build == "57" || build == "58" || build == "59" || build == "60" { return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")! }
-        #elseif MACROSCAN_EXTERNAL_TESTFLIGHT
-        if build == "61" { return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")! }
+        if let build, let number = Int(build), String(number) == build, (29...61).contains(number) {
+            return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")!
+        }
         #endif
         return URL(string: "https://macroscan-service.antmannacho.workers.dev")!
     }
