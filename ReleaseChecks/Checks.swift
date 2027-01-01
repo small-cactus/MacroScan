@@ -418,6 +418,13 @@ final class Checks: XCTestCase {
     XCTAssertEqual(gain[1].estimatedDuration(from: 75, to: 78, unit: .kg), "13 weeks")
     XCTAssertEqual(gain[3].estimatedDuration(from: 75, to: 78, unit: .kg), "7 weeks")
     XCTAssertNil(gain[1].estimatedDuration(from: 75, to: 75, unit: .kg))
+    XCTAssertEqual(gain[1].chartMilestones(from: 165, to: 177, unit: .lb), ["3 days", "7 days", "24 weeks"])
+    XCTAssertEqual(loss[1].chartMilestones(from: 165, to: 153, unit: .lb).last, "12 weeks")
+    XCTAssertEqual(gain[1].chartMilestones(from: 75, to: 78, unit: .kg).last, "13 weeks")
+    XCTAssertEqual(loss[1].chartMilestones(from: 165, to: 164, unit: .lb), ["1 day", "3 days", "1 week"])
+    XCTAssertEqual(loss[3].chartMilestones(from: 165, to: 164, unit: .lb), ["1 day", "3 days", "4 days"])
+    XCTAssertEqual(loss[1].chartMilestones(from: 190, to: 164, unit: .lb).last, "6 months")
+    XCTAssertTrue(gain[1].chartMilestones(from: 75, to: 75, unit: .kg).isEmpty)
   }
 
   func testWeightTargetIsNotAWeighIn() throws {

@@ -116,10 +116,28 @@ struct OnboardingPaceOption: Identifiable, Hashable {
     }
 
     // Project the chosen pace in its original units, before display rounding.
-    func estimatedDuration(from start: Int, to target: Int, unit: WeightUnit) -> String? {
+    private func estimatedWeeks(from start: Int, to target: Int, unit: WeightUnit) -> Double? {
         guard start != target, lbPerWeek.isFinite, lbPerWeek > 0 else { return nil }
         let difference = abs(Double(target) - Double(start))
-        let weeks = difference / unit.display(WeightUnit.lb.kilograms(lbPerWeek))
+        return difference / unit.display(WeightUnit.lb.kilograms(lbPerWeek))
+    }
+
+    func estimatedDuration(from start: Int, to target: Int, unit: WeightUnit) -> String? {
+        guard let weeks = estimatedWeeks(from: start, to: target, unit: unit) else { return nil }
+        return durationLabel(weeks: weeks)
+    }
+
+    func chartMilestones(from start: Int, to target: Int, unit: WeightUnit) -> [String] {
+        guard let weeks = estimatedWeeks(from: start, to: target, unit: unit),
+              let finish = durationLabel(weeks: weeks) else { return [] }
+        // Leave room for the finish when a small change takes a week or less.
+        let days = weeks <= 1 ? [1, 3] : [3, 7]
+        return days.map {
+            DateComponentsFormatter.localizedString(from: DateComponents(day: $0), unitsStyle: .full) ?? $0.formatted()
+        } + [finish]
+    }
+
+    private func durationLabel(weeks: Double) -> String? {
         let formatter = DateComponentsFormatter()
         formatter.unitsStyle = .full
         if weeks < 2 && weeks != 1 {
@@ -725,8 +743,11 @@ struct WelcomeOnboardingView: View {
         if confirmingTarget, let chosenTarget {
             let difference = abs(chosenTarget - startingWeight)
             let change = !useMetric && difference > 1 ? String(localized: "\(difference) lbs") : targetReadout(difference)
-            WeightGoalConfirmation(start: weightReadout, target: targetReadout(chosenTarget),
-                                   change: change, gaining: goal == .gain)
+            WeightGoalConfirmation(
+                start: weightReadout, target: targetReadout(chosenTarget),
+                change: change, gaining: goal == .gain,
+                milestones: selectedPace.chartMilestones(from: startingWeight, to: chosenTarget, unit: weightUnit)
+            )
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -2052,6 +2073,7 @@ private struct WeightGoalConfirmation: View {
     let target: String
     let change: String
     let gaining: Bool
+    let milestones: [String]
     @Environment(\.layoutDirection) private var direction
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2083,7 +2105,7 @@ private struct WeightGoalConfirmation: View {
                         .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
                         .frame(height: graphHeight(in: geo.size))
                         .accessibilityHidden(true)
-                    dayLabels(width: geo.size.width)
+                    timeLabels(width: geo.size.width)
                     endpoint(isGoal: !gaining)
                     Spacer(minLength: typeSize.isAccessibilitySize ? 16 : 26)
 
@@ -2115,15 +2137,12 @@ private struct WeightGoalConfirmation: View {
         return max(146, min(size.width * 0.54, size.height * 0.38))
     }
 
-    private func dayLabels(width: CGFloat) -> some View {
+    private func timeLabels(width: CGFloat) -> some View {
         let plot = WeightGoalPlot(width: width, gaining: gaining)
         let breaks: [CGFloat] = [0, plot.firstBreak, plot.secondBreak, 1]
-        let milestones = [3, 7, 30]
         return HStack(spacing: 0) {
             ForEach(milestones.indices, id: \.self) { index in
-                let days = milestones[index]
-                let duration = DateComponents(day: days)
-                Text(verbatim: DateComponentsFormatter.localizedString(from: duration, unitsStyle: .full) ?? days.formatted())
+                Text(verbatim: milestones[index])
                     .font(.system(.subheadline, design: .rounded, weight: .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
