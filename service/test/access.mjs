@@ -75,20 +75,20 @@ test("midnight resets the quota even within the first 24 hours, but the download
   assert.equal(await use(now + dayMs), null);
 });
 
-test("external TestFlight 61 requires the scoped beta service and a valid sandbox download", () => {
-  const proof = { applicationVersion: "61", receiptType: "Sandbox", bundleId: "com.macroscan.app",
+for (const build of ["61", "62"]) test("external TestFlight " + build + " requires the scoped beta service and a valid sandbox download", () => {
+  const proof = { applicationVersion: build, receiptType: "Sandbox", bundleId: "com.macroscan.app",
     appAppleId: 6848914305, receiptCreationDate: now };
-  assert.equal(isInternalDownload(proof, now, "60,61"), true);
-  for (const scope of [undefined, "", "60", "610"]) {
+  assert.equal(isInternalDownload(proof, now, "60," + build), true);
+  for (const scope of [undefined, "", "60", build + "0", build === "61" ? "62" : "61"]) {
     assert.equal(isInternalDownload(proof, now, scope), false);
   }
   for (const change of [{ receiptType: "Production" }, { environment: "Production" },
-    { applicationVersion: "62" }, { bundleId: bundleID }, { appAppleId: 6496864219 },
+    { applicationVersion: "63" }, { bundleId: bundleID }, { appAppleId: 6496864219 },
     { receiptCreationDate: now - 91 * dayMs }]) {
-    assert.equal(isInternalDownload({ ...proof, ...change }, now, "60,61,62"), false);
+    assert.equal(isInternalDownload({ ...proof, ...change }, now, "60,61,62,63"), false);
   }
   const sunset = Date.UTC(2027, 3, 2);
-  assert.equal(isInternalDownload({ ...proof, receiptCreationDate: sunset - 1 }, sunset, "61"), false);
+  assert.equal(isInternalDownload({ ...proof, receiptCreationDate: sunset - 1 }, sunset, build), false);
 });
 
 test("only recent sandbox downloads for the exact internal build qualify", () => {

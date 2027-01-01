@@ -253,7 +253,7 @@ actor MacroScanAPI {
     // Standard archives stay on production even when the build number matches.
     nonisolated static func scanEndpoint(build: String?) -> URL {
         #if MACROSCAN_BETA_ACCESS
-        if let build, let number = Int(build), String(number) == build, (29...61).contains(number) {
+        if let build, let number = Int(build), String(number) == build, (29...62).contains(number) {
             return URL(string: "https://macroscan-service-tf29.antmannacho.workers.dev")!
         }
         #endif
