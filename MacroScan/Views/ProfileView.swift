@@ -91,6 +91,7 @@ struct ProfileView: View {
                 .padding(.bottom, 20)
                 .animation(AppMotion(reduceMotion).handoff, value: subscription.isUnlimited)
             }
+            .reservingJournalDock()
             .background(MacroCanvasBackground())
             .toolbar(.hidden, for: .navigationBar)
             .scrollDismissesKeyboard(.interactively)
@@ -114,39 +115,40 @@ struct ProfileView: View {
                     .padding(.horizontal, 18)
                     .padding(.vertical, 14)
                 }
+                .reservingJournalDock()
                 .background(MacroCanvasBackground())
                 .toolbar(.visible, for: .navigationBar)
                 .navigationTitle("Settings")
                 .navigationBarTitleDisplayMode(.large)
             }
-            .sheet(isPresented: $showGoalsEditor) {
-                DailyGoalsPanel(initialGoals: journal.goals ?? .default) { updated in
-                    journal.saveGoals(updated)
-                    Haptics.success()
-                }
+        }
+        .sheet(isPresented: $showGoalsEditor) {
+            DailyGoalsPanel(initialGoals: journal.goals ?? .default) { updated in
+                journal.saveGoals(updated)
+                Haptics.success()
             }
-            .alert("Delete Account?", isPresented: $showDeleteConfirmation) {
-                Button("Manage Subscriptions") {
-                    subscription.openManageSubscriptions()
-                }
-                Button("Delete Account", role: .destructive) {
-                    performAccountDeletion()
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This permanently deletes your service account, profile photo, weight history, meals, and daily goals from this iPhone. Deleting your account does not cancel active App Store subscriptions. Manage those separately with Apple.")
+        }
+        .alert("Delete Account?", isPresented: $showDeleteConfirmation) {
+            Button("Manage Subscriptions") {
+                subscription.openManageSubscriptions()
             }
-            .alert(
-                accountAlertTitle,
-                isPresented: Binding(
-                    get: { accountAlertMessage != nil },
-                    set: { if !$0 { accountAlertMessage = nil } }
-                )
-            ) {
-                Button("OK", role: .cancel) { accountAlertMessage = nil }
-            } message: {
-                Text(accountAlertMessage ?? "")
+            Button("Delete Account", role: .destructive) {
+                performAccountDeletion()
             }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes your service account, profile photo, weight history, meals, and daily goals from this iPhone. Deleting your account does not cancel active App Store subscriptions. Manage those separately with Apple.")
+        }
+        .alert(
+            accountAlertTitle,
+            isPresented: Binding(
+                get: { accountAlertMessage != nil },
+                set: { if !$0 { accountAlertMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { accountAlertMessage = nil }
+        } message: {
+            Text(accountAlertMessage ?? "")
         }
     }
 
@@ -814,6 +816,7 @@ struct ProfileView: View {
                     Spacer()
                     Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.tertiary)
                 }
+                .frame(minHeight: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(ResponsivePress())
@@ -829,6 +832,7 @@ struct ProfileView: View {
                     Spacer()
                     Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.tertiary)
                 }
+                .frame(minHeight: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(ResponsivePress())
@@ -842,6 +846,7 @@ struct ProfileView: View {
                     Spacer()
                     Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.tertiary)
                 }
+                .frame(minHeight: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(ResponsivePress())
@@ -1285,6 +1290,7 @@ private struct ProfilePrivacyDetailView: View {
             .listRowBackground(MacroSettingsRowBackground())
         }
         .listStyle(.insetGrouped)
+        .reservingJournalDock()
         .navigationTitle("Privacy & Data")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -1389,6 +1395,7 @@ private struct ProfileSupportDetailView: View {
             .listRowBackground(MacroSettingsRowBackground())
         }
         .listStyle(.insetGrouped)
+        .reservingJournalDock()
         .navigationTitle("Help & Support")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -1490,6 +1497,7 @@ private struct ProfileAboutDetailView: View {
             .listRowBackground(MacroSettingsRowBackground())
         }
         .listStyle(.insetGrouped)
+        .reservingJournalDock()
         .navigationTitle("About MacroScan")
         .navigationBarTitleDisplayMode(.inline)
     }

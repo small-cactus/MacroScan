@@ -93,6 +93,18 @@ private struct JournalLayer<Content: View>: View {
     var body: some View { content() }
 }
 
+extension View {
+    // NavigationStack can consume an outer inset. Its scrolling pages reserve
+    // the dock locally so the last control can scroll clear on every push.
+    func reservingJournalDock(_ enabled: Bool = true) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            if enabled {
+                Color.clear.frame(height: 76).allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 struct RootTabContainer: View {
     @EnvironmentObject private var journal: JournalStore
     @EnvironmentObject private var subscription: SubscriptionManager
@@ -504,9 +516,7 @@ struct RootTabContainer: View {
             .transition(motion.replacement)
             .animation(motion.tab, value: selectedTab)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                Color.clear.frame(height: 76)
-            }
+            .reservingJournalDock(selectedTab != .profile)
             .blur(radius: coachPlus || coachMenu || coachReview ? 2.8 : 0)
 
             if loadingPhotos > 0 && !reviewing {

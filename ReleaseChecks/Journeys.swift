@@ -1453,6 +1453,40 @@ final class Journeys: XCTestCase {
     XCTAssertEqual(control("Age").value as? String, "27 years old")
   }
 
+  func testProfileAndSettingsScrollClearOfDock() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--route", "profile", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launchEnvironment["CHECK_GOALS"] = "yes"
+    app.launchEnvironment["CHECK_INTERNAL_DOWNLOAD"] = "yes"
+    app.launch()
+    let dock = app.buttons["Add meal"].firstMatch
+    let settings = app.buttons["Settings"].firstMatch
+    XCTAssertTrue(settings.waitForExistence(timeout: 8))
+
+    // A button underneath the glass may report isHittable but activate a tab.
+    func checkBottom(_ button: XCUIElement) {
+      XCTAssertTrue(button.waitForExistence(timeout: 5))
+      app.swipeUp(velocity: .fast)
+      XCTAssertTrue(button.isHittable)
+      XCTAssertLessThan(button.frame.maxY, dock.frame.minY)
+    }
+
+    checkBottom(app.buttons["Restore purchases"].firstMatch)
+    app.swipeDown(velocity: .fast)
+    settings.tap()
+    let reset = app.buttons["Reset App"].firstMatch
+    checkBottom(reset)
+    capture("Settings above dock")
+    reset.tap()
+    tap(app.alerts["Reset MacroScan?"].buttons["Cancel"])
+    tap(app.buttons["Privacy & Data"].firstMatch)
+    let delete = app.buttons["Delete Account"].firstMatch
+    checkBottom(delete)
+    delete.tap()
+    tap(app.alerts["Delete Account?"].buttons["Cancel"])
+  }
+
   func testResetAppConfirmation() {
     let app = launch("settings", dark: true, prior: true)
     let reset = app.buttons["Reset App"]
