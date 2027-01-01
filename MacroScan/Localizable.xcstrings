@@ -9662,6 +9662,274 @@
         }
       }
     },
+    "%lld lbs": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld رطل"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld পাউন্ড"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld λίβρες"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lbs"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld પાઉન્ડ"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ליברות"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld पाउंड"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldポンド"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ಪೌಂಡ್"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld파운드"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld പൗണ്ട്"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld पौंड"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ପାଉଣ୍ଡ"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ਪੌਂਡ"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld фунт."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld பவுண்டு"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld పౌండ్లు"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ปอนด์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld фунт."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld پاؤنڈ"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lb"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld磅"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld磅"
+          }
+        }
+      }
+    },
     "%lld of 7 days this week": {
       "localizations": {
         "ar": {
@@ -98924,270 +99192,270 @@
         }
       }
     },
-    "Every meal you log is a step toward your goal. We’re with you all the way.": {
+    "For the options you picked, this is a very achievable goal.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "كل وجبة تسجّلها تقرّبك من هدفك. نحن معك في كل خطوة."
+            "value": "بناءً على اختياراتك، هذا هدف في متناولك تمامًا."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "প্রতিবার খাবার নথিভুক্ত করলে তুমি লক্ষ্যের আরও এক ধাপ কাছে পৌঁছে যাও। আমরা সব সময় তোমার পাশে আছি।"
+            "value": "তুমি যা বেছে নিয়েছ, তাতে এই লক্ষ্য তোমার নাগালের মধ্যেই আছে।"
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cada àpat que registres t’acosta al teu objectiu. T’acompanyem a cada pas."
+            "value": "Amb les opcions que has triat, aquest objectiu és ben bé al teu abast."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Každé zapsané jídlo tě přiblíží k cíli. Jsme s tebou na každém kroku."
+            "value": "Podle toho, co sis zvolil, je tento cíl dobře dosažitelný."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hvert måltid, du registrerer, er et skridt mod dit mål. Vi er med dig hele vejen."
+            "value": "Med de valg, du har truffet, er målet inden for rækkevidde."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mit jeder eingetragenen Mahlzeit kommst du deinem Ziel näher. Wir begleiten dich bei jedem Schritt."
+            "value": "Mit deinen gewählten Einstellungen ist dieses Ziel gut erreichbar."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Κάθε γεύμα που καταγράφεις σε φέρνει πιο κοντά στον στόχο σου. Είμαστε δίπλα σου σε κάθε βήμα."
+            "value": "Με βάση τις επιλογές σου, αυτός ο στόχος είναι πολύ εφικτός."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Every meal you log is a step toward your goal. We’re with you all the way."
+            "value": "For the options you picked, this is a very achievable goal."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cada comida que registras te acerca a tu meta. Te acompañamos en cada paso."
+            "value": "Con las opciones que elegiste, esta meta está a tu alcance."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jokainen kirjaamasi ateria vie sinua kohti tavoitettasi. Olemme tukenasi koko matkan."
+            "value": "Valintojesi perusteella tämä tavoite on hyvin saavutettavissa."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chaque repas enregistré te rapproche de ton objectif. On est à tes côtés à chaque étape."
+            "value": "D’après tes choix, cet objectif est tout à fait à ta portée."
           }
         },
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "તમે નોંધેલું દરેક ભોજન તમને તમારા લક્ષ્યની એક ડગલું નજીક લઈ જાય છે. અમે દરેક પગલે તમારી સાથે છીએ."
+            "value": "તમે પસંદ કરેલા વિકલ્પો પ્રમાણે આ લક્ષ્ય તમારી પહોંચમાં છે."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "כל ארוחה שנרשמת היא עוד צעד בדרך ליעד שלך. אנחנו איתך לאורך כל הדרך."
+            "value": "לפי האפשרויות שבחרת, היעד הזה לגמרי בהישג ידך."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "हर बार खाना दर्ज करने पर आप अपने लक्ष्य के एक कदम और करीब आते हैं। हम हर कदम पर आपके साथ हैं।"
+            "value": "आपने जो विकल्प चुने हैं, उनके हिसाब से यह लक्ष्य आपकी पहुँच में है।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Svaki zabilježeni obrok korak je prema tvom cilju. Uz tebe smo na svakom koraku."
+            "value": "S obzirom na tvoj odabir, ovaj ti je cilj itekako dostižan."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Minden naplózott étkezéssel egy lépéssel közelebb kerülsz a célodhoz. Végig melletted vagyunk."
+            "value": "A választásaid alapján ez a cél bőven elérhető számodra."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Setiap kali kamu mencatat makanan, kamu selangkah lebih dekat ke tujuanmu. Kami selalu mendampingimu."
+            "value": "Berdasarkan pilihanmu, target ini sangat mungkin kamu capai."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ogni pasto che registri ti avvicina al tuo obiettivo. Siamo al tuo fianco a ogni passo."
+            "value": "In base alle tue scelte, questo obiettivo è decisamente alla tua portata."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "食事を記録するたびに、目標に一歩近づきます。これからもずっと応援します。"
+            "value": "選んだ条件なら、無理なく目指せる目標です。"
           }
         },
         "kn": {
           "stringUnit": {
             "state": "translated",
-            "value": "ನೀವು ದಾಖಲಿಸುವ ಪ್ರತಿ ಊಟವೂ ನಿಮ್ಮ ಗುರಿಯತ್ತ ಒಂದು ಹೆಜ್ಜೆ. ಪ್ರತಿ ಹೆಜ್ಜೆಯಲ್ಲೂ ನಾವು ನಿಮ್ಮೊಂದಿಗಿದ್ದೇವೆ."
+            "value": "ನೀವು ಆರಿಸಿದ ಆಯ್ಕೆಗಳ ಪ್ರಕಾರ ಈ ಗುರಿ ನಿಮ್ಮ ಕೈಗೆಟುಕುವಂತಿದೆ."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "식사를 기록할 때마다 목표에 한 걸음 더 가까워져요. 끝까지 함께할게요."
+            "value": "선택하신 조건을 보면 충분히 달성할 수 있는 목표예요."
           }
         },
         "ml": {
           "stringUnit": {
             "state": "translated",
-            "value": "ഓരോ നേരത്തെ ഭക്ഷണവും രേഖപ്പെടുത്തുമ്പോൾ നിങ്ങൾ ലക്ഷ്യത്തിലേക്ക് ഒരു ചുവടുകൂടി അടുക്കുന്നു. എന്നും ഞങ്ങൾ ഒപ്പമുണ്ട്."
+            "value": "നിങ്ങൾ തിരഞ്ഞെടുത്ത കാര്യങ്ങൾ നോക്കുമ്പോൾ ഈ ലക്ഷ്യം നിങ്ങളുടെ കൈയെത്തും ദൂരത്താണ്."
           }
         },
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "तुम्ही नोंदवलेलं प्रत्येक जेवण तुम्हाला तुमच्या ध्येयाच्या एक पाऊल जवळ नेतं. प्रत्येक पावलावर आम्ही तुमच्यासोबत आहोत."
+            "value": "तुम्ही निवडलेल्या पर्यायांनुसार हे ध्येय तुमच्या आवाक्यात आहे."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Setiap hidangan yang anda catat membawa anda selangkah lebih dekat dengan matlamat anda. Kami sentiasa bersama anda."
+            "value": "Berdasarkan pilihan anda, matlamat ini dalam jangkauan anda."
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hvert måltid du registrerer, tar deg et skritt nærmere målet. Vi er med deg hele veien."
+            "value": "Ut fra valgene dine er dette et mål som er godt innenfor rekkevidde."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elke maaltijd die je bijhoudt, brengt je dichter bij je doel. We staan bij elke stap voor je klaar."
+            "value": "Met de keuzes die je hebt gemaakt, ligt dit doel binnen handbereik."
           }
         },
         "or": {
           "stringUnit": {
             "state": "translated",
-            "value": "ପ୍ରତିଥର ଖାଦ୍ୟର ବିବରଣୀ ଲେଖିଲେ ଆପଣ ନିଜ ଲକ୍ଷ୍ୟର ଆଉ ପାଦେ ନିକଟତର ହୁଅନ୍ତି। ଆମେ ସବୁବେଳେ ଆପଣଙ୍କ ସାଥିରେ ଅଛୁ।"
+            "value": "ଆପଣ ବାଛିଥିବା ବିକଳ୍ପ ଅନୁସାରେ ଏହି ଲକ୍ଷ୍ୟ ଆପଣଙ୍କ ପହଞ୍ଚ ଭିତରେ ଅଛି।"
           }
         },
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਹਰ ਵਾਰ ਖਾਣਾ ਦਰਜ ਕਰਨ ਨਾਲ ਤੁਸੀਂ ਆਪਣੇ ਟੀਚੇ ਦੇ ਇੱਕ ਕਦਮ ਹੋਰ ਨੇੜੇ ਪਹੁੰਚਦੇ ਹੋ। ਅਸੀਂ ਹਰ ਕਦਮ ’ਤੇ ਤੁਹਾਡੇ ਨਾਲ ਹਾਂ।"
+            "value": "ਤੁਹਾਡੇ ਚੁਣੇ ਹੋਏ ਵਿਕਲਪਾਂ ਮੁਤਾਬਕ ਇਹ ਟੀਚਾ ਤੁਹਾਡੀ ਪਹੁੰਚ ਵਿੱਚ ਹੈ।"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Każdy zapisany posiłek to krok w stronę Twojego celu. Jesteśmy z Tobą na każdym kroku."
+            "value": "Z Twoich odpowiedzi wynika, że ten cel jest jak najbardziej w Twoim zasięgu."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cada refeição que você registra é um passo rumo à sua meta. Estamos com você em cada etapa."
+            "value": "Com as opções que você escolheu, essa meta está ao seu alcance."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fiecare masă pe care o notezi te apropie de obiectivul tău. Îți suntem alături la fiecare pas."
+            "value": "Ținând cont de alegerile tale, acest obiectiv este cât se poate de realizabil."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Каждый записанный приём пищи — ещё один шаг к цели. Мы рядом на всём пути."
+            "value": "С учётом выбранных вами параметров эта цель вполне достижима."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Každé zapísané jedlo ťa priblíži k cieľu. Sme s tebou na každom kroku."
+            "value": "Podľa tvojich odpovedí je tento cieľ dobre dosiahnuteľný."
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vsak zabeležen obrok je korak bližje tvojemu cilju. Ob tebi smo na vsakem koraku."
+            "value": "Glede na tvoje izbire je ta cilj povsem dosegljiv."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Varje måltid du loggar tar dig ett steg närmare ditt mål. Vi är med dig hela vägen."
+            "value": "Utifrån dina val ligger det här målet väl inom räckhåll."
           }
         },
         "ta": {
           "stringUnit": {
             "state": "translated",
-            "value": "நீங்கள் பதிவு செய்யும் ஒவ்வொரு உணவும் உங்கள் இலக்கை நோக்கிய ஓர் அடி. ஒவ்வொரு அடியிலும் நாங்கள் உங்களுடன் இருக்கிறோம்."
+            "value": "நீங்கள் தேர்ந்தெடுத்தவற்றின் அடிப்படையில் இந்த இலக்கு உங்கள் கைக்கு எட்டும் தூரத்தில்தான் உள்ளது."
           }
         },
         "te": {
           "stringUnit": {
             "state": "translated",
-            "value": "మీరు నమోదు చేసే ప్రతి భోజనం మీ లక్ష్యం వైపు మరో అడుగు. అడుగడుగునా మేము మీ వెంటే ఉంటాం."
+            "value": "మీరు ఎంచుకున్న అంశాల ప్రకారం ఈ లక్ష్యం మీకు అందుబాటులోనే ఉంది."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ทุกมื้อที่คุณบันทึกพาคุณเข้าใกล้เป้าหมายไปอีกก้าว เราอยู่เคียงข้างคุณตลอดทาง"
+            "value": "จากตัวเลือกที่คุณเลือกไว้ เป้าหมายนี้อยู่ไม่ไกลเกินเอื้อม"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kaydettiğin her öğün seni hedefine bir adım daha yaklaştırır. Her adımda yanındayız."
+            "value": "Seçimlerine göre bu hedefe ulaşman gayet mümkün."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Кожен записаний прийом їжі — ще один крок до мети. Ми поруч на кожному кроці."
+            "value": "З огляду на вибрані вами параметри ця мета цілком досяжна."
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "ہر بار کھانا درج کرنے سے آپ اپنے ہدف کے ایک قدم اور قریب آ جاتے ہیں۔ ہم ہر قدم پر آپ کے ساتھ ہیں۔"
+            "value": "آپ کے منتخب کردہ اختیارات کے مطابق یہ ہدف آپ کی پہنچ میں ہے۔"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mỗi bữa ăn bạn ghi lại là một bước tiến đến mục tiêu. Chúng tôi luôn đồng hành cùng bạn."
+            "value": "Dựa trên những gì bạn đã chọn, mục tiêu này hoàn toàn nằm trong tầm tay bạn."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "每记录一餐，就离目标更近一步。我们会一路陪着你。"
+            "value": "根据你的选择，这个目标是很有希望实现的。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "每記錄一餐，就離目標更近一步。我們會一路陪著你。"
+            "value": "依照你選的條件，這個目標很有機會達成。"
           }
         }
       }
@@ -145836,270 +146104,538 @@
         }
       }
     },
-    "You can do this.": {
+    "Losing %@ is completely possible!": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أنت قدّها."
+            "value": "خسارة %@ ممكنة تمامًا!"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "আপনি পারবেন।"
+            "value": "%@ ওজন কমানো একদম সম্ভব!"
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ho pots aconseguir."
+            "value": "Perdre %@ és del tot possible!"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zvládnete to."
+            "value": "Zhubnout o %@ je možné!"
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du kan godt."
+            "value": "Det er helt muligt at tabe %@!"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du schaffst das."
+            "value": "%@ abzunehmen ist absolut möglich!"
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Μπορείς να τα καταφέρεις."
+            "value": "Είναι απολύτως δυνατό να χάσεις %@!"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You can do this."
+            "value": "Losing %@ is completely possible!"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Puedes lograrlo."
+            "value": "¡Perder %@ es totalmente posible!"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sinä pystyt tähän."
+            "value": "Voit hyvinkin pudottaa %@!"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vous pouvez y arriver."
+            "value": "Perdre %@, c’est tout à fait possible !"
           }
         },
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "તમે કરી શકશો."
+            "value": "%@ વજન ઘટાડવું એકદમ શક્ય છે!"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "זה אפשרי."
+            "value": "לרדת %@ זה בהחלט אפשרי!"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "आप कर सकते हैं।"
+            "value": "%@ वज़न घटाना बिल्कुल मुमकिन है!"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Možeš ti to."
+            "value": "Izgubiti %@ itekako je moguće!"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Menni fog."
+            "value": "%@ fogyás teljesen lehetséges!"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kamu pasti bisa."
+            "value": "Turun %@ itu sangat mungkin!"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Puoi farcela."
+            "value": "Perdere %@ è assolutamente possibile!"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "きっとできます。"
+            "value": "%@の減量は十分に可能です！"
           }
         },
         "kn": {
           "stringUnit": {
             "state": "translated",
-            "value": "ನಿಮ್ಮಿಂದ ಸಾಧ್ಯ."
+            "value": "%@ ತೂಕ ಇಳಿಸಿಕೊಳ್ಳುವುದು ಖಂಡಿತ ಸಾಧ್ಯ!"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "할 수 있어요."
+            "value": "%@ 감량, 충분히 가능해요!"
           }
         },
         "ml": {
           "stringUnit": {
             "state": "translated",
-            "value": "നിങ്ങൾക്കത് സാധിക്കും."
+            "value": "%@ കുറയ്ക്കാൻ തീർച്ചയായും സാധിക്കും!"
           }
         },
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "तुम्हाला हे जमेल."
+            "value": "%@ वजन कमी करणं नक्कीच शक्य आहे!"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Anda boleh lakukannya."
+            "value": "Berat anda boleh turun %@!"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dette klarer du."
+            "value": "Det er fullt mulig å gå ned %@!"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Je kunt dit."
+            "value": "%@ afvallen is zeker mogelijk!"
           }
         },
         "or": {
           "stringUnit": {
             "state": "translated",
-            "value": "ଆପଣ ଏହା କରିପାରିବେ।"
+            "value": "%@ ଓଜନ କମାଇବା ସମ୍ପୂର୍ଣ୍ଣ ସମ୍ଭବ!"
           }
         },
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਤੁਸੀਂ ਇਹ ਕਰ ਸਕਦੇ ਹੋ।"
+            "value": "%@ ਭਾਰ ਘਟਾਉਣਾ ਬਿਲਕੁਲ ਸੰਭਵ ਹੈ!"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dasz radę."
+            "value": "Możesz schudnąć %@!"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Você consegue."
+            "value": "Perder %@ é totalmente possível!"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Poți reuși."
+            "value": "E perfect posibil să slăbești %@!"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "У вас получится."
+            "value": "Сбросить %@ вполне реально!"
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zvládnete to."
+            "value": "Schudnúť %@ je úplne reálne!"
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zmoreš."
+            "value": "Izgubiti %@ je povsem mogoče!"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du klarar det."
+            "value": "Det är fullt möjligt att gå ner %@!"
           }
         },
         "ta": {
           "stringUnit": {
             "state": "translated",
-            "value": "உங்களால் முடியும்."
+            "value": "%@ எடை குறைப்பது நிச்சயம் சாத்தியம்!"
           }
         },
         "te": {
           "stringUnit": {
             "state": "translated",
-            "value": "మీరు సాధించగలరు."
+            "value": "%@ బరువు తగ్గడం ఖచ్చితంగా సాధ్యమే!"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "คุณทำได้"
+            "value": "ลดน้ำหนัก %@ เป็นไปได้แน่นอน!"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bunu başarabilirsin."
+            "value": "%@ vermek kesinlikle mümkün!"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "У вас вийде."
+            "value": "Скинути %@ цілком реально!"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "آپ یہ کر سکتے ہیں۔"
+            "value": "%@ وزن کم کرنا بالکل ممکن ہے!"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bạn làm được mà."
+            "value": "Giảm %@ là điều hoàn toàn có thể!"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你可以做到的。"
+            "value": "减重%@完全有可能！"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "你可以做到的。"
+            "value": "減重%@絕對有可能！"
+          }
+        }
+      }
+    },
+    "Gaining %@ is completely possible!": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "زيادة %@ ممكنة تمامًا!"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ওজন বাড়ানো একদম সম্ভব!"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guanyar %@ és del tot possible!"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Přibrat %@ je možné!"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det er helt muligt at tage %@ på!"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ zuzunehmen ist absolut möglich!"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Είναι απολύτως δυνατό να πάρεις %@!"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaining %@ is completely possible!"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¡Ganar %@ es totalmente posible!"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voit hyvinkin nostaa painoasi %@!"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendre %@, c’est tout à fait possible !"
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ વજન વધારવું એકદમ શક્ય છે!"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לעלות %@ זה בהחלט אפשרי!"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ वज़न बढ़ाना बिल्कुल मुमकिन है!"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dobiti %@ itekako je moguće!"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ súlygyarapodás teljesen lehetséges!"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naik %@ itu sangat mungkin!"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendere %@ è assolutamente possibile!"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@の増量は十分に可能です！"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ತೂಕ ಹೆಚ್ಚಿಸಿಕೊಳ್ಳುವುದು ಖಂಡಿತ ಸಾಧ್ಯ!"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 증량, 충분히 가능해요!"
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ കൂട്ടാൻ തീർച്ചയായും സാധിക്കും!"
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ वजन वाढवणं नक्कीच शक्य आहे!"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berat anda boleh naik %@!"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det er fullt mulig å gå opp %@!"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ aankomen is zeker mogelijk!"
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ଓଜନ ବଢ଼ାଇବା ସମ୍ପୂର୍ଣ୍ଣ ସମ୍ଭବ!"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ਭਾਰ ਵਧਾਉਣਾ ਬਿਲਕੁਲ ਸੰਭਵ ਹੈ!"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Możesz przytyć %@!"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganhar %@ é totalmente possível!"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E perfect posibil să iei %@ în greutate!"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Набрать %@ вполне реально!"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pribrať %@ je úplne reálne!"
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pridobiti %@ je povsem mogoče!"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det är fullt möjligt att gå upp %@!"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ எடை அதிகரிப்பது நிச்சயம் சாத்தியம்!"
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ బరువు పెరగడం ఖచ్చితంగా సాధ్యమే!"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เพิ่มน้ำหนัก %@ เป็นไปได้แน่นอน!"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ almak kesinlikle mümkün!"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Набрати %@ цілком реально!"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ وزن بڑھانا بالکل ممکن ہے!"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tăng %@ là điều hoàn toàn có thể!"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "增重%@完全有可能！"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "增重%@絕對有可能！"
           }
         }
       }

@@ -723,8 +723,10 @@ struct WelcomeOnboardingView: View {
 
     @ViewBuilder private var targetStep: some View {
         if confirmingTarget, let chosenTarget {
+            let difference = abs(chosenTarget - startingWeight)
+            let change = !useMetric && difference > 1 ? String(localized: "\(difference) lbs") : targetReadout(difference)
             WeightGoalConfirmation(start: weightReadout, target: targetReadout(chosenTarget),
-                                   gaining: goal == .gain)
+                                   change: change, gaining: goal == .gain)
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -2032,6 +2034,7 @@ private struct TargetWeightScale: View {
 private struct WeightGoalConfirmation: View {
     let start: String
     let target: String
+    let change: String
     let gaining: Bool
     @Environment(\.layoutDirection) private var direction
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2039,15 +2042,21 @@ private struct WeightGoalConfirmation: View {
 
     private var show: Bool { drawn || reduceMotion }
 
+    private var headline: Text {
+        gaining
+            ? Text("Gaining \(change) is completely possible!")
+            : Text("Losing \(change) is completely possible!")
+    }
+
     var body: some View {
         GeometryReader { geo in
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("You can do this.")
-                            .roundedFont(34, weight: .bold).tracking(-0.6)
+                        headline
+                            .roundedFont(32, weight: .bold).tracking(-0.6)
                             .accessibilityAddTraits(.isHeader)
-                        Text("Every meal you log is a step toward your goal. We’re with you all the way.")
+                        Text("For the options you picked, this is a very achievable goal.")
                             .font(.system(.body, design: .rounded, weight: .medium))
                             .setupSubtitle()
                             .lineSpacing(2)
