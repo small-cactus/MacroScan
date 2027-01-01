@@ -2105,19 +2105,15 @@ private struct WeightGoalConfirmation: View {
 
     private var habitNote: some View {
         let note = String(localized: "Progress starts slowly\nas you build new habits.",
-                          comment: "Handwritten note on the goal chart. Keep the two lines short.")
-        return VStack(spacing: 0) {
-            ForEach(Array(note.split(separator: "\n").enumerated()), id: \.offset) { index, line in
-                GuideLettering(text: String(line), size: 21, delay: 0.28 + Double(index) * 0.40)
-                    .lineLimit(1).minimumScaleFactor(0.55)
-            }
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isStaticText)
-        .accessibilityLabel(Text(verbatim: note.replacingOccurrences(of: "\n", with: " ")))
-        .accessibilitySortPriority(1.5)
+                          comment: "Note on the goal chart. Keep the two lines short.")
+        return Text(verbatim: note)
+            .font(.system(.callout, design: .rounded, weight: .medium))
+            .multilineTextAlignment(.center)
+            .lineSpacing(1)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel(Text(verbatim: note.replacingOccurrences(of: "\n", with: " ")))
+            .accessibilitySortPriority(1.5)
     }
 }
 
@@ -2231,16 +2227,23 @@ private struct WeightGoalTrace: UIViewRepresentable {
                 point(0.82, 0.68), point(0.91, 0.89), point(1, 1)
             ])
 
-            // Point back from the note to the shallow opening, mirrored for gain goals.
+            // A loose pen loop, then a separate flick for the two uneven wings.
             let sign: CGFloat = gaining ? -1 : 1
             let tip = CGPoint(x: early.x + 2, y: early.y - sign * 10)
-            let tail = CGPoint(x: bounds.width * 0.57, y: gaining ? bounds.height - 3 : 3)
+            let tail = CGPoint(x: bounds.width * 0.62, y: gaining ? bounds.height - 2 : 2)
+            func ink(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: tip.x + (tail.x - tip.x) * x, y: tail.y + (tip.y - tail.y) * y)
+            }
             let pointer = CGMutablePath()
             pointer.move(to: tail)
-            pointer.addQuadCurve(to: tip, control: CGPoint(x: tip.x + 22, y: tail.y - sign * 4))
-            pointer.move(to: CGPoint(x: tip.x + 1, y: tip.y - sign * 11))
-            pointer.addLine(to: tip)
-            pointer.addLine(to: CGPoint(x: tip.x + 12, y: tip.y - sign * 2))
+            pointer.addCurve(to: ink(0.52, 0.55), control1: ink(0.94, 0.33), control2: ink(0.69, 0.80))
+            pointer.addCurve(to: ink(0.58, 0.05), control1: ink(0.40, 0.37), control2: ink(0.47, -0.05))
+            pointer.addCurve(to: ink(0.46, 0.46), control1: ink(0.69, 0.15), control2: ink(0.60, 0.54))
+            pointer.addCurve(to: tip, control1: ink(0.31, 0.38), control2: ink(0.16, 0.16))
+            pointer.move(to: CGPoint(x: tip.x + 3, y: tip.y - sign * 14))
+            pointer.addQuadCurve(to: tip, control: CGPoint(x: tip.x + 2, y: tip.y - sign * 6))
+            pointer.addQuadCurve(to: CGPoint(x: tip.x + 16, y: tip.y - sign * 3),
+                                 control: CGPoint(x: tip.x + 9, y: tip.y - sign * 4))
 
             // Resizing or changing accessibility settings must leave the
             // finished graphic in place, without replaying the arrival.
@@ -2290,8 +2293,9 @@ private struct WeightGoalTrace: UIViewRepresentable {
             let pointOut = CABasicAnimation(keyPath: "strokeEnd")
             pointOut.fromValue = 0
             pointOut.toValue = 1
-            pointOut.duration = 0.29
-            pointOut.beginTime = begin + 0.65
+            pointOut.duration = 0.44
+            pointOut.beginTime = begin + 0.30
+            pointOut.timingFunction = CAMediaTimingFunction(controlPoints: 0.33, 0.08, 0.57, 1)
             pointOut.fillMode = .backwards
             arrow.add(pointOut, forKey: "pointOut")
 
