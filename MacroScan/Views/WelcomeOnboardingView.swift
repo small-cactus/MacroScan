@@ -2154,7 +2154,8 @@ private struct WeightGoalTrace: UIViewRepresentable {
             arrow.lineCap = .round
             layer.addSublayer(arrow)
             let gold = UIColor(red: 1, green: 0.71, blue: 0.09, alpha: 1)
-            for (circle, radius) in [(origin, CGFloat(6)), (halo, 25), (pen, 12)] {
+            let markerRadius: CGFloat = 12
+            for (circle, radius) in [(origin, markerRadius), (halo, 25), (pen, markerRadius)] {
                 circle.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
                 circle.cornerRadius = radius
                 layer.addSublayer(circle)
@@ -2211,14 +2212,15 @@ private struct WeightGoalTrace: UIViewRepresentable {
             let path = CGMutablePath()
             path.move(to: point(0, 0))
             path.addCurve(to: early, control1: point(0.08, 0), control2: point(0.15, -0.01))
-            path.addCurve(to: point(0.48, 0.34), control1: point(0.34, 0.06), control2: point(0.39, 0.30))
             if gaining {
+                path.addCurve(to: point(0.48, 0.34), control1: point(0.34, 0.06), control2: point(0.39, 0.30))
                 path.addCurve(to: point(0.68, 0.57), control1: point(0.57, 0.38), control2: point(0.60, 0.40))
                 path.addCurve(to: point(1, 1), control1: point(0.80, 0.825), control2: point(0.86, 1))
             } else {
-                // Tighten the descent while keeping the tangent continuous at the join.
-                path.addCurve(to: point(0.68, 0.65), control1: point(0.57, 0.38), control2: point(0.61, 0.405))
-                path.addCurve(to: point(1, 1), control1: point(0.75, 0.895), control2: point(0.82, 1))
+                // Drop just after the flat start, then ease into the target.
+                path.addCurve(to: point(0.36, 0.46), control1: point(0.286, 0.041), control2: point(0.315, 0.28))
+                path.addCurve(to: point(0.56, 0.84), control1: point(0.405, 0.64), control2: point(0.46, 0.78))
+                path.addCurve(to: point(1, 1), control1: point(0.76, 0.96), control2: point(0.84, 1))
             }
 
             // Sweep back toward the slow start, then flick the tip in a second stroke.
