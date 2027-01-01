@@ -52,8 +52,38 @@ final class ScanChecks: XCTestCase {
                       .init(name: "Avocado", grams: 45)], details: MealDetails(servingSize: "1 bowl (340 g)")))
   }
 
+  func testFirstGuidedScanKeepsThreeWithoutEditing() async throws {
+    let (journal, plan, photo) = try setupJournal()
+    journal.hasEverScanned = false
+    journal.usage = UsageCounts(day: AppDateKey.utcDayString(), scans: 2)
+    journal.enqueueMeal(ScanInput(image: photo), subscription: plan, guided: true)
+    let meal = try await preview(journal)
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 3)
+    journal.commitPreview(jobId: meal.scanId)
+    XCTAssertEqual(journal.scanIntroduction?.gifted, true)
+    XCTAssertEqual(journal.scanIntroduction?.typed, false)
+    XCTAssertEqual(journal.entries.count, 1)
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 3)
+    journal.enqueueMeal(ScanInput(description: "one apple"), subscription: plan)
+    _ = try await preview(journal)
+    XCTAssertEqual(journal.remainingFreeScans(isUnlimited: false, isPlus: false), 2)
+    journal.clearJournal()
+    XCTAssertNil(journal.scanIntroduction)
+  }
+
+  func testExplanationDoesNotRequireAGiftOrEdit() {
+    var job = ScanJob(id: "first", label: "Lunch", status: .queued, mode: .fast)
+    XCTAssertNil(ScanIntroduction(job))
+    job.guided = true
+    XCTAssertEqual(ScanIntroduction(job)?.gifted, false)
+    job.edited = true
+    job.source = .typed
+    XCTAssertEqual(ScanIntroduction(job)?.typed, true)
+  }
+
   func testGuidedReviewPersistsExactMealAndEditWithoutLogging() async throws {
     let (journal, plan, photo) = try setupJournal()
+    journal.hasEverScanned = false
     journal.enqueueMeal(ScanInput(image: photo), subscription: plan, guided: true)
     let original = try await preview(journal)
     XCTAssertTrue(journal.activePreviewJob?.job.gifted == true)
@@ -68,9 +98,11 @@ final class ScanChecks: XCTestCase {
     XCTAssertEqual(review.meal, edited)
     XCTAssertNotNil(review.meal.decodedImage(original: true))
     XCTAssertTrue(review.job.edited && review.job.guided && review.job.gifted)
-    XCTAssertNil(review.job.guideExplanation)
+    XCTAssertNil(fresh.scanIntroduction)
     XCTAssertEqual(fresh.todayTotals, MacroTotals())
     fresh.discardPreview(jobId: review.job.id)
+    XCTAssertEqual(fresh.scanIntroduction?.gifted, true)
+    XCTAssertEqual(fresh.remainingFreeScans(isUnlimited: false, isPlus: false), 3)
     XCTAssertTrue(JournalStore().jobs.isEmpty)
   }
 

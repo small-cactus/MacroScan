@@ -945,6 +945,29 @@ final class Journeys: XCTestCase {
     tap(app.buttons["Not now"])
   }
 
+  private func checkScanIntroduction(_ app: XCUIApplication) {
+    let message = app.descendants(matching: .any)["guide.allowance"].firstMatch
+    XCTAssertTrue(message.waitForExistence(timeout: 5))
+    XCTAssertTrue(message.label.contains("3 free scans"))
+    Thread.sleep(forTimeInterval: 1.4)
+    capture("Daily scan count")
+    XCTAssertTrue(message.wait(for: \.label, toEqual: "This one’s on us!", timeout: 5))
+    Thread.sleep(forTimeInterval: 0.6)
+    capture("First scan credit")
+    XCTAssertTrue(message.waitForNonExistence(timeout: 4))
+    XCTAssertEqual(app.buttons["Scan mode Fast"].firstMatch.value as? String, "3")
+  }
+
+  func testFirstMealWithoutEditing() {
+    let app = launch("home", camera: "frame", firstMeal: true)
+    tap(app.buttons["Add meal"])
+    tap(app.buttons["Take Photo"])
+    XCTAssertTrue(app.buttons["Close Camera"].waitForExistence(timeout: 8))
+    tap(app.buttons["Take Photo"])
+    tap(app.buttons["Add to Today"], timeout: 15)
+    checkScanIntroduction(app)
+  }
+
   func testFirstMealWalkthrough() {
     let app = launch("home", camera: "frame", firstMeal: true)
     let close = app.buttons["guide.close"]
@@ -963,9 +986,6 @@ final class Journeys: XCTestCase {
     tap(shutter)
     XCTAssertTrue(button(app, containing: "Salmon bowl").waitForExistence(timeout: 15))
     Thread.sleep(forTimeInterval: 1.55)
-    capture("Guide allowance")
-    Thread.sleep(forTimeInterval: 2.75)
-    XCTAssertTrue(button(app, containing: "Salmon bowl").exists)
     capture("Guide review")
     tap(app.buttons["Fix estimate"])
     tap(app.buttons["Half"])
@@ -974,6 +994,7 @@ final class Journeys: XCTestCase {
     Thread.sleep(forTimeInterval: 1.4)
     capture("Guide after correction")
     tap(app.buttons["Not now"])
+    checkScanIntroduction(app)
     tap(app.buttons["Add meal"])
     XCTAssertFalse(close.exists)
     tap(app.buttons["Close scan actions"])

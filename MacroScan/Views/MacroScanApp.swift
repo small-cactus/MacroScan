@@ -356,8 +356,8 @@ struct RootTabContainer: View {
                 let root = scene.keyWindow?.rootViewController, root.presentedViewController == nil else { return }
             subscription.presentPaywall(placement: "onboarding")
         }
-        .task(id: journal.firstMealOfferID) {
-            guard let id = journal.firstMealOfferID else { return }
+        .task(id: journal.scanIntroduction == nil ? journal.firstMealOfferID : nil) {
+            guard journal.scanIntroduction == nil, let id = journal.firstMealOfferID else { return }
             do { try await Task.sleep(for: .milliseconds(950)) } catch { return }
             guard journal.firstMealOfferID == id else { return }
             journal.firstMealOfferID = nil
@@ -386,7 +386,8 @@ struct RootTabContainer: View {
         .onChange(of: selectedTab) { tab in
             if tab != .home {
                 arrivingFromSetup = false
-                if guide != nil { endGuide() }
+                guide = nil
+                journal.scanIntroduction = nil
             }
             LocalMetrics.visit(tab)
             if tab == .home { homeDay = journal.todayKey }
@@ -446,7 +447,7 @@ struct RootTabContainer: View {
 
     private var canPromptPostScanReview: Bool {
         isIdle && selectedTab == .home && homeDay == journal.todayKey &&
-        journal.firstMealOfferID == nil && !onboardingOfferPending &&
+        journal.firstMealOfferID == nil && journal.scanIntroduction == nil && !onboardingOfferPending &&
         !journal.exhausted(isUnlimited: subscription.isUnlimited, isPlus: subscription.isPlus) &&
         ReviewTiming.eligibleForPostScan(journal.entries)
     }
@@ -652,6 +653,19 @@ struct RootTabContainer: View {
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+            } else if let notice = journal.scanIntroduction, isIdle, selectedTab == .home,
+                      let anchor = targets[.allowance] {
+                GeometryReader { proxy in
+                    ScanAllowanceNote(notice: notice, target: proxy[anchor], size: proxy.size) {
+                        journal.scanIntroduction = nil
+                    }
+                }
+                .transition(.identity)
+            }
+        }
+        .onChange(of: journal.scanIntroduction) { notice in
+            if notice != nil && (subscription.isUnlimited || subscription.isPlus) {
+                journal.scanIntroduction = nil
             }
         }
         .task(id: canIntroduceMeal) {
@@ -862,7 +876,7 @@ struct RootTabContainer: View {
         withAnimation(motion.handoff) {
             if willOpen {
                 guide = canIntroduceMeal ? .method : nil
-                scanMenuOpens = max(1, scanMenuOpens)
+                journal.scanIntroduction = nil
                 homeDay = journal.todayKey
             } else {
                 guide = nil
@@ -940,7 +954,7 @@ struct RootTabContainer: View {
 
     // Only annotate the result created by this walkthrough, even when scans finish out of order.
     private func submitMeal(_ input: ScanInput) {
-        guard guide == .capture else {
+        guard (guide == .capture || needsFirstMealGuide), !journal.jobs.contains(where: { $0.guided }) else {
             journal.enqueueMeal(input, subscription: subscription)
             return
         }
@@ -1108,14 +1122,15 @@ struct RootTabContainer: View {
 // MARK: - First meal
 
 enum FirstMealStep {
-    case add, method, capture, review
+    case add, method, capture, review, allowance
 
     var caption: String {
         switch self {
         case .add: return String(localized: "Start here")
         case .method: return String(localized: "Photo or text?")
         case .capture: return String(localized: "Get it all in the shot")
-        case .review: return String(localized: "Ready to add?")
+        case .review: return String(localized: "Look right?")
+        case .allowance: return String(localized: "This one’s on us!")
         }
     }
 }
@@ -1134,18 +1149,96 @@ private struct MealGuideTargets: PreferenceKey {
     }
 }
 
-private extension View {
+extension View {
     func mealGuideTarget(_ step: FirstMealStep) -> some View {
         anchorPreference(key: MealGuideTargets.self, value: .bounds) { [step: $0] }
     }
 }
 
-extension ScanJob {
-    var guideExplanation: String? {
-        guard guided, gifted, !edited else { return nil }
-        return source == .typed
-            ? String(localized: "You get 3 free checks a day, by photo or text.")
-            : String(localized: "You get 3 free scans a day, by photo or text.")
+// Point to the live counter once the review closes. Keep this independent
+// of editing and of whether the service granted the one-time credit.
+private struct ScanAllowanceNote: View {
+    let notice: ScanIntroduction
+    let target: CGRect
+    let size: CGSize
+    let dismiss: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var phase
+    @State private var lifting = false
+    @State private var showingGift = false
+
+    var body: some View {
+        let lines = notice.explanation.components(separatedBy: "\n")
+        let tip = CGPoint(x: target.midX, y: target.maxY + 12)
+        let width = min(size.width * 0.32, max(50, abs(tip.x - size.width / 2) + 36))
+        let left = tip.x < size.width / 2
+        let caption = FirstMealStep.allowance.caption
+        ZStack(alignment: .topLeading) {
+            Color.black.opacity(0.71).ignoresSafeArea()
+                .overlay {
+                    Capsule().fill(.black)
+                        .frame(width: target.width + 8, height: target.height + 8)
+                        .position(x: target.midX, y: target.midY)
+                        .blendMode(.destinationOut)
+                }
+                .compositingGroup()
+            IngredientStroke(ink: FirstMealArrow(loop: false), delay: 0.12, duration: 0.32)
+                .frame(width: width, height: 88)
+                .scaleEffect(x: left ? -1 : 1, y: -1)
+                .position(x: tip.x + (left ? width : -width) / 2, y: tip.y + 44)
+            Group {
+                if showingGift {
+                    GuideLettering(text: caption, size: 31, delay: 0.04)
+                        .transition(.identity)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(lines.indices, id: \.self) { index in
+                            GuideLettering(text: lines[index], size: 27,
+                                           delay: 0.38 + 0.52 * Double(index), lifting: lifting)
+                        }
+                    }
+                    .transition(.identity)
+                }
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .frame(width: size.width - 36)
+            .rotationEffect(.degrees(left ? 4 : -4))
+            .position(x: size.width / 2, y: tip.y + 150)
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .foregroundStyle(.white)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: dismiss)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(showingGift ? caption : notice.explanation))
+        .accessibilityIdentifier("guide.allowance")
+        .accessibilityAction { dismiss() }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            do {
+                if !showingGift {
+                    lifting = false
+                    announce(notice.explanation)
+                    try await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 5 : 3.5))
+                    guard notice.gifted else { dismiss(); return }
+                    if !reduced {
+                        lifting = true
+                        try await Task.sleep(for: .milliseconds(400))
+                    }
+                    showingGift = true
+                    announce(caption)
+                }
+                try await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 3 : 1.8))
+                dismiss()
+            } catch { return }
+        }
+    }
+
+    private func announce(_ message: String) {
+        if UIAccessibility.isVoiceOverRunning {
+            UIAccessibility.post(notification: .announcement, argument: message)
+        }
     }
 }
 
@@ -1156,11 +1249,6 @@ private struct FirstMealAnnotation: View {
     var review: ScanJob? = nil
     @Environment(\.layoutDirection) private var direction
 
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var lifting = false
-    @State private var showedAllowance = false
-
     var body: some View {
         let isPlus = step == .add
         let tipY = target.minY - (isPlus ? 17 : 12)
@@ -1169,8 +1257,7 @@ private struct FirstMealAnnotation: View {
         let targetX = direction == .rightToLeft ? size.width - target.midX : target.midX
         let tipX = step == .review ? size.width * 0.65 : targetX
         let startX = min(size.width * (isPlus ? 0.40 : 0.36), tipX - 42)
-        let caption = review?.edited == true ? String(localized: "Updated! Ready to add?") :
-            review?.gifted == true ? String(localized: "This one’s on us!") : step.caption
+        let caption = review?.edited == true ? String(localized: "Updated!") : step.caption
         let lettering = GuideLettering(text: caption, size: isPlus ? 34 : 30, delay: isPlus ? 0.03 : 0.09)
         if height > 28 {
             ZStack(alignment: .topLeading) {
@@ -1181,20 +1268,7 @@ private struct FirstMealAnnotation: View {
                         .frame(width: diameter, height: diameter)
                         .position(x: targetX, y: target.midY)
                 }
-                // Write each localized line with the same pen as the rest of the
-                // walkthrough. Lift both lines before starting the gift message.
-                Group {
-                    if let explanation = review?.guideExplanation, !showedAllowance {
-                        VStack(spacing: 1) {
-                            ForEach(Array(explanation.components(separatedBy: "\n").enumerated()), id: \.offset) { index, line in
-                                GuideLettering(text: line, size: 26, delay: 0.08 + 0.55 * Double(index), lifting: lifting)
-                            }
-                        }
-                        .offset(y: -16)
-                    } else {
-                        lettering
-                    }
-                }
+                lettering
                     .transition(.identity)
                     .dynamicTypeSize(...DynamicTypeSize.xLarge)
                     .foregroundStyle(.white)
@@ -1203,7 +1277,7 @@ private struct FirstMealAnnotation: View {
                     .shadow(color: .black.opacity(0.24), radius: 2, y: 1)
                     .rotationEffect(.degrees(direction == .rightToLeft ? 4 : -4))
                     .position(x: size.width * 0.5, y: tipY - height - 32)
-                IngredientStroke(ink: FirstMealArrow(loop: isPlus), delay: review?.guideExplanation == nil ? lettering.finish : 1.18,
+                IngredientStroke(ink: FirstMealArrow(loop: isPlus), delay: lettering.finish,
                                  duration: isPlus ? 0.34 : 0.28)
                     .frame(width: max(34, tipX - startX), height: height)
                     .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
@@ -1212,21 +1286,8 @@ private struct FirstMealAnnotation: View {
             .frame(width: size.width, height: size.height)
             .onAppear {
                 if UIAccessibility.isVoiceOverRunning {
-                    let announcement = [review?.guideExplanation, caption].compactMap { $0 }.joined(separator: " ")
-                    UIAccessibility.post(notification: .announcement, argument: announcement)
+                    UIAccessibility.post(notification: .announcement, argument: caption)
                 }
-            }
-            .task(id: scenePhase) {
-                guard scenePhase == .active, review?.guideExplanation != nil, !showedAllowance else { return }
-                lifting = false
-                do {
-                    try await Task.sleep(for: .seconds(3.2))
-                    if !reduced {
-                        lifting = true
-                        try await Task.sleep(for: .milliseconds(400))
-                    }
-                    showedAllowance = true
-                } catch { return }
             }
         }
     }

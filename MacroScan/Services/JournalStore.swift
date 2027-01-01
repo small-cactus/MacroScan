@@ -25,6 +25,7 @@ final class JournalStore: ObservableObject {
     // a snapshot in flight when a new one loads or resets that file.
     private static let diskQueue = DispatchQueue(label: "journal.persistence", qos: .utility)
     @Published var firstMealOfferID: String?
+    @Published var scanIntroduction: ScanIntroduction?
     private var usageRevision = 0
     private static let preferenceKey = "ms_home_preparation"
 
@@ -1127,6 +1128,13 @@ final class JournalStore: ObservableObject {
                 )
                 debugRecords[jobId] = rec
             }
+            // A fresh gift is granted only against zero usage. Replace a stale
+            // cached balance immediately, then reconcile with the service below.
+            // A replay or a competing result may already have used other scans.
+            if result.tutorialGift, tutorial, !input.prepared, !hasEverScanned, pendingJobs.count == 1 {
+                usageRevision += 1
+                storeUsage(UsageCounts(day: AppDateKey.utcDayString(), scans: 0))
+            }
             hasEverScanned = true
             defaults.set(true, forKey: "ms_has_ever_scanned")
             LocalMetrics.record(.scanSucceeded)
@@ -1245,12 +1253,16 @@ final class JournalStore: ObservableObject {
             return
         }
         #endif
+        scanIntroduction = ScanIntroduction(jobs[idx])
         commitEntry(meal, replacesId: nil)
         Task { await RecentScanCoherence.shared.markSaved(id: meal.scanId) }
         jobs.remove(at: idx)
     }
 
     func discardPreview(jobId: String) {
+        if let job = jobs.first(where: { $0.id == jobId }), case .preview = job.status {
+            scanIntroduction = ScanIntroduction(job)
+        }
         LocalMetrics.record(.previewDiscarded)
         Task { await RecentScanCoherence.shared.markUndone(id: jobId) }
         cancelJob(id: jobId)
@@ -1310,6 +1322,7 @@ final class JournalStore: ObservableObject {
         reminders.update(lastMeal: nil)
         thumbnails.removeAllObjects()
         firstMealOfferID = nil
+        scanIntroduction = nil
         entries = []
         recentAutoLoggedId = nil
         saveJournalToDisk()
@@ -1400,6 +1413,7 @@ final class JournalStore: ObservableObject {
         thumbnails.removeAllObjects()
         if profile?.appleLinked == true { defaults.set(true, forKey: "ms_requires_apple") }
         firstMealOfferID = nil
+        scanIntroduction = nil
         entries = []
         goals = nil
         profile = nil

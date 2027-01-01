@@ -213,6 +213,8 @@ struct HomeView: View {
                     debugHeaderButton(record: journal.latestDebugRecord)
                 }
                 nativeModeDropdown
+                    .mealGuideTarget(.allowance)
+                    .accessibilityValue(showScanQuotaInPill ? remainingScansCount.formatted() : "")
                 streakPill
             }
             .animation(motion.control, value: journal.scanMode)
@@ -1082,7 +1084,7 @@ struct MealPreviewSheet: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .accessibilityHint(Text(job.guideExplanation ?? String(localized: "Details")))
+                .accessibilityHint(Text("Details"))
 
                 Button {
                     Haptics.selection()

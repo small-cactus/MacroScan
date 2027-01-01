@@ -762,6 +762,22 @@ enum ScanJobStatus: Equatable {
     case failed(message: String, code: String?)
 }
 
+struct ScanIntroduction: Equatable {
+    let typed: Bool
+    let gifted: Bool
+
+    init?(_ job: ScanJob) {
+        guard job.guided else { return nil }
+        typed = job.source == .typed
+        gifted = job.gifted
+    }
+
+    var explanation: String {
+        typed ? String(localized: "You get 3 free checks a day, by photo or text.")
+              : String(localized: "You get 3 free scans a day, by photo or text.")
+    }
+}
+
 struct ScanJob: Identifiable, Equatable {
     let id: String
     var label: String

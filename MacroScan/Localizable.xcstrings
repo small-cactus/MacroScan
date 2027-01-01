@@ -157368,270 +157368,270 @@
         }
       }
     },
-    "Ready to add?": {
+    "Look right?": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "جاهز للإضافة؟"
+            "value": "كل شيء صحيح؟"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "যোগ করবেন?"
+            "value": "ঠিক আছে তো?"
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ho afegim?"
+            "value": "Ho veus bé?"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Přidat jídlo?"
+            "value": "Sedí to?"
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Klar til at tilføje?"
+            "value": "Ser det rigtigt ud?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jetzt hinzufügen?"
+            "value": "Passt das so?"
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Να το προσθέσουμε;"
+            "value": "Σου φαίνεται σωστό;"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ready to add?"
+            "value": "Look right?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Lo añadimos?"
+            "value": "¿Todo bien?"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lisätäänkö?"
+            "value": "Näyttääkö oikealta?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "On l’ajoute ?"
+            "value": "Ça vous paraît juste ?"
           }
         },
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "ઉમેરવા તૈયાર છો?"
+            "value": "બરાબર લાગે છે?"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "להוסיף עכשיו?"
+            "value": "נראה נכון?"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "जोड़ने के लिए तैयार हैं?"
+            "value": "सही लग रहा है?"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dodati obrok?"
+            "value": "Izgleda li dobro?"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hozzáadod?"
+            "value": "Így jó lesz?"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Siap ditambahkan?"
+            "value": "Sudah sesuai?"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lo aggiungiamo?"
+            "value": "Ti torna?"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "追加しますか？"
+            "value": "これで合ってる？"
           }
         },
         "kn": {
           "stringUnit": {
             "state": "translated",
-            "value": "ಸೇರಿಸೋಣವೇ?"
+            "value": "ಸರಿಯಾಗಿದೆ ಅನಿಸುತ್ತಾ?"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "추가할까요?"
+            "value": "이대로 맞나요?"
           }
         },
         "ml": {
           "stringUnit": {
             "state": "translated",
-            "value": "ചേർക്കട്ടേ?"
+            "value": "ശരിയാണെന്ന് തോന്നുന്നോ?"
           }
         },
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "जोडायचं का?"
+            "value": "बरोबर वाटतंय?"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sedia untuk tambah?"
+            "value": "Betul tak?"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Klar til å legge til?"
+            "value": "Ser det riktig ut?"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toevoegen?"
+            "value": "Klopt het zo?"
           }
         },
         "or": {
           "stringUnit": {
             "state": "translated",
-            "value": "ଯୋଡ଼ିବେ କି?"
+            "value": "ଠିକ୍ ଲାଗୁଛି?"
           }
         },
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਜੋੜੀਏ?"
+            "value": "ਠੀਕ ਲੱਗ ਰਿਹਾ ਹੈ?"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dodajemy?"
+            "value": "Wszystko się zgadza?"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vamos adicionar?"
+            "value": "Parece certo?"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adăugăm masa?"
+            "value": "Pare corect?"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Добавим?"
+            "value": "Всё верно?"
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pridať jedlo?"
+            "value": "Sedí to?"
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dodamo?"
+            "value": "Je videti prav?"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Redo att lägga till?"
+            "value": "Ser det rätt ut?"
           }
         },
         "ta": {
           "stringUnit": {
             "state": "translated",
-            "value": "சேர்க்கலாமா?"
+            "value": "சரியாக இருக்கிறதா?"
           }
         },
         "te": {
           "stringUnit": {
             "state": "translated",
-            "value": "చేర్చాలా?"
+            "value": "సరిగ్గా ఉందా?"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "เพิ่มเลยไหม"
+            "value": "ดูถูกต้องไหม?"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ekleyelim mi?"
+            "value": "Doğru mu?"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Додаємо?"
+            "value": "Усе правильно?"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "شامل کریں؟"
+            "value": "درست لگ رہا ہے؟"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Thêm nhé?"
+            "value": "Đúng rồi chứ?"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要添加吗？"
+            "value": "看起来对吗？"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "要加入嗎？"
+            "value": "看起來對嗎？"
           }
         }
       }
@@ -158976,270 +158976,270 @@
         }
       }
     },
-    "Updated! Ready to add?": {
+    "Updated!": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تم التعديل! جاهز للإضافة؟"
+            "value": "تم التعديل!"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "আপডেট হয়েছে! যোগ করবেন?"
+            "value": "আপডেট হয়েছে!"
           }
         },
         "ca": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualitzat! Ho afegim?"
+            "value": "Actualitzat!"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upraveno! Přidat jídlo?"
+            "value": "Upraveno!"
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opdateret! Klar til at tilføje?"
+            "value": "Opdateret!"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktualisiert! Jetzt hinzufügen?"
+            "value": "Aktualisiert!"
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ενημερώθηκε! Να το προσθέσουμε;"
+            "value": "Ενημερώθηκε!"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Updated! Ready to add?"
+            "value": "Updated!"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¡Actualizado! ¿Lo añadimos?"
+            "value": "¡Actualizado!"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Päivitetty! Lisätäänkö?"
+            "value": "Päivitetty!"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "C’est modifié ! On l’ajoute ?"
+            "value": "C’est modifié !"
           }
         },
         "gu": {
           "stringUnit": {
             "state": "translated",
-            "value": "ફેરફાર થયો! ઉમેરવા તૈયાર છો?"
+            "value": "ફેરફાર થયો!"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "עודכן! להוסיף עכשיו?"
+            "value": "עודכן!"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "बदल दिया! जोड़ने के लिए तैयार हैं?"
+            "value": "बदल दिया!"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ažurirano! Dodati obrok?"
+            "value": "Ažurirano!"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frissítve! Hozzáadod?"
+            "value": "Frissítve!"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diperbarui! Siap ditambahkan?"
+            "value": "Diperbarui!"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aggiornato! Lo aggiungiamo?"
+            "value": "Aggiornato!"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "修正しました！ 追加しますか？"
+            "value": "修正しました！"
           }
         },
         "kn": {
           "stringUnit": {
             "state": "translated",
-            "value": "ಬದಲಾಯಿಸಲಾಗಿದೆ! ಸೇರಿಸೋಣವೇ?"
+            "value": "ಬದಲಾಯಿಸಲಾಗಿದೆ!"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "수정했어요! 추가할까요?"
+            "value": "수정했어요!"
           }
         },
         "ml": {
           "stringUnit": {
             "state": "translated",
-            "value": "മാറ്റി! ചേർക്കട്ടേ?"
+            "value": "മാറ്റി!"
           }
         },
         "mr": {
           "stringUnit": {
             "state": "translated",
-            "value": "बदल केला! जोडायचं का?"
+            "value": "बदल केला!"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dikemas kini! Sedia untuk tambah?"
+            "value": "Dikemas kini!"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oppdatert! Klar til å legge til?"
+            "value": "Oppdatert!"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bijgewerkt! Toevoegen?"
+            "value": "Bijgewerkt!"
           }
         },
         "or": {
           "stringUnit": {
             "state": "translated",
-            "value": "ବଦଳିଗଲା! ଯୋଡ଼ିବେ କି?"
+            "value": "ବଦଳିଗଲା!"
           }
         },
         "pa": {
           "stringUnit": {
             "state": "translated",
-            "value": "ਬਦਲ ਦਿੱਤਾ! ਜੋੜੀਏ?"
+            "value": "ਬਦਲ ਦਿੱਤਾ!"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zmieniono! Dodajemy?"
+            "value": "Zmieniono!"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atualizado! Vamos adicionar?"
+            "value": "Atualizado!"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualizat! Adăugăm masa?"
+            "value": "Actualizat!"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Готово! Добавим?"
+            "value": "Готово!"
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upravené! Pridať jedlo?"
+            "value": "Upravené!"
           }
         },
         "sl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Posodobljeno! Dodamo?"
+            "value": "Posodobljeno!"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uppdaterat! Redo att lägga till?"
+            "value": "Uppdaterat!"
           }
         },
         "ta": {
           "stringUnit": {
             "state": "translated",
-            "value": "மாற்றப்பட்டது! சேர்க்கலாமா?"
+            "value": "மாற்றப்பட்டது!"
           }
         },
         "te": {
           "stringUnit": {
             "state": "translated",
-            "value": "మార్చాం! చేర్చాలా?"
+            "value": "మార్చాం!"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "แก้ไขแล้ว! เพิ่มเลยไหม"
+            "value": "แก้ไขแล้ว!"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Güncellendi! Ekleyelim mi?"
+            "value": "Güncellendi!"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Оновлено! Додаємо?"
+            "value": "Оновлено!"
           }
         },
         "ur": {
           "stringUnit": {
             "state": "translated",
-            "value": "تبدیل ہو گیا! شامل کریں؟"
+            "value": "تبدیل ہو گیا!"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đã cập nhật! Thêm nhé?"
+            "value": "Đã cập nhật!"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已更新！ 要添加吗？"
+            "value": "已更新！"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已更新！ 要加入嗎？"
+            "value": "已更新！"
           }
         }
       }
