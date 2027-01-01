@@ -2031,12 +2031,29 @@ private struct TargetWeightScale: View {
     }
 }
 
+// Keep the time labels and shaded sections aligned, including on narrow screens.
+private struct WeightGoalPlot {
+    static let awardRadius: CGFloat = 32
+    let inset: CGFloat
+    let span: CGFloat
+    let firstBreak: CGFloat
+    let secondBreak: CGFloat
+
+    init(width: CGFloat, gaining: Bool) {
+        inset = min(26, width * 0.10)
+        span = max(0, width - inset - Self.awardRadius - 3)
+        firstBreak = gaining ? 0.23 : 0.26
+        secondBreak = gaining ? 0.48 : 0.52
+    }
+}
+
 private struct WeightGoalConfirmation: View {
     let start: String
     let target: String
     let change: String
     let gaining: Bool
     @Environment(\.layoutDirection) private var direction
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drawn = false
 
@@ -2067,22 +2084,55 @@ private struct WeightGoalConfirmation: View {
                     .accessibilitySortPriority(3)
                     .setupEntrance(1)
 
-                    Spacer(minLength: 26)
+                    Spacer(minLength: typeSize.isAccessibilitySize ? 16 : 26)
                     endpoint(isGoal: gaining)
                     WeightGoalTrace(gaining: gaining, reduceMotion: reduceMotion)
                         .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
-                        .frame(height: gaining
-                            ? max(132, min(geo.size.width * 0.44, geo.size.height * 0.30))
-                            : max(146, min(geo.size.width * 0.54, geo.size.height * 0.38)))
+                        .frame(height: graphHeight(in: geo.size))
                         .accessibilityHidden(true)
+                    dayLabels(width: geo.size.width)
                     endpoint(isGoal: !gaining)
-                    Spacer(minLength: 26)
+                    Spacer(minLength: typeSize.isAccessibilitySize ? 16 : 26)
                 }
                 .frame(minHeight: geo.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
         .onAppear { drawn = true }
+    }
+
+    private func graphHeight(in size: CGSize) -> CGFloat {
+        // Give larger text room before the confirmation needs to scroll.
+        if typeSize.isAccessibilitySize { return max(116, min(132, size.height * 0.23)) }
+        return gaining
+            ? max(132, min(size.width * 0.44, size.height * 0.30))
+            : max(146, min(size.width * 0.54, size.height * 0.38))
+    }
+
+    private func dayLabels(width: CGFloat) -> some View {
+        let plot = WeightGoalPlot(width: width, gaining: gaining)
+        let breaks: [CGFloat] = [0, plot.firstBreak, plot.secondBreak, 1]
+        let milestones = [3, 7, 30]
+        return HStack(spacing: 0) {
+            ForEach(milestones.indices, id: \.self) { index in
+                let days = milestones[index]
+                let duration = DateComponents(day: days)
+                Text(verbatim: DateComponentsFormatter.localizedString(from: duration, unitsStyle: .full) ?? days.formatted())
+                    .font(.system(.subheadline, design: .rounded, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .padding(.horizontal, 6)
+                    .frame(width: plot.span * (breaks[index + 1] - breaks[index]))
+                    .opacity(show ? 1 : 0)
+                    .offset(y: show ? 0 : 5)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.24)
+                        .delay(0.45 + Double(index) * 0.17), value: drawn)
+            }
+        }
+        .padding(.leading, plot.inset)
+        .padding(.bottom, 14)
+        .accessibilityElement(children: .combine)
+        .accessibilitySortPriority(1.25)
     }
 
     private func endpoint(isGoal: Bool) -> some View {
@@ -2197,7 +2247,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
             trophy.mask = glyph
             pen.addSublayer(trophy)
 
-            laurels.bounds = CGRect(x: 0, y: 0, width: 64, height: 42)
+            laurels.bounds = CGRect(x: 0, y: 0, width: WeightGoalPlot.awardRadius * 2, height: 42)
             laurels.position = CGPoint(x: pen.bounds.midX, y: pen.bounds.midY)
             let leaves = CALayer()
             leaves.frame = laurels.bounds
@@ -2258,18 +2308,17 @@ private struct WeightGoalTrace: UIViewRepresentable {
             super.layoutSubviews()
             guard window != nil, bounds.width > 0, bounds.height > 62, lastSize != bounds.size else { return }
             lastSize = bounds.size
-            let inset = min(26, bounds.width * 0.10)
-            let awardRadius = laurels.bounds.width / 2
-            let span = bounds.width - inset - awardRadius - 3
+            let plot = WeightGoalPlot(width: bounds.width, gaining: gaining)
+            let span = plot.span
             guard span > 0 else { return }
             let baseline = bounds.maxY - 10
             let bottom = gaining ? bounds.maxY - 31 : baseline - min(span * 0.15, bounds.height * 0.25)
             func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-                CGPoint(x: inset + x * span, y: 31 + (gaining ? 1 - y : y) * (bottom - 31))
+                CGPoint(x: plot.inset + x * span, y: 31 + (gaining ? 1 - y : y) * (bottom - 31))
             }
             // The bends also anchor the section boundaries and the note's arrow.
-            let firstBreak: CGFloat = gaining ? 0.23 : 0.26
-            let secondBreak: CGFloat = gaining ? 0.48 : 0.52
+            let firstBreak = plot.firstBreak
+            let secondBreak = plot.secondBreak
             let early = point(firstBreak, gaining ? 0.02 : 0.055)
             let path = CGMutablePath()
             path.move(to: point(0, 0))
@@ -2321,7 +2370,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
             line.frame = bounds
             line.path = path
             // Reserve room for the round cap and a small gap before the leaves.
-            let clearance = awardRadius + line.lineWidth / 2 + 2
+            let clearance = WeightGoalPlot.awardRadius + line.lineWidth / 2 + 2
             line.strokeEnd = max(0, 1 - clearance / span)
             // Close the exact stroke to the baseline. Paired stops separate
             // the three phases without placing markers across the line.
