@@ -2128,7 +2128,11 @@ private struct WeightGoalConfirmation: View {
 // Keep the pen and ink on the render server. Both animations use the same
 // path, duration and easing so SwiftUI layout work can't separate them.
 private struct WeightGoalTrace: UIViewRepresentable {
-    static let gold = UIColor(red: 1, green: 0.71, blue: 0.09, alpha: 1)
+    static let gold = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.86, green: 0.66, blue: 0.24, alpha: 1)
+            : UIColor(red: 0.67, green: 0.45, blue: 0.04, alpha: 1)
+    }
 
     let gaining: Bool
     let reduceMotion: Bool
@@ -2149,6 +2153,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
         private let line = CAShapeLayer()
         private let origin = CALayer()
         private let pen = CALayer()
+        private let trophy = CALayer()
         private let halo = CALayer()
         private var gaining = false
         private var reduceMotion = false
@@ -2176,15 +2181,20 @@ private struct WeightGoalTrace: UIViewRepresentable {
             arrow.lineJoin = .round
             arrow.lineCap = .round
             layer.addSublayer(arrow)
-            let markerRadius: CGFloat = 12
-            for (circle, radius) in [(origin, markerRadius), (halo, 25), (pen, markerRadius)] {
+            for (circle, radius) in [(origin, CGFloat(10)), (halo, 25), (pen, 16)] {
                 circle.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
                 circle.cornerRadius = radius
                 layer.addSublayer(circle)
             }
-            halo.backgroundColor = WeightGoalTrace.gold.withAlphaComponent(0.20).cgColor
-            pen.backgroundColor = WeightGoalTrace.gold.cgColor
-            for marker in [origin, pen] { marker.borderWidth = 5 }
+            origin.borderWidth = 4
+            trophy.frame = pen.bounds.insetBy(dx: 7, dy: 7)
+            let icon = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
+            let glyph = CALayer()
+            glyph.frame = trophy.bounds
+            glyph.contentsGravity = .resizeAspect
+            glyph.contents = UIImage(systemName: "trophy.fill", withConfiguration: icon)?.cgImage
+            trophy.mask = glyph
+            pen.addSublayer(trophy)
             applyInk()
         }
 
@@ -2194,10 +2204,8 @@ private struct WeightGoalTrace: UIViewRepresentable {
             let neutral = UIColor.label.resolvedColor(with: traitCollection)
             let ink = neutral.cgColor
             arrow.strokeColor = ink
-            let warm = UIColor(red: 1, green: 0.63, blue: 0.10, alpha: 1)
-            let amber = traitCollection.userInterfaceStyle == .dark
-                ? warm : UIColor(red: 0.81, green: 0.45, blue: 0.03, alpha: 1)
-            strokeGradient.colors = [ink, ink, amber.cgColor, warm.cgColor]
+            let warm = WeightGoalTrace.gold.resolvedColor(with: traitCollection)
+            strokeGradient.colors = [ink, ink, warm.cgColor]
             shading.colors = [
                 neutral.withAlphaComponent(0.045).cgColor, neutral.withAlphaComponent(0.075).cgColor,
                 neutral.withAlphaComponent(0.12).cgColor, neutral.withAlphaComponent(0.085).cgColor,
@@ -2205,7 +2213,9 @@ private struct WeightGoalTrace: UIViewRepresentable {
             ]
             origin.borderColor = ink
             origin.backgroundColor = (traitCollection.userInterfaceStyle == .dark ? UIColor.black : .white).cgColor
-            pen.borderColor = ink
+            halo.backgroundColor = warm.withAlphaComponent(0.17).cgColor
+            pen.backgroundColor = warm.cgColor
+            trophy.backgroundColor = origin.backgroundColor
         }
 
         override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -2227,7 +2237,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
         }
 
         private func finish() {
-            for part in [arrow, line, reveal, origin, halo, pen] { part.removeAllAnimations() }
+            for part in [arrow, line, reveal, origin, halo, pen, trophy] { part.removeAllAnimations() }
         }
 
         override func layoutSubviews() {
@@ -2313,7 +2323,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
                 gradient.startPoint = CGPoint(x: start.x / bounds.width, y: 0.5)
                 gradient.endPoint = CGPoint(x: end.x / bounds.width, y: 0.5)
             }
-            strokeGradient.locations = [0, firstBreak, secondBreak, 1].map { NSNumber(value: Double($0)) }
+            strokeGradient.locations = [0, firstBreak, 1].map { NSNumber(value: Double($0)) }
             shading.locations = [0, firstBreak, firstBreak, secondBreak, secondBreak, 1].map { NSNumber(value: Double($0)) }
             reveal.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height * 2)
             reveal.position = end
@@ -2364,7 +2374,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
             for part in [pen, halo] {
                 part.add(move, forKey: "travel")
                 let settle = CAKeyframeAnimation(keyPath: "transform.scale")
-                settle.values = part === pen ? [0, 0.74, 0.74, 1.13, 1] : [0, 0.68, 0.68, 1.22, 1]
+                settle.values = part === pen ? [0, 0.48, 0.48, 1.08, 1] : [0, 0.56, 0.56, 1.16, 1]
                 settle.keyTimes = [0, 0.13, 0.76, 0.87, 1]
                 settle.calculationMode = .linear
                 settle.beginTime = begin - 0.10
@@ -2372,6 +2382,14 @@ private struct WeightGoalTrace: UIViewRepresentable {
                 settle.fillMode = .backwards
                 part.add(settle, forKey: "settle")
             }
+            let award = CABasicAnimation(keyPath: "transform.scale")
+            award.fromValue = 0
+            award.toValue = 1
+            award.beginTime = begin + travel
+            award.duration = 0.16
+            award.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            award.fillMode = .backwards
+            trophy.add(award, forKey: "award")
         }
     }
 }
