@@ -2188,6 +2188,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
             }
             origin.borderWidth = 4
             trophy.frame = pen.bounds.insetBy(dx: 7, dy: 7)
+            trophy.backgroundColor = UIColor.white.cgColor
             let icon = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
             let glyph = CALayer()
             glyph.frame = trophy.bounds
@@ -2229,7 +2230,6 @@ private struct WeightGoalTrace: UIViewRepresentable {
             origin.backgroundColor = (traitCollection.userInterfaceStyle == .dark ? UIColor.black : .white).cgColor
             laurels.backgroundColor = warm.cgColor
             pen.backgroundColor = warm.cgColor
-            trophy.backgroundColor = origin.backgroundColor
         }
 
         override func traitCollectionDidChange(_ previous: UITraitCollection?) {
