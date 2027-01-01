@@ -741,18 +741,10 @@ struct WelcomeOnboardingView: View {
             )
         } else {
             VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("What weight are you aiming for?")
-                        .roundedFont(32, weight: .bold).tracking(-0.6)
-                        .accessibilityAddTraits(.isHeader)
-                    HStack(spacing: 6) {
-                        Text("Today")
-                        Text(weightReadout).bold()
-                    }
-                    .font(.subheadline).setupSubtitle()
-                    .accessibilityElement(children: .combine)
-                }
-                .setupEntrance(1)
+                Text("What weight are you aiming for?")
+                    .roundedFont(32, weight: .bold).tracking(-0.6)
+                    .accessibilityAddTraits(.isHeader)
+                    .setupEntrance(1)
 
                 TargetWeightScale(
                     value: Binding(get: { chosenTarget ?? startingWeight }, set: { value in
@@ -1984,13 +1976,13 @@ private struct TargetWeightScale: View {
 
     var body: some View {
         GeometryReader { geo in
-            let width = geo.size.width * 0.61
+            let width = max(0, min(geo.size.width * 0.615, geo.size.width - 100))
             ZStack(alignment: .leading) {
                 ScaleScroll(selection: $value, range: range, style: .targetWeight)
                     .id(range)
                     .mask(LinearGradient(colors: [.clear, .black, .black, .black, .black, .black, .clear],
                                          startPoint: .top, endPoint: .bottom))
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(spacing: 6) {
                     Text("Target weight").font(.subheadline.weight(.semibold))
                         .foregroundStyle(MacroPalette.caption)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -2001,16 +1993,16 @@ private struct TargetWeightScale: View {
                             .font(.system(size: 29, weight: .semibold, design: .rounded))
                     }
                     .lineLimit(1).minimumScaleFactor(0.5)
-                }
-                .frame(width: width, alignment: .leading)
-                .offset(y: -16)
-                .allowsHitTesting(false)
+                    .allowsHitTesting(false)
 
-                HStack(spacing: 14) {
-                    adjustment(-1)
-                    adjustment(1)
+                    HStack(spacing: 40) {
+                        adjustment(-1)
+                        adjustment(1)
+                    }
+                    .padding(.top, 18)
                 }
-                .offset(y: min(92, geo.size.height * 0.33))
+                .frame(width: width)
+                .offset(y: -10)
 
                 Capsule().frame(width: min(80, geo.size.width * 0.22), height: 4)
                     .frame(maxWidth: .infinity, alignment: .trailing)
