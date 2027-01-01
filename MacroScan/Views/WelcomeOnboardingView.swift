@@ -2043,7 +2043,7 @@ private struct WeightGoalConfirmation: View {
     private var show: Bool { drawn || reduceMotion }
 
     private var headline: Text {
-        let amount = Text(verbatim: change).foregroundColor(MacroPalette.flame)
+        let amount = Text(verbatim: change).foregroundColor(Color(uiColor: WeightGoalTrace.gold))
         return gaining
             ? Text("Gaining \(amount) is completely possible!")
             : Text("Losing \(amount) is completely possible!")
@@ -2128,6 +2128,8 @@ private struct WeightGoalConfirmation: View {
 // Keep the pen and ink on the render server. Both animations use the same
 // path, duration and easing so SwiftUI layout work can't separate them.
 private struct WeightGoalTrace: UIViewRepresentable {
+    static let gold = UIColor(red: 1, green: 0.71, blue: 0.09, alpha: 1)
+
     let gaining: Bool
     let reduceMotion: Bool
 
@@ -2174,16 +2176,15 @@ private struct WeightGoalTrace: UIViewRepresentable {
             arrow.lineJoin = .round
             arrow.lineCap = .round
             layer.addSublayer(arrow)
-            let gold = UIColor(red: 1, green: 0.71, blue: 0.09, alpha: 1)
             let markerRadius: CGFloat = 12
             for (circle, radius) in [(origin, markerRadius), (halo, 25), (pen, markerRadius)] {
                 circle.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
                 circle.cornerRadius = radius
                 layer.addSublayer(circle)
             }
-            halo.backgroundColor = gold.withAlphaComponent(0.20).cgColor
-            pen.backgroundColor = gold.cgColor
-            pen.borderWidth = 5
+            halo.backgroundColor = WeightGoalTrace.gold.withAlphaComponent(0.20).cgColor
+            pen.backgroundColor = WeightGoalTrace.gold.cgColor
+            for marker in [origin, pen] { marker.borderWidth = 5 }
             applyInk()
         }
 
@@ -2202,7 +2203,8 @@ private struct WeightGoalTrace: UIViewRepresentable {
                 neutral.withAlphaComponent(0.12).cgColor, neutral.withAlphaComponent(0.085).cgColor,
                 warm.withAlphaComponent(0.14).cgColor, warm.withAlphaComponent(0.32).cgColor
             ]
-            origin.backgroundColor = ink
+            origin.borderColor = ink
+            origin.backgroundColor = (traitCollection.userInterfaceStyle == .dark ? UIColor.black : .white).cgColor
             pen.borderColor = ink
         }
 
