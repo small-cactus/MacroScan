@@ -99460,6 +99460,275 @@
         }
       }
     },
+    "Progress starts slowly\nas you build new habits.": {
+      "comment": "Handwritten note on the goal chart. Keep the two lines short.",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يبدأ التقدم ببطء\nوأنت تبني عادات جديدة."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "নতুন অভ্যাস গড়ার সময়\nশুরুতে গতি একটু ধীর থাকে।"
+          }
+        },
+        "ca": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al principi avances a poc a poc\nmentre crees nous hàbits."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zpočátku to jde pomalu,\nnež si zvykneš na nový režim."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det går langsomt i starten,\nmens du får nye vaner."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anfangs geht’s langsam voran,\nbis neue Gewohnheiten sitzen."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Στην αρχή προχωράς αργά,\nόσο χτίζεις νέες συνήθειες."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progress starts slowly\nas you build new habits."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al principio vas poco a poco\nmientras creas nuevos hábitos."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alku on hidas, kun vasta\nopettelet uusia tapoja."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Au début, on avance doucement,\nle temps de prendre ses marques."
+          }
+        },
+        "gu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "નવી ટેવો પાડતી વખતે\nશરૂઆતમાં પ્રગતિ ધીમી હોય છે."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בהתחלה מתקדמים לאט,\nכשבונים הרגלים חדשים."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "नई आदतें बनाते समय\nशुरुआत में प्रगति धीमी होती है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na početku ide polako\ndok stvaraš nove navike."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az elején lassabban haladsz,\namíg kialakulnak az új szokásaid."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Awalnya pelan saat kamu\nmembangun kebiasaan baru."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All’inizio si va piano\nmentre crei nuove abitudini."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しい習慣が身につくまで\n最初はゆっくり進みます。"
+          }
+        },
+        "kn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ಹೊಸ ಅಭ್ಯಾಸ ಬೆಳೆಸುವಾಗ\nಮೊದಲು ಪ್ರಗತಿ ನಿಧಾನವಾಗಿರುತ್ತದೆ."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 습관을 들이는 동안은\n조금씩 천천히 변해요."
+          }
+        },
+        "ml": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "പുതിയ ശീലങ്ങൾ വളരുമ്പോൾ\nതുടക്കത്തിൽ പുരോഗതി പതുക്കെയാണ്."
+          }
+        },
+        "mr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "नव्या सवयी लावताना\nसुरुवातीला प्रगती हळू होते."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kemajuan perlahan pada awalnya\nsemasa membina tabiat baharu."
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det går sakte i starten\nmens du får nye vaner."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In het begin gaat het rustig,\nterwijl je nieuwe gewoontes leert."
+          }
+        },
+        "or": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ନୂଆ ଅଭ୍ୟାସ ଗଢ଼ିବା ବେଳେ\nଆରମ୍ଭରେ ଅଗ୍ରଗତି ଧୀର ହୁଏ।"
+          }
+        },
+        "pa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ਨਵੀਆਂ ਆਦਤਾਂ ਪਾਉਂਦੇ ਹੋਏ\nਸ਼ੁਰੂ ਵਿੱਚ ਤਰੱਕੀ ਹੌਲੀ ਹੁੰਦੀ ਹੈ।"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Początek jest wolniejszy,\ngdy budujesz nowe nawyki."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No começo, o ritmo é mais lento\nenquanto você cria novos hábitos."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La început avansezi încet,\ncât îți formezi obiceiuri noi."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поначалу прогресс медленный,\nпока формируются привычки."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spočiatku to ide pomaly,\nkým si vytvoríš nové návyky."
+          }
+        },
+        "sl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na začetku gre počasi,\nko gradiš nove navade."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det går långsamt i början\nmedan du får nya vanor."
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "புது பழக்கங்கள் உருவாகும்போது\nதொடக்கத்தில் முன்னேற்றம் மெதுவாக இருக்கும்."
+          }
+        },
+        "te": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "కొత్త అలవాట్లు ఏర్పడే వరకు\nమొదట్లో పురోగతి నెమ్మదిగా ఉంటుంది."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ช่วงแรกจะค่อย ๆ เห็นผล\nระหว่างที่สร้างนิสัยใหม่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni alışkanlıklar edinirken\nbaşta yavaş ilerlersin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спочатку прогрес повільний,\nпоки формуються нові звички."
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نئی عادتیں اپناتے وقت\nشروع میں پیش رفت آہستہ ہوتی ہے۔"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lúc đầu, tiến độ sẽ chậm\nkhi bạn tập thói quen mới."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "养成新习惯需要时间，\n一开始进展会慢一些。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "養成新習慣需要時間，\n一開始進展會慢一些。"
+          }
+        }
+      }
+    },
     "Protein": {
       "localizations": {
         "ar": {

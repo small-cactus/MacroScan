@@ -2043,9 +2043,10 @@ private struct WeightGoalConfirmation: View {
     private var show: Bool { drawn || reduceMotion }
 
     private var headline: Text {
-        gaining
-            ? Text("Gaining \(change) is completely possible!")
-            : Text("Losing \(change) is completely possible!")
+        let amount = Text(verbatim: change).foregroundColor(MacroPalette.flame)
+        return gaining
+            ? Text("Gaining \(amount) is completely possible!")
+            : Text("Losing \(amount) is completely possible!")
     }
 
     var body: some View {
@@ -2082,20 +2083,41 @@ private struct WeightGoalConfirmation: View {
     }
 
     private func endpoint(isGoal: Bool) -> some View {
-        VStack(alignment: isGoal ? .trailing : .leading, spacing: 3) {
-            Text(isGoal ? "Target weight" : "Today")
-                .font(.subheadline.weight(.medium)).foregroundStyle(MacroPalette.caption)
-            Text(isGoal ? target : start).roundedFont(isGoal ? 38 : 27, weight: .bold)
-                .lineLimit(1).minimumScaleFactor(0.64)
+        HStack(spacing: 12) {
+            VStack(alignment: isGoal ? .trailing : .leading, spacing: 3) {
+                Text(isGoal ? "Target weight" : "Today")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(MacroPalette.caption)
+                Text(isGoal ? target : start).roundedFont(isGoal ? 38 : 27, weight: .bold)
+                    .lineLimit(1).minimumScaleFactor(0.64)
+            }
+            .layoutPriority(1)
+            .accessibilityElement(children: .combine)
+            .accessibilitySortPriority(isGoal ? 1 : 2)
+            if !isGoal { habitNote }
         }
         .frame(maxWidth: .infinity, alignment: isGoal ? .trailing : .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilitySortPriority(isGoal ? 1 : 2)
         .offset(y: show ? 0 : (isGoal == gaining ? 10 : -10))
         .scaleEffect(show ? 1 : 0.94, anchor: isGoal ? .trailing : .leading)
         .opacity(show ? 1 : 0)
         .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.84)
             .delay(isGoal ? 0.87 : 0.16), value: drawn)
+    }
+
+    private var habitNote: some View {
+        let note = String(localized: "Progress starts slowly\nas you build new habits.",
+                          comment: "Handwritten note on the goal chart. Keep the two lines short.")
+        return VStack(spacing: 0) {
+            ForEach(Array(note.split(separator: "\n").enumerated()), id: \.offset) { index, line in
+                GuideLettering(text: String(line), size: 21, delay: 0.28 + Double(index) * 0.40)
+                    .lineLimit(1).minimumScaleFactor(0.55)
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel(Text(verbatim: note.replacingOccurrences(of: "\n", with: " ")))
+        .accessibilitySortPriority(1.5)
     }
 }
 
@@ -2113,6 +2135,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
 
     final class TraceView: UIView {
         private let guides = CAShapeLayer()
+        private let arrow = CAShapeLayer()
         private let line = CAShapeLayer()
         private let origin = CALayer()
         private let pen = CALayer()
@@ -2133,6 +2156,11 @@ private struct WeightGoalTrace: UIViewRepresentable {
             line.lineJoin = .miter
             line.lineCap = .round
             layer.addSublayer(line)
+            arrow.fillColor = nil
+            arrow.lineWidth = 2
+            arrow.lineJoin = .round
+            arrow.lineCap = .round
+            layer.addSublayer(arrow)
             let gold = UIColor(red: 1, green: 0.71, blue: 0.09, alpha: 1)
             for (circle, radius) in [(origin, CGFloat(6)), (halo, 25), (pen, 12)] {
                 circle.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
@@ -2150,6 +2178,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
         private func applyInk() {
             let ink = UIColor.label.resolvedColor(with: traitCollection).cgColor
             guides.strokeColor = ink.copy(alpha: 0.10)
+            arrow.strokeColor = ink
             line.strokeColor = ink
             origin.backgroundColor = ink
             pen.borderColor = ink
@@ -2174,7 +2203,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
         }
 
         private func finish() {
-            for part in [guides, line, origin, halo, pen] { part.removeAllAnimations() }
+            for part in [guides, arrow, line, origin, halo, pen] { part.removeAllAnimations() }
         }
 
         override func layoutSubviews() {
@@ -2193,13 +2222,25 @@ private struct WeightGoalTrace: UIViewRepresentable {
                 grid.addLine(to: CGPoint(x: bounds.width, y: y))
             }
             // Illustrate a trend with small fluctuations between the two chosen weights.
+            let early = point(0.23, 0.06)
             let path = CGMutablePath()
             path.addLines(between: [
-                point(0, 0), point(0.06, 0.11), point(0.11, 0.08), point(0.18, 0.23),
-                point(0.24, 0.26), point(0.30, 0.36), point(0.37, 0.30), point(0.45, 0.51),
-                point(0.51, 0.55), point(0.56, 0.52), point(0.64, 0.68), point(0.70, 0.70),
-                point(0.77, 0.84), point(0.83, 0.79), point(0.92, 0.94), point(1, 1)
+                point(0, 0), point(0.08, 0.035), point(0.14, 0.015), early,
+                point(0.30, 0.13), point(0.36, 0.10), point(0.44, 0.28), point(0.50, 0.33),
+                point(0.56, 0.30), point(0.64, 0.52), point(0.70, 0.56), point(0.76, 0.72),
+                point(0.82, 0.68), point(0.91, 0.89), point(1, 1)
             ])
+
+            // Point back from the note to the shallow opening, mirrored for gain goals.
+            let sign: CGFloat = gaining ? -1 : 1
+            let tip = CGPoint(x: early.x + 2, y: early.y - sign * 10)
+            let tail = CGPoint(x: bounds.width * 0.57, y: gaining ? bounds.height - 3 : 3)
+            let pointer = CGMutablePath()
+            pointer.move(to: tail)
+            pointer.addQuadCurve(to: tip, control: CGPoint(x: tip.x + 22, y: tail.y - sign * 4))
+            pointer.move(to: CGPoint(x: tip.x + 1, y: tip.y - sign * 11))
+            pointer.addLine(to: tip)
+            pointer.addLine(to: CGPoint(x: tip.x + 12, y: tip.y - sign * 2))
 
             // Resizing or changing accessibility settings must leave the
             // finished graphic in place, without replaying the arrival.
@@ -2209,6 +2250,8 @@ private struct WeightGoalTrace: UIViewRepresentable {
             finish()
             guides.frame = bounds
             guides.path = grid
+            arrow.frame = bounds
+            arrow.path = pointer
             line.frame = bounds
             line.path = path
             origin.position = point(0, 0)
@@ -2244,6 +2287,13 @@ private struct WeightGoalTrace: UIViewRepresentable {
             draw.timingFunction = easing
             draw.fillMode = .backwards
             line.add(draw, forKey: "draw")
+            let pointOut = CABasicAnimation(keyPath: "strokeEnd")
+            pointOut.fromValue = 0
+            pointOut.toValue = 1
+            pointOut.duration = 0.29
+            pointOut.beginTime = begin + 0.65
+            pointOut.fillMode = .backwards
+            arrow.add(pointOut, forKey: "pointOut")
 
             let move = CAKeyframeAnimation(keyPath: "position")
             move.path = path
