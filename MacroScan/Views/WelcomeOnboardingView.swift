@@ -2070,7 +2070,7 @@ private struct WeightGoalConfirmation: View {
                     endpoint(isGoal: gaining)
                     WeightGoalTrace(gaining: gaining, reduceMotion: reduceMotion)
                         .scaleEffect(x: direction == .rightToLeft ? -1 : 1)
-                        .frame(height: max(144, min(geo.size.width * 0.7, geo.size.height * 0.40)))
+                        .frame(height: max(132, min(geo.size.width * 0.44, geo.size.height * 0.30)))
                         .accessibilityHidden(true)
                     endpoint(isGoal: !gaining)
                     Spacer(minLength: 26)
@@ -2130,7 +2130,6 @@ private struct WeightGoalTrace: UIViewRepresentable {
     }
 
     final class TraceView: UIView {
-        private let guides = CAShapeLayer()
         private let arrow = CAShapeLayer()
         private let line = CAShapeLayer()
         private let origin = CALayer()
@@ -2144,12 +2143,9 @@ private struct WeightGoalTrace: UIViewRepresentable {
         override init(frame: CGRect) {
             super.init(frame: frame)
             isUserInteractionEnabled = false
-            guides.fillColor = nil
-            guides.lineWidth = 1
-            layer.addSublayer(guides)
             line.fillColor = nil
             line.lineWidth = 3.5
-            line.lineJoin = .miter
+            line.lineJoin = .round
             line.lineCap = .round
             layer.addSublayer(line)
             arrow.fillColor = nil
@@ -2173,7 +2169,6 @@ private struct WeightGoalTrace: UIViewRepresentable {
 
         private func applyInk() {
             let ink = UIColor.label.resolvedColor(with: traitCollection).cgColor
-            guides.strokeColor = ink.copy(alpha: 0.10)
             arrow.strokeColor = ink
             line.strokeColor = ink
             origin.backgroundColor = ink
@@ -2199,7 +2194,7 @@ private struct WeightGoalTrace: UIViewRepresentable {
         }
 
         private func finish() {
-            for part in [guides, arrow, line, origin, halo, pen] { part.removeAllAnimations() }
+            for part in [arrow, line, origin, halo, pen] { part.removeAllAnimations() }
         }
 
         override func layoutSubviews() {
@@ -2211,21 +2206,14 @@ private struct WeightGoalTrace: UIViewRepresentable {
                 CGPoint(x: inset + x * (bounds.width - 2 * inset),
                         y: 31 + (gaining ? 1 - y : y) * (bounds.height - 62))
             }
-            let grid = CGMutablePath()
-            for row in 0...4 {
-                let y = point(0, CGFloat(row) / 4).y
-                grid.move(to: CGPoint(x: 0, y: y))
-                grid.addLine(to: CGPoint(x: bounds.width, y: y))
-            }
-            // Illustrate a trend with small fluctuations between the two chosen weights.
-            let early = point(0.23, 0.06)
+            // A nearly level start, with gentle changes of pace and a soft landing.
+            let early = point(0.23, 0.02)
             let path = CGMutablePath()
-            path.addLines(between: [
-                point(0, 0), point(0.08, 0.035), point(0.14, 0.015), early,
-                point(0.30, 0.13), point(0.36, 0.10), point(0.44, 0.28), point(0.50, 0.33),
-                point(0.56, 0.30), point(0.64, 0.52), point(0.70, 0.56), point(0.76, 0.72),
-                point(0.82, 0.68), point(0.91, 0.89), point(1, 1)
-            ])
+            path.move(to: point(0, 0))
+            path.addCurve(to: early, control1: point(0.08, 0), control2: point(0.15, -0.01))
+            path.addCurve(to: point(0.48, 0.34), control1: point(0.34, 0.06), control2: point(0.39, 0.30))
+            path.addCurve(to: point(0.68, 0.57), control1: point(0.57, 0.38), control2: point(0.60, 0.40))
+            path.addCurve(to: point(1, 1), control1: point(0.80, 0.825), control2: point(0.86, 1))
 
             // A loose pen loop, then a separate flick for the two uneven wings.
             let sign: CGFloat = gaining ? -1 : 1
@@ -2251,8 +2239,6 @@ private struct WeightGoalTrace: UIViewRepresentable {
             CATransaction.setDisableActions(true)
             defer { CATransaction.commit() }
             finish()
-            guides.frame = bounds
-            guides.path = grid
             arrow.frame = bounds
             arrow.path = pointer
             line.frame = bounds
@@ -2274,13 +2260,6 @@ private struct WeightGoalTrace: UIViewRepresentable {
             appear.duration = 0.16
             appear.fillMode = .backwards
             origin.add(appear, forKey: "appear")
-            let reveal = CABasicAnimation(keyPath: "opacity")
-            reveal.fromValue = 0
-            reveal.toValue = 1
-            reveal.beginTime = appear.beginTime
-            reveal.duration = 0.24
-            reveal.fillMode = .backwards
-            guides.add(reveal, forKey: "reveal")
 
             let draw = CABasicAnimation(keyPath: "strokeEnd")
             draw.fromValue = 0
