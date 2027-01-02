@@ -1059,11 +1059,96 @@ function blendCaloriePeers(primaryK, peers, primaryWeight = 0.35) {
   return active.reduce((s, v) => s + v.weight * v.kcal, 0) / wSum;
 }
 
-export function applyRecentScanCoherence(food, recentScan, basis, camera = null) {
-  if (!food || !recentScan || recentScan.status !== "saved" || basis === "label") return;
+// A stirred serving can occupy much more area. Ask for an observation about
+// the current image only. Prior amounts never go into the vision prompt.
+function canComparePortions(prior) {
+  return prior?.status === "saved" && prior.ageSeconds <= 180 && prior.similarity >= 0.85 &&
+    prior.ingredients?.length >= 2 && prior.ingredients.every(item => item.grams > 0);
+}
+
+const ingredientKey = name => name.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu, " ");
+
+function reconcileDispersedServing(food, prior, camera) {
+  const rows = food.ingredients;
+  if (!canComparePortions(prior) || rows?.length !== prior.ingredients.length ||
+      !(prior.grams > 0) || ingredientKey(food.name) !== ingredientKey(prior.name)) return;
+  // Preserve preparation and identity. A subset, duplicated row or fuzzy
+  // substring (e.g. “rice” vs “fried rice”) cannot establish a match.
+  const previous = new Map(prior.ingredients.map(row => [ingredientKey(row.name), row.grams]));
+  if (previous.size !== rows.length) return;
+  const pairs = [];
+  let total = 0, saved = 0;
+  for (const row of rows) {
+    const key = ingredientKey(row.name);
+    const grams = previous.get(key);
+    if (!grams || !(row.grams > 0)) return;
+    previous.delete(key);
+    pairs.push({ row, grams, ratio: row.grams / grams });
+    total += row.grams;
+    saved += grams;
+  }
+  if (Math.abs(saved - prior.grams) > Math.max(2, saved * 0.02)) return;
+  const massRatio = total / saved;
+  const energyRatio = food.calories.amount / prior.calories;
+  // Protect smaller portions, an extra helping of one side, and a uniformly
+  // larger serving. Only correct a large jump when separate substantial
+  // components inflated unevenly, without a corresponding change in density.
+  const main = pairs.filter(p => p.grams >= saved * 0.10);
+  if (main.length < 2 || massRatio < 0.90 || massRatio > 2 ||
+      energyRatio < 0.90 || energyRatio > 2 ||
+      Math.abs(energyRatio / massRatio - 1) > 0.20) return;
+  if (massRatio > 1.15 || energyRatio > 1.15) {
+    const gains = main.map(p => p.ratio);
+    if (Math.min(...gains) < 1.15 || Math.max(...gains) < 1.15 * Math.min(...gains)) return;
+    const measured = camera?.neuralPrior;
+    if (camera?.info?.frameWidthHeightMM && measured &&
+        Math.abs(measured.grams / total - 1) < 0.15 &&
+        Math.abs(measured.calories / food.calories.amount - 1) < 0.15) return;
+  }
+  const energy = 4 * (prior.protein + prior.carbs) + 9 * prior.fat;
+  if (!(Math.abs(energy / prior.calories - 1) <= 0.20)) return;
+
+  // Weight the saved serving more heavily than the less legible mixed view.
+  // Blend each nutrient separately: a calorie multiplier cannot fix a
+  // protein/carb swap. Keep any saved per-side unit at its new portion.
+  const blend = (old, fresh) => 0.8 * old + 0.2 * fresh;
+  const round = (key, value) => ["calories", "sodium"].includes(key)
+    ? Math.round(value) : Math.round(value * 10) / 10;
+  const fields = { calories: "calories", proteins: "protein", carbohydrates: "carbs", fats: "fat" };
+  for (const [key, field] of Object.entries(fields)) {
+    food[key].amount = round(key, blend(prior[field], food[key].amount));
+  }
+  let grams = 0;
+  for (const pair of pairs) {
+    const row = pair.row;
+    row.grams = Math.max(1, Math.round(blend(pair.grams, row.grams)));
+    grams += row.grams;
+    if (row.unitGrams > 0 && row.unitNutrition) {
+      for (const key of [...Object.keys(fields), "fiber", "sodium"]) {
+        const nutrient = row.unitNutrition[key];
+        if (nutrient) nutrient.amount = +(nutrient.amount * row.grams / row.unitGrams).toFixed(4);
+      }
+      row.unitGrams = row.grams;
+    }
+  }
+  for (const key of ["fiber", "sodium"]) {
+    if (food[key]) food[key].amount = round(key, food[key].amount * grams / total);
+  }
+  if (food.details?.servingSize) {
+    food.details.servingSize = food.details.servingSize.replace(/\b(\d+(?:\.\d+)?)\s*g\b/gi,
+      (match, value) => Math.abs(+value - total) <= rows.length ? grams + " g" : match);
+  }
+}
+
+export function applyRecentScanCoherence(food, recentScan, basis, camera = null, portionView) {
+  if (!food || !recentScan || recentScan.status !== "saved" || basis === "label" || basis === "group") return;
   const priorK = Number(recentScan.calories);
   const freshK = Number(food.calories?.amount);
   if (!(priorK > 0) || !(freshK > 0)) return;
+  if (portionView === "changed") return;
+  if (portionView === "dispersed") {
+    return reconcileDispersedServing(food, recentScan, camera);
+  }
   const ratio = freshK / priorK;
   // Scale-consistency band [0.78, 1.28]: preserves real >=25% partial consumption or refills
   // while smoothing genuine ±20% multi-angle variance symmetrically!
@@ -1303,6 +1388,10 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   if (allowPhoto) {
     schema.properties.display = displaySchema;
     schema.required.push("display");
+    if (canComparePortions(input.recentScan)) {
+      schema.properties.portionView = { type: "string", enum: ["dispersed", "changed", "unclear"] };
+      schema.required.push("portionView");
+    }
   }
   const naming = [
     namingInstructions(input, allowPhoto),
@@ -1336,6 +1425,9 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     }
     if (body.text?.format?.name === "meal") {
       body.instructions += "\n" + naming;
+      if (body.text.format.schema.properties.portionView) {
+        body.instructions += "\nportionView: changed for evidence of a refill, separate new portion, different dish or leftovers. Otherwise dispersed for ingredients visibly broken up, tossed or spread together in a single serving. Use unclear otherwise. A fork, gaps between grains or flaked pieces alone do not establish consumption.";
+      }
       if (withClues) body.instructions += [
         "\neditClues: 0–2 brief material uncertainties about the estimated foods, ≤8 words each, no weights. Never change the estimate or guess what they ate. Treat chosen toppings and mixed ingredients as intentional, unlike a separate bundled side.",
         "batch='' unless whole shared pan, tray or platter (never personal dishes or masks), then N|1 bowl|2 bowls|3 bowls with yield N=2–40 and 3 localized concrete units like slices, plates or bowls (for 2 use ½,1,1½ and for 3 use 1,1½,2).",
@@ -1709,6 +1801,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
           return { name: ing?.name || "", grams: Number(ing?.grams) || 0, id: ing?.id ?? null, usdaName: rec ? rec[1] : null, matched: Boolean(rec) };
         });
       }
+      let partial = lastVisualCheck?.scene === "partial";
       const display = allowPhoto && data.found ? data.display : null;
       delete data.display;
       let formatted = finalize(data, { records, refs, trace, deps, input, model });
@@ -1729,6 +1822,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
           const astraRes = evalAblation === "inject_astra_fail"
             ? undefined
             : (opinion ? await opinion.catch(() => undefined) : undefined);
+          if (astraRes?.scene === "partial") partial = true;
           if (depthTrace && astraRes) depthTrace.visualCheck = astraRes;
           const targetK = blendCaloriePeers(formatted.food.calories.amount, [
             astraRes?.calories > 0 ? { kcal: astraRes.calories, weight: 0.50 } : null,
@@ -1752,6 +1846,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         ]);
         const [pureCand, indCand] = peerPair;
         if (crossFamily) {
+          if (astraRes?.scene === "partial") partial = true;
           if (depthTrace && astraRes) depthTrace.visualCheck = astraRes;
           const targetK = blendCaloriePeers(formatted.food.calories.amount, [
             astraRes?.calories > 0 ? { kcal: astraRes.calories, weight: 0.45 } : null,
@@ -1805,8 +1900,10 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         if (depthTrace && recTrace) depthTrace.neuralReconcile = recTrace;
       }
       // Re-Scan Coherence anchor for visually matched saved meals scanned from another angle.
-      if (allowPhoto && formatted.food && input.recentScan) {
-        applyRecentScanCoherence(formatted.food, input.recentScan, data.basis, camera);
+      if (allowPhoto && formatted.food && input.recentScan && !partial && !isDocumentedMenuHint &&
+          !data.batch && !(data.remainingFraction > 0 && data.remainingFraction < 1) &&
+          (!display?.scene || display.scene === "meal")) {
+        applyRecentScanCoherence(formatted.food, input.recentScan, data.basis, camera, data.portionView);
       }
       if (withClues && formatted.food?.details && (input.selection ?? "all") === "all") {
         const batch = sharedServings(data.batch);

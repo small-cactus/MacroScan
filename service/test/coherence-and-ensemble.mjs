@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { analyze, validate } from "../analysis.mjs";
+import { applyRecentScanCoherence } from "../estimator.mjs";
 import { checkProfile, defaultProfile } from "../profile.mjs";
 
 const image = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==";
@@ -691,4 +692,137 @@ test("reconcileMealWithNeuralAndPhysics decouples 3D mass from calorie scaling, 
   );
   assert.equal(recWildNN.guard3Active, true, "expected Guard 3 / wildNeuralED to trigger on 3.55 kcal/g tofu spike");
   assert.ok(recWildNN.targetKcal <= 135, `expected wildNeuralED guard to damp 437 kcal spike <=135, got ${recWildNN.targetKcal}`);
+});
+
+const bowl = {
+  status: "saved", ageSeconds: 70, similarity: 0.92, name: "Chicken and couscous",
+  grams: 200, calories: 300, protein: 24, carbs: 33, fat: 8,
+  ingredients: [{ name: "Herbed couscous", grams: 120 }, { name: "Grilled chicken", grams: 80 }],
+};
+
+function tossedBowl() {
+  return {
+    name: bowl.name, calories: { amount: 495 }, proteins: { amount: 39 },
+    carbohydrates: { amount: 60 }, fats: { amount: 11 }, sodium: { amount: 400 }, fiber: { amount: 5 },
+    ingredients: [{ name: "Grilled chicken", grams: 100 }, { name: "Herbed couscous", grams: 230 }],
+    details: { servingSize: "1 bowl (330 g)" },
+  };
+}
+
+async function rescanBowl(prior, overrides = {}, peerScene) {
+  const fresh = tossedBowl();
+  const requests = [];
+  const { food } = await analyze(
+    { image, mode: peerScene ? "accurate" : "fast", recentScan: prior, includeEditClues: true },
+    "test-key",
+    async (_, opts) => {
+      const body = JSON.parse(opts.body);
+      requests.push(body);
+      if (body.text.format.name === "macro_check") {
+        return completed({ scene: peerScene, grams: 330, calories: 495, protein: 39, carbs: 60, fat: 11 });
+      }
+      return completed({
+        found: true, name: fresh.name, category: "Meal", type: "bowl", serving: fresh.details.servingSize,
+        summary: "", prepTime: "", totalGrams: 330, calories: 495, proteins: 39, carbohydrates: 60,
+        fats: 11, fiber: 5, sodium: 400, uncertainty: 18, basis: "mixed", editClues: [],
+        remainingFraction: null, batch: "", display: null,
+        ingredients: [
+          { ...fresh.ingredients[0], description: "", cm3: 100, kcal: 156, p: 30, c: 0, f: 4 },
+          { ...fresh.ingredients[1], description: "", cm3: 230, kcal: 339, p: 9, c: 60, f: 7 },
+        ],
+        ...(body.text.format.schema.properties.portionView ? { portionView: "dispersed" } : {}),
+        ...overrides,
+      });
+    },
+    defaultProfile, peerScene ? mockImages : undefined,
+  );
+  return { food, requests };
+}
+
+test("Fast checks stirred food in one request, without disclosing prior quantities or relying on row order", async () => {
+  const { food, requests } = await rescanBowl(bowl);
+  assert.equal(requests.length, 1);
+  const [body] = requests;
+  assert.ok(body.text.format.schema.required.includes("portionView"));
+  assert.match(body.instructions, /portionView: changed/);
+  const match = JSON.parse(body.input[0].content[0].text).recentMatch;
+  assert.deepEqual(match.ingredients, bowl.ingredients.map(({ name }) => ({ name })));
+  assert.equal(match.calories, undefined);
+  assert.equal(food.portionView, undefined);
+  assert.equal(food.calories.amount, 339);
+  assert.equal(food.proteins.amount, 27);
+  assert.equal(food.carbohydrates.amount, 38.4);
+  assert.equal(food.fats.amount, 8.6);
+  assert.deepEqual(food.ingredients.map(row => row.grams), [84, 142]);
+  assert.equal(food.details.servingSize, "1 bowl (226 g)");
+});
+
+test("ordinary photos and weak or stale matches do not require an extra prediction", async () => {
+  for (const prior of [undefined, { ...bowl, similarity: 0.8 }, { ...bowl, ageSeconds: 181 }]) {
+    const { food, requests } = await rescanBowl(prior);
+    assert.equal(requests[0].text.format.schema.properties.portionView, undefined);
+    assert.equal(food.calories.amount, 495);
+  }
+});
+
+test("Accurate honors a second visual check identifying a partial serving", async () => {
+  for (const scene of ["intact", "partial"]) {
+    const { food, requests } = await rescanBowl(bowl, {}, scene);
+    assert.equal(requests.length, 2);
+    assert.equal(food.calories.amount, scene === "partial" ? 495 : 339);
+  }
+});
+
+test("partial portions, shared batches and uncertain changes keep their independent estimate", async () => {
+  for (const override of [{ remainingFraction: 0.5 }, { batch: "4|1 bowl|2 bowls|3 bowls" },
+    { portionView: "changed" }, { portionView: "unclear" }, { basis: "label" }, { basis: "group" }]) {
+    const { food } = await rescanBowl(bowl, override);
+    assert.equal(food.proteins.amount, 39);
+  }
+});
+
+test("equal calories can still hide a protein swap, and repeat-side values track the revised grams", () => {
+  const fresh = tossedBowl();
+  fresh.calories.amount = 300;
+  fresh.carbohydrates.amount = 18;
+  fresh.fats.amount = 8;
+  fresh.ingredients[1].grams = 100;
+  Object.assign(fresh.ingredients[0], { unitGrams: 100, unitNutrition: { proteins: { amount: 30 } } });
+  applyRecentScanCoherence(fresh, bowl, "components", null, "dispersed");
+  assert.equal(fresh.proteins.amount, 27);
+  assert.equal(fresh.calories.amount, 300);
+  assert.equal(fresh.ingredients[0].unitGrams, 84);
+  assert.equal(fresh.ingredients[0].unitNutrition.proteins.amount, 25.2);
+});
+
+test("do not anchor another dish, added sides, refills, measured growth or an unreliable prior", () => {
+  const cases = [
+    { prior: { status: "undone" } }, { prior: { grams: 500 } }, { prior: { protein: 0 } },
+    { prior: { name: "Chicken salad" } }, { prior: { ingredients: [bowl.ingredients[0]] } },
+    { edit: f => { f.ingredients[0].name = "Fried chicken"; } },
+    { edit: f => { f.ingredients[1].name = f.ingredients[0].name; } },
+    { edit: f => { f.ingredients[0].grams = 80; } },
+    { edit: f => { f.ingredients[0].grams = 132; f.ingredients[1].grams = 198; } },
+    { camera: { info: { frameWidthHeightMM: [400, 300] }, neuralPrior: { grams: 330, calories: 495 } } },
+  ];
+  for (const { prior, edit, camera } of cases) {
+    const fresh = tossedBowl();
+    edit?.(fresh);
+    const original = structuredClone(fresh);
+    applyRecentScanCoherence(fresh, { ...bowl, ...prior }, "mixed", camera, "dispersed");
+    assert.deepEqual(fresh, original);
+  }
+});
+
+test("keep genuine 15%, 30% and 50% reductions even when the remainder is mixed", () => {
+  for (const remaining of [0.85, 0.7, 0.5]) {
+    for (const view of ["dispersed", "changed"]) {
+      const fresh = tossedBowl();
+      fresh.calories.amount = bowl.calories * remaining;
+      fresh.ingredients = bowl.ingredients.map(row => ({ ...row, grams: row.grams * remaining }));
+      const original = structuredClone(fresh);
+      applyRecentScanCoherence(fresh, bowl, "mixed", null, view);
+      assert.deepEqual(fresh, original);
+    }
+  }
 });

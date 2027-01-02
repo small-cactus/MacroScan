@@ -4,6 +4,7 @@ export const picturedPortion = [
   "Honor explicit user amounts, edits and masks first. Never reconstruct a mask.",
   "Choose what was intentionally photographed before naming or counting. A personal plate, tray, held food or place setting anchors the shot. Include its own sides, dips and drinks, even in separate containers when clearly paired. A separate dish at the far edge or beyond that place setting stays out by default, even if identifiable.",
   "Exclude other diners, communal refills, background food on a stove or baking sheet and duplicate sources. Use foreground, focus, framing, scale and place settings, not just center. No incidental food in names, lookups or totals.",
+  "For stirred, shredded or flaked food, mentally regroup the fragments. Count the shared volume once, subtract gaps and use the thinner spread. Mixing alone adds no mass. Exclude the source bowl behind a plated serving.",
   "If the pan, shared platter, several boxes or a spread itself is the subject, include the whole group. Count all edible food in scope once as pictured, never infer consumption or reconstruct missing bites.",
 ].join(" ");
 
@@ -175,7 +176,10 @@ export async function macroCheck(image, model, request, highDetail = false, zoom
       value.protein + value.carbs + value.fat > 1.05 * value.grams
     )
       return;
-    return Object.fromEntries(fields.map((k) => [k, value[k]]));
+    const estimate = Object.fromEntries(fields.map((k) => [k, value[k]]));
+    // Keep evidence of partial consumption through the numeric projection.
+    if (value.scene === "partial") estimate.scene = "partial";
+    return estimate;
   } catch {
     return;
   }
