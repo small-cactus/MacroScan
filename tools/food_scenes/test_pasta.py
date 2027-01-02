@@ -92,6 +92,19 @@ class Transfer(unittest.TestCase):
                 pair=make_pair(r,stock(r,cut,style),SAUCES[style][2])
                 v,t,center=pair.body
                 self.assertTrue((pair.layer>0).all())
+                self.assertEqual(len(pair.grooves),len(pair.film[0]))
+                a,b=np.split(pair.grooves,2)
+                np.testing.assert_array_equal(a,b)
+                self.assertTrue(np.all((a>=0.) & (a<=1.)))
+                if cut=='elbows':
+                    self.assertFalse(a.any())
+                else:
+                    # Ridges are present on the outside only. The four
+                    # support rows in each bore and four bevel rows are flat.
+                    n=pair.profile['ribs']*4
+                    outer=a.reshape(-1,n)
+                    self.assertFalse(outer[:8].any() or outer[-8:].any())
+                    self.assertTrue(np.all(outer[8:-8].max(axis=1)>.953))
                 self.assertTrue(0.<pair.grams<12.)
                 self.assertFalse(len(self_intersections(v,t)))
                 self.assertTrue((abs(center)<10.).all())

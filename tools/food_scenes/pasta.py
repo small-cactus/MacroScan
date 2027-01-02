@@ -85,6 +85,7 @@ class Pair:
     film:tuple
     profile:dict
     layer:np.ndarray
+    grooves:np.ndarray
     body:tuple
     grams:float
 
@@ -130,7 +131,14 @@ def make_pair(r,params,rho):
     cloud=value_noise(dry,4.57,r).reshape(radius.shape)
     grain=value_noise(dry,1.82,r).reshape(radius.shape)
     fraction=1.01+.534*cloud+.291*grain
-    if ribs: fraction-=.178*np.cos(a*ribs+.318*np.sin(4.73*t))
+    groove=np.zeros_like(radius)
+    if ribs:
+        flute=np.cos(a*ribs+.318*np.sin(4.73*t))
+        fraction-=.178*flute
+        # Carry the actual curved die phase through the surface shaders.
+        # The grooves stop on the knife cut and do not cross the bore.
+        outside=slice(depth+4,depth+4+steps)
+        groove[outside]=.5-.5*flute[outside]
     # Thicker pulp gathers between ribs. Stay away from the bore rim
     # where a single overhang could invert the tiny annular bevels.
     pulp=np.maximum(0.,cloud+.631*grain-.33)
@@ -177,23 +185,27 @@ def make_pair(r,params,rho):
     com=np.average((a+b+c)*.25,0,weights=masses)
     g=masses.sum()
     return Pair((p,f.tolist()),(tube,coat.tolist()),shape,np.tile(thickness.ravel(),2),
-                (coords,indices,com),float(g))
+                np.tile(groove.ravel(),2),(coords,indices,com),float(g))
 
 
 def finishes(style,r):
     pasta=Surface('hydrated semolina','ffcf75',.312,scatter=1.46,coat=.14)
     pore=pasta.noise(.746,3,.361)
     grain=pasta.noise(4.31,5,.641)
-    colour=pasta.ramp(pasta.mix(grain,pore,.21),[(.14,'bf7722'),(.46,'eebb58'),(.834,'ffe3a6')])
-    tint={'marinara':'c15514','ragu':'d79747','pesto':'718416','cheese':'f5900a','cream':'fff2d6'}[style]
+    colour=pasta.ramp(pasta.mix(grain,pore,.21),[(.14,'da9e48'),(.46,'f5c67b'),(.834,'ffe097')])
+    tint={'marinara':'c15514','ragu':'f1bb68','pesto':'718416','cheese':'f5900a','cream':'fff2d6'}[style]
     pasta.set('Base Color',pasta.mix(colour,tint,pasta.ramp(grain,[(.15,.084),(.713,.693)])))
     pasta.set('Roughness',pasta.ramp(grain,[(.25,.163),(.78,.385)]))
     pasta.bump(pore,.073,.346).bump(grain,.17,.411)
     m=Surface(style,'ffcf75',.263,scatter=.538,coat=.248)
-    m.set('Coat IOR',1.37)
+    m.set('Coat IOR',1.464)
     depth=shader_attr(m,'coating')
+    groove=shader_attr(m,'groove')
+    # An oil meniscus collects against the extrusion. Pulp obscures it
+    # in the thickest patches and the liquid pool has no die pattern.
+    furrow=m.math('MULTIPLY',m.math('POWER',groove,3.71),m.ramp(depth,[(.28,.996),(.81,.11)]))
     # Colored transmittance makes the pasta visible in the thinnest areas.
-    k={'ragu':1.014,'pesto':7.413,'marinara':4.495,'cream':3.65,'cheese':4.21}[style]
+    k={'ragu':1.377,'pesto':7.413,'marinara':4.495,'cream':3.65,'cheese':4.21}[style]
     opacity=m.math('SUBTRACT',1.,m.math('EXPONENT',m.math('MULTIPLY',depth,-k)))
     grain=m.noise(2.81,5,.747)
     colour=m.noise(14.,4,.671)
@@ -202,14 +214,18 @@ def finishes(style,r):
     saturate=m.mix(colour,grain,.56)
     palette={
         'marinara':['521200','951d00','be3404','cf4507','ef6b0a'],
-        'ragu':['7e4426','a66a34','c78a4e','d9a868','f4d47e'],
+        'ragu':['74341e','a05823','b96b35','d78b48','f2b966'],
         'pesto':['172402','364706','58631b','829326','afb33f'],
         'cream':['bd914f','d7ae6e','edd49e','f9e7bf','fffae6'],
         'cheese':['ab4412','e57804','f29a06','ffb92a','ffd974']
     }[style]
     body=m.ramp(saturate,list(zip((.201,.364,.501,.617,.811),palette)))
-    base=m.ramp(oil,[(.249,'c1872e'),(.523,'e9b866'),(.813,'ffe0a1')])
+    # On wet pasta semolina remains pale under a thin glaze. Faint
+    # starch granules vary independently from the low-frequency dye.
+    semolina=m.noise(.658,3,.34)
+    base=m.ramp(m.mix(grain,semolina,.648),[(.163,'dfa55c'),(.501,'f7c980'),(.831,'ffdd96')])
     col=m.mix(base,body,opacity)
+    col=m.mix(col,body,m.math('MULTIPLY',furrow,.177))
     if style in ('pesto','marinara','ragu'):
         roughness=m.mix(oil,grain,.381)
         herb=m.ramp(m.noise(1.64 if style=='pesto' else 2.67,2,.531),
@@ -237,13 +253,21 @@ def finishes(style,r):
         col=m.mix(col,'231109',pepper)
         m.bump(pepper,.138,.62)
     m.set('Base Color',col)
-    m.set('Roughness',m.ramp(roughness,[(.234,.129),(.51,.239),(.768,.366)]))
-    m.set('Coat Roughness',m.ramp(oil,[(.201,.073),(.636,.158),(.803,.268)]))
-    m.set('Coat Weight',m.ramp(grain,[(.31,.137),(.536,.317),(.852,.669)]))
-    m.transmit_shadows((.691,.502,.262),translucent=.088)
-    m.bump(oil,.193,.351).bump(grain,.186,.385).bump(m.noise(.68),.061,.329)
+    # Break up the specular footprint at two scales. Large uniform
+    # reflections make cooked tubes read as solid plastic.
+    pebbles=m.noise(1.22,3,.427)
+    lenses=m.ramp(m.cells(.957),[(.112,.97),(.316,.11),(.369,0.)])
+    glints=m.mix(lenses,pebbles,.432)
+    slope=m.mix(roughness,pebbles,.643)
+    m.set('Roughness',m.ramp(slope,[(.314,.104),(.497,.208),(.681,.38)]))
+    m.set('Coat Roughness',m.ramp(glints,[(.173,.221),(.31,.118),(.524,.071)]))
+    m.set('Coat Weight',m.ramp(glints,[(.11,.224),(.331,.701),(.557,.83)]))
+    m.transmit_shadows((.841,.76,.478),translucent=.132)
+    m.bump(oil,.097,.411).bump(grain,.19,.582)
+    m.bump(pebbles,.24,.712).bump(lenses,.156,.784).bump(semolina,.097,.536)
+    m.bump(m.math('SUBTRACT',1.,furrow),.071,.693)
     m.set('Coat Normal',m.p.inputs['Normal'].links[0].from_socket)
-    pasta.transmit_shadows((.279,.138,.052),translucent=.262)
+    pasta.transmit_shadows((.486,.349,.121),translucent=.227)
     return pasta.mat,m.mat
 
 
@@ -452,6 +476,7 @@ def pasta(s,base,kind):
         film=s.mesh('coating',pair.film,sauce_mat,p,angles,coat,cache=('sauce',key))
         if 'coating' not in film.data.attributes:
             attribute(film,'coating',pair.layer)
+            attribute(film,'groove',pair.grooves)
         records.append(dict(**item,core=dry.pass_index,coat=film.pass_index,**drop))
         mix.toss(item['id'])
     s.solver=dict(engine='extruded_pasta_v1',step_mm=step,style=s.menu,die=params,batch_size=count,
