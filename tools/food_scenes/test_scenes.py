@@ -181,6 +181,31 @@ class SceneTests(unittest.TestCase):
         self.assertLess(np.nanmedian(abs(a['sensor_mm']-z)),4.)
         self.assertGreater(np.nanmean(a['sensor_mm'][:,99:])-np.nanmean(a['sensor_mm'][:,:93]),350.)
 
+    def test_implicit_unions(self):
+        from implicit import Solid
+        from topology import self_intersections
+        import math
+        def measure(spacing,second):
+            volume=Solid(((-16,-16,-16),(24,16,16)),spacing)
+            for x in (0,second):
+                volume.add((x,0,0),(x,0,0),10.,10.)
+            v,f=volume.extract()
+            self.assertEqual(len(self_intersections(v,f)),0)
+            edges=np.sort(f[:,[[0,1],[1,2],[2,0]]].reshape(-1,2),axis=1)
+            self.assertTrue((np.unique(edges,axis=0,return_counts=True)[1]==2).all())
+            a,b,c=v[f].transpose(1,0,2)
+            return np.sum(a*np.cross(b,c))/6
+        sphere=math.pi*4000/3
+        # Duplicate primitives contribute once. Two intersecting equal
+        # spheres have a closed-form lens volume, independent of the mesher.
+        actual=measure(.625,0.)
+        self.assertLess(abs(actual-sphere)/sphere,.003)
+        d=8.
+        target=2*sphere-math.pi*(40+d)*(20-d)**2/12
+        coarse,fine=measure(1.1,d),measure(.61,d)
+        self.assertLess(abs(fine-target),abs(coarse-target))
+        self.assertLess(abs(fine-target)/target,.003)
+
     def test_mesh_folds(self):
         from topology import self_intersections
         from fruit import blueberry

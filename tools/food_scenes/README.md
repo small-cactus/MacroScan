@@ -96,3 +96,7 @@ For standalone renders `--setting counter|island|table|nook` selects a kitchen r
 ### Incidental food
 
 `--context clear|place|busy` controls the tabletop. The clear condition removes near props. The other conditions sample linen, cutlery, cups, tumblers, an apple on a side plate, a grinder, a utensil crock and storage jars. A separating-axis test keeps oriented prop footprints apart. The target meal is generated first, independently of this stream. Incidental food is modeled with closed solids and USDA labels and appears in `mass.npz`. Each placement records the associated ingredient IDs in `context.props`. Only entries with `target: true` count toward the meal. A glass or vessel can cover a food in the first-hit masks. The ingredient volume still projects through that container in the dense mass bundle.
+
+### Branching and irregular food
+
+The supper plate introduces a seared salmon fillet with curved muscle seams, a scoop of mashed potato and individual broccoli florets. Each branching stalk, crown and cut face comes from the same scalar field. Meshing their union with a consistent tetrahedral grid prevents counting the junction between overlapping branches twice. The mass comes from the exported closed triangles. A test checks volume and closure against a sphere and the analytic union of two intersecting spheres, including a resolution convergence check. These are numerical geometry tests. Vegetable growth, water content, fat and cooking changes still require real-world validation.

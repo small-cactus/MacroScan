@@ -7,4 +7,5 @@ FAMILIES={
     'mediterranean': ('plate',),
     'beans': ('plate',),
     'pancakes': ('plate',),
+    'supper': ('plate',),
 }
