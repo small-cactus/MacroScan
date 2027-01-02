@@ -33,6 +33,9 @@ def setup(seed, width, samples, gpu):
         if not any(d.type==gpu for d in devices): raise RuntimeError("Requested GPU unavailable")
         for d in devices: d.use=d.type==gpu
         sc.cycles.device='GPU'
+        # Limit peak GPU memory for supersampled mosaics and multi-pass truth.
+        sc.cycles.use_auto_tile=True
+        sc.cycles.tile_size=1024
     sc.world=bpy.data.worlds.new("ambient")
     sc.world.use_nodes=True
     sc.world.node_tree.nodes.get('Background').inputs[1].default_value=.16
