@@ -8,4 +8,25 @@ FAMILIES={
     'beans': ('plate',),
     'pancakes': ('plate',),
     'supper': ('plate',),
+    'grill': ('plate',),
 }
+
+GRILL={
+    'protein':('salmon','chicken','steak'),
+    'starch':('mash','sweet','wedges'),
+    'side':('asparagus','carrots','broccoli'),
+}
+
+
+def menu(options,rng):
+    choices=options.split(',') if options else ['any']*len(GRILL)
+    if len(choices)!=len(GRILL): raise ValueError('Specify protein,starch,side')
+    selection={}
+    for (role,pool),name in zip(GRILL.items(),choices):
+        # Draw all roles even if overridden. Changing only the vegetable
+        # from the CLI cannot silently change the main course.
+        random=str(rng.choice(pool))
+        if name!='any' and name not in pool:
+            raise ValueError(f'Unknown {role}. Choose any or one of {pool}')
+        selection[role]=random if name=='any' else name
+    return selection

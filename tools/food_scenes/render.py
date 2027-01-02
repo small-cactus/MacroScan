@@ -110,21 +110,29 @@ def render(sc, file):
     bpy.ops.render.render(write_still=True)
 
 
+def cook(seed,family,requested=None,layout='grouped',menu=None,setting=None,light=None):
+    """Common construction path for camera runs and geometry-only audits."""
+    scene=Scene(seed)
+    scene.layout=layout
+    scene.menu=menu
+    recipe,kinds=RECIPES[family]
+    suggested=str(scene.rng.choice(kinds))
+    kind=requested or suggested
+    if kind not in kinds: raise ValueError("Unsupported vessel")
+    if menu and family!='grill': raise ValueError("Menu only supported for grill")
+    if layout=='mixed' and family!='salmon': raise ValueError("Layout not available for this recipe")
+    lighting=kitchen(scene,seed,setting,light)
+    z=recipe(scene,vessel(scene,kind,family),kind)
+    return scene,kind,z,lighting
+
+
 def run(args,destinations):
     """Build the food once. Each view receives the exact same poses and shapes."""
     for dest in destinations:
         dest.mkdir(parents=True,exist_ok=False)
     dest=destinations[0]
     sc=setup(args.seed,args.width,args.samples,args.gpu)
-    scene=Scene(args.seed)
-    scene.layout=args.layout
-    recipe,kinds=RECIPES[args.recipe]
-    suggested=str(scene.rng.choice(kinds))
-    kind=args.vessel or suggested
-    if kind not in kinds: raise ValueError("Unsupported vessel")
-    lighting=kitchen(scene,args.seed,args.setting,args.light)
-    if args.layout=='mixed' and args.recipe!='salmon': raise ValueError("Layout not available for this recipe")
-    z=recipe(scene,vessel(scene,kind,args.recipe),kind)
+    scene,kind,z,lighting=cook(args.seed,args.recipe,args.vessel,args.layout,args.menu,args.setting,args.light)
     context=furnish(scene,args.seed,kind,args.recipe,args.context)
     diameter={'bowl':204*getattr(scene,'bowl_scale',1.),'plate':272,'board':334}[kind]
     save_solids(scene,dest)
@@ -181,6 +189,7 @@ if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('--out',required=True)
     p.add_argument('--recipe',choices=list(RECIPES),default="berries")
+    p.add_argument('--menu',help='Grill overrides, e.g. chicken,wedges,any')
     p.add_argument('--seed',type=int,default=10)
     p.add_argument('--view',type=int,default=0)
     p.add_argument('--vessel')
@@ -196,6 +205,7 @@ if __name__=='__main__':
     p.add_argument('--count',type=int,default=1)
     p.add_argument('--views',type=int,default=1)
     args=p.parse_args()
+    if args.menu and args.recipe!='grill': p.error('--menu requires --recipe grill')
     if args.width<96 or args.width%3 or min(args.samples,args.views,args.count)<1: p.error("Positive counts and 3:4 frame required")
     if min(args.seed,args.view)<0: p.error('Nonnegative seed and view required')
     seed0, view0, root=args.seed,args.view,outside_repo(args.out)

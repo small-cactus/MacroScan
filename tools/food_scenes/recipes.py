@@ -118,10 +118,10 @@ def breakfast(s,base,kind):
 
 from assemblies import assembly, RECIPES as CLUSTERS
 from griddle import pancakes
-from supper import supper
+from supper import supper,grill
 from catalog import FAMILIES
 
-BUILDERS={'berries':breakfast,'salmon':salmon,'pancakes':pancakes,'supper':supper,
+BUILDERS={'berries':breakfast,'salmon':salmon,'pancakes':pancakes,'supper':supper,'grill':grill,
           **{key:assembly(key) for key in CLUSTERS}}
 if set(BUILDERS)!=FAMILIES.keys():
     raise ValueError("A registered family needs both a recipe and compatible serving vessels")

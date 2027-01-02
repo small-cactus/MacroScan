@@ -17,6 +17,18 @@ This generates six development scenes. Families cycle independently inside each 
 
 Use `--width 1440 --samples 96` for 1440 × 1920 imagery. The quick preview defaults to 768 × 1024. Width must be divisible by three. Full multilayer data takes much more room than JPEGs. The suite checks a conservative estimate before each scene and leaves 2 GiB free. Both are preflight checks. Monitor actual use for large runs. Restart with the same arguments to skip complete scenes. A partial folder is kept for inspection on failure. Move it before retrying that index. Use a new destination after changing the source or configuration.
 
+The `grill` family independently selects a main (salmon, chicken or steak), starch (mash, sweet or wedges) and vegetable (asparagus, carrots or broccoli). Supply any combination in that order or leave a slot as `any`. The menu and cuts are in `scene.json` under `solver`. The same ID covers the whole plated roast even when sliced. The surface before cutting determines the crust and internal color. Gaps between slices do not contribute mass. The USDA nutrients describe the finished food. Local fat streaks and color are surface properties, with no local nutrient assay implied.
+
+```sh
+python render.py --recipe grill --menu chicken,wedges,any --seed 1005 --out /path/to/dinner
+python check_food.py --families grill --seed 2001
+python archive_roundtrip.py --recipe grill --menu steak,wedges,asparagus --seed 1005
+```
+
+Wedges, carrots and asparagus are first placed over candidate contact patches. A local solver then tests tilts and limited downhill slip to minimize the height of the volume centroid. It uses the cooked geometry, a static support lattice and a friction proxy of 0.33. Earlier food stays fixed. It cannot resolve all dynamic contacts, sliding or deformation. Each settled part records the simulated drop in millimeters.
+
+The geometry audit constructs every selected vessel, layout and fixed menu once per repeat. It uses temporary data and reports measurements as JSON lines. Pass `--repeat 2` for two consecutive seed ranges. Geometry and camera rendering are separate checks.
+
 For an individual comparison, use two empty destination paths. The two commands below keep the ingredients and camera fixed.
 
 ```sh

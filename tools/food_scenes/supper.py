@@ -79,7 +79,7 @@ def fillet(s,bed,center,angle):
     return z.max()
 
 
-def mashed(s,bed,center):
+def mashed(s,bed,center,sweet=False):
     r=s.rng
     radius=r.uniform(38.,45.)
     h=r.uniform(30.2,46.)
@@ -114,14 +114,19 @@ def mashed(s,bed,center):
     verts[:,:2]+=center
     geo=(verts,tris.tolist())
     rich=r.random()<.72
-    mat=Surface('mashed potatoes','eee1bb',.411,scatter=2.31,coat=.063)
+    mat=Surface('sweet potato' if sweet else 'mashed potatoes','eee1bb',.411,scatter=2.31,coat=.063)
     grain=mat.noise(3.72,4,.82)
     tone=mat.ramp(grain,[(.19,'ceb788'),(.436,'ecdbaa'),(.556,'f9e7bf'),(.74,'fff6dc')])
+    if sweet:
+        tone=mat.ramp(grain,[(.19,'a53e10'),(.42,'e55a0d'),(.56,'ef790e'),(.75,'ff9c2b')])
     flecks=mat.ramp(mat.cells(5.3),[(.052,.87),(.081,.23),(.09,0.)])
     mat.set("Base Color",mat.mix(tone,'493526',flecks))
     mat.bump(mat.noise(15.,5,.23),1.24,.81).bump(grain,.63,.72).bump(mat.noise(.572),.19,.711)
-    food=s.ingredient('Mashed potatoes with butter' if rich else 'Mashed potatoes',168555 if rich else 170493,
-                      r.uniform(.78,.938))
+    if sweet:
+        food=s.ingredient('Mashed baked sweet potato',168483,r.uniform(.802,.984))
+    else:
+        food=s.ingredient('Mashed potatoes with butter' if rich else 'Mashed potatoes',168555 if rich else 170493,
+                          r.uniform(.78,.938))
     s.mesh('potato',geo,mat.mat,food=food)
     bed.cast(geo)
 
@@ -142,3 +147,38 @@ def supper(s,base,kind):
     s.frame_width_mm=r.uniform(208.,247.)
     s.solver=dict(engine="plate and support lattice",step_mm=bed.step,oil_cc=film_cc)
     return float(level)
+
+
+def grill(s,base,kind):
+    from roast import roast
+    from sides import asparagus,carrots,wedges
+    from catalog import menu
+    r=s.rng
+    meal=menu(getattr(s,'menu',None),r)
+    bed=dish_bed(kind,base,.5)
+    angle=r.uniform(-pi,pi)
+    mirror=r.choice([-1.,1.])
+    p=place_xy(39.*mirror,-10.,(0,0),angle)
+    film=oil(s,bed,p,angle) if r.random()<.88 else 0.
+    pose=angle+r.uniform(-.132,.132)
+    if meal['protein']=='salmon':
+        top,info=fillet(s,bed,p,pose),{}
+    else:
+        top,info=roast(s,bed,p,pose,meal['protein'])
+    starch=place_xy(-36.*mirror,-31.,(0,0),angle)
+    if meal['starch']=='wedges':
+        wedges(s,bed,starch,angle,int(r.integers(6,11)))
+    else:
+        mashed(s,bed,starch,meal['starch']=='sweet')
+    side=place_xy(-29.*mirror,51.,(0,0),angle)
+    if meal['side']=='asparagus':
+        asparagus(s,bed,side,angle+mirror*.666,int(r.integers(6,12)))
+    elif meal['side']=='carrots':
+        carrots(s,bed,side,angle+mirror*.59,int(r.integers(11,21)))
+    else:
+        broccoli(s,bed,side,angle,int(r.integers(5,10)))
+    if r.random()<.86: cracked_pepper(s,bed,[p,p,starch,side],int(r.integers(35,142)))
+    s.frame_width_mm=r.uniform(214.,263.)
+    s.solver=dict(engine='plated grill',step_mm=bed.step,oil_cc=film,menu=meal,main=info,
+                  settlement=getattr(bed,'gravity',[]))
+    return float(top)

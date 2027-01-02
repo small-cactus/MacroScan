@@ -79,7 +79,7 @@ class Bed:
     def land(self,y,x,stamp,height):
         self.z[y,x]=np.maximum(self.z[y,x],stamp.top+height)
 
-    def drop(self,stamp,candidates,penalty=None,*,embed=0.,balance=False,stable_center=None,patch=False,ceiling=None):
+    def drop(self,stamp,candidates,penalty=None,*,embed=0.,balance=False,stable_center=None,patch=False,ceiling=None,commit=True):
         """Choose a low stable position from candidate x,y offsets."""
         points=np.rint(np.atleast_2d(candidates)/self.step).astype(int)+self.mid
         x=points[:,0:1]+stamp.x
@@ -127,5 +127,5 @@ class Bed:
             cost+=2.7*np.maximum(0.,miss-.49)
         k=np.argmin(np.where(valid,cost,np.inf))
         height=z[k]-embed
-        self.land(y[k],x[k],stamp,height)
+        if commit: self.land(y[k],x[k],stamp,height)
         return self.coords[points[k,0]],self.coords[points[k,1]],height

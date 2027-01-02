@@ -13,6 +13,18 @@ from validate import check_solids
 
 
 class SceneTests(unittest.TestCase):
+    def test_menu(self):
+        from itertools import product
+        from catalog import GRILL,menu
+        for names in product(*GRILL.values()):
+            m=menu(','.join(names),np.random.default_rng(1))
+            self.assertEqual(tuple(m.values()),names)
+        initial=menu(None,np.random.default_rng(170))
+        custom=menu('any,wedges,any',np.random.default_rng(170))
+        self.assertEqual(custom,{**initial,'starch':'wedges'})
+        for wrong in ('potatoes','wedges,sweet,broccoli','salmon,any'):
+            with self.assertRaises(ValueError): menu(wrong,np.random.default_rng(12))
+
     def test_splits(self):
         plans=[plan(i) for i in range(6000)]
         self.assertEqual(plans,[plan(i) for i in range(6000)])
