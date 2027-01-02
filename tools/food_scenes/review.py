@@ -1,5 +1,6 @@
 """Create an offline human comparison and a per-pass viewer. No analytics or network."""
 from pathlib import Path
+import colorsys
 import argparse
 import base64
 from io import BytesIO
@@ -28,7 +29,12 @@ def layers(folder):
     with np.load(folder/'ground_truth.npz') as gt, np.load(folder/'depth.npz') as d:
         palette=np.array([[0,0,0],[.4,.71,.95],[1,.65,.27],[.87,.32,.42],[.33,.8,.62],
                           [.94,.82,.31],[.6,.48,.86],[1,.91,.88]])
-        def depth(z): return paint(np.where(z>0,np.clip((530-z)/410,0,1),0))
+        if len(manifest['ingredients'])>=len(palette):
+            extra=[colorsys.hsv_to_rgb((.902+.618034*i)%1,.63,.9)
+                   for i in range(len(manifest['ingredients'])+1-len(palette))]
+            palette=np.vstack((palette,extra))
+        focus=manifest['camera'].get('distance_m',.31)*1000
+        def depth(z): return paint(np.where(z>0,np.clip(.62+(focus-z)/max(300,focus),0,1),0))
         fields={
             'Photo':uri(Image.open(folder/'photo.jpg'),True),
             'Ingredients':paint(palette[gt['ingredient_id']]),
@@ -41,7 +47,27 @@ def layers(folder):
             'Metallic':paint(gt['metallic']),
             'Clear coat':paint(gt['coat']),
         }
-        legend=[dict(name=e['name'],grams=e['nutrition']['grams'],
+        if 'mass' in manifest:
+            with np.load(folder/'mass.npz') as data:
+                mass=data['grams']
+            front=gt['ingredient_id']
+            area=front.size/(600*800)
+            total=np.zeros(front.shape,dtype='f')
+            protein=np.zeros_like(total)
+            behind=np.zeros((*front.shape,3),dtype='f')
+            for i,g in enumerate(mass):
+                entry=manifest['ingredients'][str(i+1)]
+                if not entry['target']: continue
+                total+=g
+                protein+=g*(entry['per_100g']['protein_g']*.01)
+                covered=g*(front!=0)*(front!=i+1)
+                behind+=covered[...,None]*palette[i+1]
+            def intensity(amount,scale):
+                return 1.-np.exp(-amount*area/scale)
+            fields['Mass']=paint(intensity(total,.004))
+            fields['Protein']=paint(intensity(protein,.00035))
+            fields['Behind food']=paint(intensity(behind,.0018))
+        legend=[dict(name=e['name'],grams=e['nutrition']['grams'],target=e['target'],
                      rgb=(palette[int(k)]*255).astype(int).tolist())
                 for k,e in manifest['ingredients'].items()]
     return dict(fields=fields,totals=manifest['totals'],legend=legend,recipe=manifest['recipe'],
@@ -107,12 +133,16 @@ INSPECT=STYLE+"""<nav><button onclick="move(-1)" aria-label="Previous">←</butt
 const map={'Depth':'Axial depth in mm · bright is close','Sensor':'Simulated depth · 192 × 256 · invalid pixels are black',
 'Confidence':'Black low · gray medium · white high','Normals':'World normals · RGB encodes XYZ',
 'Ingredients':'Visible ingredient surfaces · black is background',
+'Mass':'All target ingredients along each ray · brighter pixels contain more mass',
+'Protein':'Total protein in each pixel · includes hidden food',
+'Behind food':'Color shows mass where a different ingredient is in front at the pixel center',
 'Roughness':'White is rough · black is smooth','Metallic':'White is metallic','Clear coat':'White is fully coated','Base color':'Surface color before lighting'};
 function move(n){i=(i+items.length+n)%items.length;draw()}
 function draw(){
  const row=items[i],t=row.totals;
  el('count').textContent=(i+1)+' / '+items.length+'   ·   '+row.recipe+'   ·   seed '+row.seed+'   ·   '+row.elevation.toFixed(1)+'°';
  el('title').textContent=t.grams.toFixed(1)+' g   ·   '+Math.round(t.kcal)+' kcal   ·   '+t.protein_g.toFixed(1)+' g protein';
+ if(!(key in row.fields))key='Photo';
  el('pic').src=row.fields[key];el('note').textContent=map[key]||'Simulated serving · USDA nutrient values';
  el('switch').replaceChildren();el('legend').replaceChildren();
  for(const k of Object.keys(row.fields)){
@@ -121,7 +151,7 @@ function draw(){
  }
  for(const item of row.legend){
    const box=document.createElement('span'),c=document.createElement('i');
-   c.style.background='rgb('+item.rgb.join(',')+')';box.append(c,item.name+' '+item.grams.toFixed(2)+' g');
+   c.style.background='rgb('+item.rgb.join(',')+')';box.append(c,item.name+' '+item.grams.toFixed(2)+' g'+(item.target?'':' · background'));
    el('legend').append(box)
  }
 }

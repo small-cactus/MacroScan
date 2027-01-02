@@ -6,6 +6,7 @@ import cv2
 import OpenEXR
 from PIL import Image
 from depth_response import response
+from mass import dense_mass
 
 
 def gaussian_filter(a, sigma):
@@ -161,6 +162,7 @@ def process(folder):
     label['depth']=dict(profile='aligned-depth-v2',unit='mm',width=192,height=256,
                         clean='native pinhole',footprint_sigma_px=float(grid['footprint_sigma_px']))
     label['isp']=isp
+    label['mass']=dense_mass(dest)
     (dest/'scene.json').write_text(json.dumps(label,indent=1,allow_nan=False))
     return label
 

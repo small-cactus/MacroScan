@@ -37,7 +37,7 @@ def plan(index):
 
 def fingerprint():
     h=hashlib.sha256()
-    for f in [*sorted(HERE.glob('*.py')),HERE/'requirements.txt',HERE.parents[1]/'service/sr.json']:
+    for f in [*sorted(HERE.glob('*.py')),*sorted(HERE.glob('*.cpp')),HERE/'requirements.txt',HERE.parents[1]/'service/sr.json']:
         if f.name!='review.py': h.update(f.read_bytes())
     return h.hexdigest()
 

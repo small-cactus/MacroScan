@@ -52,6 +52,29 @@ def check_solids(path,label):
         np.testing.assert_allclose([volumes[p['mesh']] for p in parts],[p['volume_cc'] for p in parts],rtol=1e-8)
 
 
+def check_mass(folder,label,front):
+    h,w=front.shape
+    records=label['ingredients']
+    n=len(records)
+    with np.load(folder/'mass.npz') as data:
+        np.testing.assert_array_equal(data['ingredient_id'],np.arange(1,n+1))
+        np.testing.assert_array_equal(data['K'],label['camera']['K'])
+        grams=data['grams']
+        require(grams.shape==(n,h,w) and np.isfinite(grams).all() and grams.min()>=0.,'invalid dense mass')
+        require(np.all(data['outside_g']>=0),'negative cropped mass')
+        reconstructed=grams.sum(axis=(1,2),dtype=np.float64)
+        np.testing.assert_allclose(reconstructed,data['in_frame_g'],atol=1.e-7,rtol=2.e-6)
+        expected=[records[str(k+1)]['nutrition']['grams'] for k in range(n)]
+        np.testing.assert_allclose(reconstructed+data['outside_g'],expected,atol=1e-5,rtol=2.e-6)
+        for i,g in enumerate(grams):
+            covered=g[(front!=0)&(front!=i+1)].sum(dtype=np.float64)
+            np.testing.assert_allclose(covered,data['behind_other_food_center_g'][i],atol=1e-7,rtol=2.e-6)
+            # A frontmost solid seen at a pixel center must contribute
+            # positive integrated mass to that pixel. Allow tiny edge hits.
+            visible=g[front==i+1]
+            require(np.count_nonzero(visible==0)<=max(1,len(visible)*.0002),'mass registration')
+
+
 def validate(path):
     folder=Path(path)
     label=json.loads((folder/'scene.json').read_text())
@@ -120,6 +143,7 @@ def validate(path):
         require(np.array_equal(np.isfinite(depth['sensor_mm']),depth['valid']),'invalid pixels')
         np.testing.assert_allclose(np.diag([w/192,h/256,1])@depth['K'],cam['K'])
         ing=gt['ingredient_id']
+        if 'mass' in label: check_mass(folder,label,ing)
         mapping=np.zeros(65536,dtype=np.uint16)
         for k,p in label['parts'].items(): mapping[int(k)]=p['ingredient']
         if 'depth' in label:
