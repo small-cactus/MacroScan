@@ -1,0 +1,138 @@
+"""Forward phone sensor simulation. Noise parameters are hypotheses, not measured device calibration."""
+import json
+from pathlib import Path
+import numpy as np
+import cv2
+import OpenEXR
+from PIL import Image
+
+
+def gaussian_filter(a, sigma):
+    return cv2.GaussianBlur(a,(0,0),sigma)
+
+
+def channel(path, name, channels):
+    data=OpenEXR.File(str(path),separate_channels=True).channels()
+    planes=[data['ViewLayer.'+name+'.'+c].pixels for c in channels]
+    return np.stack(planes,-1) if len(planes)>1 else planes[0].copy()
+
+
+def srgb(x):
+    return np.where(x<.0031308,12.92*x,1.055*np.maximum(0,x)**(1/2.4)-.055)
+
+
+def phone(linear, cam, rng):
+    # Incident radiance weighed by aperture, integration time and field angle.
+    h,w=linear.shape[:2]
+    y,x=np.mgrid[0:h,0:w].astype('f')
+    fx=cam['K'][0][0]
+    frame=cam['exposure_s']/(cam['aperture']**2)
+    photons_per_unit=1.5e6*frame
+    highlights=max(.02,np.percentile(linear@np.array([.213,.715,.072],'f'),97.5))
+    gain=np.clip(5200/(highlights*photons_per_unit),.05,20)
+    r2=((x+.5-w/2)**2+(y+.5-h/2)**2)/fx**2
+    falloff=(1+r2)**-2
+    # Sensor channels, finite well capacity and photon shot/read noise.
+    efficiency=np.asarray([.68,1.,.60],dtype='f')
+    full_well=12500
+    read_noise=float(rng.uniform(1.4,3.6))
+    signal=np.maximum(linear,0)*efficiency*falloff[...,None]*photons_per_unit
+    # A 2x2 RGGB bin is resolved for each output sample. Neighbouring
+    # channels have small differences in their optical point-spread function.
+    raw=rng.poisson(np.minimum(signal,full_well)).astype('f')
+    raw[:,:,1]=.5*(raw[:,:,1]+rng.poisson(np.minimum(signal[:,:,1],full_well)))
+    raw+=rng.normal(0,read_noise,raw.shape).astype('f')
+    raw=np.clip(np.rint(raw*4095/full_well),0,4095).astype(np.uint16)
+    xlin=raw.astype('f')*(full_well/4095)*gain/5200/efficiency/(falloff[...,None]**.86)
+    # Luminance-guided tone compression and a small amount of local detail.
+    luma=xlin@np.array([.213,.715,.072],'f')
+    base=gaussian_filter(luma,max(1,w/35))
+    wb=rng.uniform(-.065,.065)
+    xlin*=np.array([1+wb,1.,1-wb],dtype='f')
+    xlin*=1.44/(1.+.55*base[...,None]+.29*luma[...,None])
+    xlin=np.clip(xlin,0,1)
+    xlin=srgb(xlin)
+    smoothing=float(rng.uniform(.24,.62))
+    xlin=gaussian_filter(xlin,smoothing)
+    xlin+=.37*(xlin-gaussian_filter(xlin,1.15))
+    quality=int(rng.integers(87,98))
+    return np.clip(255*xlin+.5,0,255).astype('uint8'),raw,dict(
+        full_well_e=full_well, read_noise_e=read_noise, wb=wb, gain=float(gain),jpeg_quality=quality,
+        electrons_per_unit=photons_per_unit, efficiency=efficiency.tolist(),smoothing_px=smoothing)
+
+
+def rays(cam):
+    h,w=cam['height'],cam['width']
+    y,x=np.mgrid[0:h,0:w].astype('f')
+    K=np.array(cam['K'])
+    return np.dstack(((x+.5-K[0,2])/K[0,0],(y+.5-K[1,2])/K[1,1],np.ones_like(x))).astype('f')
+
+
+def lidar(z, normals, rgb, cam, rng):
+    h,w=z.shape
+    out_h,out_w=256,192
+    px,py=w/out_w,h/out_h
+    y,x=np.mgrid[0:out_h,0:out_w].astype('f')
+    ij=((y+.5)*py-.5,(x+.5)*px-.5)
+    def sample(a,order=1):
+        return cv2.remap(a,ij[1],ij[0],order,borderMode=cv2.BORDER_REPLICATE)
+    clean=sample(z,0)
+    # Edge mixing, shot uncertainty, correlated reconstruction residuals.
+    energy=np.maximum(.03,sample(rgb.mean(2)))
+    v=rays(cam) @ np.array(cam['cv_camera_to_world_m'])[:3,:3].T
+    incidence=np.abs(np.sum(normals*v,axis=-1))/np.linalg.norm(v,axis=-1)
+    cos_i=sample(incidence)
+    good=(clean>0)&(clean<4000)
+    d=np.where(good,clean,0)
+    den=gaussian_filter(good.astype('f'),.81)
+    blur=gaussian_filter(d,.81)/np.maximum(.01,den)
+    edge=np.abs(blur-d)
+    spread=np.sqrt(gaussian_filter((blur-d)**2,.9))
+    strength=cos_i*np.sqrt(np.minimum(energy,1.))/(.7+(d/1000)**2)
+    conf=np.where((spread>12)|(strength<.09),0,np.where((spread>3)|(strength<.28),1,2)).astype('uint8')
+    sigma=rng.uniform(.65,2.05)*(1+(.001*d)**2)/np.maximum(.25,np.sqrt(strength))
+    correlated=cv2.resize(rng.standard_normal((32,24)),(out_w,out_h),interpolation=cv2.INTER_CUBIC)
+    delta=sigma*(.32*rng.standard_normal(d.shape)+.68*correlated)+rng.normal(0,1.4)
+    valid=good&(d>145)&(rng.random(d.shape)>.0008+.065*(conf==0)+.004*(conf==1))
+    obs=(d+.55*(blur-d)+delta).astype('f')
+    obs[~valid]=np.nan
+    conf[~valid]=0
+    K=np.diag([1/px,1/py,1])@np.array(cam['K'])
+    return dict(clean_mm=clean, sensor_mm=obs, confidence=conf,K=K,valid=valid)
+
+
+def process(folder):
+    dest=Path(folder)
+    label=json.loads((dest/'scene.json').read_text())
+    cam=label['camera']
+    rng=np.random.default_rng([label['seed'],label['view'],921])
+    linear=channel(dest/'rgb.exr','Combined','RGB')
+    out,raw,isp=phone(linear,cam,rng)
+    Image.fromarray(out).save(dest/'photo.jpg',quality=isp['jpeg_quality'],subsampling=0)
+    np.savez_compressed(dest/'sensor.npz',rgb12=raw)
+    gt=dest/'truth.exr'
+    depth=channel(gt,'Depth','Z')
+    ids=channel(gt,'IndexOB','X').astype(np.uint16)
+    normal=channel(gt,'Normal','XYZ')
+    albedo=channel(gt,'DiffCol','RGB')
+    z=depth*1000  # Cycles perspective Z is axial, verified by backprojection.
+    z[depth>10]=0.
+    parts=np.zeros(32768,dtype=np.uint16)
+    nutrients=np.zeros(len(label['ingredients'])+1,dtype='f')
+    obj=np.zeros_like(nutrients,dtype=bool)
+    for i,part in label['parts'].items(): parts[int(i)]=part['ingredient']
+    for i,entry in label['ingredients'].items():
+        nutrients[int(i)]=entry['per_100g']['kcal']/100
+        obj[int(i)]=entry['target']
+    ing=parts[ids]
+    np.savez_compressed(dest/'ground_truth.npz',z_mm=z,normal_world=normal,
+        diffuse=albedo,object_id=ids,ingredient_id=ing,target=obj[ing],kcal_per_g=nutrients[ing])
+    np.savez_compressed(dest/'depth.npz',**lidar(z,normal,linear,cam,rng))
+    label['isp']=isp
+    (dest/'scene.json').write_text(json.dumps(label,indent=1,allow_nan=False))
+    return label
+
+
+if __name__=='__main__':
+    import sys
+    process(sys.argv[1])

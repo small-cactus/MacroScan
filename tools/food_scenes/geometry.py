@@ -1,0 +1,148 @@
+"""Geometry in millimetres. Scene transforms convert to Blender metres exactly once."""
+from math import cos, sin, tau, pi
+import json
+from pathlib import Path
+
+import bpy
+from mathutils import Vector
+import numpy as np
+
+USDA = {row[0]: row[1:] for row in json.loads(
+    (Path(__file__).resolve().parents[2] / 'service/sr.json').read_text())}
+NUTRIENTS = ('kcal', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g', 'sodium_mg')
+
+
+def rings(profile, n=96, deform=None):
+    """Surface of revolution. Walk profile from bottom axis around exterior to upper axis."""
+    points, faces = [], []
+    for r, z in profile:
+        start = len(points)
+        if r == 0:
+            points.append((0, 0, z))
+        else:
+            for k in range(n):
+                t = tau*k/n
+                v = (r*cos(t), r*sin(t), z)
+                points.append(deform(*v, t) if deform else v)
+        if start:
+            for k in range(n):
+                i, j = k, (k+1) % n
+                if r == 0:
+                    faces.append((prev+i, prev+j, start))
+                elif start-prev == 1:
+                    faces.append((prev, start+j, start+i))
+                else:
+                    faces.append((prev+i, prev+j, start+j, start+i))
+        prev = start
+    return points, faces
+
+
+def ellipsoid(size, n=28, deform=None):
+    a, b, c = size
+    def scale(x, y, z, t):
+        v = (a*x, b*y, c*z)
+        return deform(*v, t) if deform else v
+    profile = [(0,-1)] + [(sin(pi*k/(n//2)), -cos(pi*k/(n//2))) for k in range(1,n//2)] + [(0,1)]
+    return rings(profile, n, scale)
+
+
+def volume_cc(mesh):
+    # Signed tetrahedra on the mesh actually passed to Cycles, before rigid pose.
+    mesh.calc_loop_triangles()
+    coords = np.empty(len(mesh.vertices)*3, np.float32)
+    indices = np.empty(len(mesh.loop_triangles)*3, np.int32)
+    mesh.vertices.foreach_get("co", coords)
+    mesh.loop_triangles.foreach_get("vertices", indices)
+    xyz = coords.reshape(-1, 3).astype(np.float64)[indices.reshape(-1, 3)]
+    a,b,c = xyz.transpose(1,0,2)
+    volume = np.einsum('ij,ij->', a, np.cross(b,c)) * 1e6 / 6
+    if not np.isfinite(volume) or volume <= 0:
+        raise ValueError(f"Invalid volume for {mesh.name}: {volume}")
+    return volume
+
+
+class Scene:
+    def __init__(self, seed):
+        self.rng = np.random.default_rng(seed)
+        self.entries = {}
+        self.parts = {}
+        self.mesh_cache = {}
+        self.background = {}
+
+    def ingredient(self, name, fdc, density, target=True):
+        description, *facts = USDA[fdc]
+        if any(x is None for x in facts):
+            raise ValueError(f'Missing nutrients for {fdc}')
+        i = len(self.entries)+1
+        self.entries[i] = dict(name=name, fdc_id=fdc, food=description, target=target,
+            density_g_cc=density, per_100g=dict(zip(NUTRIENTS, facts)), volume_cc=0., count=0)
+        return i
+
+    def mesh(self, name, geo, material, xyz=(0,0,0), rotation=(0,0,0), food=0,
+             smooth=True, cache=None):
+        if cache is not None and cache in self.mesh_cache:
+            mesh, volume = self.mesh_cache[cache]
+        else:
+            verts, faces = geo() if callable(geo) else geo
+            mesh = bpy.data.meshes.new(name)
+            mesh.from_pydata((np.asarray(verts)*.001).tolist(), [], faces)
+            mesh.update()
+            if smooth:
+                mesh.polygons.foreach_set('use_smooth', np.ones(len(mesh.polygons),dtype=bool))
+            mesh.materials.append(material)
+            volume = volume_cc(mesh) if food else 0.
+            if cache is not None:
+                self.mesh_cache[cache] = mesh, volume
+        ob = bpy.data.objects.new(name, mesh)
+        bpy.context.scene.collection.objects.link(ob)
+        ob.location = Vector(xyz)*.001
+        ob.rotation_euler = rotation
+        if food:
+            if mesh.materials[0] != material:
+                ob.material_slots[0].link = 'OBJECT'
+                ob.material_slots[0].material = material
+            label = self.entries[food]
+            label["volume_cc"] += volume
+            label["count"] += 1
+            # Each component has a stable integer index. Parent ingredient
+            # maps allow, e.g., individual grains to share a serving label.
+            ob.pass_index = len(self.parts)+1
+            self.parts[ob.pass_index] = dict(ingredient=food, volume_cc=volume,
+                mesh=mesh.name, center_mm=list(xyz), euler_xyz_rad=list(rotation))
+        else:
+            if name not in self.background:
+                self.background[name] = 30000+len(self.background)
+            ob.pass_index = self.background[name]
+        return ob
+
+    def block(self, name, size, xyz, mat, bevel=0, rotation=(0,0,0)):
+        x,y,z = np.asarray(size)/2
+        verts = [(a*x,b*y,c*z) for c in (-1,1) for a,b in ((-1,-1),(1,-1),(1,1),(-1,1))]
+        faces = [(3,2,1,0),(4,5,6,7)]+[(i,(i+1)%4,(i+1)%4+4,i+4) for i in range(4)]
+        ob = self.mesh(name,(verts,faces),mat,xyz,rotation,smooth=False)
+        if bevel:
+            modifier = ob.modifiers.new("edge","BEVEL")
+            modifier.width = bevel*.001
+            modifier.segments = 5
+            modifier.harden_normals = True
+        return ob
+
+    def light(self, xyz, at, width, height, watts, rgb):
+        lamp = bpy.data.lights.new("emitter","AREA")
+        lamp.shape = 'RECTANGLE'
+        lamp.size, lamp.size_y = width*.001, height*.001
+        lamp.energy, lamp.color = watts, rgb
+        ob = bpy.data.objects.new("emitter", lamp)
+        bpy.context.scene.collection.objects.link(ob)
+        ob.location=Vector(xyz)*.001
+        ob.rotation_euler=(Vector(at)-Vector(xyz)).to_track_quat('-Z','Y').to_euler()
+
+    def labels(self):
+        totals = {n:0. for n in (*NUTRIENTS,'grams')}
+        for entry in self.entries.values():
+            grams = entry["volume_cc"]*entry["density_g_cc"]
+            entry["nutrition"] = dict(grams=grams, **{n:x*grams/100 for n,x in entry["per_100g"].items()})
+            if entry["target"]:
+                for k,x in entry["nutrition"].items():
+                    totals[k] += x
+        return dict(ingredients=self.entries, parts=self.parts, background=self.background, totals=totals)

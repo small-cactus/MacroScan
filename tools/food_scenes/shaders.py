@@ -1,0 +1,110 @@
+"""PBR surface recipes in real spatial units. No source photos or image planes."""
+import bpy
+
+
+def color(h):
+    def linear(x):
+        return x/12.92 if x < .04045 else ((x+.055)/1.055)**2.4
+    return tuple(linear(int(h[i:i+2],16)/255) for i in (0,2,4))+(1.,)
+
+
+class Surface:
+    def __init__(self, name, base, rough=.44, *, metal=0., coat=0., scatter=0., transmission=0.):
+        self.mat = bpy.data.materials.new(name)
+        self.mat.use_nodes = True
+        self.tree = self.mat.node_tree
+        self.p = self.tree.nodes.get('Principled BSDF')
+        self.coord = self.node("TexCoord").outputs['Object']
+        self.set("Base Color",color(base))
+        self.set("Roughness",rough)
+        self.set("Metallic",metal)
+        self.set("Coat Weight",coat)
+        self.set("Transmission Weight",transmission)
+        self.set("IOR",1.47 if not scatter else 1.38)
+        if scatter:
+            self.set("Subsurface Weight",.31)
+            self.set("Subsurface Scale",scatter/1000)
+            self.set("Subsurface Radius",(1.,.55,.32))
+
+    def node(self, kind):
+        return self.tree.nodes.new("ShaderNode"+kind)
+
+    def set(self, name, value):
+        if isinstance(value,bpy.types.NodeSocket):
+            self.tree.links.new(value,self.p.inputs[name])
+        else:
+            self.p.inputs[name].default_value=value
+        return self
+
+    def axis(self, which, generated=False):
+        separate = self.node('SeparateXYZ')
+        self.tree.links.new(self.node('TexCoord').outputs['Generated'] if generated else self.coord,separate.inputs[0])
+        return separate.outputs[which]
+
+    def noise(self, scale_mm, detail=5., warp=.14, stretch=(1,1,1), random=True):
+        scale = self.node('VectorMath')
+        scale.operation = 'MULTIPLY'
+        scale.inputs[1].default_value = tuple(1000./(scale_mm*s) for s in stretch)
+        self.tree.links.new(self.coord,scale.inputs[0])
+        n = self.node('TexNoise')
+        n.inputs['Scale'].default_value = 1.
+        n.inputs['Roughness'].default_value = .59
+        n.inputs['Detail'].default_value = detail
+        n.inputs['Distortion'].default_value = warp
+        self.tree.links.new(scale.outputs[0],n.inputs["Vector"])
+        if random:
+            n.noise_dimensions='4D'
+            self.tree.links.new(self.node('ObjectInfo').outputs['Random'],n.inputs['W'])
+        return n.outputs["Fac"]
+
+    def ramp(self, source, stops):
+        r = self.node("ValToRGB")
+        self.tree.links.new(source,r.inputs[0])
+        el = r.color_ramp.elements
+        el.remove(el[1])
+        for i,(t,c) in enumerate(stops):
+            e = el[0] if i==0 else el.new(t)
+            e.position=t
+            e.color=color(c) if isinstance(c,str) else (c,c,c,1.)
+        return r.outputs[0]
+
+    def mix(self, a, b, factor, mode='MIX'):
+        m = self.node("MixRGB")
+        m.blend_type=mode
+        for i,v in enumerate((factor,a,b)):
+            if isinstance(v,bpy.types.NodeSocket):
+                self.tree.links.new(v,m.inputs[i])
+            else:
+                m.inputs[i].default_value=color(v) if isinstance(v,str) else v
+        return m.outputs[0]
+
+    def bump(self, height, distance_mm, strength=.45):
+        bump = self.node("Bump")
+        bump.inputs['Strength'].default_value = strength
+        bump.inputs['Distance'].default_value = distance_mm*.001
+        self.tree.links.new(height,bump.inputs["Height"])
+        if self.p.inputs["Normal"].is_linked:
+            self.tree.links.new(self.p.inputs["Normal"].links[0].from_socket,bump.inputs["Normal"])
+        return self.set('Normal',bump.outputs[0])
+
+
+def mottled(name, palette, size, pores, relief, rough=.44, *, stretch=(1,1,1), **kw):
+    s=Surface(name,palette[0],rough,**kw)
+    col=s.ramp(s.noise(size,stretch=stretch),list(zip(
+        [.29+i*.42/(len(palette)-1) for i in range(len(palette))],palette)))
+    grain=s.noise(pores,detail=3,stretch=stretch)
+    s.set('Base Color',s.mix(col,grain,.09,'MULTIPLY'))
+    s.set('Roughness',s.ramp(grain,[(.25,max(.03,rough-.14)),(.75,min(.96,rough+.14))]))
+    return s.bump(grain,relief).mat
+
+
+def wood(dark):
+    s=Surface('oiled timber','945932',.41,coat=.09)
+    wide=s.noise(43,detail=4,stretch=(9,1,2),warp=.37,random=False)
+    n=s.noise(4.3,detail=5,stretch=(17,1,1),warp=.28,random=False)
+    pore=s.noise(.48,detail=3,stretch=(9,1,1),random=False)
+    ramp=s.ramp(s.mix(wide,n,.47),list(zip((.29,.42,.49,.54,.67),
+        ('271610','573423','79462d','965939','b47748') if dark else
+        ('835132','b57647','d39863','dfa875','f7cf9a'))))
+    s.set('Base Color',s.mix(ramp,pore,.19,'MULTIPLY'))
+    return s.bump(n,.18).bump(pore,.056).mat
