@@ -1199,7 +1199,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     rulerOverlayUsed: false,
     measuredRegions: [],
     visualCheck: null,
-    usage: [],
+    usage: [], calls: [],
   } : null;
   const budget = { ...limits[mode], views: mode === "accurate" ? 1 : 4 };
   const viewer = !fast && image && (images || input.tiles?.length) ? imageTool(!!images) : null;
@@ -1282,10 +1282,12 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
   if (known) {
     trace.push("lookup_foods");
     const result = finalize(known, { records, refs, trace, deps, input, model: "USDA FoodData Central" });
-    return { ...result, profile: profile.version + "-portion3", tools: trace };
+    if (depthTrace) depthTrace.afterDatabase = portionSnapshot(result.food);
+    return { ...result, profile: profile.version + "-portion3", tools: trace, ...(depthTrace && { depthDebug: depthTrace }) };
   }
   if (barcode) progress("barcode");
   const product = barcode ? await deps.packaged(barcode, fetcher) : null;
+  if (depthTrace && barcode) depthTrace.barcodeLookup = { product, ms: Date.now() - started };
   if (product) {
     // The portion tool and final component pass both scale using edible grams.
     // A liquid rate remains available as evidence, never as a grams record.
@@ -1466,18 +1468,47 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     const report = !noStream && body.text?.format?.name === "meal" && body.tool_choice !== "required" && progress.title;
     if (report) body.stream = true;
     const callStart = Date.now();
-    const response = await fetcher("https://api.openai.com/v1/responses", {
-      method: "POST",
-      redirect: "manual",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
-      body: JSON.stringify(body),
-      signal: signal ? AbortSignal.any([signal, timer]) : timer,
-    });
-    if (!response.ok) throw Error("provider_" + response.status);
-    const value = report && response.headers.get("content-type")?.includes("text/event-stream")
-      ? await readMealStream(response, report, progress.label)
-      : await response.json();
-    if (value.status !== "completed" || !Array.isArray(value.output)) throw Error("incomplete");
+    const call = depthTrace && {
+      model: body.model, effort: body.reasoning?.effort, format, startedAtMS: callStart,
+      offsetMS: callStart - started, streamed: !!report, status: "failed",
+    };
+    if (call) depthTrace.calls.push(call);
+    let value;
+    try {
+      const response = await fetcher("https://api.openai.com/v1/responses", {
+        method: "POST",
+        redirect: "manual",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+        body: JSON.stringify(body),
+        signal: signal ? AbortSignal.any([signal, timer]) : timer,
+      });
+      if (!response.ok) throw Error("provider_" + response.status);
+      value = report && response.headers.get("content-type")?.includes("text/event-stream")
+        ? await readMealStream(response, report, progress.label)
+        : await response.json();
+      if (value.status !== "completed" || !Array.isArray(value.output)) throw Error("incomplete");
+      if (call) {
+        call.status = "completed";
+        call.model = value.model || body.model;
+        // Preserve the exact returned text and tool arguments before parsing.
+        // Do not copy provider envelopes, reasoning items, headers or requests.
+        call.outputs = value.output.flatMap(item => {
+          if (item.type === "function_call") return [{ tool: item.name, arguments: item.arguments }];
+          if (item.type === "web_search_call") return [{ tool: "web_search", status: item.status }];
+          if (item.type !== "message" || !Array.isArray(item.content)) return [];
+          return item.content.filter(c => c.type === "output_text").map(c => ({ text: c.text }));
+        });
+        if (value.usage) call.tokens = {
+          input: value.usage.input_tokens, cached: value.usage.input_tokens_details?.cached_tokens,
+          output: value.usage.output_tokens, reasoning: value.usage.output_tokens_details?.reasoning_tokens,
+        };
+      }
+    } catch (e) {
+      if (call) call.status = e.name === "TimeoutError" ? "timeout" : "failed";
+      throw e;
+    } finally {
+      if (call) call.durationMS = Date.now() - callStart;
+    }
     if (depthTrace && value.usage) {
       depthTrace.usage.push({
         model: value.model || body.model,
@@ -1785,7 +1816,9 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         (data.display?.scene === "order" || data.display?.scene === "package") &&
         deadline - Date.now() > 11000
       ) {
-        return estimate({ ...input, _forceTwoRound: true }, key, fetcher, profile, deps, images, progress, signal, includeDepthDebug);
+        const retry = await estimate({ ...input, _forceTwoRound: true }, key, fetcher, profile, deps, images, progress, signal, includeDepthDebug);
+        if (depthTrace && retry.depthDebug) retry.depthDebug.calls.unshift(...depthTrace.calls);
+        return retry;
       }
       if (parallelTurbo && data.found && data.basis !== "label" && Array.isArray(data.ingredients)) {
         // Post-hoc 0.2ms local USDA FDC auto-grounding ONLY on unambiguous staple/exact matches or
@@ -1908,6 +1941,8 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       // USDA bulk-density x VLM-masked 3D LiDAR volume with the VLM+USDA estimate (skips labels/edits/barcodes).
       if (depthTrace) {
         depthTrace.afterPeers = portionSnapshot(formatted.food);
+        depthTrace.databaseRows = [...records.values()].slice(0, 64);
+        depthTrace.geometry = camera?.info;
         depthTrace.portionView = data.portionView;
         depthTrace.partial = partial;
         depthTrace.documentedMenu = isDocumentedMenuHint;

@@ -208,6 +208,14 @@ test("Worker, full food index and HTTP contract", async (t) => {
         const result = stream ? r.last.result : r.last;
         assert.equal(result.depthDebug, undefined);
         const record = result.scanReceipt;
+        assert.equal(record.version, 2);
+        assert.ok(record.startedAtMS > 0 && record.durationMS >= 0);
+        assert.equal(record.calls.length, 1);
+        const [call] = record.calls;
+        assert.equal(call.status, "completed");
+        assert.ok(call.startedAtMS >= record.startedAtMS && call.durationMS >= 0);
+        assert.equal(call.streamed, stream);
+        assert.equal(JSON.parse(call.outputs[0].text).serving, "100 g");
         assert.equal(record.primary.calories, 89);
         assert.equal(record.primary.ingredients[0].grams, 100);
         assert.equal(record.afterDatabase.calories, record.afterPeers.calories);

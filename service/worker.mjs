@@ -236,12 +236,14 @@ async function executeScan(request, env, ctx, profile, data, refund = async () =
   // Keep internal diagnostics gated, with no extra storage or model call.
   const receipt = request.headers.get("X-Scan-Receipt") === "1";
   const run = async (progress, signal) => {
+    const startedAtMS = Date.now();
     const result = await analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(profile), env.IMAGES, progress, signal, includeDepthDebug || receipt);
-    if (receipt && result.depthDebug) {
+    if (receipt) {
       const { primary, afterDatabase, visualCheck, additionalPeers, afterPeers, neuralReconcile,
         afterPhysics, afterRecentMatch, portionView, partial, documentedMenu, measuredRegions,
-        rulerOverlayUsed, relativeDepthUsed, usdaAudit } = result.depthDebug;
-      result.scanReceipt = { version: 1, primary, afterDatabase, visualCheck, additionalPeers, afterPeers,
+        rulerOverlayUsed, relativeDepthUsed, usdaAudit, calls, geometry, databaseRows, barcodeLookup } = result.depthDebug ?? {};
+      result.scanReceipt = { version: 2, startedAtMS, durationMS: Date.now() - startedAtMS,
+        calls: calls ?? [], geometry, databaseRows, barcodeLookup, reused: result.reused === true, primary, afterDatabase, visualCheck, additionalPeers, afterPeers,
         neuralReconcile, afterPhysics, afterRecentMatch, portionView, partial, documentedMenu,
         measuredRegions, rulerOverlayUsed, relativeDepthUsed, usdaAudit };
       if (!includeDepthDebug) delete result.depthDebug;
