@@ -9,7 +9,17 @@ def blur(a,sigma):
     return cv2.GaussianBlur(a, (0,0), sigma, borderType=cv2.BORDER_REPLICATE)
 
 
-def response(clean, incidence, albedo, specular, rng):
+def temporal(seed,time,index,shape,rate):
+    """Interpolate independent noise knots with unit expected variance."""
+    q=time*rate
+    k=int(np.floor(q))
+    theta=.5*np.pi*(q-k)
+    def field(t):
+        return np.random.default_rng([seed,index,t,5843]).standard_normal(shape,dtype='f')
+    return np.cos(theta)*field(k)+np.sin(theta)*field(k+1)
+
+
+def response(clean, incidence, albedo, specular, rng,*,time_noise=None):
     # A finite, spatially smoothed footprint. Depth discontinuities largely
     # preserve the central return while integrating some of the opposite edge.
     valid=(clean>55)&(clean<5000)&np.isfinite(clean)
@@ -17,8 +27,13 @@ def response(clean, incidence, albedo, specular, rng):
     mask=valid.astype('f')
     def integrate(q,s):
         return blur(q*mask,s)/np.maximum(.001,blur(mask,s))
+    channel=0
     def field(s):
-        n=blur(rng.standard_normal(z.shape,dtype='f'),s)
+        nonlocal channel
+        channel+=1
+        white=(rng.standard_normal(z.shape,dtype='f') if time_noise is None else
+               temporal(*time_noise,channel,z.shape,np.clip(13./s,1.6,24.)))
+        n=blur(white,s)
         return (n-n.mean())/max(float(n.std()),1e-5)
     # Return power proxy uses material and range, independent of camera gain.
     # Broad-scale errors should survive averaging neighbouring pixels.

@@ -81,6 +81,15 @@ For a development check we used the two pepper recordings to select response par
 
 Four optical profiles sample focal length, active sensor area, crop and aperture together. A requested framing fraction and the dish diameter set distance, with handheld aim, roll, a 27° to 73° elevation and focal error. The vertical sensor dimension is the long side in portrait. The center pose at time zero is the reference for the pinhole labels. The exposure follows a translating, partially stabilized camera with three linear animation keys. The first and last row centers are separated by the readout duration. Cycles samples the [rolling shutter](https://raw.githubusercontent.com/blender/blender/v4.5.0/intern/cycles/kernel/camera/camera.h) over an interval of `exposure_s + readout_s` with a per-row duration fraction of `exposure_s / (exposure_s + readout_s)`. Phone profiles and the illumination-dependent timing range describe a simulation. They do not reproduce a specific iPhone camera or its proprietary ISP.
 
+### Continuous handheld sequences
+
+Separate views are independent by default. Add `--sequence-fps` to sample a single trajectory. A capture at `--view 4 --sequence-fps 12` replays the center instant at 4/12 s without needing the previous frames. The meal, camera module, stabilization strength, read noise level and residual lens and color parameters are fixed for the clip. Hand drift, orientation, focus and thin-lens extension vary over time. Frame-specific shot noise and local exposure processing are independent. Depth residual fields interpolate between random knots at different temporal scales. RGB and simulated depth share a central reference time and pose. This is a synchronized simulation and does not infer a real device's sensor latency.
+
+```sh
+python render.py --recipe toast --menu avocado-egg --seed 30 --sequence-fps 12 --views 6 --width 384 --samples 8 --photosites --out /path/to/clip
+python archive_roundtrip.py --recipe toast --menu avocado-egg --seed 30 --sequence-fps 12
+```
+
 ### Controlled rearrangements
 
 In the salmon pair, individual grains land on the inside of the bowl or plate. The long-grain size prior uses reported [freshly cooked Langi grain lengths and aspect ratios](https://www.sciencedirect.com/science/article/pii/S0260877418302991). The medium-grain sizes and density are estimates. A portion of the rice, edamame and garnishes can land on top of the fish. The paired validator compares local vertices, triangles, ingredient assignments, masses and calibration. Across camera views it also requires identical transforms. This can isolate presentation effects in a deliberately controlled experiment. It cannot explain what happened in an unrelated real scan without measurements of that scan.

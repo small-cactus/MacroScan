@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import numpy as np
 import bpy
-from mathutils import Vector, Euler
+from mathutils import Vector, Euler, Quaternion
 from geometry import Scene, save_solids
 import packing
 from provenance import outside_repo,versions,seal
@@ -56,16 +56,20 @@ def setup(seed, width, samples, gpu):
     return sc
 
 
-def camera(sc, r, subject_z, vessel, width_mm, illuminant):
+def camera(sc, r, subject_z, vessel, width_mm, illuminant,sequence=None):
     cam=bpy.data.cameras.new('phone')
     ob=bpy.data.objects.new('phone',cam)
     sc.collection.objects.link(ob)
     sc.camera=ob
-    settings=capture_profile(r,vessel,width_mm,illuminant)
+    poses=None
+    if sequence:
+        from motion import sequence_camera
+        settings,poses=sequence_camera(*sequence,vessel,width_mm,illuminant)
+    else: settings=capture_profile(r,vessel,width_mm,illuminant)
     angle,yaw=settings['angle'],settings['yaw']
     aim=Vector((*settings['aim_xy_m'],subject_z*.001))
     direction=Vector((math.sin(yaw)*math.cos(angle),-math.cos(yaw)*math.cos(angle),math.sin(angle)))
-    pos=aim+settings['distance_m']*direction
+    pos=aim+float(settings['distance_m'])*direction
     cam.sensor_fit='VERTICAL'
     cam.sensor_height=settings['sensor_height_mm']
     cam.lens=settings['lens_mm']
@@ -84,14 +88,22 @@ def camera(sc, r, subject_z, vessel, width_mm, illuminant):
     sc.cycles.rolling_shutter_duration=exposure/duration
     ob.rotation_mode='QUATERNION'
     velocity=Vector(settings['velocity_m_s'])
-    angular=Vector(settings['angular_residual_rad_s'])
-    tracking=r.uniform(.52,.92)
+    angular=Vector(settings.get('angular_residual_rad_s',[0.,0.,0.]))
+    tracking=1. if poses else r.uniform(.52,.92)
     trajectory=[]
     for frame in (0,1,2):
         t=(frame-1)/sc.render.fps
-        ob.location=pos+t*velocity
-        look=(pos+t*velocity*tracking-aim).to_track_quat('Z','Y')
-        ob.rotation_quaternion=look@Euler((0,0,settings['roll'])).to_quaternion()@Euler(angular*t).to_quaternion()
+        if poses:
+            sample=poses[frame]
+            ob.location=Vector(sample['position_m'])+Vector((0.,0.,subject_z*.001))
+            axis=ob.location-Vector((*sample['aim_xy_m'],subject_z*.001))
+            ob.rotation_quaternion=axis.to_track_quat('Z','Y')@Euler((0,0,sample['roll'])).to_quaternion()
+        else:
+            ob.location=pos+t*velocity
+            look=(pos+t*velocity*tracking-aim).to_track_quat('Z','Y')
+            ob.rotation_quaternion=look@Euler((0,0,settings['roll'])).to_quaternion()@Euler(angular*t).to_quaternion()
+        if trajectory and ob.rotation_quaternion.dot(Quaternion(trajectory[-1]['rotation_wxyz']))<0:
+            ob.rotation_quaternion.negate()
         trajectory.append(dict(seconds=t,location_m=list(ob.location),rotation_wxyz=list(ob.rotation_quaternion)))
         for key in ('location','rotation_quaternion'): ob.keyframe_insert(data_path=key,frame=frame)
     # Avoid easing due to Blender's default Bezier handles.
@@ -150,7 +162,8 @@ def run(args,destinations):
     for i,folder in enumerate(destinations):
         view=args.view+i
         cam=camera(sc,np.random.default_rng([args.seed,view,5001]),z,kind,
-                   getattr(scene,"frame_width_mm",diameter),lighting['illuminant'])
+                   getattr(scene,"frame_width_mm",diameter),lighting['illuminant'],
+                   (args.seed,args.sequence_fps,view) if args.sequence_fps else None)
         sc.camera.name=f'capture {view}'
         sc.camera.data.name=sc.camera.name
         optics.append(sc.camera)
@@ -195,6 +208,7 @@ if __name__=='__main__':
     p.add_argument('--recipe',choices=list(RECIPES),default="berries")
     p.add_argument('--menu',help='Grill, e.g. chicken,wedges,any or toast, e.g. avocado-egg')
     p.add_argument('--seed',type=int,default=10)
+    p.add_argument('--sequence-fps',type=int,default=0,help='Sample one handheld move at 1–60 frames/s')
     p.add_argument('--view',type=int,default=0)
     p.add_argument('--vessel')
     p.add_argument('--context',choices=CONTEXTS)
@@ -211,6 +225,7 @@ if __name__=='__main__':
     args=p.parse_args()
     if args.menu and args.recipe not in ('grill','toast'): p.error('--menu requires grill or toast')
     if args.width<96 or args.width%3 or min(args.samples,args.views,args.count)<1: p.error("Positive counts and 3:4 frame required")
+    if not 0<=args.sequence_fps<=60: p.error('Sequence rate must be in [1,60], or 0 for independent views')
     if min(args.seed,args.view)<0: p.error('Nonnegative seed and view required')
     seed0, view0, root=args.seed,args.view,outside_repo(args.out)
     for index in range(args.count):

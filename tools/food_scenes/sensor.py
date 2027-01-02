@@ -22,7 +22,7 @@ def srgb(x):
     return np.where(x<.0031308,12.92*x,1.055*np.maximum(0,x)**(1/2.4)-.055)
 
 
-def phone(linear, cam, rng):
+def phone(linear, cam, rng, *, photons=None):
     # Incident radiance weighed by aperture, integration time and field angle.
     h,w=cam.get('height',linear.shape[0]),cam.get('width',linear.shape[1])
     native=linear.shape==(2*h,2*w,3)
@@ -55,7 +55,7 @@ def phone(linear, cam, rng):
     lens=cam['aperture']
     field_radius2=(w*w+h*h)*.25/fx**2
     raw=np.empty((2*h,2*w),np.uint16)
-    noise=np.random.default_rng(rng.integers(1<<62))
+    noise=np.random.default_rng(rng.integers(1<<62)) if photons is None else photons
     for row,col,c in [(0,0,0),(0,1,1),(1,0,1),(1,1,2)]:
         if native:
             sigma=np.hypot(.16,.42*lens*(.63,.54,.46)[c]/pitch_um)
@@ -146,7 +146,7 @@ def rays(cam):
     return np.dstack(((x+.5-K[0,2])/K[0,0],(y+.5-K[1,2])/K[1,1],np.ones_like(x))).astype('f')
 
 
-def lidar(native, cam, rng):
+def lidar(native, cam, rng, *, time_noise=None):
     K=np.diag([192/cam['width'],256/cam['height'],1])@np.array(cam['K'])
     clean=channel(native,'Depth','Z')*1000.
     clean[clean>10000]=0
@@ -156,7 +156,7 @@ def lidar(native, cam, rng):
     specular=np.maximum(channel(native,'Metal','X'),.36*channel(native,'Coat','X'))
     v=rays(dict(width=192,height=256,K=K))@np.array(cam['cv_camera_to_world_m'])[:3,:3].T
     incidence=np.abs(np.sum(normals*v,axis=-1)/np.linalg.norm(v,axis=-1)).astype('f')
-    degraded=response(clean,incidence,albedo,specular,rng)
+    degraded=response(clean,incidence,albedo,specular,rng,time_noise=time_noise)
     return dict(clean_mm=clean,K=K,object_id=objects,**degraded)
 
 
@@ -164,9 +164,14 @@ def process(folder):
     dest=Path(folder)
     label=json.loads((dest/'scene.json').read_text())
     cam=label['camera']
-    rng=np.random.default_rng([label['seed'],label['view'],921])
+    sequence=cam.get('sequence')
+    # Keep the optical and readout parameters fixed. Photon counts and read
+    # noise are independent. Auto-exposure and neutral balance see each frame.
+    index=0 if sequence else label['view']
+    rng=np.random.default_rng([label['seed'],index,921])
+    photons=np.random.default_rng([label['seed'],label['view'],922]) if sequence else None
     linear=channel(OpenEXR.File(str(dest/'rgb.exr'),separate_channels=True).channels(),'Combined','RGB')
-    out,raw,isp=phone(linear,cam,rng)
+    out,raw,isp=phone(linear,cam,rng,photons=photons)
     Image.fromarray(out).save(dest/'photo.jpg',quality=isp['jpeg_quality'],subsampling=0)
     K=np.diag([2.,2.,1.])@np.asarray(cam['K'])
     row_times=((np.arange(len(raw))+.5)/len(raw)-.5)*cam.get('readout_s',0.)
@@ -199,10 +204,14 @@ def process(folder):
     np.savez_compressed(dest/'ground_truth.npz',z_mm=z,normal_world=normal,
         diffuse=albedo,object_id=ids,ingredient_id=ing,target=obj[ing],kcal_per_g=nutrients[ing],**pbr)
     native=OpenEXR.File(str(dest/'native.exr'),separate_channels=True).channels()
-    grid=lidar(native,cam,np.random.default_rng([label['seed'],label['view'],9701]))
+    shared=np.random.default_rng([label['seed'],index,9701])
+    noise_state=(label['seed'],sequence['timestamp_s']) if sequence else None
+    grid=lidar(native,cam,shared,time_noise=noise_state)
     np.savez_compressed(dest/'depth.npz',ingredient_id=parts[grid['object_id']],**grid)
     label['depth']=dict(profile='aligned-depth-v2',unit='mm',width=192,height=256,
                         clean='native pinhole',footprint_sigma_px=float(grid['footprint_sigma_px']))
+    if sequence:
+        label['depth'].update(profile='aligned-depth-sequence-v1',timestamp_s=sequence['timestamp_s'],sensor_clock='synchronized')
     label['isp']=isp
     label['mass']=dense_mass(dest)
     (dest/'scene.json').write_text(json.dumps(label,indent=1,allow_nan=False))

@@ -37,11 +37,11 @@ def inspect(root):
     print('Verified',cam.name,len(objects),'objects',round(grams,4),'g')
 
 
-def run(gpu,recipe='berries',seed=578,menu=None):
+def run(gpu,recipe='berries',seed=578,menu=None,sequence_fps=0):
     with TemporaryDirectory() as tmp:
         root=Path(tmp)
         cmd=[sys.executable,str(HERE/'render.py'),'--recipe',recipe,'--seed',str(seed),*(['--menu',menu] if menu else []),
-             '--width','144','--samples','2','--photosites','--gpu',gpu]
+             '--sequence-fps',str(sequence_fps),'--width','144','--samples','2','--photosites','--gpu',gpu]
         subprocess.run(cmd+['--views','2','--out',str(root/'pair'),'--blend'],stdout=subprocess.DEVNULL,check=True)
         left,right=sorted((root/'pair').iterdir())
         matched(left,right)
@@ -65,4 +65,5 @@ if __name__=='__main__':
     p.add_argument('--recipe',default='berries')
     p.add_argument('--seed',type=int,default=578)
     p.add_argument('--menu')
+    p.add_argument('--sequence-fps',type=int,default=0)
     run(**vars(p.parse_args()))

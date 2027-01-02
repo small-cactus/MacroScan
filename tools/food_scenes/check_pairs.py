@@ -25,6 +25,14 @@ def matched(left,right,verbose=True):
                         raise ValueError(f'Different supports ({field})')
             if a.get('layout')==b.get('layout') and not np.array_equal(x['local_to_world_m'],y['local_to_world_m']):
                 raise ValueError('Different transforms')
+    if 'sequence' in a['camera'] or 'sequence' in b['camera']:
+        for section,keys in [('camera',('sensor_height_mm','full_sensor_height_mm','digital_crop','readout_s',
+                                        'exposure_s','aperture','stabilization')),
+                             ('isp',('smoothing_px','lateral_ca_sites','read_noise_e','jpeg_quality','wb')),
+                             ('depth',('footprint_sigma_px',))]:
+            if any(a[section][key]!=b[section][key] for key in keys): raise ValueError('Sequence calibration changed')
+        for key in ('profile','fps','nominal_lens_mm'):
+            if a['camera']['sequence'][key]!=b['camera']['sequence'][key]: raise ValueError('Sequence mismatch')
     if a['view']==b['view'] and a['camera']!=b['camera']: raise ValueError('different camera')
     if a.get('layout','grouped')==b.get('layout','grouped') and a['parts']!=b['parts']: raise ValueError('different poses')
     if a.get('layout','grouped')!=b.get('layout','grouped') and a['parts']==b['parts']: raise ValueError('unchanged poses')

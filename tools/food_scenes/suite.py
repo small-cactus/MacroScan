@@ -43,7 +43,7 @@ def run(args):
     out.mkdir(exist_ok=True,parents=True)
     spec=dict(version=VERSION,source=versions()['source'],
               packages=versions()['packages'],platform=versions()['platform'],architecture=versions()['architecture'],
-              views=args.views,width=args.width,samples=args.samples,
+              views=args.views,sequence_fps=args.sequence_fps,width=args.width,samples=args.samples,
               backend=args.gpu or 'CPU',paired=args.paired,photosites=args.photosites,blend=args.blend)
     config=out/'settings.json'
     if config.exists():
@@ -77,7 +77,7 @@ def run(args):
             path=stage/layout
             subprocess.run([sys.executable,str(HERE/'render.py'),'--recipe',meal['recipe'],
                 '--vessel',meal['vessel'],'--seed',str(meal['seed']),'--layout',layout,
-                '--width',str(args.width),'--samples',str(args.samples),'--views',str(args.views),
+                '--sequence-fps',str(args.sequence_fps),'--width',str(args.width),'--samples',str(args.samples),'--views',str(args.views),
                 '--gpu',args.gpu,'--out',str(path),*(['--photosites'] if args.photosites else []),
                 *(['--blend'] if args.blend else [])],check=True,stdout=subprocess.DEVNULL)
             captures=sorted(marker.parent for marker in path.rglob('VALIDATED'))
@@ -107,6 +107,7 @@ if __name__=='__main__':
     p.add_argument('--count',type=int,required=True)
     p.add_argument('--width',type=int,default=768)
     p.add_argument('--views',type=int,default=1)
+    p.add_argument('--sequence-fps',type=int,default=0)
     p.add_argument('--samples',type=int,default=24)
     p.add_argument('--limit-gib',type=float,default=4)
     p.add_argument('--paired',action='store_true')
@@ -116,4 +117,5 @@ if __name__=='__main__':
     args=p.parse_args()
     if args.start<0 or min(args.views,args.count,args.samples,args.limit_gib)<=0 or args.width<96 or args.width%3:
         p.error("Positive counts and a width divisible by three and at least 96 required")
+    if not 0<=args.sequence_fps<=60: p.error('Invalid sequence rate')
     run(args)

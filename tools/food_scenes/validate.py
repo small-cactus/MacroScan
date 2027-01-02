@@ -102,6 +102,17 @@ def validate(path):
         require(27.<=cam['elevation_deg']<=73.,'elevation')
         f=h*cam['lens_mm']*cam['digital_crop']/cam['full_sensor_height_mm']
         np.testing.assert_allclose(cam['K'],[[f,0,w*.5],[0,f,h*.5],[0,0,1]],rtol=2e-6)
+        if 'sequence' in cam:
+            seq=cam['sequence']
+            i,fps=seq['index'],seq['fps']
+            require(i==label['view'] and i>=0 and 1<=fps<=60,'invalid clock')
+            t=i/fps
+            dt=cam['exposure_s']+cam['readout_s']
+            require(dt<1/fps and seq['profile']=='handheld-v1','exposure interval')
+            np.testing.assert_allclose([seq['timestamp_s'],seq['first_open_s'],seq['last_close_s'],
+                                        label['depth']['timestamp_s']],[t,t-dt/2,t+dt/2,t],atol=1.e-9)
+            nominal=seq['nominal_lens_mm']
+            np.testing.assert_allclose(cam['lens_mm'],nominal/(1.-nominal*.001/cam['focus_m']))
         trajectory=cam['trajectory']
         np.testing.assert_allclose([sample['seconds'] for sample in trajectory],[-1/24,0,1/24])
         xyz=np.asarray([sample['location_m'] for sample in trajectory])
