@@ -43,7 +43,7 @@ def run(args):
     out.mkdir(exist_ok=True,parents=True)
     spec=dict(version=VERSION,source=versions()['source'],
               packages=versions()['packages'],platform=versions()['platform'],architecture=versions()['architecture'],
-              views=args.views,sequence_fps=args.sequence_fps,width=args.width,samples=args.samples,
+              views=args.views,flow=args.flow,sequence_fps=args.sequence_fps,width=args.width,samples=args.samples,
               backend=args.gpu or 'CPU',paired=args.paired,photosites=args.photosites,blend=args.blend)
     config=out/'settings.json'
     if config.exists():
@@ -65,6 +65,7 @@ def run(args):
         stage=dest.with_name('.'+dest.name+'.partial')
         if stage.exists() or stage.is_symlink(): raise ValueError(f'Review or move unfinished work first: {stage}')
         per_view=args.width**2*(520 if args.photosites else 390)+(96*1024**2 if args.blend else 0)
+        if args.flow: per_view+=args.width**2*52+16*1024**2
         reserve=max(256*1024**2,args.views*len(layouts)*per_view)
         if args.limit_gib*1024**3-used<reserve or shutil.disk_usage(out).free<reserve+2*1024**3:
             print(f'Stopping before scene {i} to preserve disk space.',flush=True)
@@ -77,7 +78,7 @@ def run(args):
             path=stage/layout
             subprocess.run([sys.executable,str(HERE/'render.py'),'--recipe',meal['recipe'],
                 '--vessel',meal['vessel'],'--seed',str(meal['seed']),'--layout',layout,
-                '--sequence-fps',str(args.sequence_fps),'--width',str(args.width),'--samples',str(args.samples),'--views',str(args.views),
+                *(['--flow'] if args.flow else []),'--sequence-fps',str(args.sequence_fps),'--width',str(args.width),'--samples',str(args.samples),'--views',str(args.views),
                 '--gpu',args.gpu,'--out',str(path),*(['--photosites'] if args.photosites else []),
                 *(['--blend'] if args.blend else [])],check=True,stdout=subprocess.DEVNULL)
             captures=sorted(marker.parent for marker in path.rglob('VALIDATED'))
@@ -87,7 +88,7 @@ def run(args):
                 checks=validate(folder)
                 data=json.loads((folder/'scene.json').read_text())
                 if data['generator']['source']!=spec['source']: raise ValueError('Generator changed during run')
-                if k: matched(captures[0],folder,verbose=False)
+                if k: matched(captures[k-1],folder,verbose=False)
                 if originals: matched(originals[k],folder,verbose=False)
                 rows.append(dict(path=str(folder.relative_to(stage)),layout=layout,view=k,validation=checks,
                                  seal_sha256=sha256(folder/'VALIDATED')))
@@ -107,6 +108,7 @@ if __name__=='__main__':
     p.add_argument('--count',type=int,required=True)
     p.add_argument('--width',type=int,default=768)
     p.add_argument('--views',type=int,default=1)
+    p.add_argument('--flow',action='store_true')
     p.add_argument('--sequence-fps',type=int,default=0)
     p.add_argument('--samples',type=int,default=24)
     p.add_argument('--limit-gib',type=float,default=4)
@@ -117,5 +119,6 @@ if __name__=='__main__':
     args=p.parse_args()
     if args.start<0 or min(args.views,args.count,args.samples,args.limit_gib)<=0 or args.width<96 or args.width%3:
         p.error("Positive counts and a width divisible by three and at least 96 required")
+    if args.flow and args.views<2: p.error('--flow requires two or more views')
     if not 0<=args.sequence_fps<=60: p.error('Invalid sequence rate')
     run(args)

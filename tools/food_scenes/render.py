@@ -152,6 +152,9 @@ def run(args,destinations):
     context=furnish(scene,args.seed,kind,args.recipe,args.context)
     diameter={'bowl':204*getattr(scene,'bowl_scale',1.),'plate':272,'board':334}[kind]
     save_solids(scene,dest)
+    if args.flow:
+        from visibility import export_environment
+        export_environment(dest)
     common=dict(generator=versions(),backend=args.gpu or 'CPU',solids="solids.npz",samples=args.samples,
         engine=bpy.app.version_string,seed=args.seed,recipe=args.recipe,vessel=kind,layout=args.layout,
         lighting=lighting,context=context,solver=getattr(scene,"solver",None),**scene.labels())
@@ -167,7 +170,9 @@ def run(args,destinations):
         sc.camera.name=f'capture {view}'
         sc.camera.data.name=sc.camera.name
         optics.append(sc.camera)
-        if i: shutil.copyfile(dest/'solids.npz',folder/'solids.npz')
+        if i:
+            shutil.copyfile(dest/'solids.npz',folder/'solids.npz')
+            if args.flow: shutil.copyfile(dest/'environment.npz',folder/'environment.npz')
         label=dict(common,camera=cam,view=view)
         if args.photosites:
             # Each RGGB site sees its own ray bundle and rolling row time.
@@ -208,6 +213,7 @@ if __name__=='__main__':
     p.add_argument('--recipe',choices=list(RECIPES),default="berries")
     p.add_argument('--menu',help='Grill, e.g. chicken,wedges,any or toast, e.g. avocado-egg')
     p.add_argument('--seed',type=int,default=10)
+    p.add_argument('--flow',action='store_true',help='Add exact surface motion, geometric visibility and environment meshes')
     p.add_argument('--sequence-fps',type=int,default=0,help='Sample one handheld move at 1–60 frames/s')
     p.add_argument('--view',type=int,default=0)
     p.add_argument('--vessel')
@@ -225,6 +231,7 @@ if __name__=='__main__':
     args=p.parse_args()
     if args.menu and args.recipe not in ('grill','toast'): p.error('--menu requires grill or toast')
     if args.width<96 or args.width%3 or min(args.samples,args.views,args.count)<1: p.error("Positive counts and 3:4 frame required")
+    if args.flow and args.views<2: p.error('--flow requires at least two views')
     if not 0<=args.sequence_fps<=60: p.error('Sequence rate must be in [1,60], or 0 for independent views')
     if min(args.seed,args.view)<0: p.error('Nonnegative seed and view required')
     seed0, view0, root=args.seed,args.view,outside_repo(args.out)
@@ -234,6 +241,10 @@ if __name__=='__main__':
             outside_repo(root/f"{args.seed:09d}_v{view:03d}") for view in range(view0,view0+args.views)]
         run(args,destinations)
         for folder in destinations:
-            for script in ("sensor.py","validate.py"):
-                subprocess.run([sys.executable,str(Path(__file__).with_name(script)),str(folder)],check=True)
+            subprocess.run([sys.executable,str(Path(__file__).with_name("sensor.py")),str(folder)],check=True)
+        if args.flow:
+            import flow
+            flow.build(destinations)
+        for folder in destinations:
+            subprocess.run([sys.executable,str(Path(__file__).with_name("validate.py")),str(folder)],check=True)
             seal(folder)

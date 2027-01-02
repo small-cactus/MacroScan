@@ -90,6 +90,14 @@ python render.py --recipe toast --menu avocado-egg --seed 30 --sequence-fps 12 -
 python archive_roundtrip.py --recipe toast --menu avocado-egg --seed 30 --sequence-fps 12
 ```
 
+### Pixel correspondences
+
+Use `--flow` with at least two views to get geometric optical flow. This works for independent views as well as clips. Neighboring frames have `prev` and `next` records as applicable. Coordinates refer to the sharp pinhole image at the center of the exposure. Blur, refraction, rolling readout, highlights and the motion of a specular reflection have no unique point correspondence in the JPEG.
+
+* `environment.npz` stores the evaluated triangle meshes outside the food catalog, in world meters. Combined with `solids.npz`, this reproduces the segment queries in `visibility.py`.
+* `flow.npz` holds `source_consistent` and the per-direction arrays, such as `next_delta_px` and `next_status`. Add the horizontal and vertical displacement to the source center (column + 0.5, row + 0.5). Only status 3 is a visible correspondence. Status 0 has no source, 1 leaves the destination frustum, 2 is blocked and 4 is uncertain. Outside and missing entries have zero displacement by convention.
+* `point_z_mm` is the depth that the original point would have in the new view. `first_z_mm` and `first_object_id` describe the first surface on the exact subpixel ray to that point. They include transparent geometry. A nearer surface more than 0.025 mm away blocks the point. An independent registration pass checks same-camera rays against the renderer and marks conflicting source samples. The tolerances are for floating point and mesh precision.
+
 ### Controlled rearrangements
 
 In the salmon pair, individual grains land on the inside of the bowl or plate. The long-grain size prior uses reported [freshly cooked Langi grain lengths and aspect ratios](https://www.sciencedirect.com/science/article/pii/S0260877418302991). The medium-grain sizes and density are estimates. A portion of the rice, edamame and garnishes can land on top of the fish. The paired validator compares local vertices, triangles, ingredient assignments, masses and calibration. Across camera views it also requires identical transforms. This can isolate presentation effects in a deliberately controlled experiment. It cannot explain what happened in an unrelated real scan without measurements of that scan.

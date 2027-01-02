@@ -95,6 +95,9 @@ def validate(path):
     if 'editable' in label:
         require(label['editable']=='scene.blend' and (folder/'scene.blend').is_file(),'missing editable scene')
     if 'solids' in label: check_solids(folder/'solids.npz',label)
+    if 'flow' in label:
+        import flow
+        flow.validate(folder,label)
     cam=label['camera']
     w,h=cam['width'],cam['height']
     if cam.get("shutter")=='top_to_bottom':
