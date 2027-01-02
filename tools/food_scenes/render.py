@@ -11,6 +11,7 @@ import bpy
 from mathutils import Vector, Euler
 from geometry import Scene
 from room import kitchen, vessel
+from shaders import material_passes
 from recipes import RECIPES
 
 
@@ -72,10 +73,12 @@ def camera(sc, r, subject_z):
     sc.render.use_motion_blur=True
     sc.render.motion_blur_shutter=exposure*sc.render.fps
     ob.rotation_mode='QUATERNION'
+    trajectory=[]
     for frame in (0,1,2):
         t=(frame-1)/sc.render.fps
         ob.location=pos+t*speed
         ob.rotation_quaternion=rot @ Euler(angular*t).to_quaternion()
+        trajectory.append(dict(seconds=t,location_m=list(ob.location),rotation_wxyz=list(ob.rotation_quaternion)))
         for key in ('location','rotation_quaternion'): ob.keyframe_insert(data_path=key,frame=frame)
     sc.frame_set(1)
     w,h=sc.render.resolution_x,sc.render.resolution_y
@@ -84,7 +87,7 @@ def camera(sc, r, subject_z):
         cv_camera_to_world_m=(np.asarray(ob.matrix_world)@np.diag([1,-1,-1,1])).tolist(),
         sensor_height_mm=cam.sensor_height,lens_mm=cam.lens,focus_m=cam.dof.focus_distance,
         aperture=cam.dof.aperture_fstop,exposure_s=exposure,velocity_m_s=list(speed),
-        angular_rad_s=list(angular),elevation_deg=math.degrees(angle))
+        trajectory=trajectory,angular_rad_s=list(angular),elevation_deg=math.degrees(angle))
 
 
 def render(sc, file):
@@ -117,6 +120,7 @@ def run(args):
     sc.cycles.pixel_filter_type='BOX'
     layer=sc.view_layers[0]
     layer.use_pass_z=layer.use_pass_normal=layer.use_pass_diffuse_color=layer.use_pass_object_index=True
+    material_passes(layer)
     render(sc,dest/'truth.exr')
 
 

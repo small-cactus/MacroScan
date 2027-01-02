@@ -108,3 +108,25 @@ def wood(dark):
         ('835132','b57647','d39863','dfa875','f7cf9a'))))
     s.set('Base Color',s.mix(ramp,pore,.19,'MULTIPLY'))
     return s.bump(n,.18).bump(pore,.056).mat
+
+
+def material_passes(view_layer):
+    """Radiometrically independent PBR channels for the sharp pinhole pass."""
+    for name, kind, socket in (('Base','COLOR','Base Color'), ('Rough','VALUE','Roughness'),
+                                ('Metal','VALUE','Metallic'), ('Coat','VALUE','Coat Weight')):
+        aov=view_layer.aovs.add()
+        aov.name=name
+        aov.type=kind
+        for mat in bpy.data.materials:
+            if not mat.use_nodes: continue
+            tree=mat.node_tree
+            bsdf=tree.nodes.get("Principled BSDF")
+            if not bsdf: continue
+            output=tree.nodes.new("ShaderNodeOutputAOV")
+            output.aov_name=name
+            source=bsdf.inputs[socket]
+            dest=output.inputs['Color' if kind=='COLOR' else 'Value']
+            if source.is_linked:
+                tree.links.new(source.links[0].from_socket,dest)
+            else:
+                dest.default_value=source.default_value

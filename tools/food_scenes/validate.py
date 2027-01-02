@@ -4,7 +4,7 @@ from pathlib import Path
 from collections import defaultdict
 import numpy as np
 from PIL import Image
-from sensor import rays, channel
+from sensor import rays
 
 TABLE={row[0]:row[1:] for row in json.loads(
     (Path(__file__).resolve().parents[2]/'service/sr.json').read_text())}
@@ -43,6 +43,10 @@ def validate(path):
         if info['target']: totals+=amounts
     np.testing.assert_allclose(totals,[label['totals'][i] for i in ('grams',*NAMES)],rtol=1e-9)
     with np.load(folder/'ground_truth.npz') as gt, np.load(folder/'depth.npz') as depth:
+        if 'trajectory' in cam:
+            for key in ['roughness','metallic','coat','base_color']:
+                field=gt[key]
+                require(field.shape[:2]==(h,w) and np.isfinite(field).all() and field.min()>=-1e-5 and field.max()<=1.00001,'bad '+key)
         ids=gt['object_id']
         require(ids.shape==(h,w),'object index')
         require(set(np.unique(ids)) <= {0,*map(int,label['parts']),*label['background'].values()},'unknown object')

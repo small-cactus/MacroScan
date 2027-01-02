@@ -11,8 +11,7 @@ def gaussian_filter(a, sigma):
     return cv2.GaussianBlur(a,(0,0),sigma)
 
 
-def channel(path, name, channels):
-    data=OpenEXR.File(str(path),separate_channels=True).channels()
+def channel(data, name, channels):
     planes=[data['ViewLayer.'+name+'.'+c].pixels for c in channels]
     return np.stack(planes,-1) if len(planes)>1 else planes[0].copy()
 
@@ -121,15 +120,19 @@ def process(folder):
     label=json.loads((dest/'scene.json').read_text())
     cam=label['camera']
     rng=np.random.default_rng([label['seed'],label['view'],921])
-    linear=channel(dest/'rgb.exr','Combined','RGB')
+    linear=channel(OpenEXR.File(str(dest/'rgb.exr'),separate_channels=True).channels(),'Combined','RGB')
     out,raw,isp=phone(linear,cam,rng)
     Image.fromarray(out).save(dest/'photo.jpg',quality=isp['jpeg_quality'],subsampling=0)
     np.savez_compressed(dest/'sensor.npz',bayer12=raw)
-    gt=dest/'truth.exr'
+    gt=OpenEXR.File(str(dest/'truth.exr'),separate_channels=True).channels()
     depth=channel(gt,'Depth','Z')
     ids=channel(gt,'IndexOB','X').astype(np.uint16)
     normal=channel(gt,'Normal','XYZ')
     albedo=channel(gt,'DiffCol','RGB')
+    pbr={}
+    if 'ViewLayer.Base.R' in gt:
+        pbr=dict(base_color=channel(gt,'Base','RGB'),metallic=channel(gt,'Metal','X'),
+                 roughness=channel(gt,'Rough','X'),coat=channel(gt,'Coat','X'))
     z=depth*1000  # Cycles perspective Z is axial, verified by backprojection.
     z[depth>10]=0.
     parts=np.zeros(32768,dtype=np.uint16)
@@ -141,7 +144,7 @@ def process(folder):
         obj[int(i)]=entry['target']
     ing=parts[ids]
     np.savez_compressed(dest/'ground_truth.npz',z_mm=z,normal_world=normal,
-        diffuse=albedo,object_id=ids,ingredient_id=ing,target=obj[ing],kcal_per_g=nutrients[ing])
+        diffuse=albedo,object_id=ids,ingredient_id=ing,target=obj[ing],kcal_per_g=nutrients[ing],**pbr)
     np.savez_compressed(dest/'depth.npz',**lidar(z,normal,linear,cam,rng))
     label['isp']=isp
     (dest/'scene.json').write_text(json.dumps(label,indent=1,allow_nan=False))
