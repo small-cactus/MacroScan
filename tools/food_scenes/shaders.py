@@ -36,6 +36,23 @@ class Surface:
             self.p.inputs[name].default_value=value
         return self
 
+    def math(self, operation, *values):
+        m=self.node("Math")
+        m.operation=operation
+        for index,value in enumerate(values):
+            if isinstance(value,bpy.types.NodeSocket):
+                self.tree.links.new(value,m.inputs[index])
+            else:
+                m.inputs[index].default_value=value
+        return m.outputs[0]
+
+    def cells(self, spacing_mm, *, edges=False):
+        node=self.node('TexVoronoi')
+        node.feature='DISTANCE_TO_EDGE' if edges else 'F1'
+        self.tree.links.new(self.coord,node.inputs['Vector'])
+        node.inputs['Scale'].default_value=1000./spacing_mm
+        return node.outputs['Distance']
+
     def axis(self, which, generated=False):
         separate = self.node('SeparateXYZ')
         self.tree.links.new(self.node('TexCoord').outputs['Generated'] if generated else self.coord,separate.inputs[0])
@@ -96,18 +113,6 @@ def mottled(name, palette, size, pores, relief, rough=.44, *, stretch=(1,1,1), *
     s.set('Base Color',s.mix(col,grain,.09,'MULTIPLY'))
     s.set('Roughness',s.ramp(grain,[(.25,max(.03,rough-.14)),(.75,min(.96,rough+.14))]))
     return s.bump(grain,relief).mat
-
-
-def wood(dark):
-    s=Surface('oiled timber','945932',.41,coat=.09)
-    wide=s.noise(43,detail=4,stretch=(9,1,2),warp=.37,random=False)
-    n=s.noise(4.3,detail=5,stretch=(17,1,1),warp=.28,random=False)
-    pore=s.noise(.48,detail=3,stretch=(9,1,1),random=False)
-    ramp=s.ramp(s.mix(wide,n,.47),list(zip((.29,.42,.49,.54,.67),
-        ('271610','573423','79462d','965939','b47748') if dark else
-        ('835132','b57647','d39863','dfa875','f7cf9a'))))
-    s.set('Base Color',s.mix(ramp,pore,.19,'MULTIPLY'))
-    return s.bump(n,.18).bump(pore,.056).mat
 
 
 def material_passes(view_layer):

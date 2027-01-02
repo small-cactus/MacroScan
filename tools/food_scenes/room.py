@@ -3,7 +3,8 @@ from math import pi, sin, cos
 import numpy as np
 
 from geometry import rings, ellipsoid
-from shaders import Surface, mottled, wood
+from shaders import Surface, mottled
+from tableware import wood, pottery, stone as slab
 
 
 def environment(seed):
@@ -18,8 +19,9 @@ def environment(seed):
 def kitchen(s,seed):
     mood,back,env=environment(seed)
     r=s.rng
-    timber=wood(r.random()<.5)
-    stone=mottled("quartz",r.choice([['afb0a8','e4e2dd','fffefa'],['302f2e','474545','706d69']]),54,.85,.024,.36,coat=.12)
+    s.furnishings=np.random.default_rng([seed,680])
+    timber=wood(r.random()<.5,s.furnishings)
+    stone=slab(r.choice([['afb0a8','e4e2dd','fffefa'],['302f2e','474545','706d69']]),s.furnishings)
     top=[timber,stone][r.integers(2)]
     wall=Surface('paint',r.choice(['e4ddd1','c6bba9','adb7b1','dee1e4']),.83).mat
     satin=Surface('brushed steel','adaaab',.24,metal=.96).mat
@@ -124,9 +126,9 @@ def vessel(s, kind):
     r=s.rng
     glaze=r.choice([['b8b3a9','e2dfd7','f8f6f1'],['171b20','2f3538','47504e'],
                     ['668784','758f90','809998'],['ad7f58','ceaa88','ead5bc']])
-    ceramic=mottled('fired glaze',glaze,63,.46,.021,.20,coat=.27)
+    ceramic=pottery(glaze,kind,s.furnishings)
     if kind=='board':
-        mat=wood(r.random()<.4)
+        mat=wood(r.random()<.4,s.furnishings)
         a=float(r.uniform(-.16,.16))
         s.block('end grain cutting board',(334,233,24),(0,0,12),mat,8,(0,0,a))
         for sign in (-1,1):
