@@ -26,9 +26,11 @@ def phone(linear, cam, rng):
     y,x=np.mgrid[0:h,0:w].astype('f')
     fx=cam['K'][0][0]
     frame=cam['exposure_s']/(cam['aperture']**2)
-    photons_per_unit=4.5e6*frame
+    # Cycles radiance is scene-relative. Calibrate throughput before clipping,
+    # since lowering digital gain cannot recover a saturated color channel.
+    photons_per_unit=1.5e5*frame
     highlights=max(.02,np.percentile(linear@np.array([.213,.715,.072],'f'),97.5))
-    gain=np.clip(5200/(highlights*photons_per_unit),.05,20)
+    gain=np.clip(5200/(highlights*photons_per_unit),.05,36)
     r2=((x+.5-w/2)**2+(y+.5-h/2)**2)/fx**2
     falloff=(1+r2)**-2
     # Sensor channels, finite well capacity and photon shot/read noise.
@@ -61,9 +63,16 @@ def phone(linear, cam, rng):
     # Luminance-guided tone compression and a small amount of local detail.
     luma=xlin@np.array([.213,.715,.072],'f')
     base=gaussian_filter(luma,max(1,w/35))
-    wb=rng.uniform(-.065,.065)
-    xlin*=np.array([1+wb,1.,1-wb],dtype='f')
-    xlin*=1.04/(1.+.23*base[...,None]+.085*luma[...,None])
+    # Estimate illuminant conservatively from bright, near-neutral pixels.
+    patch=xlin[(luma>.55)&(np.ptp(xlin,axis=2)<.34*luma)]
+    neutral=np.median(patch,axis=0) if len(patch)>100 else np.ones(3)
+    balance=np.clip(neutral[1]/neutral,.86,1.17)**.85
+    wb=rng.uniform(-.027,.027)
+    xlin*=balance*np.array([1+wb,1.,1-wb],dtype='f')
+    xlin*=1.22/(1.+.15*base[...,None]+.18*luma[...,None])
+    # Smoothly taper highlights instead of flattening the texture of light food.
+    xlin=np.maximum(xlin-.007,0.)
+    xlin=np.minimum(xlin,.78)+.22*(-np.expm1(-np.maximum(xlin-.78,0.)/.22))
     xlin=np.clip(xlin,0,1)
     xlin=srgb(xlin)
     smoothing=float(rng.uniform(.24,.62))
@@ -71,7 +80,7 @@ def phone(linear, cam, rng):
     xlin+=.37*(xlin-gaussian_filter(xlin,1.15))
     quality=int(rng.integers(88,98))
     return np.clip(255*xlin+.5,0,255).astype('uint8'),raw,dict(
-        mosaic="RGGB", registered_exposures=burst, full_well_e=full_well, read_noise_e=read_noise, wb=wb, gain=float(gain),jpeg_quality=quality,
+        mosaic="RGGB", white_balance=balance.tolist(), clipped_fraction=float((raw==4095).mean()), registered_exposures=burst, full_well_e=full_well, read_noise_e=read_noise, wb=wb, gain=float(gain),jpeg_quality=quality,
         electrons_per_unit=photons_per_unit, efficiency=efficiency.tolist(),smoothing_px=smoothing)
 
 
