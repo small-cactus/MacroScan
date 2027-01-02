@@ -31,6 +31,28 @@ class SceneTests(unittest.TestCase):
         np.testing.assert_array_equal(rgb,replay)
         np.testing.assert_array_equal(mosaic,raw)
 
+    def test_quasistatic_contact(self):
+        from contact import Bed
+        from geometry import ellipsoid
+        b=Bed(25,step=.25)
+        b.cast(ellipsoid((7,4,2),32),xyz=(10.,-7.,5.))
+        stamp=b.stamp(0,ellipsoid((2.,2.,4.),36),(0,0,0))
+        self.assertIsNone(b.drop(stamp,[[0,0],[24,24]]))
+        p=b.drop(stamp,[[10,-7]])
+        q=b.drop(stamp,[[10,-7]])
+        np.testing.assert_allclose(p,[10,-7,11],atol=1e-5)
+        np.testing.assert_allclose(q,[10,-7,19],atol=1e-5)
+        # A tilted support on one edge would leave this particle hovering.
+        b.z.fill(0.)
+        b.z[:,b.mid-6]=8.
+        self.assertIsNone(b.drop(stamp,[0,0],balance=True))
+        # A flake can bridge a gap between the higher supports.
+        b.z.fill(1.)
+        b.z[:,b.mid-4]=8.
+        b.z[:,b.mid+4]=8.
+        pos=b.drop(stamp,[0,0],balance=True)
+        self.assertTrue(11.3<pos[2]<11.6)
+
     def test_response(self):
         from depth_response import response
         z=np.full((256,192),116.,'f')

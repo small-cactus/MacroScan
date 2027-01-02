@@ -122,7 +122,7 @@ def kitchen(s,seed):
     return dict(surface=top.name,backsplash=back,illuminant=mood,key=key,fill=bounce)
 
 
-def vessel(s, kind):
+def vessel(s, kind, recipe):
     r=s.rng
     glaze=r.choice([['b8b3a9','e2dfd7','f8f6f1'],['171b20','2f3538','47504e'],
                     ['668784','758f90','809998'],['ad7f58','ceaa88','ead5bc']])
@@ -144,6 +144,8 @@ def vessel(s, kind):
         profile=[(0,5),(46,5),(47,0),(52,0),(54,4),(63,8),(75,14),(84,23),(93,38),
                  (99,54),(102,68),(102,70),(101,71.5),(99,72),(97,71),(96,69),
                  (94,55),(88,39),(80,26),(69,18),(57,13),(43,11),(0,11)]
+        s.bowl_scale=s.furnishings.uniform(.78,.94) if recipe=='berries' else 1.
+        profile=[(r0*s.bowl_scale,z) for r0,z in profile]
         h=11.
     s.mesh(kind,rings(profile,192),ceramic)
     return h

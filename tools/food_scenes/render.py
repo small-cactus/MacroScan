@@ -106,7 +106,7 @@ def run(args):
     if kind not in kinds: raise ValueError("Unsupported vessel")
     lighting=kitchen(scene,args.seed)
     if args.layout=='mixed' and args.recipe!='salmon': raise ValueError("Layout not available for this recipe")
-    z=recipe(scene,vessel(scene,kind),kind)
+    z=recipe(scene,vessel(scene,kind,args.recipe),kind)
     cam=camera(sc,np.random.default_rng([args.seed,args.view,5001]),z)
     save_solids(scene,dest)
     label=dict(solids="solids.npz",samples=args.samples,engine=bpy.app.version_string,seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,layout=args.layout,
