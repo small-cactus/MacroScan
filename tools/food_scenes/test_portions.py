@@ -46,6 +46,16 @@ class Meals(unittest.TestCase):
             self.assertAlmostEqual(data['consumed'][k]+data['remaining'][k],v)
         self.assertEqual(consume(fixture('burger')[0],[1],['bun'])['parts'],[2,4])
 
+    def test_egg_and_toast(self):
+        label=fixture('grill')[0]
+        label.update(recipe='toast',solver=dict(bread=dict(bread_id=1),egg=dict(yolk=2,albumen=3),
+                                               avocado=None))
+        label['portions']=index(label)[0]
+        data=consume(label,leave=['yolk'])
+        self.assertEqual(data['parts'],[1,3,5])
+        self.assertEqual(data['remaining']['grams'],90.)
+        self.assertEqual(consume(label,leave=['bread','yolk'])['parts'],[5])
+
     def test_invalid_edits(self):
         label=fixture('pizza')[0]
         for args in (([1,1],),([0],),([3],),([1],['bun']),([2],[],[1]),(None,[],[6])):

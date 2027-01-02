@@ -90,6 +90,23 @@ def check_portions(label,gt,depth):
         if label['recipe']=='pizza':
             row=label['solver']['slices'][index-1]
             require(set(row['pieces'])==set(ids) and g['removable']==dict(crust=[row['rim']]),'wrong slice')
+        if label['recipe']=='toast':
+            recipe=label['solver']
+            expected={'bread':recipe['bread']['bread_id']}
+            if recipe['egg']:
+                egg=recipe['egg']
+                expected['yolk']=egg['yolk']
+                a,y=(label['ingredients'][str(egg[c])] for c in ('albumen','yolk'))
+                require(a['target'] and y['target'] and y['fdc_id']==172184 and
+                        {172183,171413}<={v['fdc_id'] for v in a['recipe']['components']},
+                        'incorrect egg nutrients')
+                np.testing.assert_allclose([a['volume_cc'],y['volume_cc']],
+                                           [egg['albumen_cc'],egg['yolk_cc']],rtol=1.e-9)
+            if recipe['avocado']: expected['avocado']=recipe['avocado']['ingredient']
+            require(set(ids)==target and set(g['removable'])==set(expected),'toast components')
+            for name,k in expected.items():
+                must={i for i in ids if label['parts'][str(i)]['ingredient']==k}
+                require(must==set(g['removable'][name]),'toast omission')
         if label['recipe']=='burger' and index==1:
             solver=label['solver']
             require(ids==solver['burger_parts'] and g['removable']==dict(bun=solver['bun_parts']),'wrong bun')

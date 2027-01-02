@@ -4,6 +4,34 @@ import numpy as np
 
 
 class LayerTests(unittest.TestCase):
+    def test_yolk_follows_white(self):
+        import bpy
+        from mathutils.bvhtree import BVHTree
+        from geometry import Scene
+        from render import setup
+        from contact import Bed
+        from skillet import fried
+        scene=setup(311,96,1,None)
+        s=Scene(311)
+        bed=Bed(99.,step=.52)
+        x,y=np.meshgrid(bed.coords,bed.coords)
+        bed.z[:]=26.+.058*x+1.78*np.cos(y*.27+x*.17)
+        summary=fried(s,bed,[0.,0.],.3)
+        white=scene.objects['albumen'].data
+        yolk=scene.objects['yolk'].data
+        self.assertGreater(summary['yolk_cc'],5.)
+        self.assertEqual(summary['albumen_cc'],s.entries[summary['albumen']]['volume_cc'])
+        self.assertEqual(summary['yolk_cc'],s.entries[summary['yolk']]['volume_cc'])
+        self.assertGreater(s.entries[summary['yolk']]['per_100g']['fat_g'],
+                           s.entries[summary['albumen']]['per_100g']['fat_g'])
+        tree=BVHTree.FromPolygons([v.co*1000 for v in white.vertices],
+                                 [tuple(p.vertices) for p in white.polygons])
+        for i in range(0,len(yolk.vertices)//2,19):
+            point=yolk.vertices[i].co*1000
+            ground=tree.ray_cast((point.x,point.y,99.),(0,0,-1))[0]
+            self.assertIsNotNone(ground)
+            self.assertAlmostEqual(point.z-ground.z,.005,delta=.0009)
+
     def test_wet_wedge(self):
         from liquid import film_on_triangles
         xy=np.asarray([(0.,0.),(2.,0.),(3.,1.),(4.,2.),(-.1,3.)])

@@ -82,26 +82,30 @@ def smashed(s,bed,center,angle):
     # bridges narrow pores in the toast.
     upper=cv2.dilate(np.maximum(9.,bed.z),cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(5,5)))
     floor=heights(bed,xx,yy,upper)+.087
-    a,b=r.uniform(47.,55.),r.uniform(25.,30.8)
-    top=np.percentile(floor,72)+r.uniform(9.2,14.4)
+    # Follow the crumb and press the pulp toward the crust. Keep the
+    # thickest ridge to one side of the knife's last pass.
+    a,b=r.uniform(49.,55.),r.uniform(27.,32.)
+    level=np.percentile(floor,78)
+    top=level+r.uniform(5.97,9.62)
     dist=np.hypot(x/a,y/b)
-    field.value=np.maximum(z-top+2.35*dist,25.*(dist-1.))
+    broad=top-1.86*dist+1.32*np.sin(.17*y+.072*x)-1.16*np.sin(.072*x)
+    field.value=np.maximum(z-broad,23.*(dist-1.))
     for _ in range(81):
         xy=r.uniform([-.96,-.86],[.96,.86])
         if np.linalg.norm(xy)>.99: continue
-        pos=[xy[0]*a,xy[1]*b,top-r.uniform(2.11,6.64)]
-        rad=r.uniform(3.1,7.8)
+        pos=[xy[0]*a,xy[1]*b,top-r.uniform(1.08,4.72)]
+        rad=r.uniform(2.47,5.35)
         field.add(pos,pos,rad,rad,.74)
     region=np.where(np.abs(field.value)<7.)
     v=np.column_stack([c[i] for c,i in zip(field.coords,region)])
-    rough=.846*value_noise(v,6.8,r)+.59*value_noise(v,2.2,r)
+    rough=1.03*value_noise(v,6.8,r)+.682*value_noise(v,2.2,r)
     # Parallel furrows and little dislodged lumps left by the tines.
     t=np.maximum(0.,np.sin(v[:,1]*1.39+.26*v[:,0]))
     rough+=1.483*t**4*np.exp(-((v[:,0]+6.)/19.)**2)
     field.value[region]+=np.clip(rough,-4.6,4.6)
-    field.value=rounded_max(field.value,floor-z,.935)
+    field.value=rounded_max(field.value,np.maximum(floor,level-3.7)-z,.893)
     p,f=field.extract()
-    ripe=np.clip(.484+.213*value_noise(p,5.2,r)+.067*value_noise(p,1.4,r),0.,1.)
+    ripe=np.clip(.421+.275*value_noise(p,5.2,r)+.118*value_noise(p,1.4,r),0.,1.)
     food=s.ingredient('Smashed avocado',171705,.953)
     rot=0.,0.,angle
     pos=(*center,0.)

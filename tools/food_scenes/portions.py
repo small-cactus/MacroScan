@@ -26,6 +26,14 @@ def index(label):
     if label['recipe']=='pizza':
         for row in label['solver']['slices']:
             add('Slice '+str(row['id']),row['pieces'],crust=[row['rim']])
+    elif label['recipe']=='toast':
+        meal=label['solver']
+        omissions={'bread':ids[meal['bread']['bread_id']]}
+        if meal['egg']:
+            omissions['yolk']=ids[meal['egg']['yolk']]
+        if meal['avocado']:
+            omissions['avocado']=ids[meal['avocado']['ingredient']]
+        add('Toast',[i for group in ids.values() for i in group],**omissions)
     elif label['recipe']=='burger':
         item=label['solver']['burger_parts']
         bun=label['solver']['bun_parts']

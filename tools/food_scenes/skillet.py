@@ -23,29 +23,28 @@ def fried_mat():
 
 
 def yolk_mat(r):
-    m=Surface('soft yolk','ff9c0a',.217,scatter=2.23,coat=.09)
+    m=Surface('soft yolk','ff9c0a',.217,scatter=2.89,coat=.072)
     grain=m.noise(8.7,4,.519)
     shades=r.choice([['dc4f02','ef7410','ff9703'],['ee7601','ff9d03','ffb914'],
                      ['f18900','ffaf00','ffca09']])
     color=m.ramp(grain,[(.163,shades[0]),(.48,shades[1]),(.804,shades[2])])
-    m.set('Base Color',m.mix(color,'fff3a4',shader_attr(m,'veil')))
+    m.set('Base Color',m.mix(color,'ffefc9',shader_attr(m,'veil')))
     m.set('Roughness',m.ramp(grain,[(.21,.166),(.719,.246)]))
-    m.bump(m.noise(16.),.211).bump(m.noise(1.14),.036)
+    m.bump(m.noise(13.),.309).bump(m.noise(2.14),.052)
     return m.mat
 
 
 def fried(s,bed,center,angle,size=1.):
     r=s.rng
-    food=s.ingredient('Fried egg',173423,1.015)
     # Thin albumen spreads in the pan. A hot uneven perimeter crisps up.
     q,t,e,f=disk(320,85,9,paired_faces=True)
     top=.5-.5*np.cos(e)
     grain=waves(r,t,[(2,6,.088),(7,16,.038),(19,54,.015),(55,92,.005)])
-    rad=(q+.016*np.sin(e))*(1.+grain)*size
-    x,y=rad*np.cos(t)*r.uniform(46.,53.),rad*np.sin(t)*r.uniform(34.,38.4)
+    rad=(q+.012*np.sin(e))*(1.+grain)*size
+    x,y=rad*np.cos(t)*r.uniform(50.,57.),rad*np.sin(t)*r.uniform(38.,45.)
     px,py=place_xy(x,y,center,angle)
     u,v=r.uniform([-13.,-6.],[13.,6.])
-    radius=size*r.uniform(18.8,21.9)
+    radius=size*r.uniform(20.49,23.39)
     d=np.hypot(x-u,y-v)
     # Close the smallest holes without injecting mass into the bread.
     # The cooked white can bridge pores but must follow the major contour.
@@ -57,7 +56,7 @@ def fried(s,bed,center,angle,size=1.):
     cover=upper
     kernel=np.ones((3,3),'f')
     for _ in range(round(24./bed.step)):
-        cover=np.maximum(upper,cv2.dilate(cover,kernel)-bed.step*.93)
+        cover=np.maximum(upper,cv2.dilate(cover,kernel)-bed.step*.688)
     cover=cv2.GaussianBlur(cover,(0,0),1.7/bed.step)
     base=heights(bed,px,py,np.maximum(upper,cover))
     v3=np.column_stack((x,y,np.zeros(len(x))))
@@ -71,34 +70,51 @@ def fried(s,bed,center,angle,size=1.):
         a,b=r.uniform(.49,.977),r.uniform(.77,4.82)
         d2=(x-a*size*49.*cos(alpha))**2+(y-a*size*37.*sin(alpha))**2
         froth+=np.exp(-d2/b**2)*b*r.uniform(.37,.938)
-    thick=5.33+2.13*np.exp(-((d-radius)/9.62)**2)-1.38*q
-    thick+=.39*cloud+.138*micro+froth*.64
-    thick-=2.34*np.clip((radius-d)*.206,0.,1.)
+    thick=5.56+2.07*np.exp(-((d-radius)/8.7)**2)-2.27*q
+    thick+=.39*cloud+.128*micro+froth*.68
+    thick-=2.36*np.clip((radius+1.9-d)*.208,0.,1.)
     thick=np.maximum(.91,thick*(1.-.622*lace)+.59*lace*micro)
-    fold=np.maximum(.0,1.19*cloud+1.04)*lace
+    fold=np.maximum(.0,1.11*cloud+.98)*lace
     z=base+.061+fold+top*thick
     crisp=np.clip(lace+.173*micro+.299*cloud-.26,0.,1.)*np.clip((q-.669)*5.,0.,1.)
     geo=np.column_stack((px,py,z)),f
+    # Only retained pan fat is present in the serving. The thin crisp
+    # edges share the white's nutrient vector. The yolk can be left behind.
+    mixture={172183:31.,171413:r.uniform(.63,3.51)}
+    if r.random()<.76: mixture[173468]=r.uniform(.035,.158)
+    food=s.mixture('Egg white fried in olive oil',mixture,.969)
     white=s.mesh('albumen',geo,fried_mat(),food=food)
     attribute(white,'crisp',crisp)
     attribute(white,'froth',np.clip(froth*.57,0.,1.))
     bed.cast(geo)
-    # Flattened yolk on the white, with a thin opaque veil at the base.
-    q,t,e,f=disk(163,44,15,paired_faces=True)
-    rr=q*(1.+waves(r,t,[(2,3,.024),(4,7,.006)]))+.033*np.sin(e)
-    x,y=radius*np.cos(t)*rr,radius*np.sin(t)*rr*.939
-    px,py=place_xy(x+u,y+v,center,angle)
-    bottom=heights(bed,px,py,cv2.dilate(bed.z,np.ones((3,3),'f')))+.042
-    rise=1.66+r.uniform(10.1,13.6)*(1.-np.minimum(1.,q)**2)**.67
-    top=np.maximum(bottom+1.36,np.percentile(bottom,68)+rise-.026*x)
-    weight=.5-.5*np.cos(e)
-    z=bottom*(1.-weight)+top*weight
-    geo=np.column_stack((px,py,z)),f
-    ob=s.mesh('yolk',geo,yolk_mat(r),food=food)
-    veil=np.clip((q-.91)*7.3+(1.-weight)*.34+.13*np.sin(7.*t+q)+.14*np.cos(4.*t+q),0.,1.)
-    attribute(ob,'veil',veil)
+    # The underside of the yolk shares the white's actual piecewise-linear
+    # surface. Cutting this layer on an independent grid leaves a conspicuous
+    # dark contact ring or forces a yolk through a ridge in the cooked white.
+    from liquid import contour,deposit
+    tris=np.asarray(f,dtype=np.int32)
+    tris=tris[np.all(e[tris]>np.pi-.0001,axis=1)]
+    polar=np.arctan2(y-v,x-u)
+    rr=np.hypot(x-u,(y-v)*1.055)/(radius*(1.+waves(r,polar,[(2,3,.036),(4,8,.016),(9,15,.0076)])))
+    u0=np.median(z[(rr<.89)&(e>np.pi-.001)])
+    curve=np.clip(1.-rr*rr,0.,1.)
+    # High surface tension smooths the exposed top. Approach the actual
+    # contact line continuously through the thin cooked edge.
+    fall=np.clip(curve*4.5,0.,1.)
+    fall=fall*fall*(3.-2.*fall)
+    cap=curve*(1.+.57*(1.-curve))*r.uniform(14.55,17.84)
+    cap*=1.-.28*(1.-fall)
+    h=cap+fall*np.clip(u0-z-.034*(x-u),-cap*.49,cap*.51)
+    geo=contour(np.column_stack((px,py,z+.005,h)),tris,.046)
+    yolk=s.ingredient('Soft egg yolk',172184,1.029)
+    ob=deposit(s,'yolk',geo,yolk_mat(r),yolk)
+    n=len(geo[0])//2
+    depth=geo[0][n:,2]-geo[0][:n,2]
+    rim=value_noise(geo[0][n:],5.32,r)
+    veil=np.clip(1.-depth/(6.9+2.87*np.clip(rim,-1.,1.)),0.,1.)**1.32
+    attribute(ob,'veil',np.tile(veil,2))
     bed.cast(geo)
-    return dict(ingredient=food,radius_mm=radius,peak_mm=float(z.max()))
+    return dict(albumen=food,yolk=yolk,radius_mm=radius,peak_mm=float(geo[0][:,2].max()),
+                albumen_cc=s.entries[food]['volume_cc'],yolk_cc=s.entries[yolk]['volume_cc'])
 
 
 def brunch(s,base,kind):
@@ -116,7 +132,10 @@ def brunch(s,base,kind):
         avo=fan(s,bed,center,angle)
     else:
         if s.menu=='avocado-egg': avo=smashed(s,bed,center,angle)
-        egg=fried(s,bed,center,angle,.914 if avo else 1.)
+        offset=r.uniform([-9.,-5.],[9.,5.])
+        where=center+np.array((cos(angle)*offset[0]-sin(angle)*offset[1],
+                               sin(angle)*offset[0]+cos(angle)*offset[1]))
+        egg=fried(s,bed,where,angle+r.uniform(-.45,.45),r.uniform(.988,1.062))
     cracked_pepper(s,bed,[center],int(r.integers(23,66)))
     if avo or r.random()<.46: sprinkle(s,bed,center,angle)
     s.solver=dict(engine='skillet',bread=bread,egg=egg,avocado=avo,step_mm=bed.step)
