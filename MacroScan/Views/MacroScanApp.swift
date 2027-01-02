@@ -905,11 +905,10 @@ struct RootTabContainer: View {
         selectedPhotoItem = nil
         let generation = journal.resetGeneration
         loadingPhotos += 1
-        let captureRaw = subscription.scanDebugEnabled
         Task {
             defer { loadingPhotos -= 1 }
             let data = try? await item.loadTransferable(type: Data.self)
-            if let data, let photo = await MacroScanAPI.decodeMealPhoto(data, captureDebugRaw: captureRaw) {
+            if let data, let photo = await MacroScanAPI.decodeMealPhoto(data, captureDebugRaw: true) {
                 guard generation == journal.resetGeneration else { return }
                 Haptics.impact(.light)
                 selectedTab = .home

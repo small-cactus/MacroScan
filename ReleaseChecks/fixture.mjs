@@ -208,6 +208,11 @@ async function serve(req, res) {
   const stream = req.headers.accept === "application/x-ndjson";
   if (!stream || req.headers["x-scan-title"] !== "1" || req.headers["x-scan-labels"] !== undefined) return reply({ error: "invalid_input" }, 400);
   const result = estimate(data, scenario);
+  if (req.headers["x-scan-receipt"] === "1") {
+    result.scanReceipt = {version: 2, durationMS: 141, calls: [{
+      durationMS: 128, outputs: [{text: '{"grams":93.1250}'}],
+    }]};
+  }
   if (data.image && !scenario && !data.barcode && data.selection === "all" && data.mode === "fast") {
     result.confidenceCheck = { ingredient: "cooking oil or butter", isLikelyRestaurant: true };
     result.menuCrop = [20, 25, 80, 75];

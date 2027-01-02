@@ -85,6 +85,31 @@ actor PortionNeuralEstimator {
     }
 
     func estimate(image: UIImage, sample: CameraSample?, parallaxImage: UIImage? = nil) -> CameraSample.NeuralPrior? {
+        estimateWithTrace(image: image, sample: sample)?.prior
+    }
+
+    struct Estimate: Codable, Sendable {
+        let prior: CameraSample.NeuralPrior
+        let passes: [Pass]
+        let cnn: InferenceOutput
+        let transformer: InferenceOutput?
+        let transformerUsed: Bool
+        let denseFieldAvailable: Bool
+        let cnnInputSize: Int
+        let transformerInputSize: Int?
+    }
+
+    struct Pass: Codable, Sendable {
+        let model: String
+        let flipped: Bool
+        let durationMS: Double
+        let prediction: InferenceOutput?
+    }
+
+    func estimateWithTrace(image: UIImage, sample: CameraSample?, timeline: ScanTimeline? = nil) -> Estimate? {
+        timeline?.mark("device.start")
+        defer { timeline?.mark("device.end") }
+        var passes: [Pass] = []
         guard let model = loadModelIfAvailable() else { return nil }
         let mnSize = Self.macroNetInputSize(model: model)
         guard let rgbCHW = extractRGB01(from: image, size: mnSize) else { return nil }
@@ -100,7 +125,15 @@ actor PortionNeuralEstimator {
         let da64 = geo?.da64 ?? [Float](repeating: 25.0, count: 64 * 64)
 
         // Stage 1: Run CalorieMap-Loop v5 first (~15 ms on ANE) to obtain real foodProb, kcal/g, and rho (g/cm³).
+        timeline?.mark("CalorieMap2026.start")
         let denseField = liveDenseCalorieField(from: image, liveGeo6: geo?.geo6)
+        timeline?.mark("CalorieMap2026.end")
+        if let denseField {
+            timeline?.record("kcalPerGram_192x192", denseField.kcalPerGram)
+            timeline?.record("foodProbability_192x192", denseField.foodProb)
+            if let rho = denseField.rhoPerCm3 { timeline?.record("gramsPerCm3_192x192", rho) }
+        }
+        if let geo { timeline?.record("denseInput_6x64x64", geo.geo6) }
         let (fp64, kc64, rh64): ([Float], [Float], [Float])
         if let df = denseField, df.width == 192, df.height == 192 {
             fp64 = Self.downsample192To64(df.foodProb)
@@ -133,18 +166,31 @@ actor PortionNeuralEstimator {
         )
         #endif
 
+        if let timeline {
+            for (side, bundle) in [("normal", phys1), ("flipped", phys2)] {
+                guard let bundle else { continue }
+                timeline.record(side + "_geo_10x64x64", bundle.geo10)
+                timeline.record(side + "_physics_25", bundle.phys25)
+                timeline.record(side + "_massAnchors_4", bundle.anchors4)
+                timeline.record(side + "_validPhys_cmEd_2", [bundle.validPhys, bundle.cmEd])
+            }
+        }
+        timeline?.mark("physics.end")
+
         // Stage 3A: MacroNet-CNN (ConvNeXt-Base-384) with 2-pass horizontal-flip TTA on real device
-        guard let cnnOut = runModelWithTTA(model: model, rgb: rgbCHW, imgSize: mnSize, phys1: phys1, phys2: phys2, hasDepth: hasDepth) else {
+        guard let cnnOut = runModelWithTTA(name: Self.modelName, timeline: timeline, passes: &passes, model: model, rgb: rgbCHW, imgSize: mnSize, phys1: phys1, phys2: phys2, hasDepth: hasDepth) else {
             return nil
         }
 
         // Stage 3B: MacroNet-3DViT (EVA-02-Base-448 v5.2 + Bounded Huginn + Internal 360° 3D Amodal Core)
         // Complements CNN local texture precision with 448×448 global attention + 3D amodal scene completion.
         let vitOut: InferenceOutput?
+        var transformerInputSize: Int?
         if let vitModel = loadViT3DModelIfAvailable() {
             let vitSize = Self.macroNetInputSize(model: vitModel)
+            transformerInputSize = vitSize
             if let rgbViT = (vitSize == mnSize) ? rgbCHW : extractRGB01(from: image, size: vitSize) {
-                vitOut = runModelWithTTA(model: vitModel, rgb: rgbViT, imgSize: vitSize, phys1: phys1, phys2: phys2, hasDepth: hasDepth)
+                vitOut = runModelWithTTA(name: Self.vit3DModelName, timeline: timeline, passes: &passes, model: vitModel, rgb: rgbViT, imgSize: vitSize, phys1: phys1, phys2: phys2, hasDepth: hasDepth)
             } else {
                 vitOut = nil
             }
@@ -160,8 +206,10 @@ actor PortionNeuralEstimator {
         let fat: Double
         let sigmaGrams: Double
         let sigma: Double
+        var usedTransformer = false
         if let v = vitOut,
            v.grams.isFinite, v.calories.isFinite, (4...5000).contains(v.grams), (4...8000).contains(v.calories) {
+            usedTransformer = true
             grams = sqrt(max(1.0, cnnOut.grams * v.grams))
             calories = sqrt(max(1.0, cnnOut.calories * v.calories))
             protein = 0.5 * (cnnOut.protein + v.protein)
@@ -189,7 +237,7 @@ actor PortionNeuralEstimator {
         guard (0.10...9.2).contains(ed) else { return nil }
 
         let maskedVol = (hasDepth && phys1.vFoodLocal >= 3.0) ? Int(phys1.vFoodLocal.rounded()) : nil
-        return CameraSample.NeuralPrior(
+        let prior = CameraSample.NeuralPrior(
             grams: (grams * 10).rounded() / 10,
             calories: (calories * 10).rounded() / 10,
             sigma: (sigma * 1000).rounded() / 1000,
@@ -200,6 +248,8 @@ actor PortionNeuralEstimator {
             carbsGrams: carbs.isFinite && carbs >= 0 ? (carbs * 10).rounded() / 10 : nil,
             fatGrams: fat.isFinite && fat >= 0 ? (fat * 10).rounded() / 10 : nil
         )
+        return Estimate(prior: prior, passes: passes, cnn: cnnOut, transformer: vitOut, transformerUsed: usedTransformer,
+                        denseFieldAvailable: denseField != nil, cnnInputSize: mnSize, transformerInputSize: transformerInputSize)
     }
 
     /// Runs a single fast natively multimodal RGB (+ optional 3D LiDAR `geo6`) pass (~12 ms on ANE)
@@ -840,6 +890,7 @@ actor PortionNeuralEstimator {
     }
 
     private func runModelWithTTA(
+        name: String, timeline: ScanTimeline?, passes: inout [Pass],
         model: MLModel,
         rgb: [Float],
         imgSize: Int,
@@ -847,14 +898,20 @@ actor PortionNeuralEstimator {
         phys2: PhysicsBundle?,
         hasDepth: Bool
     ) -> InferenceOutput? {
-        guard let pass1 = runV4Inference(model: model, rgb: rgb, imgSize: imgSize, bundle: phys1, hasDepth: hasDepth) else {
-            return nil
+        func predict(_ pixels: [Float], _ bundle: PhysicsBundle, flipped: Bool) -> InferenceOutput? {
+            let stage = name + (flipped ? ".flipped" : ".normal")
+            timeline?.mark(stage + ".start")
+            let start = DispatchTime.now().uptimeNanoseconds
+            let result = runV4Inference(model: model, rgb: pixels, imgSize: imgSize, bundle: bundle, hasDepth: hasDepth)
+            let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+            timeline?.mark(stage + ".end")
+            passes.append(Pass(model: name, flipped: flipped, durationMS: ms, prediction: result))
+            return result
         }
+        guard let pass1 = predict(rgb, phys1, flipped: false) else { return nil }
         guard let phys2 else { return pass1 }
         let rgbFlip = horizontalFlip(rgb, channels: 3, height: imgSize, width: imgSize)
-        guard let pass2 = runV4Inference(model: model, rgb: rgbFlip, imgSize: imgSize, bundle: phys2, hasDepth: hasDepth) else {
-            return pass1
-        }
+        guard let pass2 = predict(rgbFlip, phys2, flipped: true) else { return pass1 }
         return InferenceOutput(
             grams: sqrt(max(1.0, pass1.grams * pass2.grams)),
             calories: sqrt(max(1.0, pass1.calories * pass2.calories)),
@@ -878,7 +935,7 @@ actor PortionNeuralEstimator {
         return nil
     }
 
-    private struct InferenceOutput {
+    struct InferenceOutput: Codable, Sendable {
         let grams: Double
         let calories: Double
         let protein: Double

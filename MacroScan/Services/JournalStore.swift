@@ -768,6 +768,7 @@ final class JournalStore: ObservableObject {
             finishBackgroundWritesIfIdle()
         }
         guard let initialJob = jobs.first(where: { $0.id == jobId }) else { return }
+        let timeline = ScanTimeline()
         let tutorial = initialJob.guided && !initialJob.edited
         let start = Date()
         let detailed = input.mode != .fast
@@ -800,6 +801,8 @@ final class JournalStore: ObservableObject {
             input.selection == "all" && input.hint == nil && input.description == nil && input.barcode == nil
 
         async let preparedBase64Task: String? = Task.detached(priority: .userInitiated) {
+            timeline.mark("jpeg.start")
+            defer { timeline.mark("jpeg.end") }
             if repeating { return original?.imageUri }
             if let raw = input.base64JPEG, !raw.isEmpty { return raw }
             return input.upload?.jpeg()
@@ -810,19 +813,23 @@ final class JournalStore: ObservableObject {
                   let measurement = input.measurement, let photo = input.image else { return nil }
             let aspect = Double(photo.size.width / max(1, photo.size.height))
             return await Task.detached(priority: .userInitiated) {
-                measurement.scanEvidence(aspect: aspect, detailed: detailed)
+                timeline.mark("geometry.start")
+                defer { timeline.mark("geometry.end") }
+                return measurement.scanEvidence(aspect: aspect, detailed: detailed)
             }.value
         }()
 
         async let matchTask: (vector: [Float]?, match: RecentScanContext?) = {
             guard needsPhotoEvidence, let photo = input.image else { return (nil, nil) }
+            timeline.mark("matching.start")
+            defer { timeline.mark("matching.end") }
             return await RecentScanCoherence.shared.extractAndMatch(image: photo)
         }()
 
-        async let neuralTask: CameraSample.NeuralPrior? = {
+        async let neuralTask: PortionNeuralEstimator.Estimate? = {
             guard needsPhotoEvidence, let photo = input.image else { return nil }
             let sampleForNeural = input.base64JPEG == nil ? input.measurement : nil
-            return await PortionNeuralEstimator.shared.estimate(image: photo, sample: sampleForNeural, parallaxImage: input.parallaxImage)
+            return await PortionNeuralEstimator.shared.estimateWithTrace(image: photo, sample: sampleForNeural, timeline: timeline)
         }()
 
         let preparedBase64 = await preparedBase64Task
@@ -838,7 +845,8 @@ final class JournalStore: ObservableObject {
         var evidence = input.prepared ? input.preparedEvidence : (preparedBase64 != nil ? await camEvidenceTask : nil)
         let tiles: [String]? = nil
         let matchResult = await matchTask
-        let neuralPrior = preparedBase64 != nil ? await neuralTask : nil
+        let deviceEstimate = preparedBase64 != nil ? await neuralTask : nil
+        let neuralPrior = deviceEstimate?.prior
         if Task.isCancelled { return }
 
         let transaction = subscription.jwsToken
@@ -865,7 +873,26 @@ final class JournalStore: ObservableObject {
         }
         let cameraEvidence = evidence
         guard !Task.isCancelled, let index = jobs.firstIndex(where: { $0.id == jobId }) else { return }
+        let archive = DebugCaptureStore.shared
+        let captureSource = input.measurement ?? input.archiveOnly
+        let pixels = input.image?.cgImage.map { [$0.width, $0.height] }
+        timeline.mark("prepared")
         if !input.prepared {
+            // Queue on the same serial writer as deletion before the request
+            // can suspend or the recovery draft can drop the original buffers.
+            if let capture = captureSource?.rawDebugCapture {
+                archive.save(capture, for: jobId)
+            } else if let frame = captureSource?.arArchive {
+                archive.saveFrame(frame, for: jobId)
+            } else if let old = replacesId ?? editingID {
+                archive.cloneCapture(from: old, to: jobId)
+            }
+            archive.saveTensors(timeline.drainMaps(), for: jobId)
+            archive.saveCalculation(ScanDeviceInput(startedAtMS: timeline.startedAtMS, timeline: timeline.events,
+                inputPixels: pixels, depthOrigin: captureSource?.captureOrigin.rawValue,
+                depthNote: captureSource?.depthDiagnosticNote, camera: cameraEvidence, deviceModels: deviceEstimate,
+                recentMatch: recentScanContext), name: "input.json", for: jobId)
+
             var draft = input
             draft.prepared = true
             draft.preparedEvidence = cameraEvidence
@@ -874,6 +901,7 @@ final class JournalStore: ObservableObject {
             draft.upload = nil
             draft.image = nil
             draft.measurement = nil
+            draft.archiveOnly = nil
             draft.parallaxImage = nil
             jobs[index].recoveryInput = draft
             // A relaunch must send the identical JPEG and reservation token, even if
@@ -885,6 +913,7 @@ final class JournalStore: ObservableObject {
         do {
             // Launch the scan request immediately; thumbnail decoding and debug record capture
             // run concurrently while the network request is in flight (zero pre-request blocking!).
+            timeline.mark("request.start")
             async let response = MacroScanAPI.shared.scanMeal(
                 base64Image: repeating ? nil : preparedBase64,
                 tiles: tiles,
@@ -905,17 +934,15 @@ final class JournalStore: ObservableObject {
             ) { [weak self] update in
                 guard !Task.isCancelled, let self,
                       let index = self.jobs.firstIndex(where: { $0.id == jobId }) else { return }
+                switch update {
+                case .stage(let stage): timeline.mark("progress." + stage.rawValue)
+                case .title: timeline.mark("progress.title")
+                }
                 self.jobs[index].receive(update)
             }
             if captureDebug {
-                let rawCapture = input.measurement?.rawDebugCapture
                 let host = MacroScanAPI.currentEndpointHost
                 let debugRecord = await Task.detached(priority: .utility) {
-                    if let rawCapture {
-                        DebugCaptureStore.shared.save(rawCapture, for: jobId)
-                    } else if let replacesId {
-                        DebugCaptureStore.shared.cloneCapture(from: replacesId, to: jobId)
-                    }
                     return ScanDebugPayloadFormatter.buildRecord(
                         id: jobId,
                         input: input,
@@ -945,6 +972,7 @@ final class JournalStore: ObservableObject {
                 }
             }
             let result = try await response
+            timeline.mark("request.received")
             guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
             if let replacesId, !entries.contains(where: { $0.scanId == replacesId }) {
                 jobs.removeAll { $0.id == jobId }
@@ -1106,6 +1134,20 @@ final class JournalStore: ObservableObject {
             if let portion = input.rescanPortion {
                 meal = meal.portioned(scale: portion.scale, label: portion.label)
             }
+            let factor = isEstimatedPhotoMeal ? goals?.resolvedDirection.calorieCalibrationFactor(
+                estimatedCalories: food.calories?.amount, neuralCalories: cameraEvidence?.neuralPrior?.calories
+            ) ?? 1 : 1
+            timeline.mark("display.ready")
+            let calculation = ScanCalculation(
+                startedAtMS: timeline.startedAtMS, timeline: timeline.events, resumed: input.prepared,
+                mode: input.mode, source: initialJob.source, selection: input.selection,
+                description: input.description, correction: input.hint, barcode: input.barcode,
+                homeDefaults: preferences, inputPixels: pixels,
+                depthOrigin: captureSource?.captureOrigin.rawValue, depthNote: captureSource?.depthDiagnosticNote,
+                server: result.scanReceipt, metadata: meal.scanMetadata, serverFood: result.food,
+                goalFactor: factor, portionScale: input.rescanPortion?.scale, displayedFood: meal.nutrients
+            )
+            archive.saveCalculation(calculation, name: "calculation.json", for: jobId)
             if captureDebug, var rec = debugRecords[jobId] {
                 let gramsList = (meal.nutrients.ingredients ?? []).compactMap { $0.presentation.grams }
                 rec.outcome = ScanDebugRecord.Outcome(
@@ -1275,6 +1317,7 @@ final class JournalStore: ObservableObject {
             if job.inlineEdit { LocalMetrics.record(.editCancelled) }
         }
         for key in canceled {
+            DebugCaptureStore.shared.removeCapture(for: key)
             forgetQuestions(key)
             thumbnails.removeObject(forKey: key as NSString)
             activeTasks.removeValue(forKey: key)?.cancel()
@@ -1285,7 +1328,10 @@ final class JournalStore: ObservableObject {
     func cancelAllJobs() {
         for request in editQuestions { request.task.cancel() }
         editQuestions.removeAll()
-        for job in jobs { thumbnails.removeObject(forKey: job.id as NSString) }
+        for job in jobs {
+            DebugCaptureStore.shared.removeCapture(for: job.id)
+            thumbnails.removeObject(forKey: job.id as NSString)
+        }
         for task in activeTasks.values { task.cancel() }
         activeTasks.removeAll()
         jobs.removeAll()
@@ -1478,6 +1524,7 @@ final class JournalStore: ObservableObject {
         }
         if case .preview = status, let parent {
             // Replace a pending edit and its original in a single durable transition.
+            DebugCaptureStore.shared.removeCapture(for: parent)
             var reordered = jobs
             reordered.removeAll { $0.id == parent || $0.id == id }
             if waitForTurn { reordered.append(job) } else { reordered.insert(job, at: 0) }
@@ -1499,7 +1546,10 @@ final class JournalStore: ObservableObject {
             for job in jobs where job.referenceSource == replacesId && job.id != saved.scanId {
                 cancelJob(id: job.id)
             }
-            if saved.scanId != replacesId { forgetQuestions(replacesId) }
+            if saved.scanId != replacesId {
+                forgetQuestions(replacesId)
+                DebugCaptureStore.shared.removeCapture(for: replacesId)
+            }
             saved.date = entries[index].date
             entries[index] = saved
         } else {

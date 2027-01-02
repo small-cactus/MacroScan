@@ -1134,6 +1134,73 @@ final class ScanChecks: XCTestCase {
     }
   }
 
+  func testNormalScanDiagnosticRoundTripAndDeletion() async throws {
+    let (journal, plan, _) = try await setupUnlimitedJournal()
+    plan.setScanDebugMode(false)
+    let data = try galleryFile(absolute: true, orientation: 6)
+    let decoded = await MacroScanAPI.decodeMealPhoto(data, captureDebugRaw: true)
+    let photo = try XCTUnwrap(decoded)
+    let raw = try XCTUnwrap(photo.measurement?.rawDebugCapture)
+    let native = try XCTUnwrap(raw.rawDepthMetersFloat32)
+    journal.enqueueMeal(photo.input(mode: .fast, preview: true), subscription: plan)
+    let meal = try await preview(journal)
+    let id = meal.scanId
+    XCTAssertNil(journal.debugRecord(for: id))
+    journal.commitPreview(jobId: id)
+    let store = DebugCaptureStore.shared
+    let files = store.storedFiles(for: id)
+    XCTAssertEqual(files.first { $0.name == "lidar_depth_raw_meters_float32.bin" }?.data, native)
+    let saved = store.calculations(for: id)
+    let json = try XCTUnwrap(saved.first { $0.name == "calculation.json" }?.data)
+    let report = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
+    let server = try XCTUnwrap(report["server"] as? [String: Any])
+    XCTAssertEqual(server["durationMS"] as? Int, 141)
+    XCTAssertTrue(String(decoding: json, as: UTF8.self).contains("93.1250"))
+    let events = try XCTUnwrap(report["timeline"] as? [[String: Any]])
+    let times = events.compactMap { $0["offsetMS"] as? Double }
+    XCTAssertEqual(times.sorted(), times)
+    XCTAssertTrue(events.contains { ($0["stage"] as? String) == "request.received" })
+    let url = try DebugScanExporter.buildExportZip(scanId: id, meal: meal, debugRecord: nil)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let zip = try Data(contentsOf: url)
+    XCTAssertTrue(zip.contains(native))
+    XCTAssertTrue(zip.contains(json))
+    XCTAssertFalse(zip.contains(Data("FixtureSecret".utf8)))
+    XCTAssertTrue(zip.contains(try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(meal.imageUri)))))
+    let photoFile = try XCTUnwrap(DebugRawCapture.shareableImage(data, name: "original_photo.jpg"))
+    let src = try XCTUnwrap(CGImageSourceCreateWithData(photoFile.1 as CFData, nil))
+    let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])
+    XCTAssertNil(props[kCGImagePropertyGPSDictionary])
+    XCTAssertEqual(props[kCGImagePropertyPixelWidth] as? Int, 640)
+    XCTAssertEqual(props[kCGImagePropertyPixelHeight] as? Int, 480)
+    print("TRACE_FIXTURE source=\(data.count) native=\(native.count) zip=\(zip.count) stored=\(store.storedBytes(for: id))")
+    journal.removeMeal(meal)
+    XCTAssertTrue(store.storedFiles(for: id).isEmpty)
+    XCTAssertTrue(store.calculations(for: id).isEmpty)
+  }
+
+  func testScanRetentionKeepsCalculationsAndExactTensorBits() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = DebugCaptureStore(baseURL: dir, byteBudget: 16000)
+    let values = (0..<1000).map { Float($0) / 113 }
+    var raw = values.withUnsafeBytes { Data($0) }
+    raw.append(withUnsafeBytes(of: Float.nan) { Data($0) })
+    store.saveTensors(["test": raw], for: "a")
+    store.saveCalculation(["stage": "first"], name: "calculation.json", for: "a")
+    XCTAssertEqual(store.storedFiles(for: "a").first?.data, raw)
+    store.cloneCapture(from: "a", to: "b")
+    store.removeCapture(for: "a")
+    XCTAssertEqual(store.storedFiles(for: "b").first?.data, raw)
+    for i in 0..<26 { store.saveTensors(["test": raw], for: "id-\(i)") }
+    XCTAssertTrue(store.storedFiles(for: "b").isEmpty)
+    XCTAssertEqual(store.calculations(for: "b").first?.name, "original_calculation.json")
+    XCTAssertEqual(store.storedFiles(for: "id-25").first?.data, raw)
+    XCTAssertLessThanOrEqual((0..<26).reduce(0) { $0 + store.storedBytes(for: "id-\($1)") }, 16000)
+    store.clearAll()
+    XCTAssertTrue(store.calculations(for: "b").isEmpty)
+  }
+
   func testImportedMeasurementsAreScopedToTheSameWholePhoto() async throws {
     let (journal, plan, _) = try await setupUnlimitedJournal()
     for absolute: Bool? in [true, false, nil] {

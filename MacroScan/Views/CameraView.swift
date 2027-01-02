@@ -175,7 +175,6 @@ final class CameraSessionController: NSObject, ObservableObject {
     // callback on an interrupted capture.
     private var pendingPhoto: (id: Int64, completion: (UIImage?, CameraSample?, UIImage?) -> Void)?
     private var pendingDepthNote: String?
-    private var captureHighResDebugDepth = false
     var acceptsLiveBarcodes = false {
         didSet { if !acceptsLiveBarcodes { clearBarcode() } }
     }
@@ -765,7 +764,6 @@ final class CameraSessionController: NSObject, ObservableObject {
 
         sessionQueue.async { [weak self] in
             guard let self else { return }
-            self.captureHighResDebugDepth = captureHighResDebug
             #if !targetEnvironment(simulator) && canImport(ARKit)
             if self.arKitRunning {
                 self.captureFromARSessionLocked(completion: completion)
@@ -851,14 +849,10 @@ extension CameraSessionController: AVCapturePhotoCaptureDelegate {
             if meter != nil {
                 built.hiResDepth = PortionMeter.highRes(from: photo.depthData)
             }
-            if captureHighResDebugDepth {
-                if let fileData {
-                    built.rawDebugCapture = DebugRawCapture.fromAVCapturePhoto(
-                        fileData: fileData,
-                        metadata: photo.metadata,
-                        depthData: photo.depthData
-                    )
-                }
+            if let fileData {
+                built.rawDebugCapture = DebugRawCapture.fromAVCapturePhoto(
+                    fileData: fileData, metadata: photo.metadata, depthData: photo.depthData
+                )
             }
             sample = built
         } else {
@@ -1574,7 +1568,8 @@ extension CameraSessionController {
             let rawW = CVPixelBufferGetWidth(pb)
             let rawH = CVPixelBufferGetHeight(pb)
             let zoom: Double = self.bufferLock.withLock { max(1.0, self.lockedZoomPreset) }
-            var ci = CIImage(cvPixelBuffer: pb).oriented(rawW > rawH ? .right : .up)
+            let full = CIImage(cvPixelBuffer: pb).oriented(rawW > rawH ? .right : .up)
+            var ci = full
             if zoom >= 1.5 {
                 let ext = ci.extent
                 let cw = ext.width / CGFloat(zoom)
@@ -1602,6 +1597,27 @@ extension CameraSessionController {
                     : (meter != nil ? "ARKit LiDAR 1× absolute depth captured (256×192)" : "ARKit frame captured without LiDAR depth")
             )
             sample.hiResDepth = Self.hiResDepthFrame(fromARFrame: depthFrame, zoom: Float(zoom))
+            if let original = zoom >= 1.5 ? self.ciContext.createCGImage(full, from: full.extent) : image?.cgImage {
+                let buffer = depthFrame.sceneDepth?.depthMap
+                let w = buffer.map { CVPixelBufferGetWidth($0) } ?? 0
+                let h = buffer.map { CVPixelBufferGetHeight($0) } ?? 0
+                let native = buffer.flatMap { DebugRawCapture.copyFloatDepth($0) }
+                let k = depthFrame.camera.intrinsics
+                let rgbK = frame.camera.intrinsics
+                let ref = depthFrame.camera.imageResolution
+                let calibration: [String: Any] = [
+                    "source": "ARKit", "nativeWidth": w, "nativeHeight": h,
+                    "rawFloat32Format": "little-endian Float32 meters in sensor order",
+                    "depthOrientation": exifOrientation, "photoUpright": true,
+                    "sensorPixels": [rawW, rawH], "depthReferencePixels": [ref.width, ref.height],
+                    "depthReferenceFxFyCxCy": [k.columns.0.x, k.columns.1.y, k.columns.2.x, k.columns.2.y],
+                    "photoFxFyCxCy": [rgbK.columns.0.x, rgbK.columns.1.y, rgbK.columns.2.x, rgbK.columns.2.y],
+                    "depthTimeOffsetSeconds": depthFrame.timestamp - frame.timestamp,
+                    "zoom": zoom, "uprightCropXYWHBottomLeft": [ci.extent.minX, ci.extent.minY, ci.extent.width, ci.extent.height]
+                ]
+                sample.arArchive = ARScanFrame(image: original, depth: native, width: w, height: h,
+                    orientation: exifOrientation, calibration: DebugRawCapture.encodeJSONObject(calibration))
+            }
             let parallax = self.bestParallaxFrame()
             DispatchQueue.main.async {
                 self.isCapturing = false
@@ -2467,7 +2483,6 @@ struct CameraView: View {
         isLoadingLibraryPhoto = true
         let mode = selectedMode
         let useCircle = (captureStyle == .circle)
-        let captureRaw = subscription.scanDebugEnabled
 
         Task {
             defer {
@@ -2477,7 +2492,7 @@ struct CameraView: View {
                 }
             }
             if let data = try? await item.loadTransferable(type: Data.self),
-               let photo = await MacroScanAPI.decodeMealPhoto(data, captureDebugRaw: captureRaw) {
+               let photo = await MacroScanAPI.decodeMealPhoto(data, captureDebugRaw: true) {
                 let barcode = needsBarcode ? await PackageBarcode.readPhoto(data) : nil
                 guard visible else { return }
                 if needsBarcode && barcode == nil { unreadableBarcode = true; return }

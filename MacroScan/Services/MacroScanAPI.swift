@@ -57,6 +57,34 @@ struct SessionResponse: Decodable {
     let token: String?
 }
 
+// The server sends a small, allowlisted calculation history. Preserve its
+// nested numbers across newer server versions without decoding any HTTP headers.
+indirect enum ScanValue: Codable, Sendable {
+    case object([String: ScanValue]), list([ScanValue]), number(Double), string(String), flag(Bool), null
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let flag = try? c.decode(Bool.self) { self = .flag(flag) }
+        else if let n = try? c.decode(Double.self) { self = .number(n) }
+        else if let s = try? c.decode(String.self) { self = .string(s) }
+        else if let list = try? c.decode([ScanValue].self) { self = .list(list) }
+        else { self = .object(try c.decode([String: ScanValue].self)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case let .object(v): try c.encode(v)
+        case let .list(v): try c.encode(v)
+        case let .number(v): try c.encode(v)
+        case let .string(v): try c.encode(v)
+        case let .flag(v): try c.encode(v)
+        case .null: try c.encodeNil()
+        }
+    }
+}
+
 struct ScanAPIResponse: Decodable {
     struct MenuPhoto: Decodable { let data: String; let source: String? }
     struct DepthModelDebug: Decodable, Equatable, Sendable {
@@ -190,9 +218,10 @@ struct ScanAPIResponse: Decodable {
     let confidenceCheck: MealConfidenceCheck?
     let looksEaten: Bool?
     let depthDebug: DepthModelDebug?
+    let scanReceipt: ScanValue?
 
     enum CodingKeys: String, CodingKey {
-        case tutorialGift, menuPhoto, menuCrop, orderScreenshot, food, reused, question, model, profile, tools, basis, confidenceCheck, looksEaten, depthDebug
+        case tutorialGift, menuPhoto, menuCrop, orderScreenshot, food, reused, question, model, profile, tools, basis, confidenceCheck, looksEaten, depthDebug, scanReceipt
     }
 
     // Auxiliary telemetry and display fields must never discard a valid meal estimate on decode mismatch.
@@ -217,6 +246,7 @@ struct ScanAPIResponse: Decodable {
             menuCrop = nil
         }
         confidenceCheck = try? c.decodeIfPresent(MealConfidenceCheck.self, forKey: .confidenceCheck)
+        scanReceipt = try? c.decodeIfPresent(ScanValue.self, forKey: .scanReceipt)
         depthDebug = try? c.decodeIfPresent(DepthModelDebug.self, forKey: .depthDebug)
     }
 
@@ -672,6 +702,7 @@ actor MacroScanAPI {
             req.setValue(requestID.uuidString, forHTTPHeaderField: "X-Scan-Request")
             if tutorial { req.setValue("1", forHTTPHeaderField: "X-Scan-Tutorial") }
         }
+        if path == "/scan" { req.setValue("1", forHTTPHeaderField: "X-Scan-Receipt") }
         if includeDepthDebug {
             req.setValue("1", forHTTPHeaderField: "X-Scan-Debug")
         }

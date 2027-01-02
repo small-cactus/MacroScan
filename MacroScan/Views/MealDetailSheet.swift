@@ -43,7 +43,7 @@ struct MealDetailSheet: View {
     }
 
     private var canExportDebugHistoryScan: Bool {
-        subscription.scanDebugEnabled && practiceGoals == nil
+        practiceGoals == nil
     }
     private var displayedMeal: MealEntry {
         var copy = meal
@@ -365,7 +365,7 @@ struct MealDetailSheet: View {
                         .background { MacroSurface(shape: Circle()) { _ in Circle().fill(.regularMaterial) } }
                     }
                     .disabled(isExportingDebugZip)
-                    .accessibilityLabel("Export Raw Scan & LiDAR")
+                    .accessibilityLabel("Export scan data")
                     .accessibilityIdentifier("detail.debug.export")
                 }
                 if let onFix {
@@ -726,7 +726,7 @@ struct MealDetailSheet: View {
                 .accessibilityIdentifier("detail.debug.card")
             }
 
-            if canExportDebugHistoryScan {
+            if subscription.scanDebugEnabled && canExportDebugHistoryScan {
                 let manifest = rawCaptureManifest
                 let hasRawLiDAR = manifest?.hasFullLiDAR == true
                 let subtitle: String = {
@@ -734,7 +734,7 @@ struct MealDetailSheet: View {
                         if let w = m.rawDepthWidth, let h = m.rawDepthHeight, m.hasFullLiDAR {
                             return "Original \(m.originalFileName.split(separator: ".").last?.uppercased() ?? "photo") + full LiDAR \(w)×\(h) & calibration (.zip)"
                         }
-                        return "Original \(m.originalFileName.split(separator: ".").last?.uppercased() ?? "photo") + EXIF metadata (.zip)"
+                        return "Original \(m.originalFileName.split(separator: ".").last?.uppercased() ?? "photo") + camera measurements (.zip)"
                     }
                     return "Stored meal photo & JSON metadata (.zip)"
                 }()

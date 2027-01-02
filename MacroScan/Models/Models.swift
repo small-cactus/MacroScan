@@ -661,7 +661,8 @@ struct MealPhoto: Sendable {
                          selection: selection, mode: mode, preview: preview,
                          measurement: whole && barcode == nil ? measurement : nil,
                          parallaxImage: whole && barcode == nil ? parallaxImage : nil,
-                         fromGallery: fromGallery)
+                         fromGallery: fromGallery,
+                         archiveOnly: !whole || barcode != nil ? measurement : nil)
     }
 }
 
@@ -711,6 +712,8 @@ struct ScanInput {
     var prepared = false
     var preparedEvidence: CameraSample.Evidence?
     var preparedContext: RecentScanContext?
+    // Never send whole-frame measurements as evidence for a mask or barcode.
+    var archiveOnly: CameraSample?
 
     var source: ScanSource {
         if hint != nil { return .edit }

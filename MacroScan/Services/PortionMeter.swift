@@ -5,7 +5,7 @@ import Foundation
 
 // Millimetres on the camera Z axis. A short-lived 80 x 60 sample holds
 // calibrated depth for building the aligned server measurement grid and
-// TestFlight visual inspection. Never persist or transmit the raw depth image.
+// local inspection. Only the reduced grid is sent for estimation.
 struct PortionMeter: Sendable {
   static let width = 80, height = 60
   let distances: [Float]
@@ -739,6 +739,7 @@ struct CameraSample: Sendable {
   #if os(iOS)
   var hiResDepth: PortionMeter.HighResFrame? = nil
   var rawDebugCapture: DebugRawCapture? = nil
+  var arArchive: ARScanFrame? = nil
   #endif
   var principalPointOffset: (dx: Double, dy: Double)? = nil
 
