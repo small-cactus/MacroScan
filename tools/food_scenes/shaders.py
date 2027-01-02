@@ -95,7 +95,7 @@ class Surface:
                 m.inputs[i].default_value=color(v) if isinstance(v,str) else v
         return m.outputs[0]
 
-    def transmit_shadows(self, rgb):
+    def transmit_shadows(self, rgb, *, translucent=0.):
         """Attenuate direct light without a refractive caustic path.
 
         Camera and indirect paths still see the full refractive BSDF. Use
@@ -106,7 +106,19 @@ class Surface:
         direct.inputs['Color'].default_value=(*rgb,1.)
         mixed=self.node('MixShader')
         self.tree.links.new(path.outputs['Is Shadow Ray'],mixed.inputs[0])
-        self.tree.links.new(self.p.outputs[0],mixed.inputs[1])
+        closure=self.p.outputs[0]
+        if translucent:
+            # Starchy kernels have a diffuse transmitted component in
+            # addition to their subsurface and specular response.
+            thin=self.node('BsdfTranslucent')
+            self.tree.links.new(self.p.inputs['Base Color'].links[0].from_socket,thin.inputs['Color'])
+            link=self.node('MixShader')
+            link.inputs[0].default_value=translucent
+            self.tree.links.new(closure,link.inputs[1])
+            self.tree.links.new(thin.outputs[0],link.inputs[2])
+            closure=link.outputs[0]
+            self.mat['diffuse_transmission_fraction']=float(translucent)
+        self.tree.links.new(closure,mixed.inputs[1])
         self.tree.links.new(direct.outputs[0],mixed.inputs[2])
         self.tree.links.new(mixed.outputs[0],self.tree.nodes.get('Material Output').inputs['Surface'])
         return self

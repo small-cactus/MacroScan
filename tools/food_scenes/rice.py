@@ -9,25 +9,34 @@ def starch(brown,moisture):
     # Swollen starch distributes illumination through the kernel. Use diffuse
     # subsurface transport with a separate rough, water-rich surface lobe.
     s=Surface('brown rice' if brown else 'white rice','efe6cb',.34,
-              scatter=.63+.73*moisture,coat=.034+.07*moisture)
-    scatter=.43+.29*moisture-(.147 if brown else 0.)
+              scatter=1.06+.88*moisture,coat=.046+.08*moisture)
+    scatter=.58+.28*moisture-(.074 if brown else 0.)
     s.set('Subsurface Weight',scatter)
     s.set('Subsurface Radius',(1.,.956,.87))
-    s.set('Transmission Weight',.024+.071*moisture)
+    s.set('Transmission Weight',.037+.087*moisture)
     grain=s.noise(2.4,3,.46,stretch=(1.61,.34,.32))
     starch=s.noise(4.76,4,.27)
-    palm=s.mix(grain,starch,.44)
-    palette=['a86734','c38850','d8aa6f','edd399','fae6bb'] if brown else [
+    palm=s.mix(s.mix(grain,starch,.44),s.node('ObjectInfo').outputs['Random'],.15)
+    palette=['ae7548','c9975f','dfb77c','efd098','f9e6be'] if brown else [
              'd2c6ae','e6dbc4','f3edda','f7f5ee','fcfaf7']
     pigment=s.ramp(palm,list(zip((.24,.374,.477,.61,.82),palette)))
-    s.set('Base Color',pigment)
+    # Hydration exposes pale starch through a patchy outer layer,
+    # most visible at the steamed tips of brown rice.
+    axis=s.axis('X',True)
+    tip=s.math('ABSOLUTE',s.math('SUBTRACT',axis,.5))
+    split=s.math('ADD',tip,s.math('MULTIPLY_ADD',grain,.69,-.25))
+    pale=s.ramp(split,[(.37,.0),(.56,.086),(.64,.57),(.76,.91)])
+    s.set('Base Color',s.mix(pigment,'fcf5ea',pale))
     s.set('Roughness',s.ramp(starch,[(.25,.35),(.51,.245),(.72,.145)]))
     s.set('IOR',1.361).set('Coat IOR',1.333).set('Coat Roughness',.21)
     s.bump(grain,.063 if brown else .036,.45)
     # Straight-through direct-light term approximates forward scattering
     # through one to two thin grains. Indirect paths use the full material.
-    a=(.44 if brown else .535)+.29*moisture
-    s.transmit_shadows((a,.983*a,.942*a))
+    # Two shadow interfaces for a roughly 1.8 mm mean chord. The
+    # extinction coefficient is an estimate in inverse millimeters.
+    mu=(.252 if brown else .177)-.112*moisture
+    a=float(np.exp(-mu*.9))
+    s.transmit_shadows((a,.988*a,.96*a),translucent=.27+.12*moisture)
     return s.mat
 
 

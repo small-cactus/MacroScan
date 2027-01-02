@@ -102,11 +102,12 @@ def rice(s,base,kind):
     elevation=base+(target/6.3 if kind=='bowl' else target/7.1)
     spread=g.uniform(.078,.174)
     s.cooking=dict(rice='medium' if medium else 'long',brown=bool(brown),
+                   diffuse_transmission=float(mat['diffuse_transmission_fraction']),
                    moisture_index=moisture,target_cooked_g=target)
     # Nearby kernels in a spoonful often share a direction. Pose choices
     # depend on placement, but kernel identities remain paired across layouts.
     direction=g.uniform(-pi,pi)
-    coherence=min(.96,g.uniform(.58,.89)+.17*moisture)
+    coherence=min(.89,g.uniform(.36,.68)+.19*moisture)
     # Rice that gets tossed over other ingredients in the mixed version
     # otherwise sits in the rice bed. Realize all IDs in the same order.
     # A spoonful forms an asymmetric mound. Here gravity seeks the lowest
@@ -131,7 +132,7 @@ def rice(s,base,kind):
             if kind=='plate' and i%23==0:
                 where=g.uniform(67.,99.)*np.array([cos(theta),sin(theta)])
             if g.random()<coherence:
-                theta=direction+1.16*sin(.045*where[0])+.91*sin(.062*where[1]+phase)+g.normal(0,.22)
+                theta=direction+1.16*sin(.045*where[0])+.91*sin(.062*where[1]+phase)+g.normal(0,.39)
                 index=int(np.rint(12*(.5+theta/pi)))%12
             else:
                 index=int(g.integers(12))
@@ -146,7 +147,7 @@ def rice(s,base,kind):
             loss=.096*np.linalg.norm(points-where,axis=1)-support[ay,ax]
             # Preserve the height of large underlying ingredients, never
             # reward additional height created by newly deposited grains.
-            if toss: loss+=g.exponential(1.15,len(points))-.57*(frozen[ay,ax]-support[ay,ax])
+            if toss: loss+=g.exponential(1.15,len(points))-.39*(frozen[ay,ax]-support[ay,ax])
             pos=bed.drop(stamp,points,loss,embed=.098,balance=True)
             if pos is None:
                 pos=bed.drop(stamp,points,loss,embed=.098)
@@ -183,6 +184,34 @@ def edamame(j):
     return ellipsoid((7.1+j*.29,4.88+j*.17,3.96+j*.166),32,warp)
 
 
+def soybean():
+    """Creased cotyledons with a hilum on the indented side."""
+    s=Surface('cooked soybean','a6bb36',.34,coat=.067,scatter=1.26)
+    m=s.math
+    x,y,z=[s.axis(axis,True) for axis in 'XYZ']
+    wrinkle=s.noise(1.9,4,.56,stretch=(2.7,.86,.7))
+    fleck=s.noise(4.6,3,.18,stretch=(1.6,1,.95))
+    random=s.node('ObjectInfo').outputs['Random']
+    wash=s.mix(s.mix(fleck,wrinkle,.24),random,.24)
+    flesh=s.ramp(wash,[(.16,'557a18'),(.42,'88ae28'),(.52,'a3bf33'),(.67,'b8ca47'),(.88,'d1dc74')])
+    # The seed coat wraps around the joint. The pale scar is small and
+    # its boundary isn't a flat stripe across every seed.
+    zz=m('MULTIPLY_ADD',wrinkle,.119,m('SUBTRACT',z,.555))
+    seam=s.ramp(m('ABSOLUTE',zz),[(0.,.57),(.017,.31),(.035,.06),(.069,0.)])
+    u=m('MULTIPLY',m('SUBTRACT',x,.502),4.67)
+    v=m('MULTIPLY',zz,7.3)
+    dist=m('MULTIPLY_ADD',u,u,m('MULTIPLY',v,v))
+    scar=m('MULTIPLY',s.ramp(y,[(.06,1.),(.245,.0)]),s.ramp(dist,[(.42,.88),(.83,.69),(.95,.025)]))
+    s.set('Base Color',s.mix(s.mix(flesh,'526414',seam),'dfce7d',scar))
+    s.set('Subsurface Weight',.42)
+    s.set('Roughness',s.ramp(fleck,[(.27,.23),(.46,.286),(.73,.42)]))
+    s.set('Coat Roughness',.19)
+    s.bump(m('SUBTRACT',1.,seam),.215,.56)
+    s.bump(m('SUBTRACT',1.,scar),.27,.57)
+    s.bump(wrinkle,.105,.66).bump(s.noise(.36,2),.033,.41)
+    return s.mat
+
+
 def salmon(s,base,kind):
     r=s.rng
     floor,rad,bed,finish=rice(s,base,kind)
@@ -199,7 +228,7 @@ def salmon(s,base,kind):
     rng=np.random.default_rng(int(r.integers(1<<32)))
     mixed=s.layout=='mixed'
     veg=s.ingredient("Edamame",168411,1.04)
-    green=mottled('soy bean',['376319','8fb43c','cede7a'],8,.46,.043,.31,scatter=1.36)
+    green=soybean()
     seed=s.ingredient('Sesame',170151,.88)
     black=Surface('black sesame','211b18',.38).mat
     white=Surface('white sesame','e6bf7d',.44).mat
