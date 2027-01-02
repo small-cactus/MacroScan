@@ -369,16 +369,21 @@ struct DebugRawCapture: Sendable {
         let props = CGImageSourceCopyPropertiesAtIndex(src, index, nil) as? [String: Any]
         let orientation = props?[kCGImagePropertyOrientation as String] as? Int ?? 1
         let copy = NSMutableData()
+        // Set orientation inside replacement metadata. ImageIO rejects passing
+        // kCGImageDestinationOrientation and kCGImageDestinationMetadata together.
+        let metadata = CGImageMetadataCreateMutable()
+        CGImageMetadataSetValueMatchingImageProperty(metadata, kCGImagePropertyTIFFDictionary,
+            kCGImagePropertyTIFFOrientation, NSNumber(value: orientation))
         // Lossless metadata rewrite for JPEG/HEIC. Other containers get a
         // single lossless frame with the same pixel dimensions.
         if [UTType.jpeg.identifier, UTType.heic.identifier].contains(type as String),
            let dest = CGImageDestinationCreateWithData(copy, type, 1, nil),
            CGImageDestinationCopyImageSource(dest, src, [
-                kCGImageDestinationMetadata: CGImageMetadataCreateMutable(),
-                kCGImageDestinationOrientation: orientation
+                kCGImageDestinationMetadata: metadata
            ] as CFDictionary, nil),
            let clean = extractImageProperties(from: copy as Data),
-           clean[kCGImagePropertyGPSDictionary as String] == nil {
+           clean[kCGImagePropertyGPSDictionary as String] == nil,
+           (clean[kCGImagePropertyOrientation as String] as? Int ?? 1) == orientation {
             return (name, copy as Data)
         }
         let png = NSMutableData()
@@ -464,6 +469,12 @@ final class ScanTimeline: @unchecked Sendable {
     let startedAtMS = Date().timeIntervalSince1970 * 1000
     private var marks = [Mark]()
     private var maps = [String: Data]()
+    private var rejected: [PortionNeuralEstimator.Pass]?
+    func reject(_ passes: [PortionNeuralEstimator.Pass], reason: String) {
+        lock.withLock { rejected = passes }
+        mark("device.rejected." + reason)
+    }
+    var rejectedPasses: [PortionNeuralEstimator.Pass]? { lock.withLock { rejected } }
 
     func mark(_ stage: String) {
         lock.withLock {
@@ -536,6 +547,7 @@ struct ScanDeviceInput: Encodable {
     let depthOrigin, depthNote: String?
     let camera: CameraSample.Evidence?
     let deviceModels: PortionNeuralEstimator.Estimate?
+    let rejectedPasses: [PortionNeuralEstimator.Pass]?
     let recentMatch: RecentScanContext?
 }
 
@@ -919,7 +931,8 @@ enum DebugScanExporter {
             "hasFullLiDAR": manifest?.hasFullLiDAR ?? false
         ]
         if let manifest {
-            summary["originalFileName"] = manifest.originalFileName
+            summary["capturedAtMS"] = manifest.capturedAt.timeIntervalSince1970 * 1000
+            summary["originalFileName"] = existingPaths.first { $0.hasPrefix("original_photo.") }
             summary["capturedAt"] = ISO8601DateFormatter().string(from: manifest.capturedAt)
             if let rw = manifest.rawDepthWidth, let rh = manifest.rawDepthHeight {
                 summary["rawLiDARResolution"] = "\(rw)x\(rh)"

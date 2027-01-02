@@ -282,7 +282,7 @@ async function serve(req, res) {
   }
   if (scenario === "incomplete") return res.end();
   if (scenario === "malformed") return res.end("{bad}\n");
-  if (scenario === "busy") return res.end('{"error":"busy"}\n');
+  if (scenario === "busy") return res.end('{"error":"busy","scanReceipt":{"calls":[{"httpStatus":429,"durationMS":82}]}}\n');
   // Deliberately split an event and a multi-byte code point across writes.
   const packet = Buffer.from(JSON.stringify({ result }) + "\n");
   const cut = packet.indexOf("·") + 1;

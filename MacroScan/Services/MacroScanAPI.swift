@@ -34,18 +34,20 @@ final class ScanNetworkMonitor: @unchecked Sendable {
 
 enum MacroScanAPIError: LocalizedError {
     case service(code: String?, message: String)
+    case failedScan(code: String?, message: String, receipt: ScanValue)
     case canceled
     case timeout
     case invalidImage
 
     var code: String? {
         if case let .service(code, _) = self { return code }
+        if case let .failedScan(code, _, _) = self { return code }
         return nil
     }
 
     var errorDescription: String? {
         switch self {
-        case let .service(_, message): return message
+        case let .service(_, message), let .failedScan(_, message, _): return message
         case .canceled: return String(localized: "Canceled")
         case .timeout: return String(localized: "The scan timed out. Please try again.")
         case .invalidImage: return String(localized: "Could not read this photo. Please choose another.")
@@ -259,6 +261,7 @@ private struct ScanEvent<Result: Decodable>: Decodable {
     var title: String?
     var result: Result?
     var error: String?
+    var scanReceipt: ScanValue?
 }
 
 enum ScanUpdate: Sendable {
@@ -270,6 +273,7 @@ typealias ScanProgress = @MainActor @Sendable (ScanUpdate) -> Void
 
 private struct ErrorBody: Decodable {
     let error: String?
+    let scanReceipt: ScanValue?
 }
 
 private struct DeleteResponse: Decodable {
@@ -732,7 +736,7 @@ actor MacroScanAPI {
                     for try await line in bytes.lines where !line.isEmpty {
                         try Task.checkCancellation()
                         let event = try decoder.decode(ScanEvent<T>.self, from: Data(line.utf8))
-                        if let code = event.error { throw serviceError(code == "busy" ? code : "analysis_failed") }
+                        if let code = event.error { throw serviceError(code == "busy" ? code : "analysis_failed", receipt: event.scanReceipt) }
                         if let result = event.result { return result }
                         if let stage = event.stage.flatMap(ScanStage.init(rawValue:)) { await progress(.stage(stage)) }
                         if let title = event.title { await progress(.title(title)) }
@@ -765,8 +769,8 @@ actor MacroScanAPI {
         }
 
         if !(200...299).contains(http.statusCode) {
-            let errCode = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
-            throw serviceError(errCode)
+            let failure = try? JSONDecoder().decode(ErrorBody.self, from: data)
+            throw serviceError(failure?.error, receipt: failure?.scanReceipt)
         }
 
         do {
@@ -776,7 +780,7 @@ actor MacroScanAPI {
         }
     }
 
-    private func serviceError(_ errCode: String?) -> MacroScanAPIError {
+    private func serviceError(_ errCode: String?, receipt: ScanValue? = nil) -> MacroScanAPIError {
         let friendly: String = switch errCode {
         case "app_verification", "testflight_unavailable": String(localized: "Could not verify the app download. Check your App Store connection and try again.")
         case "busy": String(localized: "The scan service is busy. Please try again shortly.")
@@ -787,6 +791,7 @@ actor MacroScanAPI {
         case "size": String(localized: "Choose a smaller image.")
         default: String(localized: "The scan service is unavailable. Please try again later.")
         }
+        if let receipt { return .failedScan(code: errCode, message: friendly, receipt: receipt) }
         return MacroScanAPIError.service(code: errCode, message: friendly)
     }
 

@@ -235,31 +235,42 @@ async function executeScan(request, env, ctx, profile, data, refund = async () =
   // A versioned, per-response calculation record for the requesting device.
   // Keep internal diagnostics gated, with no extra storage or model call.
   const receipt = request.headers.get("X-Scan-Receipt") === "1";
+  const attempts = [];
+  const startedAtMS = Date.now();
+  const calculation = (trace, failed = false) => {
+    const { primary, afterDatabase, solPreBlend, visualCheck, additionalPeers, afterPeers, neuralReconcile,
+      afterPhysics, afterRecentMatch, portionView, partial, documentedMenu, measuredRegions,
+      rulerOverlayUsed, relativeDepthUsed, usdaAudit, calls, geometry, databaseRows, barcodeLookup } = trace ?? {};
+    const modelCalls = failed ? attempts.flatMap(t => t.calls) : calls ?? [];
+    return { version: 2, startedAtMS, durationMS: Date.now() - startedAtMS,
+      calls: modelCalls.map(call => ({ ...call, offsetMS: call.startedAtMS - startedAtMS })),
+      geometry, databaseRows, barcodeLookup, primary, afterDatabase, solPreBlend, visualCheck, additionalPeers, afterPeers,
+      neuralReconcile, afterPhysics, afterRecentMatch, portionView, partial, documentedMenu,
+      measuredRegions, rulerOverlayUsed, relativeDepthUsed, usdaAudit };
+  };
+  // Keep only the same allowlist on failure. Provider errors may contain
+  // request details and must never be serialized into an export.
+  const failureReceipt = () => receipt ? calculation(attempts.at(-1), true) : undefined;
   const run = async (progress, signal) => {
-    const startedAtMS = Date.now();
-    const result = await analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(profile), env.IMAGES, progress, signal, includeDepthDebug || receipt);
+    const result = await analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(profile), env.IMAGES,
+      progress, signal, includeDepthDebug || receipt, receipt ? trace => attempts.push(trace) : undefined);
     if (receipt) {
-      const { primary, afterDatabase, visualCheck, additionalPeers, afterPeers, neuralReconcile,
-        afterPhysics, afterRecentMatch, portionView, partial, documentedMenu, measuredRegions,
-        rulerOverlayUsed, relativeDepthUsed, usdaAudit, calls, geometry, databaseRows, barcodeLookup } = result.depthDebug ?? {};
-      result.scanReceipt = { version: 2, startedAtMS, durationMS: Date.now() - startedAtMS,
-        calls: calls ?? [], geometry, databaseRows, barcodeLookup, reused: result.reused === true, primary, afterDatabase, visualCheck, additionalPeers, afterPeers,
-        neuralReconcile, afterPhysics, afterRecentMatch, portionView, partial, documentedMenu,
-        measuredRegions, rulerOverlayUsed, relativeDepthUsed, usdaAudit };
+      result.scanReceipt = { ...calculation(result.depthDebug), reused: result.reused === true };
       if (!includeDepthDebug) delete result.depthDebug;
     }
     return refund.gifted && (result.food || result.reused === true) ? { ...result, tutorialGift: true } : result;
   };
   const titles = request.headers.get("X-Scan-Title") === "1";
   if ((titles || data.mode !== "fast") && request.headers.get("Accept") === "application/x-ndjson")
-    return streamScan(run, refund, ctx, titles, request.headers.get("X-Scan-Labels") === "1");
+    return streamScan(run, refund, ctx, titles, request.headers.get("X-Scan-Labels") === "1", failureReceipt);
   let ok = false;
   try {
     const result = await run();
     ok = !!result.food || result.reused === true;
     return json(result);
   } catch (error) {
-    return String(error.message).startsWith("provider_429") ? fail("busy", 429) : fail("analysis_failed", 502);
+    const busy = String(error.message).startsWith("provider_429");
+    return json({ error: busy ? "busy" : "analysis_failed", scanReceipt: failureReceipt() }, busy ? 429 : 502);
   } finally {
     if (!ok) await refund();
   }

@@ -895,7 +895,7 @@ final class JournalStore: ObservableObject {
             archive.saveCalculation(ScanDeviceInput(startedAtMS: timeline.startedAtMS, timeline: timeline.events,
                 inputPixels: pixels, depthOrigin: captureSource?.captureOrigin.rawValue,
                 depthNote: captureSource?.depthDiagnosticNote, camera: cameraEvidence, deviceModels: deviceEstimate,
-                recentMatch: recentScanContext), name: "input.json", for: jobId)
+                rejectedPasses: deviceEstimate == nil ? timeline.rejectedPasses : nil, recentMatch: recentScanContext), name: "input.json", for: jobId)
 
             var draft = input
             draft.prepared = true
@@ -915,6 +915,7 @@ final class JournalStore: ObservableObject {
         }
 
         var received: ScanAPIResponse?
+        var failureReceipt: ScanValue?
         defer {
             // Preserve interrupted and clarified attempts across retries. Never
             // resurrect a canceled job or retain an HTTP error body.
@@ -929,7 +930,7 @@ final class JournalStore: ObservableObject {
                     let attempt = IncompleteScanAttempt(startedAtMS: timeline.startedAtMS, timeline: timeline.events,
                         mode: input.mode, source: initialJob.source, selection: input.selection, description: input.description,
                         correction: input.hint, barcode: input.barcode, outcome: outcome, question: received?.question,
-                        server: received?.scanReceipt, serverFood: received?.food)
+                        server: received?.scanReceipt ?? failureReceipt, serverFood: received?.food)
                     archive.saveCalculation(attempt, name: "attempt_" + UUID().uuidString + ".json", for: jobId)
                 }
             }
@@ -1251,6 +1252,8 @@ final class JournalStore: ObservableObject {
             if food.name?.isEmpty == false && !repeating { prepareQuestions(for: meal) }
         } catch let err as MacroScanAPIError {
             guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
+            timeline.mark("request.failed")
+            if case let .failedScan(_, _, receipt) = err { failureReceipt = receipt }
             #if MACROSCAN_BETA_ACCESS
             if err.code == "testflight_unavailable" { subscription.setTestFlightUnlimited(false) }
             #endif

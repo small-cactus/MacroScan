@@ -1182,7 +1182,7 @@ function portionSnapshot(food) {
   };
 }
 
-export async function estimate(input, key, fetcher, profile, deps, images, progress = () => {}, signal, includeDepthDebug = false) {
+export async function estimate(input, key, fetcher, profile, deps, images, progress = () => {}, signal, includeDepthDebug = false, onTrace) {
   if (!deps.validate(input)) throw Error("invalid_input");
   if (input.useSavedPortion) return { reused: true };
   const { mode, image, barcode, description, hint } = input;
@@ -1201,6 +1201,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
     visualCheck: null,
     usage: [], calls: [],
   } : null;
+  if (depthTrace) onTrace?.(depthTrace);
   const budget = { ...limits[mode], views: mode === "accurate" ? 1 : 4 };
   const viewer = !fast && image && (images || input.tiles?.length) ? imageTool(!!images) : null;
   // Batch the first inspection with nutrition research. Later views can run
@@ -1482,12 +1483,12 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         body: JSON.stringify(body),
         signal: signal ? AbortSignal.any([signal, timer]) : timer,
       });
+      if (call) call.httpStatus = response.status;
       if (!response.ok) throw Error("provider_" + response.status);
       value = report && response.headers.get("content-type")?.includes("text/event-stream")
         ? await readMealStream(response, report, progress.label)
         : await response.json();
-      if (value.status !== "completed" || !Array.isArray(value.output)) throw Error("incomplete");
-      if (call) {
+      if (call && Array.isArray(value.output)) {
         call.status = "completed";
         call.model = value.model || body.model;
         // Preserve the exact returned text and tool arguments before parsing.
@@ -1503,6 +1504,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
           output: value.usage.output_tokens, reasoning: value.usage.output_tokens_details?.reasoning_tokens,
         };
       }
+      if (value.status !== "completed" || !Array.isArray(value.output)) throw Error("incomplete");
     } catch (e) {
       if (call) call.status = e.name === "TimeoutError" ? "timeout" : "failed";
       throw e;
@@ -1816,7 +1818,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         (data.display?.scene === "order" || data.display?.scene === "package") &&
         deadline - Date.now() > 11000
       ) {
-        const retry = await estimate({ ...input, _forceTwoRound: true }, key, fetcher, profile, deps, images, progress, signal, includeDepthDebug);
+        const retry = await estimate({ ...input, _forceTwoRound: true }, key, fetcher, profile, deps, images, progress, signal, includeDepthDebug, onTrace);
         if (depthTrace && retry.depthDebug) retry.depthDebug.calls.unshift(...depthTrace.calls);
         return retry;
       }

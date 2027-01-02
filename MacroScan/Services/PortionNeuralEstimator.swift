@@ -110,9 +110,15 @@ actor PortionNeuralEstimator {
         timeline?.mark("device.start")
         defer { timeline?.mark("device.end") }
         var passes: [Pass] = []
-        guard let model = loadModelIfAvailable() else { return nil }
+        guard let model = loadModelIfAvailable() else {
+            timeline?.reject(passes, reason: "modelUnavailable")
+            return nil
+        }
         let mnSize = Self.macroNetInputSize(model: model)
-        guard let rgbCHW = extractRGB01(from: image, size: mnSize) else { return nil }
+        guard let rgbCHW = extractRGB01(from: image, size: mnSize) else {
+            timeline?.reject(passes, reason: "rgbUnavailable")
+            return nil
+        }
 
         let geo = sample?.depth?.neuralGeometry(
             orientation: sample?.exifOrientation ?? 1,
@@ -149,6 +155,7 @@ actor PortionNeuralEstimator {
             rh64 = [Float](repeating: 0.72, count: 64 * 64)
         }
 
+        timeline?.mark("physics.start")
         // Stage 2: Exact multi-plane + connected-3D-mound physics bundle (bit-identical to PyTorch v4/v5!)
         let phys1 = Self.computePhysicsBundle(
             hm64: hm64, da64: da64, fp64: fp64, kc64: kc64, rh64: rh64, hasDepth: hasDepth
@@ -179,6 +186,7 @@ actor PortionNeuralEstimator {
 
         // Stage 3A: MacroNet-CNN (ConvNeXt-Base-384) with 2-pass horizontal-flip TTA on real device
         guard let cnnOut = runModelWithTTA(name: Self.modelName, timeline: timeline, passes: &passes, model: model, rgb: rgbCHW, imgSize: mnSize, phys1: phys1, phys2: phys2, hasDepth: hasDepth) else {
+            timeline?.reject(passes, reason: "cnnInference")
             return nil
         }
 
@@ -231,10 +239,14 @@ actor PortionNeuralEstimator {
 
         guard grams.isFinite, calories.isFinite, sigma.isFinite,
               (4...5000).contains(grams), (4...8000).contains(calories), (0.05...2.5).contains(sigma) else {
+            timeline?.reject(passes, reason: "massCaloriesOrUncertaintyOutOfRange")
             return nil
         }
         let ed = calories / grams
-        guard (0.10...9.2).contains(ed) else { return nil }
+        guard (0.10...9.2).contains(ed) else {
+            timeline?.reject(passes, reason: "energyDensityOutOfRange")
+            return nil
+        }
 
         let maskedVol = (hasDepth && phys1.vFoodLocal >= 3.0) ? Int(phys1.vFoodLocal.rounded()) : nil
         let prior = CameraSample.NeuralPrior(

@@ -226,7 +226,18 @@ test("Worker, full food index and HTTP contract", async (t) => {
       }
       const legacy = await submit("fast", false, photo);
       assert.equal(legacy.last.scanReceipt, undefined);
+      behavior = "busy";
+      for (const stream of [false, true]) {
+        const failure = await submit("fast", stream, photo, undefined, true, "macroscan_app_yearly", { "X-Scan-Receipt": "1" });
+        assert.equal(failure.last.error, "busy");
+        const [failed] = failure.last.scanReceipt.calls;
+        assert.equal(failed.httpStatus, 429);
+        assert.equal(failed.status, "failed");
+        assert.ok(failed.durationMS >= 0);
+        assert.doesNotMatch(JSON.stringify(failure.last), /throttle|authorization|base64|YQ==|transaction/i);
+      }
     } finally {
+      behavior = "ok";
       db.exec("UPDATE accounts SET scans=0, accurate=0, searches=0, day=NULL");
       requests = 0;
     }

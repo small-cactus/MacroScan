@@ -1172,9 +1172,11 @@ final class ScanChecks: XCTestCase {
     XCTAssertFalse(zip.contains(Data("FixtureSecret".utf8)))
     XCTAssertTrue(zip.contains(try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(meal.imageUri)))))
     let photoFile = try XCTUnwrap(DebugRawCapture.shareableImage(data, name: "original_photo.jpg"))
+    XCTAssertEqual(photoFile.0, "original_photo.jpg")
     let src = try XCTUnwrap(CGImageSourceCreateWithData(photoFile.1 as CFData, nil))
     let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])
     XCTAssertNil(props[kCGImagePropertyGPSDictionary])
+    XCTAssertEqual(props[kCGImagePropertyOrientation] as? Int, 6)
     XCTAssertEqual(props[kCGImagePropertyPixelWidth] as? Int, 640)
     XCTAssertEqual(props[kCGImagePropertyPixelHeight] as? Int, 480)
     print("TRACE_FIXTURE source=\(data.count) native=\(native.count) zip=\(zip.count) stored=\(store.storedBytes(for: id))")
@@ -1773,7 +1775,10 @@ final class ScanChecks: XCTestCase {
       let error = try XCTUnwrap(journal.firstFailedJob, bad)
       XCTAssertFalse(error.message.isEmpty)
       let files = DebugCaptureStore.shared.calculations(for: error.id)
-      XCTAssertTrue(files.contains { $0.name.hasPrefix("attempt_") }, bad)
+      let failedAttempt = try XCTUnwrap(files.first { $0.name.hasPrefix("attempt_") }, bad)
+      if bad == "busy" {
+        XCTAssertTrue(String(decoding: failedAttempt.data, as: UTF8.self).contains("\"httpStatus\":429"))
+      }
       XCTAssertNil(journal.activePreviewJob)
       XCTAssertTrue(journal.entries.isEmpty)
       journal.cancelJob(id: error.id)

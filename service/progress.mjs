@@ -2,7 +2,7 @@
 // Opt-in dish title, serving and short ingredient names. Never forward raw provider events.
 const stages = new Set(["barcode", "inspect", "analyze", "usda", "web", "compare", "portions"]);
 
-export function streamScan(run, refund, ctx, titles = false, labels = false) {
+export function streamScan(run, refund, ctx, titles = false, labels = false, failureReceipt) {
   const encoder = new TextEncoder();
   const cancel = new AbortController();
   const body = new ReadableStream({
@@ -40,7 +40,7 @@ export function streamScan(run, refund, ctx, titles = false, labels = false) {
           send({result});
           delivered = (!!result.food || result.reused === true) && !cancel.signal.aborted;
         } catch (error) {
-          send({error:String(error.message).startsWith("provider_429") ? "busy" : "analysis_failed"});
+          send({error:String(error.message).startsWith("provider_429") ? "busy" : "analysis_failed", scanReceipt: failureReceipt?.()});
         } finally {
           if (!cancel.signal.aborted) controller.close();
           if (!delivered) await refund();
