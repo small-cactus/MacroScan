@@ -6,6 +6,7 @@ from geometry import ellipsoid, rings
 from mathutils import Vector, Euler
 from mathutils.bvhtree import BVHTree
 from shaders import Surface, mottled
+import rice as rice_shapes
 
 
 def seared():
@@ -49,7 +50,7 @@ def cube(sizes,seed):
     a,b,c=sizes
     rng=np.random.default_rng(seed)
     angle=rng.uniform(-pi,pi,9)
-    power=rng.uniform(3.8,7.9)
+    power=rng.uniform(3.1,7.3)
     shear,skew=rng.uniform(-.24,.26,2)
     long=rng.uniform(.25,.57)
     def distort(x,y,z,t):
@@ -75,12 +76,8 @@ def rice(s,base,kind):
     brown=r.random()<.32
     grain_rng=np.random.default_rng(int(r.integers(1<<40)))
     medium=grain_rng.random()<.6
-    mat=mottled("rice",['b68957','cdb380','e9ceb0'] if brown else
-        ['bfb59f','dfd4c3','f6f1e8'],4.9,.46,.009,.32,scatter=2.5)
-    bsdf=mat.node_tree.nodes['Principled BSDF']
-    bsdf.inputs['Subsurface Weight'].default_value=.38 if not brown else .29
-    bsdf.inputs['Subsurface Radius'].default_value=(1.,.96,.87)
-    bsdf.inputs['Transmission Weight'].default_value=.053
+    moisture=grain_rng.uniform(.48,1.) if not brown else grain_rng.uniform(.24,.71)
+    mat=rice_shapes.starch(brown,moisture)
     code=(168875 if medium else 169704) if brown else (168880 if medium else 168878)
     grains=s.ingredient("Cooked rice",code,1.04)
     radius=r.uniform(71,84)
@@ -96,33 +93,19 @@ def rice(s,base,kind):
     bed.z[distance>limit-.13]=-np.inf
     # Each kernel has its own pose. A finite set of dimension and orientation
     # variants keeps the sub-mm contact raster and archived geometry small.
-    stock=[]
     g=grain_rng
-    for k in range(28):
-        # The long grain draws approximate published dimensions of freshly
-        # cooked Langi rice. Medium grain is a separate shape prior.
-        length=g.uniform(3.05,4.24) if medium else .5*np.clip(g.normal(10.,.7),8.8,12.)
-        width=g.uniform(1.31,1.67) if medium else length/np.clip(g.normal(4.,.4),3.3,4.8)
-        height=g.uniform(1.06,1.46)
-        def curve(x,y,z,t):
-            u=x/length
-            y*=1-.126*u
-            crease=.13*max(0,1-abs(y)*3)*max(0,1-u*u)
-            # Hydrated kernels have flattened contact faces and a tip that curls.
-            return x,y+.35*u*u-.14*u,z*(1-.18*u)+.19*u*u-crease*max(z,0)
-        stock.append(ellipsoid((length,width,height),18,curve))
-    variations=[]
-    # A controlled distribution of tilts with occasional tipped kernels.
-    for k in range(268):
-        variations.append((k%len(stock),(g.uniform(-1.45,1.45),g.normal(0,.206),g.uniform(-pi,pi))))
-    # Draw a mass prior for the portion. The exported weight is always
-    # integrated from the actual solids, independent of this nominal value.
-    target=g.uniform(112.,198.)
-    typical_volume=31 if medium else 32
-    n=int(target*1000/(typical_volume*1.04))
+    target=g.uniform(107.,192.)
+    stock,sequence=rice_shapes.portions(g,medium,moisture,target,1.04)
+    variations=rice_shapes.poses(g,stock)
+    n=len(sequence)
     elevation=base+(target/6.3 if kind=='bowl' else target/7.1)
-    spread=g.uniform(.08,.19)
-    indices=g.integers(0,len(variations),n)
+    spread=g.uniform(.078,.174)
+    s.cooking=dict(rice='medium' if medium else 'long',brown=bool(brown),
+                   moisture_index=moisture,target_cooked_g=target)
+    # Nearby kernels in a spoonful often share a direction. Pose choices
+    # depend on placement, but kernel identities remain paired across layouts.
+    direction=g.uniform(-pi,pi)
+    coherence=min(.96,g.uniform(.58,.89)+.17*moisture)
     # Rice that gets tossed over other ingredients in the mixed version
     # otherwise sits in the rice bed. Realize all IDs in the same order.
     # A spoonful forms an asymmetric mound. Here gravity seeks the lowest
@@ -138,18 +121,23 @@ def rice(s,base,kind):
         center=np.zeros(2)
         frozen=bed.z.copy()
         for i in range(lo,hi):
-            if i%37==0:
+            if (i-lo)%37==0:
                 theta=g.uniform(-pi,pi)
                 center=np.array([cos(theta),sin(theta)])*g.uniform(3.,radius*.71)
             theta=g.uniform(-pi,pi)
             where=radius*np.sqrt(g.uniform(.004,.89))*np.array([cos(theta),sin(theta)])
-            if i%7<2: where=g.normal(center,13.,2)
+            if i%7<4: where=g.normal(center,11.,2)
             if kind=='plate' and i%23==0:
                 where=g.uniform(67.,99.)*np.array([cos(theta),sin(theta)])
-            k=indices[i]
+            if g.random()<coherence:
+                theta=direction+1.16*sin(.045*where[0])+.91*sin(.062*where[1]+phase)+g.normal(0,.22)
+                index=int(np.rint(12*(.5+theta/pi)))%12
+            else:
+                index=int(g.integers(12))
+            k=sequence[i]+index*len(stock)
             var,rot=variations[k]
             stamp=bed.stamp(('grain',k),stock[var],rot)
-            points=g.normal(where,4.6 if toss else 13.8,(20,2))
+            points=g.normal(where,4.6 if toss else 10.7,(23,2))
             if not toss and i%19!=0: points[5:10]=g.normal(0,35.,(5,2))
             points[-1]=where*np.minimum(.9,(radius-8)/max(1.,np.linalg.norm(where)))
             points=points[np.linalg.norm(points,axis=1)<limit-5.]
@@ -216,11 +204,11 @@ def salmon(s,base,kind):
     white=Surface('white sesame','e6bf7d',.44).mat
     pieces=[]
     for i in range(count):
-        shape=cube((X*r.uniform(.72,1.15),Y*r.uniform(.79,1.15),r.uniform(6.7,11.8)),int(r.integers(1<<30)))
+        shape=cube((X*r.uniform(.72,1.15),Y*r.uniform(.79,1.15),r.uniform(6.3,10.6)),int(r.integers(1<<30)))
         pieces.append(shape)
     initial=bed.z.copy()
     def settle(stamp,loc,deviation,limit,pull,embed,patch=True):
-        q=rng.normal(loc,deviation,(78,2))
+        q=rng.normal(loc,deviation,(141,2))
         q[-24:]=rng.uniform(-limit,limit,(24,2))
         q[-1]=0.
         q=q[np.linalg.norm(q,axis=1)<limit]
@@ -228,6 +216,9 @@ def salmon(s,base,kind):
         # The displacement cost includes the surface slope and local base
         # height so ingredients can settle naturally on a mound of rice.
         penalty=pull*np.linalg.norm(q-loc,axis=1)-initial[j,i]*.49+rng.exponential(1.45,len(q))
+        # Penalize perching on earlier toppings. A portion should spread out
+        # across the rice before building another layer at the same x,y.
+        penalty+=np.maximum(0.,bed.z[j,i]-initial[j,i]-2.)*(.51 if mixed else .92)
         return bed.drop(stamp,q,penalty,embed=embed,patch=patch)
 
     soy=[]
@@ -236,8 +227,8 @@ def salmon(s,base,kind):
             j=k%6
             rot=(rng.normal(0,.44),rng.normal(0,.29),rng.uniform(-pi,pi))
             shape=bed.stamp(('soy',k),lambda:edamame(j),rot)
-            center=rng.normal(0,rad*.43,2) if mixed else path*rad*.54+rng.normal(0,16.,2)
-            p=settle(shape,center,21.,rad-7,.48,.14)
+            center=rng.normal(0,rad*.43,2) if mixed else path*rad*.48+rng.normal(0,19.,2)
+            p=settle(shape,center,21.,rad-7,.36,.14)
             soy.append((shape.mesh,p,rot,j))
 
     total=int(r.integers(42,79))
@@ -248,7 +239,7 @@ def salmon(s,base,kind):
         rot=(*rng.normal(0,.28 if mixed else .158,2),rng.uniform(-pi,pi))
         stamp=bed.stamp(('salmon',i),shape,rot)
         center=rng.normal(0,rad*.49,2) if mixed else rng.normal(-path*rad*.185,17.,2)
-        origin=settle(stamp,center,20.,rad-17,.36 if mixed else .54,.49)
+        origin=settle(stamp,center,20.,rad-17,.285 if mixed else .426,.49)
         blocks.append((shape,origin,rot))
     beans(before,total)
     finish(True)
@@ -280,6 +271,6 @@ def salmon(s,base,kind):
             stamp=bed.stamp(('scallion',j),geo,rot)
             pos=settle(stamp,rng.normal(0.,24.,2),4.,rad-6,1.91,.086,patch=False)
             s.mesh('scallion',geo,mats[r.choice(3,p=[.6,.3,.1])],pos,rot,onion)
-    s.solver=dict(engine='vertical deposition',step_mm=bed.step,
+    s.solver=dict(engine='vertical deposition',step_mm=bed.step,rice=s.cooking,
         compression_mm=dict(grain=.098,salmon=.49,edamame=.14,scallion=.086))
     return floor+13

@@ -207,6 +207,18 @@ class SceneTests(unittest.TestCase):
         self.assertLess(np.nanmedian(abs(a['sensor_mm']-z)),4.)
         self.assertGreater(np.nanmean(a['sensor_mm'][:,99:])-np.nanmean(a['sensor_mm'][:,:93]),350.)
 
+    def test_sampled_grain_mass(self):
+        import rice
+        from topology import self_intersections
+        r=np.random.default_rng(890)
+        for medium in (False,True):
+            for moisture,mass in ((.25,112.),(.95,185.)):
+                stock,indices=rice.portions(r,medium,moisture,mass,1.04)
+                weights=np.array([rice.volume_mm3(g) for g in stock])*1.04e-3
+                self.assertLess(abs(weights[indices].sum()-mass),weights.max()*.501)
+                self.assertTrue((weights>0).all())
+                for geo in stock: self.assertEqual(len(self_intersections(*geo)),0)
+
     def test_implicit_unions(self):
         from implicit import Solid
         from topology import self_intersections

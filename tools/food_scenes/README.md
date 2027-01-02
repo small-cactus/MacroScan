@@ -124,3 +124,7 @@ Run `python archive_roundtrip.py` for a short CPU render exercise. Add `--gpu ME
 ### Diagnosing appearance
 
 `python study_images.py --edge 720 --reference /path/to/allowed-angled-photos/*.jpg --candidate /path/to/captures/*/photo.jpg` reports means and standard deviations of exposure, color, edge and texture measurements at a common long edge. It preserves aspect ratio, accepts either orientation and refuses to upsample smaller references. Include `--report /path/to/report.json` to save aggregate numbers. Use comparable lighting, subjects, views and framing. Differences in composition affect every measure. These diagnostics do not assess realism on behalf of a viewer.
+
+### Cooked rice
+
+The portion sampler integrates the actual stock of rounded, creased and occasionally broken grains. It selects the nearest cumulative mass around the requested value. Neighboring grains have correlated orientations and the optical model varies scattering, roughness and direct transmission with a simulated moisture index. The index is a relative recipe parameter. It is not a measured water fraction. See [water-dependent cooked grain rendering](https://www.sciencepg.com/article/10.11648/j.ajcst.20210401.13) for motivation. This implementation uses its own surface, quasi-static placement and Cycles shading. The exported nutrient labels always use the sum over the final solids. The grouped and mixed variants share those same solids.
