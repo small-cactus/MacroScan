@@ -55,6 +55,23 @@ class SceneTests(unittest.TestCase):
         np.testing.assert_array_equal(rgb,replay)
         np.testing.assert_array_equal(mosaic,raw)
 
+    def test_photosite_channel_and_phase(self):
+        # Deliberately put red radiance only on the red sites. Interpolation
+        # from the final image resolution would destroy most of this signal.
+        cam=dict(width=90,height=120,K=[[95,0,45],[0,95,60],[0,0,1]],sensor_height_mm=7.3,
+                 exposure_s=.03,aperture=1.66)
+        f=np.ones((240,180,3),dtype='f')*.36
+        f[::2,::2,0]=3.
+        rgb,m,profile=phone(f,cam,np.random.default_rng(23))
+        self.assertEqual(rgb.shape,(120,90,3))
+        self.assertEqual(m.shape,(240,180))
+        self.assertEqual(profile['ray_grid'],'photosites')
+        self.assertGreater(m[::2,::2].mean(),m[::2,1::2].mean()*4.)
+        self.assertGreater(rgb[:,:,0].mean(),rgb[:,:,2].mean()+20.)
+        self.assertAlmostEqual(profile['site_pitch_um'],7300/240)
+        with self.assertRaises(ValueError):
+            phone(f[1:],cam,np.random.default_rng(1))
+
     def test_quasistatic_contact(self):
         from contact import Bed
         from geometry import ellipsoid

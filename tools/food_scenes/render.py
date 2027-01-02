@@ -121,7 +121,11 @@ def run(args):
     label=dict(solids="solids.npz",samples=args.samples,engine=bpy.app.version_string,seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,layout=args.layout,
         camera=cam,lighting=lighting,solver=getattr(scene,"solver",None),**scene.labels())
     (dest/'scene.json').write_text(json.dumps(label,allow_nan=False,indent=1))
+    if args.photosites:
+        # Each RGGB site sees its own ray bundle, finite aperture and row time.
+        sc.render.resolution_percentage=200
     render(sc,dest/'rgb.exr')
+    sc.render.resolution_percentage=100
     sc.render.use_motion_blur=False
     sc.cycles.rolling_shutter_type='NONE'
     sc.camera.data.dof.use_dof=False
@@ -149,6 +153,7 @@ if __name__=='__main__':
     p.add_argument('--layout',choices=['grouped','mixed'],default='grouped')
     p.add_argument('--width',type=int,default=768)
     p.add_argument('--samples',type=int,default=16)
+    p.add_argument('--photosites',action='store_true')
     p.add_argument('--gpu',default=os.environ.get('CYCLES_DEVICE',''))
     p.add_argument('--count',type=int,default=1)
     p.add_argument('--views',type=int,default=1)

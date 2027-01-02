@@ -24,7 +24,10 @@ def srgb(x):
 
 def phone(linear, cam, rng):
     # Incident radiance weighed by aperture, integration time and field angle.
-    h,w=linear.shape[:2]
+    h,w=cam.get('height',linear.shape[0]),cam.get('width',linear.shape[1])
+    native=linear.shape==(2*h,2*w,3)
+    if not native and linear.shape!=(h,w,3): raise ValueError("Unexpected exposure dimensions")
+    if not np.isfinite(linear).all(): raise ValueError("Invalid radiance")
     y,x=np.mgrid[0:h,0:w].astype('f')
     fx=cam['K'][0][0]
     frame=cam['exposure_s']/(cam['aperture']**2)
@@ -42,13 +45,37 @@ def phone(linear, cam, rng):
     # A 2x2 RGGB block for each output sample. Keep frame one as a
     # genuine single-exposure mosaic even when the rendered JPEG is fused.
     burst=int(np.clip(np.ceil(gain*1.25),2,9))
-    merged=np.zeros_like(linear)
+    merged=np.zeros((2*h,2*w),dtype=np.float32)
+    # The pitch is relative to the selected render resolution, not the
+    # hardware resolution of any particular phone. Use a Gaussian-equivalent
+    # approximation to the diffraction core, then small transverse color error.
+    pitch_um=cam.get('sensor_height_mm',7.1)*1000/(2*h)
+    lateral=float(rng.uniform(-.19,.24)) if native else 0.
+    psf=[]
+    lens=cam['aperture']
+    field_radius2=(w*w+h*h)*.25/fx**2
     raw=np.empty((2*h,2*w),np.uint16)
     noise=np.random.default_rng(rng.integers(1<<62))
     for row,col,c in [(0,0,0),(0,1,1),(1,0,1),(1,1,2)]:
-        plane=cv2.remap(linear[:,:,c],x+(col-.5)*.5,y+(row-.5)*.5,cv2.INTER_LINEAR,
-                        borderMode=cv2.BORDER_REPLICATE)
-        signal=np.clip(plane*efficiency[c]*falloff*photons_per_unit,0,full_well)
+        if native:
+            sigma=np.hypot(.16,.42*lens*(.63,.54,.46)[c]/pitch_um)
+            psf.append(float(sigma))
+            # The red and blue displacement is radial in the image plane.
+            # Measure residual aberration after nominal lens correction.
+            source=linear[...,c]
+            if sigma>.23: source=gaussian_filter(source,sigma)
+            if c==1:
+                plane=source[row::2,col::2]
+            else:
+                factor=lateral*(1 if c==0 else -1)*r2/(field_radius2*np.hypot(w,h))
+                plane=cv2.remap(source,2*x+col+(x+.5-.5*w)*2*factor,
+                                2*y+row+(y+.5-.5*h)*2*factor,cv2.INTER_LINEAR,
+                                borderMode=cv2.BORDER_REPLICATE)
+        else:
+            plane=cv2.remap(linear[:,:,c],x+(col-.5)*.5,y+(row-.5)*.5,cv2.INTER_LINEAR,
+                            borderMode=cv2.BORDER_REPLICATE)
+        site_falloff=(1.+((x+.25+.5*col-.5*w)**2+(y+.25+.5*row-.5*h)**2)/fx**2)**-2
+        signal=np.clip(plane*efficiency[c]*site_falloff*photons_per_unit,0,full_well)
         def sample(count):
             return noise.poisson(signal*count).astype('f')+noise.normal(0,read_noise*np.sqrt(count),signal.shape).astype('f')
         first=np.clip(np.rint(sample(1)*4095/full_well),0,4095).astype(np.uint16)
@@ -56,8 +83,13 @@ def phone(linear, cam, rng):
         # Sum independent Poisson counts and read variances analytically for
         # the registered exposures. This assumes static, perfectly aligned content.
         combined=first*(full_well/4095)+sample(burst-1)
-        merged[:,:,c]+=(combined/burst).astype('f')*(.5 if c==1 else 1.)
-    xlin=merged*gain/5200/efficiency/(falloff[...,None]**.86)
+        merged[row::2,col::2]=np.clip(combined/burst,0,full_well)
+    # Demosaic after summing the registered exposures. Preserve the original
+    # single-frame measurements separately so training can bypass this ISP.
+    codes=np.rint(merged*(65535/full_well)).astype('uint16')
+    rgb=cv2.demosaicing(codes,cv2.COLOR_BayerRGGB2RGB_EA)
+    linear_rgb=cv2.resize(rgb,(w,h),interpolation=cv2.INTER_AREA).astype('f')*(full_well/65535.)
+    xlin=linear_rgb*gain/5200/efficiency/(falloff[...,None]**.86)
     # Stronger chroma smoothing in low light and a weak local detail pass.
     y0=xlin@np.array([.213,.715,.072],'f')
     chroma=xlin-y0[...,None]
@@ -101,6 +133,8 @@ def phone(linear, cam, rng):
     xlin+=np.clip(high*.57+medium*.16,-.086,.086)[...,None]
     quality=int(rng.integers(88,98))
     return np.clip(255*xlin+.5,0,255).astype('uint8'),raw,dict(
+        ray_grid="photosites" if native else "output_pixels",site_pitch_um=pitch_um,
+        psf_sigma_rggb_sites=psf,lateral_ca_sites=lateral,demosaic="edge_aware_rggb",
         black_level=float(black),tone_gain=float(key),mosaic="RGGB", white_balance=balance.tolist(), clipped_fraction=float((raw==4095).mean()), registered_exposures=burst, full_well_e=full_well, read_noise_e=read_noise, wb=wb, gain=float(gain),jpeg_quality=quality,
         electrons_per_unit=photons_per_unit, efficiency=efficiency.tolist(),smoothing_px=smoothing)
 
@@ -134,7 +168,9 @@ def process(folder):
     linear=channel(OpenEXR.File(str(dest/'rgb.exr'),separate_channels=True).channels(),'Combined','RGB')
     out,raw,isp=phone(linear,cam,rng)
     Image.fromarray(out).save(dest/'photo.jpg',quality=isp['jpeg_quality'],subsampling=0)
-    np.savez_compressed(dest/'sensor.npz',bayer12=raw)
+    K=np.diag([2.,2.,1.])@np.asarray(cam['K'])
+    row_times=((np.arange(len(raw))+.5)/len(raw)-.5)*cam.get('readout_s',0.)
+    np.savez_compressed(dest/'sensor.npz',bayer12=raw,K=K,row_center_s=row_times)
     gt=OpenEXR.File(str(dest/'truth.exr'),separate_channels=True).channels()
     depth=channel(gt,'Depth','Z')
     ids=channel(gt,'IndexOB','X').astype(np.uint16)

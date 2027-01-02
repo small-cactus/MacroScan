@@ -99,6 +99,16 @@ def validate(path):
         with np.load(folder/'sensor.npz') as raw:
             bayer=raw['bayer12']
             require(bayer.shape==(2*h,2*w) and bayer.dtype==np.uint16 and bayer.max()<4096,"invalid sensor")
+            if 'ray_grid' in label['isp']:
+                np.testing.assert_allclose(raw['K'],np.diag([2,2,1])@cam['K'])
+                expected=((np.arange(2*h)+.5)/(2*h)-.5)*cam['readout_s']
+                np.testing.assert_allclose(raw['row_center_s'],expected)
+                site=label['isp']['ray_grid']=='photosites'
+                import OpenEXR
+                with OpenEXR.File(str(folder/'rgb.exr'),header_only=True) as file:
+                    lo,hi=file.header()['dataWindow']
+                    require(tuple(hi-lo+1)==((2*w,2*h) if site else (w,h)),'ray grid')
+                require(len(label['isp']['psf_sigma_rggb_sites'])==(4 if site else 0),'optical sampling')
     mass=defaultdict(float)
     count=defaultdict(int)
     for p in label['parts'].values():
