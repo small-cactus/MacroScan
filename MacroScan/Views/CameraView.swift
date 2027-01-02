@@ -1602,6 +1602,12 @@ extension CameraSessionController {
                 let w = buffer.map { CVPixelBufferGetWidth($0) } ?? 0
                 let h = buffer.map { CVPixelBufferGetHeight($0) } ?? 0
                 let native = buffer.flatMap { DebugRawCapture.copyFloatDepth($0) }
+                let confidence = depthFrame.sceneDepth?.confidenceMap.flatMap { map -> Data? in
+                    guard CVPixelBufferGetWidth(map) == w, CVPixelBufferGetHeight(map) == h else { return nil }
+                    return DebugRawCapture.copyConfidence(map)
+                }
+                // Relative transform only. Avoid recording a world-space pose.
+                let pose = frame.camera.transform.inverse * depthFrame.camera.transform
                 let k = depthFrame.camera.intrinsics
                 let rgbK = frame.camera.intrinsics
                 let ref = depthFrame.camera.imageResolution
@@ -1612,10 +1618,11 @@ extension CameraSessionController {
                     "sensorPixels": [rawW, rawH], "depthReferencePixels": [ref.width, ref.height],
                     "depthReferenceFxFyCxCy": [k.columns.0.x, k.columns.1.y, k.columns.2.x, k.columns.2.y],
                     "photoFxFyCxCy": [rgbK.columns.0.x, rgbK.columns.1.y, rgbK.columns.2.x, rgbK.columns.2.y],
+                    "depthToPhotoColumnMajor": (0..<4).flatMap { column in (0..<4).map { row in pose[column][row] } },
                     "depthTimeOffsetSeconds": depthFrame.timestamp - frame.timestamp,
                     "zoom": zoom, "uprightCropXYWHBottomLeft": [ci.extent.minX, ci.extent.minY, ci.extent.width, ci.extent.height]
                 ]
-                sample.arArchive = ARScanFrame(image: original, depth: native, width: w, height: h,
+                sample.arArchive = ARScanFrame(image: original, depth: native, confidence: confidence, width: w, height: h,
                     orientation: exifOrientation, calibration: DebugRawCapture.encodeJSONObject(calibration))
             }
             let parallax = self.bestParallaxFrame()

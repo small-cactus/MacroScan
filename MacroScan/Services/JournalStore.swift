@@ -600,6 +600,7 @@ final class JournalStore: ObservableObject {
         replacesId: String? = nil,
         correctingPreviewID: String? = nil,
         inlineEditID: String? = nil,
+        priorAttemptID: String? = nil,
         guided: Bool = false
     ) {
         var input = submitted
@@ -674,6 +675,7 @@ final class JournalStore: ObservableObject {
             }
         }
         let jobId = inlineEditID ?? "\(Int(Date().timeIntervalSince1970 * 1000))-\(UUID().uuidString.prefix(4))"
+        if let priorAttemptID { DebugCaptureStore.shared.carryAttempts(from: priorAttemptID, to: jobId) }
         let label = input.reference?.name ?? input.description?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             ?? input.hint?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             ?? String(localized: "Meal photo")
@@ -728,6 +730,9 @@ final class JournalStore: ObservableObject {
             guard entries.contains(original), !jobs.contains(where: { $0.replacesId == original.scanId }) else { return false }
             commitEntry(meal, replacesId: original.scanId)
         }
+        DebugCaptureStore.shared.saveCalculation(PortionChange(changedAtMS: Date().timeIntervalSince1970 * 1000,
+            scale: scale, label: label, before: original.nutrients, after: meal.nutrients),
+            name: "portion_" + UUID().uuidString + ".json", for: original.scanId)
         return true
     }
 
@@ -755,6 +760,7 @@ final class JournalStore: ObservableObject {
     private func lockResult(_ id: String, input: ScanInput, subscription: SubscriptionManager) {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
         let job = jobs.remove(at: index)
+        DebugCaptureStore.shared.removeCapture(for: id)
         LocalMetrics.scan(.blocked, source: input.source, mode: input.mode)
         let placement = exhausted(isUnlimited: false, isPlus: subscription.isPlus) ? "no-scans-fortune"
             : input.selection == "all" ? "mode-limit" : "feature-showcase"
@@ -884,8 +890,6 @@ final class JournalStore: ObservableObject {
                 archive.save(capture, for: jobId)
             } else if let frame = captureSource?.arArchive {
                 archive.saveFrame(frame, for: jobId)
-            } else if let old = replacesId ?? editingID {
-                archive.cloneCapture(from: old, to: jobId)
             }
             archive.saveTensors(timeline.drainMaps(), for: jobId)
             archive.saveCalculation(ScanDeviceInput(startedAtMS: timeline.startedAtMS, timeline: timeline.events,
@@ -910,6 +914,26 @@ final class JournalStore: ObservableObject {
             guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
         }
 
+        var received: ScanAPIResponse?
+        defer {
+            // Preserve interrupted and clarified attempts across retries. Never
+            // resurrect a canceled job or retain an HTTP error body.
+            if !Task.isCancelled, let job = jobs.first(where: { $0.id == jobId }) {
+                let outcome: String? = switch job.status {
+                case .failed(_, let code): code ?? "request_failed"
+                case .scanning, .queued: "interrupted"
+                case .preview, .done: nil
+                }
+                if let outcome {
+                    timeline.mark("attempt.end")
+                    let attempt = IncompleteScanAttempt(startedAtMS: timeline.startedAtMS, timeline: timeline.events,
+                        mode: input.mode, source: initialJob.source, selection: input.selection, description: input.description,
+                        correction: input.hint, barcode: input.barcode, outcome: outcome, question: received?.question,
+                        server: received?.scanReceipt, serverFood: received?.food)
+                    archive.saveCalculation(attempt, name: "attempt_" + UUID().uuidString + ".json", for: jobId)
+                }
+            }
+        }
         do {
             // Launch the scan request immediately; thumbnail decoding and debug record capture
             // run concurrently while the network request is in flight (zero pre-request blocking!).
@@ -972,10 +996,11 @@ final class JournalStore: ObservableObject {
                 }
             }
             let result = try await response
+            received = result
             timeline.mark("request.received")
             guard !Task.isCancelled, jobs.contains(where: { $0.id == jobId }) else { return }
             if let replacesId, !entries.contains(where: { $0.scanId == replacesId }) {
-                jobs.removeAll { $0.id == jobId }
+                cancelJob(id: jobId)
                 return
             }
             if let reference = input.reference, original == nil,
@@ -1145,8 +1170,12 @@ final class JournalStore: ObservableObject {
                 homeDefaults: preferences, inputPixels: pixels,
                 depthOrigin: captureSource?.captureOrigin.rawValue, depthNote: captureSource?.depthDiagnosticNote,
                 server: result.scanReceipt, metadata: meal.scanMetadata, serverFood: result.food,
+                reference: input.reference, editScale: input.editScale,
                 goalFactor: factor, portionScale: input.rescanPortion?.scale, displayedFood: meal.nutrients
             )
+            if let old = replacesId ?? editingID {
+                archive.cloneCapture(from: old, to: jobId, previousJPEG: original?.imageUri)
+            }
             archive.saveCalculation(calculation, name: "calculation.json", for: jobId)
             if captureDebug, var rec = debugRecords[jobId] {
                 let gramsList = (meal.nutrients.ingredients ?? []).compactMap { $0.presentation.grams }
@@ -1281,8 +1310,9 @@ final class JournalStore: ObservableObject {
             input.reference = MealIntent.resolve(question + " " + reply, entries: entries).match
                 ?? MealIntent.resolve(reply, entries: entries).match
         }
-        cancelJob(id: id)
-        enqueueMeal(input, subscription: subscription, guided: job.guided)
+        cancelJob(id: id, keepingAttempts: true)
+        enqueueMeal(input, subscription: subscription, priorAttemptID: id, guided: job.guided)
+        DebugCaptureStore.shared.removeCapture(for: id)
     }
 
     func commitPreview(jobId: String) {
@@ -1310,14 +1340,16 @@ final class JournalStore: ObservableObject {
         cancelJob(id: jobId)
     }
 
-    func cancelJob(id: String) {
+    func cancelJob(id: String) { cancelJob(id: id, keepingAttempts: false) }
+
+    private func cancelJob(id: String, keepingAttempts: Bool) {
         let canceled = [id] + jobs.filter { $0.correctingPreviewID == id }.map(\.id)
         for job in pendingJobs where canceled.contains(job.id) {
             LocalMetrics.scan(.cancelled, source: job.source, mode: job.mode)
             if job.inlineEdit { LocalMetrics.record(.editCancelled) }
         }
         for key in canceled {
-            DebugCaptureStore.shared.removeCapture(for: key)
+            if key != id || !keepingAttempts { DebugCaptureStore.shared.removeCapture(for: key) }
             forgetQuestions(key)
             thumbnails.removeObject(forKey: key as NSString)
             activeTasks.removeValue(forKey: key)?.cancel()

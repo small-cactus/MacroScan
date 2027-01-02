@@ -14,7 +14,7 @@ struct DebugRawCapture: Sendable {
     let capturedAt: Date
     let originalFileData: Data
     let originalFileExtension: String
-    let rawImagePropertiesJSON: Data?
+    var rawImagePropertiesJSON: Data? { Self.safeImageProperties(originalFileData) }
     let exifOrientation: Int?
 
     // Full native sensor-resolution LiDAR / AVDepthData fields
@@ -23,11 +23,28 @@ struct DebugRawCapture: Sendable {
     let rawDepthMetersFloat32: Data?
     let uprightDepthWidth: Int?
     let uprightDepthHeight: Int?
-    let uprightDepthMMFloat32: Data?
-    let uprightDepth16BitPNG: Data?
+    // Compute derived views only on demand. The scan path needs neither a
+    // second copy of the full map nor a PNG encoder before starting inference.
+    private var upright: (width: Int, height: Int, distancesMM: [Float])? {
+        guard let w = rawDepthWidth, let h = rawDepthHeight, let bytes = rawDepthMetersFloat32 else { return nil }
+        return Self.orientedDepth(bytes, width: w, height: h, orientation: exifOrientation ?? 1)
+    }
+    var uprightDepthMMFloat32: Data? { upright?.distancesMM.withUnsafeBytes { Data($0) } }
+    var uprightDepth16BitPNG: Data? {
+        guard let map = upright else { return nil }
+        return Self.encode16BitDepthPNG(width: map.width, height: map.height, distancesMM: map.distancesMM)
+    }
+
+    static func orientedDepth(_ buffer: Data, width: Int, height: Int, orientation: Int)
+        -> (width: Int, height: Int, distancesMM: [Float])? {
+        guard width > 0, height > 0, buffer.count / 4 / width == height, buffer.count == width * height * 4 else { return nil }
+        let mm = buffer.withUnsafeBytes { $0.bindMemory(to: Float.self).map { $0 > 0 && $0.isFinite ? $0 * 1000 : Float.nan } }
+        return CameraSample.orientGrid(width: width, height: height, values: mm, orientation: orientation)
+    }
     let auxiliaryDepthPlist: Data?
     let auxiliaryDataType: String?
     let calibrationJSON: Data?
+    var confidence: Data? = nil
 
     var hasFullLiDAR: Bool {
         rawDepthMetersFloat32 != nil || auxiliaryDepthPlist != nil
@@ -46,22 +63,18 @@ struct DebugRawCapture: Sendable {
         let imageProps = Self.extractImageProperties(from: fileData) ?? metadata
         let orientation = (imageProps[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue
             ?? (metadata[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue
-        let propsJSON = Self.encodeJSONObject(imageProps)
         let depthBundle = depthData.map { Self.extractFullDepthBundle(from: $0, exifOrientation: orientation ?? 1) }
 
         return DebugRawCapture(
             capturedAt: Date(),
             originalFileData: fileData,
             originalFileExtension: ext,
-            rawImagePropertiesJSON: propsJSON,
             exifOrientation: orientation,
             rawDepthWidth: depthBundle?.rawWidth,
             rawDepthHeight: depthBundle?.rawHeight,
             rawDepthMetersFloat32: depthBundle?.rawMetersFloat32,
             uprightDepthWidth: depthBundle?.uprightWidth,
             uprightDepthHeight: depthBundle?.uprightHeight,
-            uprightDepthMMFloat32: depthBundle?.uprightMMFloat32,
-            uprightDepth16BitPNG: depthBundle?.upright16BitPNG,
             auxiliaryDepthPlist: depthBundle?.auxiliaryPlist,
             auxiliaryDataType: depthBundle?.auxiliaryType,
             calibrationJSON: depthBundle?.calibrationJSON
@@ -89,22 +102,18 @@ struct DebugRawCapture: Sendable {
         }
 
         let orientation = (imageProps[kCGImagePropertyOrientation as String] as? NSNumber)?.intValue
-        let propsJSON = Self.encodeJSONObject(imageProps)
         let depthBundle = embeddedDepth.map { Self.extractFullDepthBundle(from: $0, exifOrientation: orientation ?? 1) }
 
         return DebugRawCapture(
             capturedAt: Date(),
             originalFileData: fileData,
             originalFileExtension: ext,
-            rawImagePropertiesJSON: propsJSON,
             exifOrientation: orientation,
             rawDepthWidth: depthBundle?.rawWidth,
             rawDepthHeight: depthBundle?.rawHeight,
             rawDepthMetersFloat32: depthBundle?.rawMetersFloat32,
             uprightDepthWidth: depthBundle?.uprightWidth,
             uprightDepthHeight: depthBundle?.uprightHeight,
-            uprightDepthMMFloat32: depthBundle?.uprightMMFloat32,
-            uprightDepth16BitPNG: depthBundle?.upright16BitPNG,
             auxiliaryDepthPlist: depthBundle?.auxiliaryPlist,
             auxiliaryDataType: depthBundle?.auxiliaryType,
             calibrationJSON: depthBundle?.calibrationJSON
@@ -119,18 +128,25 @@ struct DebugRawCapture: Sendable {
         let rawMetersFloat32: Data?
         let uprightWidth: Int?
         let uprightHeight: Int?
-        let uprightMMFloat32: Data?
-        let upright16BitPNG: Data?
         let auxiliaryPlist: Data?
         let auxiliaryType: String?
         let calibrationJSON: Data?
     }
 
     static func copyFloatDepth(_ buffer: CVPixelBuffer) -> Data? {
-        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_DepthFloat32,
-              CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_DepthFloat32 else { return nil }
+        return copyRows(buffer, pixelSize: MemoryLayout<Float>.size)
+    }
+
+    static func copyConfidence(_ buffer: CVPixelBuffer) -> Data? {
+        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_OneComponent8 else { return nil }
+        return copyRows(buffer, pixelSize: 1)
+    }
+
+    private static func copyRows(_ buffer: CVPixelBuffer, pixelSize: Int) -> Data? {
+        guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        let bytes = CVPixelBufferGetWidth(buffer) * MemoryLayout<Float>.size
+        let bytes = CVPixelBufferGetWidth(buffer) * pixelSize
         let rows = CVPixelBufferGetHeight(buffer)
         let stride = CVPixelBufferGetBytesPerRow(buffer)
         guard let base = CVPixelBufferGetBaseAddress(buffer), stride >= bytes else { return nil }
@@ -180,23 +196,9 @@ struct DebugRawCapture: Sendable {
         let rawW = CVPixelBufferGetWidth(pb)
         let rawH = CVPixelBufferGetHeight(pb)
         let rawMetersData = copyFloatDepth(pb)
-        let rawMeters: [Float] = rawMetersData?.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) } ?? []
-
-        // 3. Upright EXIF-oriented millimetres Float32 + lossless 16-bit grayscale PNG
-        var uprightW: Int? = nil
-        var uprightH: Int? = nil
-        var uprightMMData: Data? = nil
-        var uprightPNG: Data? = nil
-
-        if !rawMeters.isEmpty {
-            let mmValues = rawMeters.map { $0.isFinite && $0 > 0 ? $0 * 1000.0 : Float.nan }
-            if let oriented = CameraSample.orientGrid(width: rawW, height: rawH, values: mmValues, orientation: exifOrientation) {
-                uprightW = oriented.width
-                uprightH = oriented.height
-                uprightMMData = oriented.distancesMM.withUnsafeBufferPointer { Data(buffer: $0) }
-                uprightPNG = Self.encode16BitDepthPNG(width: oriented.width, height: oriented.height, distancesMM: oriented.distancesMM)
-            }
-        }
+        let swap = (5...8).contains(exifOrientation)
+        let uprightW = rawMetersData == nil ? nil : (swap ? rawH : rawW)
+        let uprightH = rawMetersData == nil ? nil : (swap ? rawW : rawH)
 
         // 4. Complete calibration & sensor JSON
         let calJSON = Self.encodeCalibrationJSON(
@@ -215,8 +217,6 @@ struct DebugRawCapture: Sendable {
             rawMetersFloat32: rawMetersData,
             uprightWidth: uprightW,
             uprightHeight: uprightH,
-            uprightMMFloat32: uprightMMData,
-            upright16BitPNG: uprightPNG,
             auxiliaryPlist: auxPlist,
             auxiliaryType: auxTypeNS as String?,
             calibrationJSON: calJSON
@@ -431,7 +431,7 @@ struct DebugRawCapture: Sendable {
 // image and native depth rows (including invalid pixels), never a UI preview.
 struct ARScanFrame: @unchecked Sendable {
     let image: CGImage
-    let depth: Data?
+    let depth, confidence: Data?
     let width, height, orientation: Int
     let calibration: Data?
     let capturedAt = Date()
@@ -442,11 +442,13 @@ struct ARScanFrame: @unchecked Sendable {
         CGImageDestinationAddImage(dest, image, nil)
         guard CGImageDestinationFinalize(dest) else { return nil }
         return DebugRawCapture(capturedAt: capturedAt, originalFileData: bytes as Data, originalFileExtension: "png",
-            rawImagePropertiesJSON: nil, exifOrientation: orientation,
+            exifOrientation: orientation,
             rawDepthWidth: depth == nil ? nil : width, rawDepthHeight: depth == nil ? nil : height,
-            rawDepthMetersFloat32: depth, uprightDepthWidth: nil, uprightDepthHeight: nil,
-            uprightDepthMMFloat32: nil, uprightDepth16BitPNG: nil, auxiliaryDepthPlist: nil,
-            auxiliaryDataType: nil, calibrationJSON: calibration)
+            rawDepthMetersFloat32: depth,
+            uprightDepthWidth: depth == nil ? nil : (orientation == 6 ? height : width),
+            uprightDepthHeight: depth == nil ? nil : (orientation == 6 ? width : height),
+            auxiliaryDepthPlist: nil,
+            auxiliaryDataType: nil, calibrationJSON: calibration, confidence: confidence)
     }
 }
 
@@ -501,9 +503,30 @@ struct ScanCalculation: Encodable {
     let server: ScanValue?
     let metadata: ScanMetadata?
     let serverFood: FoodNutrients?
+    let reference: MealReference?
+    let editScale: Double
     let goalFactor: Double
     let portionScale: Double?
     let displayedFood: FoodNutrients
+}
+
+struct PortionChange: Encodable {
+    let changedAtMS: Double
+    let scale: Double
+    let label: String
+    let before, after: FoodNutrients
+}
+
+struct IncompleteScanAttempt: Encodable {
+    let startedAtMS: Double
+    let timeline: [ScanTimeline.Mark]
+    let mode: ScanMode
+    let source: ScanSource
+    let selection: String
+    let description, correction, barcode: String?
+    let outcome, question: String?
+    let server: ScanValue?
+    let serverFood: FoodNutrients?
 }
 
 struct ScanDeviceInput: Encodable {
@@ -602,7 +625,7 @@ final class DebugCaptureStore: @unchecked Sendable {
             for (name, bytes) in buffers {
                 try? Self.writeCompressed(bytes, to: dir.appendingPathComponent(self.safeID(name) + ".f32"))
             }
-            self.pruneOldCapturesLocked()
+            self.pruneOldCapturesLocked(keeping: dir)
         }
     }
 
@@ -630,65 +653,88 @@ final class DebugCaptureStore: @unchecked Sendable {
     }
 
     private func writeCapture(_ capture: DebugRawCapture, for scanId: String) {
-            let dir = folderURL(for: scanId)
-            guard capture.originalFileData.count <= byteBudget else { return }
-            try? FileManager.default.removeItem(at: dir)
-            do {
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                let origName = "original_photo.\(capture.originalFileExtension)"
-                try capture.originalFileData.write(to: dir.appendingPathComponent(origName), options: .atomic)
+        let dir = folderURL(for: scanId)
+        guard capture.originalFileData.count <= byteBudget else { return }
+        try? FileManager.default.removeItem(at: dir)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let origName = "original_photo.\(capture.originalFileExtension)"
+            try capture.originalFileData.write(to: dir.appendingPathComponent(origName), options: .atomic)
 
-                // A single native depth buffer is sufficient. Derive upright
-                // maps and preview PNGs only on export, never keep duplicate grids.
-                if let raw = capture.rawDepthMetersFloat32 {
-                    try Self.writeCompressed(raw, to: dir.appendingPathComponent("lidar_depth_raw_meters_float32.bin"))
-                }
-                if let aux = capture.auxiliaryDepthPlist {
-                    try Self.writeCompressed(aux, to: dir.appendingPathComponent("lidar_auxiliary_data.plist"))
-                }
-                if let cal = capture.calibrationJSON {
-                    try cal.write(to: dir.appendingPathComponent("lidar_calibration.json"), options: .atomic)
-                }
-
-                let manifest = StoredManifest(
-                    scanId: scanId,
-                    capturedAt: capture.capturedAt,
-                    originalFileName: origName,
-                    hasFullLiDAR: capture.hasFullLiDAR,
-                    rawDepthWidth: capture.rawDepthWidth,
-                    rawDepthHeight: capture.rawDepthHeight,
-                    uprightDepthWidth: capture.uprightDepthWidth,
-                    uprightDepthHeight: capture.uprightDepthHeight,
-                    exifOrientation: capture.exifOrientation
-                )
-                let encoded = try JSONEncoder().encode(manifest)
-                try encoded.write(to: dir.appendingPathComponent("manifest.json"), options: .atomic)
-                self.pruneOldCapturesLocked()
-            } catch {
-                try? FileManager.default.removeItem(at: dir)
+            // A single native depth buffer is sufficient. Derive upright
+            // maps and preview PNGs only on export, never keep duplicate grids.
+            if let raw = capture.rawDepthMetersFloat32 {
+                try Self.writeCompressed(raw, to: dir.appendingPathComponent("lidar_depth_raw_meters_float32.bin"))
             }
+            if let confidence = capture.confidence {
+                try Self.writeCompressed(confidence, to: dir.appendingPathComponent("lidar_confidence_uint8.bin"))
+            }
+            if let aux = capture.auxiliaryDepthPlist {
+                try Self.writeCompressed(aux, to: dir.appendingPathComponent("lidar_auxiliary_data.plist"))
+            }
+            if let cal = capture.calibrationJSON {
+                try cal.write(to: dir.appendingPathComponent("lidar_calibration.json"), options: .atomic)
+            }
+
+            let manifest = StoredManifest(
+                scanId: scanId,
+                capturedAt: capture.capturedAt,
+                originalFileName: origName,
+                hasFullLiDAR: capture.hasFullLiDAR,
+                rawDepthWidth: capture.rawDepthWidth,
+                rawDepthHeight: capture.rawDepthHeight,
+                uprightDepthWidth: capture.uprightDepthWidth,
+                uprightDepthHeight: capture.uprightDepthHeight,
+                exifOrientation: capture.exifOrientation
+            )
+            let encoded = try JSONEncoder().encode(manifest)
+            try encoded.write(to: dir.appendingPathComponent("manifest.json"), options: .atomic)
+            self.pruneOldCapturesLocked(keeping: dir)
+        } catch {
+            try? FileManager.default.removeItem(at: dir)
+        }
+    }
+
+    func carryAttempts(from oldID: String, to id: String) {
+        queue.async {
+            let from = self.calculationURL(oldID), to = self.calculationURL(id)
+            let files = (try? FileManager.default.contentsOfDirectory(at: from, includingPropertiesForKeys: nil)) ?? []
+            try? FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
+            for file in files where file.lastPathComponent.hasPrefix("attempt_") {
+                try? FileManager.default.copyItem(at: file, to: to.appendingPathComponent(file.lastPathComponent))
+            }
+        }
     }
 
     /// Copies an existing raw capture when a meal is edited/corrected under a new `scanId`.
-    func cloneCapture(from oldScanId: String, to newScanId: String) {
+    func cloneCapture(from oldScanId: String, to newScanId: String, previousJPEG: String? = nil) {
         queue.async { [weak self] in
             guard let self else { return }
             let src = self.folderURL(for: oldScanId)
             let dst = self.folderURL(for: newScanId)
             guard oldScanId != newScanId else { return }
-            // Keep the original calculation through repeated edits. Each edit
-            // replaces the latest calculation, never an unbounded chain of copies.
+            // Copy each compressed record once. Revision files are flat,
+            // never recursive snapshots of the whole preceding archive.
             let from = self.calculationURL(oldScanId), to = self.calculationURL(newScanId)
             try? FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
-            for file in ["input.json", "calculation.json"] {
-                let original = "original_" + file + ".lzfse"
-                let saved = from.appendingPathComponent(original)
-                let source = FileManager.default.fileExists(atPath: saved.path) ? saved : from.appendingPathComponent(file + ".lzfse")
-                try? FileManager.default.copyItem(at: source, to: to.appendingPathComponent(original))
+            let files = (try? FileManager.default.contentsOfDirectory(at: from, includingPropertiesForKeys: nil)) ?? []
+            let edited = files.contains { $0.lastPathComponent == "original_calculation.json.lzfse" }
+            let prefix = edited ? "revision_" + self.safeID(oldScanId) + "_" : "original_"
+            for file in files where file.pathExtension == "lzfse" {
+                let name = file.lastPathComponent
+                let current = name == "calculation.json.lzfse" || name == "input.json.lzfse"
+                try? FileManager.default.copyItem(at: file, to: to.appendingPathComponent(current ? prefix + name : name))
             }
-            guard FileManager.default.fileExists(atPath: src.path) else { return }
-            try? FileManager.default.removeItem(at: dst)
-            try? FileManager.default.copyItem(at: src, to: dst)
+            if FileManager.default.fileExists(atPath: src.path) {
+                try? FileManager.default.removeItem(at: dst)
+                try? FileManager.default.copyItem(at: src, to: dst)
+            }
+            // The journal retains only the latest JPEG. Keep the exact previous
+            // input when the app re-encodes a correction or a rescan.
+            if let previousJPEG, let data = Data(base64Encoded: previousJPEG), data.starts(with: [0xff, 0xd8]) {
+                try? FileManager.default.createDirectory(at: dst, withIntermediateDirectories: true)
+                try? data.write(to: dst.appendingPathComponent(prefix + "scan_photo.jpg"), options: .atomic)
+            }
             if var manifest = self.manifest(for: newScanId) {
                 manifest = StoredManifest(
                     scanId: newScanId,
@@ -706,7 +752,7 @@ final class DebugCaptureStore: @unchecked Sendable {
                 }
             }
             try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: dst.path)
-            self.pruneOldCapturesLocked()
+            self.pruneOldCapturesLocked(keeping: dst)
         }
     }
 
@@ -749,10 +795,8 @@ final class DebugCaptureStore: @unchecked Sendable {
             if let dimensions { files.append(("camera_metadata.json", dimensions)) }
             if let w = m.rawDepthWidth, let h = m.rawDepthHeight,
                let buffer = files.first(where: { $0.name == "lidar_depth_raw_meters_float32.bin" })?.data,
-               buffer.count == w * h * MemoryLayout<Float>.size,
                !files.contains(where: { $0.name == "lidar_depth_upright_mm_float32.bin" }) {
-                let mm = buffer.withUnsafeBytes { $0.bindMemory(to: Float.self).map { $0 > 0 && $0.isFinite ? $0 * 1000 : Float.nan } }
-                if let map = CameraSample.orientGrid(width: w, height: h, values: mm, orientation: m.exifOrientation ?? 1) {
+                if let map = DebugRawCapture.orientedDepth(buffer, width: w, height: h, orientation: m.exifOrientation ?? 1) {
                     files.append(("lidar_depth_upright_mm_float32.bin", map.distancesMM.withUnsafeBytes { Data($0) }))
                     if let png = DebugRawCapture.encode16BitDepthPNG(width: map.width, height: map.height, distancesMM: map.distancesMM) {
                         files.append(("lidar_depth_upright_mm_16bit.png", png))
@@ -772,10 +816,12 @@ final class DebugCaptureStore: @unchecked Sendable {
         queue.sync { byteCount(folderURL(for: id)) + byteCount(calculationURL(id)) }
     }
 
-    private func pruneOldCapturesLocked() {
+    private func pruneOldCapturesLocked(keeping newest: URL) {
         guard let dirs = try? FileManager.default.contentsOfDirectory(
             at: rootURL, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
         let sorted = dirs.sorted { a, b in
+            if a.lastPathComponent == newest.lastPathComponent { return b.lastPathComponent != newest.lastPathComponent }
+            if b.lastPathComponent == newest.lastPathComponent { return false }
             let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             return da > db
@@ -803,7 +849,8 @@ enum DebugScanExporter {
     static func buildExportZip(
         scanId: String,
         meal: MealEntry?,
-        debugRecord: ScanDebugRecord?
+        debugRecord: ScanDebugRecord?,
+        pendingJPEG: String? = nil
     ) throws -> URL {
         var entries: [ExportEntry] = []
         var existingPaths = Set<String>()
@@ -829,7 +876,7 @@ enum DebugScanExporter {
         let manifest = store.manifest(for: scanId)
 
         // Keep the exact request JPEG even when the native capture is available.
-        if let uri = meal?.imageUri, let decoded = Data(base64Encoded: uri) {
+        if let uri = meal?.imageUri ?? pendingJPEG, let decoded = Data(base64Encoded: uri) {
             add("scan_photo.jpg", decoded)
         } else if let recordPhoto = debugRecord?.photoImage, let jpg = recordPhoto.jpegData(compressionQuality: 0.96) {
             add("preview.jpg", jpg)
@@ -942,6 +989,7 @@ enum DebugScanExporter {
                 ]
             }
         }
+        if let meal { add("final_nutrients.json", try? JSONEncoder().encode(meal.nutrients)) }
         add("scan_summary.json", DebugRawCapture.encodeJSONObject(summary))
 
         // 5. Human & Python-friendly README manifest
@@ -968,16 +1016,24 @@ enum DebugScanExporter {
             lines.append("Native resolution capture: " + name + " (personal EXIF removed)")
         } else { lines.append("Native capture unavailable or rotated out of local storage.") }
         if files.contains("scan_photo.jpg") { lines.append("Journal JPEG: scan_photo.jpg") }
+        if files.contains(where: { $0.hasPrefix("portion_") }) { lines.append("portion_ files show manual serving changes with before and after values.") }
+        if files.contains("final_nutrients.json") { lines.append("final_nutrients.json reflects the entry at export, including any later portion changes.") }
         if files.contains("calculation.json") {
             lines.append("calculation.json: model stages, server result, goal/portion adjustment and displayed nutrients.")
             lines.append("input.json: device predictions and the camera evidence used for this scan, when available.")
-            lines.append("Original calculations are retained separately on edited entries. Missing stages were not available.")
+            lines.append("original_ and revision_ files preserve earlier estimates. Sort by startedAtMS (Unix milliseconds).")
+            if files.contains(where: { $0.hasPrefix("attempt_") }) {
+                lines.append("attempt_ files contain earlier requests, interruptions and clarifying questions.")
+            }
         }
         if let w = manifest?.rawDepthWidth, let h = manifest?.rawDepthHeight,
            files.contains("lidar_depth_raw_meters_float32.bin") {
             lines.append("Sensor depth: \(w)×\(h), row-major Float32. Check lidar_calibration.json for relative vs absolute depth.")
             lines.append("import numpy as np")
             lines.append("depth = np.fromfile('lidar_depth_raw_meters_float32.bin', dtype='<f4').reshape(\(h), \(w))")
+        }
+        if files.contains("lidar_confidence_uint8.bin") {
+            lines.append("ARKit confidence uses the same sensor rows as depth. UInt8 levels 0 low, 1 medium, 2 high.")
         }
         lines.append("Timeline offsets are monotonic milliseconds since each attempt started. Worker times are milliseconds on its own clock.")
         lines.append("calls[].outputs contains the returned model text and tool arguments before parsing. No private reasoning or authentication data.")

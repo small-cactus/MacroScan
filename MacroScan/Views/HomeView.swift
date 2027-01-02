@@ -21,6 +21,8 @@ struct HomeView: View {
 
     @State private var detailPresentation: MealDetailPresentation?
     @State private var inspectedDebugID: String?
+    @State private var exportingFailure = false
+    @State private var failureArchive: URL?
     @Binding var dismissedPreviewJobId: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var weekdayHighlight
@@ -156,7 +158,7 @@ struct HomeView: View {
 
     private var failedJobAlertBinding: Binding<Bool> {
         let id = journal.firstFailedJob?.id
-        return Binding(get: { availableForResponse && journal.pendingQuestion == nil && id != nil },
+        return Binding(get: { availableForResponse && !exportingFailure && failureArchive == nil && journal.pendingQuestion == nil && id != nil },
                        set: { _ in })
     }
 
@@ -324,6 +326,9 @@ struct HomeView: View {
         }
         .mealCorrectionSheet($correction)
         .sheet(isPresented: questionBinding) { MealQuestionSheet() }
+        .sheet(isPresented: Binding(get: { failureArchive != nil }, set: { if !$0 { failureArchive = nil } })) {
+            if let failureArchive { DebugShareSheet(items: [failureArchive]).ignoresSafeArea() }
+        }
         .alert(failedJobTitle, isPresented: failedJobAlertBinding, presenting: journal.firstFailedJob) { failed in
             if !subscription.isUnlimited, isQuotaError(code: failed.code, message: failed.message) {
                 Button("Upgrade") { journal.cancelJob(id: failed.id); subscription.presentPaywall(placement: "no-scans-fortune") }
@@ -331,12 +336,29 @@ struct HomeView: View {
             if journal.canRetry(failed.id) {
                 Button("Try again") { journal.retryJob(failed.id, subscription: subscription) }
             }
+            Button("Export scan data") { exportFailure(failed.id) }
             Button("OK", role: .cancel) { journal.cancelJob(id: failed.id) }
         } message: { failed in
             Text(verbatim: failed.message)
         }
         .onChange(of: journal.activePreviewJob?.job.id) { id in
             if id != nil { selectedDayKey = journal.todayKey }
+        }
+    }
+
+    private func exportFailure(_ id: String) {
+        guard !exportingFailure, let job = journal.jobs.first(where: { $0.id == id }) else { return }
+        let jpeg = job.recoveryInput?.base64JPEG ?? job.originalImageBase64
+        exportingFailure = true
+        Task {
+            defer { exportingFailure = false }
+            do {
+                failureArchive = try await Task.detached(priority: .utility) {
+                    try DebugScanExporter.buildExportZip(scanId: id, meal: nil, debugRecord: nil, pendingJPEG: jpeg)
+                }.value
+            } catch {
+                subscription.alertMessage = String(localized: "Export Failed")
+            }
         }
     }
 

@@ -146,6 +146,9 @@ final class ScanChecks: XCTestCase {
     let meal = try await preview(fresh)
     XCTAssertTrue(meal.isTyped)
     XCTAssertTrue(fresh.activePreviewJob?.job.guided == true)
+    let trace = DebugCaptureStore.shared.calculations(for: meal.scanId)
+    XCTAssertTrue(trace.contains { $0.name.hasPrefix("attempt_") && String(decoding: $0.data, as: UTF8.self).contains("Mystery dish") })
+    XCTAssertTrue(DebugCaptureStore.shared.calculations(for: question.id).isEmpty)
     fresh.setAnalysisEnabled(false)
     XCTAssertTrue(JournalStore().jobs.isEmpty)
     fresh.setAnalysisEnabled(true)
@@ -1164,6 +1167,7 @@ final class ScanChecks: XCTestCase {
     defer { try? FileManager.default.removeItem(at: url) }
     let zip = try Data(contentsOf: url)
     XCTAssertTrue(zip.contains(native))
+    XCTAssertTrue(zip.contains(Data("final_nutrients.json".utf8)))
     XCTAssertTrue(zip.contains(json))
     XCTAssertFalse(zip.contains(Data("FixtureSecret".utf8)))
     XCTAssertTrue(zip.contains(try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(meal.imageUri)))))
@@ -1177,6 +1181,43 @@ final class ScanChecks: XCTestCase {
     journal.removeMeal(meal)
     XCTAssertTrue(store.storedFiles(for: id).isEmpty)
     XCTAssertTrue(store.calculations(for: id).isEmpty)
+  }
+
+  func testARFrameRetainsSensorRowsConfidenceAndInvalidSamples() throws {
+    func plane(width: Int, height: Int, format: OSType, values: Data) throws -> CVPixelBuffer {
+      var pb: CVPixelBuffer?
+      XCTAssertEqual(CVPixelBufferCreate(nil, width, height, format, nil, &pb), kCVReturnSuccess)
+      let buffer = try XCTUnwrap(pb)
+      CVPixelBufferLockBaseAddress(buffer, [])
+      defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+      let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer))
+      let stride = CVPixelBufferGetBytesPerRow(buffer)
+      let span = values.count / height
+      values.withUnsafeBytes { raw in
+        for row in 0..<height {
+          base.advanced(by: row * stride).copyMemory(from: raw.baseAddress!.advanced(by: row * span), byteCount: span)
+        }
+      }
+      return buffer
+    }
+    let depth = [Float(0.32), .nan, 0.35, 0, 0.37, 0.38].withUnsafeBytes { Data($0) }
+    let confidence = Data([2, 0, 1, 0, 1, 2])
+    let z = try plane(width: 3, height: 2, format: kCVPixelFormatType_DepthFloat32, values: depth)
+    let q = try plane(width: 3, height: 2, format: kCVPixelFormatType_OneComponent8, values: confidence)
+    let rgb = try XCTUnwrap(UIImage(named: "WelcomeBowl")?.cgImage)
+    let frame = ARScanFrame(image: rgb, depth: DebugRawCapture.copyFloatDepth(z),
+        confidence: DebugRawCapture.copyConfidence(q), width: 3, height: 2, orientation: 6, calibration: nil)
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = DebugCaptureStore(baseURL: folder)
+    store.saveFrame(frame, for: "ar")
+    let files = store.storedFiles(for: "ar")
+    XCTAssertEqual(files.first { $0.name == "lidar_depth_raw_meters_float32.bin" }?.data, depth)
+    XCTAssertEqual(files.first { $0.name == "lidar_confidence_uint8.bin" }?.data, confidence)
+    XCTAssertEqual(store.manifest(for: "ar")?.uprightDepthWidth, 2)
+    let png = try XCTUnwrap(files.first { $0.name == "original_photo.png" }?.data)
+    XCTAssertEqual(UIImage(data: png)?.cgImage?.width, rgb.width)
+    XCTAssertEqual(UIImage(data: png)?.cgImage?.height, rgb.height)
   }
 
   func testScanRetentionKeepsCalculationsAndExactTensorBits() throws {
@@ -1568,6 +1609,14 @@ final class ScanChecks: XCTestCase {
     XCTAssertEqual(journal.entries.first?.modeEnum,.ultraAccurate)
     XCTAssertEqual(journal.entries.first?.date,yesterday)
     XCTAssertEqual(journal.entries.first?.calories,273)
+    let revisions = DebugCaptureStore.shared.calculations(for: "newScan").map(\.name)
+    XCTAssertTrue(revisions.contains("original_calculation.json"))
+    XCTAssertTrue(revisions.contains("revision_" + second.scanId + "_calculation.json"))
+    XCTAssertTrue(revisions.contains("calculation.json"))
+    XCTAssertTrue(revisions.contains { $0.hasPrefix("portion_") })
+    let originals = DebugCaptureStore.shared.storedFiles(for: "newScan")
+    XCTAssertEqual(originals.first { $0.name == "original_scan_photo.jpg" }?.data,
+                   try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(first.imageUri))))
     XCTAssertEqual(journal.scanMode,.ultraAccurate)
     XCTAssertEqual(journal.todayTotals.calories,0)
     var typed = saved
@@ -1723,6 +1772,8 @@ final class ScanChecks: XCTestCase {
       try await waitUntil { journal.pendingJobs.isEmpty }
       let error = try XCTUnwrap(journal.firstFailedJob, bad)
       XCTAssertFalse(error.message.isEmpty)
+      let files = DebugCaptureStore.shared.calculations(for: error.id)
+      XCTAssertTrue(files.contains { $0.name.hasPrefix("attempt_") }, bad)
       XCTAssertNil(journal.activePreviewJob)
       XCTAssertTrue(journal.entries.isEmpty)
       journal.cancelJob(id: error.id)
