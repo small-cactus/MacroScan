@@ -136,6 +136,12 @@ with np.load(folder / "mass.npz") as m:
 
 The writer projects one tight window per piece. Validation reconstructs every dense ingredient field independently from the sparse rows, checks sorted unique addresses, and compares each row to its mesh volume and density including any cropped mass. Sparse fields are losslessly compressed float32 values with float64 totals.
 
+### Pizza, partial pies and crusts
+
+Use `--recipe pizza --menu cheese|margherita|pepperoni|slice` on a plate or board. The full pizza has six or eight cuts with uneven angles. Some or all slices can remain. The single-slice option cuts a larger pizza. A shared pre-cut coordinate field lets a single pepperoni round be divided by the knife. The slice solids follow the plate after cutting. Oven heat, steam pockets and browning are procedural approximations. Sauce, melted mozzarella and pepperoni are closed meshes over the crust. Oil on the Margherita flows between triangles using area-weighted volume fluxes. Each piece records the simulation's poured volume and its final meshed volume. Only the latter counts toward nutrition.
+
+`solver.slices` lists each wedge's part IDs, angle, grams and removable outer crust ID and weight. The rim denotes the outer 70.9% of the nominal rim width rounded to the nearest mesh ring. It contains dough only. The topping IDs stay separate. Validation rejects any unassigned or reused food pieces and recomputes the mass of each slice and its crust.
+
 ### Batch recipes and cooking losses
 
 For a single USDA food, `fdc_id` is the integer reference. A homogeneous batch has `fdc_id: null` and a `recipe.components` list with the source numbers, descriptions, nutrient vectors, ratio by mass, input grams and retained grams. For example, a 172 g batch made from 100 g of bread flour, 67 g of water, 2 g of salt, 1 g of dry yeast and 2 g of olive oil can lose 22 g of water. This gives 150 g of dough with the same modeled 381.93 kcal as the inputs. Every portion contains those components in proportion to its finished mass. Evaporation can only remove added water. The method holds dissolved minerals and all tracked nutrients constant and omits fermentation chemistry.

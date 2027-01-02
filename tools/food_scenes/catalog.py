@@ -11,6 +11,7 @@ FAMILIES={
     'grill': ('plate',),
     'toast': ('plate','board'),
     'burger': ('plate','board'),
+    'pizza': ('plate','board'),
 }
 
 TOAST=('egg','avocado','avocado-egg')
@@ -19,7 +20,8 @@ PANCAKES=('classic','berries','strawberry','banana','shortcake')
 YOGURT=('bramble','strawberry','banana','mixed')
 CAPRESE=('stacked','fan','cherry')
 BURGER=('classic','cheese','double','garden')
-OPTIONS={'burger':BURGER,'caprese':CAPRESE,'toast':TOAST,'pancakes':PANCAKES,'berries':YOGURT}
+PIZZA=('cheese','margherita','pepperoni','slice')
+OPTIONS={'pizza':PIZZA,'burger':BURGER,'caprese':CAPRESE,'toast':TOAST,'pancakes':PANCAKES,'berries':YOGURT}
 
 GRILL={
     'protein':('salmon','chicken','steak'),

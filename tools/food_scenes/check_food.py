@@ -13,7 +13,7 @@ from geometry import save_solids
 from packing import gate,report
 from render import cook,setup
 from tabletop import furnish,CONTEXTS
-from validate import check_solids
+from validate import check_solids,check_slices
 from provenance import versions
 
 
@@ -37,6 +37,7 @@ def exercise(seed,family,vessel,layout,menu,step,context=None):
         (root/'scene.json').write_text(json.dumps(label,allow_nan=False))
         label=json.loads((root/'scene.json').read_text())
         check_solids(root/'solids.npz',label)
+        if family=='pizza': check_slices(dict(label,solver=scene.solver))
         qa=report(root,step)
         gate(label,qa)
         extra={}

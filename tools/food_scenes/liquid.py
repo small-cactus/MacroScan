@@ -29,6 +29,44 @@ def flow(support,initial,steps,mobility=.91,tension=.034,pinning=.04):
     return h
 
 
+def film_on_triangles(xy,faces,z,h,steps):
+    """Redistribute a thin coating with a finite-volume triangular stencil.
+
+    Use one third of each projected triangle to weight its vertices.
+    Clamped flux moves volume, not height, across a shared dual edge.
+    No water leaves a cut edge. Units for spatial coordinates are mm.
+    """
+    xy,faces=np.asarray(xy,dtype=float),np.asarray(faces,dtype=np.int32)
+    z,h=np.asarray(z,dtype=float),np.array(h,dtype=float,copy=True)
+    if (xy.shape!=(len(h),2) or z.shape!=h.shape or not len(faces) or faces.ndim!=2 or
+            faces.shape[1]!=3 or faces.min()<0 or faces.max()>=len(h) or np.min(h)<0 or
+            not np.isfinite(h).all() or not np.isfinite(z).all()):
+        raise ValueError('Invalid film')
+    p,q,t=xy[faces].transpose(1,0,2)
+    area=np.cross(q-p,t-p)*.5
+    share=np.bincount(faces.ravel(),weights=np.repeat(area/3.,3),minlength=len(h))
+    if not (np.all(area>0.) and np.all(share>0.) and np.isfinite(share).all()):
+        raise ValueError('Folded or isolated wet triangles')
+    edges=faces[:,[[0,1],[1,2],[2,0]]].reshape(-1,2)
+    a,b=np.unique(np.sort(edges,axis=1),axis=0).T
+    conductance=np.minimum(share[a],share[b])/np.maximum(.21,np.sum((xy[a]-xy[b])**2,axis=1))
+    volume0=h@share
+    for _ in range(steps):
+        head=z+h
+        slope=head[a]-head[b]
+        src=np.where(slope>=0,a,b)
+        dst=np.where(slope>=0,b,a)
+        h3=h[src]**3
+        rate=.166*conductance*h3/(.036+h3)*np.maximum(0.,np.abs(slope)-.015)
+        out=np.bincount(src,weights=rate,minlength=len(h))
+        fraction=np.minimum(1.,.43*share*h/np.maximum(1.e-12,out))
+        credited=np.bincount(dst,weights=rate*fraction[src],minlength=len(h))
+        h+=(credited-out*fraction)/share
+    if not np.isclose(volume0,h@share,rtol=1.e-11) or not np.all(h>=0.):
+        raise ValueError('Film does not conserve volume')
+    return h,share
+
+
 def drain_edges(bed,h,limit):
     """Move film away from steps too steep for a single height field.
 
@@ -83,6 +121,14 @@ def sheet(coords,z,h,threshold=.064):
     nodes=np.column_stack((xy,z.ravel(),h))
     cells=np.arange(n*n).reshape(n,n)[:-1,:-1].reshape(-1,1)
     tris=np.vstack((cells+[0,1,n+1],cells+[0,n+1,n])).astype(np.int32)
+    return contour(nodes,tris,threshold)
+
+
+def contour(nodes,tris,threshold):
+    """Close a positive thickness field over a triangulated surface.
+    Columns are x, y, floor z and thickness in mm. Triangles face up.
+    """
+    h=nodes[:,3]
     wet=h[tris]>threshold
     count=wet.sum(axis=1)
     surface=[tris[count==3]]

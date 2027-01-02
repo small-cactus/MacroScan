@@ -4,6 +4,22 @@ import numpy as np
 
 
 class LayerTests(unittest.TestCase):
+    def test_wet_wedge(self):
+        from liquid import film_on_triangles
+        xy=np.asarray([(0.,0.),(2.,0.),(3.,1.),(4.,2.),(-.1,3.)])
+        f=np.array([[0,1,2],[0,2,3],[0,3,4]])
+        # Use triangles with unequal areas. An unweighted height sum
+        # would create or lose fluid on this grid.
+        z=np.array([0.,1.,2.,3.,.2])
+        initial=np.array([.01,.143,.23,.416,.071])
+        h,m=film_on_triangles(xy,f,z,initial,60)
+        self.assertAlmostEqual(initial@m,h@m,places=11)
+        self.assertGreater(h[0],initial[0])
+        self.assertLess(h[3],initial[3])
+        self.assertTrue(np.all(h>=0.))
+        with self.assertRaises(ValueError):
+            film_on_triangles(xy,f[:,::-1],z,initial,1)
+
     def test_drape_over_step(self):
         from contact import Bed,footprint
         from layers import drape, lower

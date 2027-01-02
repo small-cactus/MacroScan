@@ -47,6 +47,34 @@ def nutrition_source(info,grams):
     return inputs@np.asarray(src)/grams
 
 
+def check_slices(label):
+    """Every primary solid must belong to one slice and exactly one rim
+    record per slice must refer to a real, separately removable crust."""
+    baking=label['solver']
+    groups=baking['slices']
+    require(len(groups)==baking['served_count'] and
+            0<len(groups)<=baking['whole_count'] and
+            baking['whole_count'] in (6,8),'pizza cut count')
+    seen=set()
+    angle=0.
+    for i,unit in enumerate(groups,1):
+        ids=unit['pieces']
+        rim=unit['rim']
+        require(unit['id']==i and len(set(ids))==len(ids) and not seen.intersection(ids)
+            and rim in ids and unit['angle_rad']>0.,'pizza slice references')
+        angle+=unit['angle_rad']
+        seen.update(ids)
+        def mass(part):
+            row=label['parts'][str(part)]
+            return row['volume_cc']*label['ingredients'][str(row['ingredient'])]['density_g_cc']
+        require(label['parts'][str(rim)]['mesh'].startswith('outer crust'),'pizza rim reference')
+        np.testing.assert_allclose([unit['grams'],unit['rim_g']],[sum(map(mass,ids)),mass(rim)],rtol=1.e-10)
+    target={int(i) for i,k in label['parts'].items() if label['ingredients'][str(k['ingredient'])]['target']}
+    require(seen==target,'unassigned or extra pizza parts')
+    if len(groups)==baking['whole_count']: np.testing.assert_allclose(angle,2.*np.pi)
+    else: require(angle<2.*np.pi,'remaining pizza angle')
+
+
 def check_servings(label,gt,depth):
     records=label['ingredients']
     props=label['context']['props']
@@ -206,6 +234,7 @@ def check_mass(folder,label,front,objects):
 def validate(path):
     folder=Path(path)
     label=json.loads((folder/'scene.json').read_text())
+    if label.get('recipe')=='pizza': check_slices(label)
     if 'editable' in label:
         require(label['editable']=='scene.blend' and (folder/'scene.blend').is_file(),'missing editable scene')
     if 'solids' in label: check_solids(folder/'solids.npz',label)
