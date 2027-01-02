@@ -1,6 +1,7 @@
 """Compare counterfactual layouts or cameras without changing the simulated recipe."""
 import json
 import sys
+import numpy as np
 from pathlib import Path
 from validate import validate
 
@@ -9,6 +10,17 @@ def matched(left,right,verbose=True):
     a,b=[json.loads((Path(folder)/'scene.json').read_text()) for folder in (left,right)]
     for key in ('seed','recipe','ingredients','totals','vessel','lighting'):
         if a[key]!=b[key]: raise ValueError(f'{key} mismatch')
+    if a.get('solids') or b.get('solids'):
+        def identity(manifest):
+            return sorted((v['mesh'],v['ingredient'],v['volume_cc']) for v in manifest['parts'].values())
+        if identity(a)!=identity(b):
+            raise ValueError("Different ingredient-to-mesh mapping")
+        with np.load(Path(left)/'solids.npz') as x,np.load(Path(right)/'solids.npz') as y:
+            for field in ('names','vertex_offsets','triangle_offsets','vertices_m','triangles'):
+                if not np.array_equal(x[field],y[field]):
+                    raise ValueError(f'Different food solids ({field})')
+            if a.get('layout')==b.get('layout') and not np.array_equal(x['local_to_world_m'],y['local_to_world_m']):
+                raise ValueError('Different transforms')
     if a['view']==b['view'] and a['camera']!=b['camera']: raise ValueError('different camera')
     if a.get('layout','grouped')==b.get('layout','grouped') and a['parts']!=b['parts']: raise ValueError('different poses')
     if a.get('layout','grouped')!=b.get('layout','grouped') and a['parts']==b['parts']: raise ValueError('unchanged poses')

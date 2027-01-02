@@ -2,6 +2,7 @@
 from math import cos, sin, tau, pi
 import json
 from pathlib import Path
+from topology import self_intersections
 
 import bpy
 from mathutils import Vector
@@ -172,6 +173,8 @@ def save_solids(scene, folder):
         fs = np.empty(len(mesh.loop_triangles)*3, np.int32)
         mesh.vertices.foreach_get('co', vs)
         mesh.loop_triangles.foreach_get('vertices', fs)
+        hits=self_intersections(vs.reshape(-1,3)*1000,fs.reshape(-1,3))
+        if len(hits): raise ValueError(f"Fold in {name}, triangle pair {hits[0]}")
         names.append(name)
         vertices.append(vs.reshape(-1,3))
         triangles.append(fs.reshape(-1,3))

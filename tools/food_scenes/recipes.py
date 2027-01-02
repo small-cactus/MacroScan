@@ -25,10 +25,9 @@ def blueberry(a):
        (.34,.838),(.27,.846),(.245,.92),(.225,.922),(.209,.827),(.142,.774),(.07,.743),(0,.76)]
     def deform(x,y,z,t):
         f=1+.02*sin(3*t+z)+.009*cos(8*t-z)
-        if z>.845:
-            v=cos(5*t)
-            f+=.26*v
-            z+=.084*v
+        v=cos(5*t)
+        f+=.24*v*max(0,z)**4
+        z+=.085*v*max(0,z)**5
         return a*f*x,a*f*y*.97,a*z
     return rings([(a*r,a*z) for r,z in p],n=40,
         deform=lambda x,y,z,t: deform(x/a,y/a,z/a,t))

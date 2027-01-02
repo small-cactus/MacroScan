@@ -87,6 +87,26 @@ class SceneTests(unittest.TestCase):
         self.assertLess(np.nanmedian(abs(a['sensor_mm']-z)),4.)
         self.assertGreater(np.nanmean(a['sensor_mm'][:,99:])-np.nanmean(a['sensor_mm'][:,:93]),350.)
 
+    def test_mesh_folds(self):
+        from topology import self_intersections
+        from recipes import blueberry
+        from salmon import cube
+        from geometry import Scene, save_solids
+        import bpy
+        # Two disconnected, crossing triangles, with no common edge.
+        points=[[0,0,0],[2,0,0],[0,2,0],[.2,.2,-1],[.3,.3,1],[1.5,1.5,1]]
+        np.testing.assert_array_equal(self_intersections(points,[[0,1,2],[3,4,5]]),[[0,1]])
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        s=Scene(1)
+        fruit=s.ingredient('Blueberries',171711,.985)
+        fish=s.ingredient('Roasted salmon',171998,1.02)
+        mat=bpy.data.materials.new("test")
+        s.mesh('berry',blueberry(7),mat,food=fruit)
+        for seed in range(8):
+            s.mesh('fish',cube((12,10,7),seed),mat,(seed*44,30,10),food=fish)
+        with TemporaryDirectory() as tmp:
+            save_solids(s,Path(tmp))
+
     def test_integrity(self):
         # A tetrahedron of side lengths 10 mm on its three orthogonal axes.
         label={'parts':{'1':{'mesh':'t','center_mm':[0,0,0],'volume_cc':1/6}}}
