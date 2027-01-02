@@ -1,5 +1,6 @@
 """Assemblies. All recipe solids use outward-wound closed surfaces."""
 from math import pi, tau, sin, cos, sqrt
+from salmon import salmon
 from geometry import ellipsoid, rings
 from shaders import Surface, mottled
 import numpy as np
@@ -154,4 +155,4 @@ def breakfast(s, base, kind):
     return height+9
 
 
-RECIPES={'berries':(breakfast,['bowl'])}
+RECIPES={'berries':(breakfast,['bowl']),'salmon':(salmon,['plate','bowl'])}

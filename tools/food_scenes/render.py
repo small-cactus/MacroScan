@@ -97,13 +97,15 @@ def run(args):
     dest.mkdir(parents=True,exist_ok=False)
     sc=setup(args.seed,args.width,args.samples,args.gpu)
     scene=Scene(args.seed)
+    scene.layout=args.layout
     recipe,kinds=RECIPES[args.recipe]
     kind=args.vessel or str(scene.rng.choice(kinds))
     if kind not in kinds: raise ValueError("Unsupported vessel")
     lighting=kitchen(scene)
+    if args.layout=='mixed' and args.recipe!='salmon': raise ValueError("Layout not available for this recipe")
     z=recipe(scene,vessel(scene,kind),kind)
     cam=camera(sc,np.random.default_rng([args.seed,args.view,5001]),z)
-    label=dict(seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,
+    label=dict(seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,layout=args.layout,
         camera=cam,lighting=lighting,**scene.labels())
     (dest/'scene.json').write_text(json.dumps(label,allow_nan=False,indent=1))
     render(sc,dest/'rgb.exr')
@@ -125,6 +127,7 @@ if __name__=='__main__':
     p.add_argument('--seed',type=int,default=10)
     p.add_argument('--view',type=int,default=0)
     p.add_argument('--vessel')
+    p.add_argument('--layout',choices=['grouped','mixed'],default='grouped')
     p.add_argument('--width',type=int,default=768)
     p.add_argument('--samples',type=int,default=16)
     p.add_argument('--gpu',default=os.environ.get('CYCLES_DEVICE',''))
