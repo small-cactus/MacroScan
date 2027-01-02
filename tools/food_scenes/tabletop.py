@@ -5,6 +5,7 @@ import numpy as np
 from geometry import Scene,rings
 from shaders import Surface,mottled
 from tableware import wood
+from accompaniments import citrus,dip,roll
 
 CONTEXTS=('clear','place','busy','shared')
 
@@ -75,11 +76,11 @@ def layout(r,kind,context):
     if r.random()<.82: place('flatware',116,251,'side')
     if r.random()<.92: place('drink',126,102,'near')
     if context=='busy':
-        place('fruit',137,137,'rear')
-        for key in r.permutation(['mill','jar','glass','cloth','caddy'])[:r.integers(2,6)]:
-            dims={'mill':(57,57),'jar':(99,99),'glass':(86,86),'cloth':(111,239),'caddy':(110,110)}
+        place('side',137,137,'rear')
+        for key in r.permutation(['mill','jar','glass','cloth','caddy','sauce'])[:r.integers(2,6)]:
+            dims={'mill':(57,57),'jar':(99,99),'glass':(86,86),'cloth':(111,239),'caddy':(110,110),'sauce':(67,67)}
             place(str(key),*dims[key],'rear')
-    elif r.random()<.36: place('fruit',137,137,'rear')
+    elif context!='shared' and r.random()<.36: place('side',137,137,'rear')
     del objects['meal']
     return objects
 
@@ -92,158 +93,273 @@ def porcelain(r):
 
 
 def drink(s,slot,r,tumbler=False):
+    """Construct the glass and a separately closed drink with a meniscus.
+    Liquid volume follows the actual taper and free surface height.
+    """
     if tumbler:
         radius=r.uniform(31.,39.)
-        height=r.uniform(98.,148.)
-        wall=2.5
-        mat=Surface('tumbler','ffffff',.069,transmission=.993)
-        mat.set('IOR',1.51).transmit_shadows((.902,.941,.929))
-        mat=mat.mat
-        content=str(r.choice(['juice','water','milk']))
+        height=r.uniform(82.,154.)
+        wall=r.uniform(1.71,2.81)
+        shell=Surface('tumbler','ffffff',.042,transmission=.999)
+        shell.set('IOR',1.512).transmit_shadows((.918,.954,.947))
+        shell.bump(shell.noise(5.,stretch=(1.,1.,9.)),.027,.41)
+        mat=shell.mat
+        content=str(r.choice(['juice','water','water','milk','cola']))
     else:
-        radius=r.uniform(36.,45.)
-        height=r.uniform(73.,106.)
+        radius=r.uniform(36.,44.)
+        height=r.uniform(65.,107.)
         wall=r.uniform(3.,5.)
         mat=porcelain(r)
         content=str(r.choice(['tea','coffee','coffee','coffee','milk']))
     inner=radius-wall
-    origin=slot.point(0 if tumbler else -14,0,0)
-    profile=[(0,1.7),(radius-11.,1.7),(radius-10.,0),(radius-7.,0),
-             (radius-4.,2.),(radius-3.,6.),(radius-2.,12.),
-             (radius,height-3.),(radius,height-1.),(radius-.94,height),
-             (inner+1.,height),(inner,height-1.5),(inner,height-4.),
-             (inner-1.8,14.),(inner-2.8,11.),(inner-6.,8.),(0,8.)]
-    s.mesh('tumbler' if tumbler else 'cup',rings(profile,128),mat,origin)
+    direction=int(r.choice([-1,1]))
+    origin=slot.point(0 if tumbler else -14*direction,0,0)
+    taper=r.uniform(.32,radius*.209)
+    foot=inner-taper
+    lip=height-4.
+    def inside(z): return foot+taper*(z-14.)/(lip-14.)
+    style=int(r.choice([0,8,16,27,32,46],p=[.468,.079,.118,.142,.117,.076]))
+    ribs=r.uniform(.55,1.68)
+    a=radius-taper
+    base=7.6 if tumbler else 6.
+    section=[(0,1.7),(a-6.9,1.7),(a-5.9,0.),(a-3.4,0.),(a-1.,2.),
+             (a-.41,5.),(a-.12,8.9)]
+    profile=section+[(inside(z)+wall,z) for z in np.linspace(14.,lip,19)]
+    n=176 if style else 128
+    shape=len(profile)
+    profile+=[(radius,height-2.),(radius-.11,height-1.04),(radius-.59,height-.36),
+              ((radius+inner)*.5,height),(inner+.41,height-.23),(inner,height-.96),
+              (inner,lip),(foot,14.),(foot-.47,base+2.),(foot-1.82,base+.38),
+              (foot-3.2,base),(0.,base)]
+    v,f=rings(profile,n)
+    if style:
+        # Molded external ribs. Interior stays smooth for measured fill and
+        # the lip tapers out before it reaches the drinking surface.
+        p=np.asarray(v)
+        i=np.arange(1+(len(section)-1)*n,1+(shape-1)*n)
+        x,y,z=p[i].T
+        u=np.arctan2(y,x)
+        fade=np.clip((z-14.)/13.,0.,1.)*np.clip((lip-z)/18.,0.,1.)
+        height_mm=ribs*fade*(.5+.5*np.cos(u*style))
+        p[i,:2]*=(1.+height_mm/np.hypot(x,y))[:,None]
+        v=p
+    s.mesh('tumbler' if tumbler else 'cup',(v,f),mat,origin)
     if not tumbler:
         p,f=[],[]
-        # Cross-sections along a flattened oval handle.
-        for i in range(57):
-            t=pi*(i/56-.5)*1.11
-            for k in range(18):
-                u=tau*k/18
-                x=radius-1.+(27.+5.1*cos(u))*cos(t)
-                z=.526*height+(.311*height+5.*cos(u))*sin(t)
-                p.append((x,7.1*sin(u),z))
+        grip=r.uniform(20.,26.1)
+        for i in range(61):
+            t=pi*(i/60-.5)*1.046
+            for k in range(20):
+                u=tau*k/20
+                z=.526*height+(.305*height+4.54*cos(u))*sin(t)
+                x=inside(z)+wall-.91+(grip+4.3*cos(u))*cos(t)
+                p.append((x,6.95*sin(u),z))
                 if i:
-                    a=i*18+k
-                    b=i*18+(k+1)%18
-                    f.append((a-18,b-18,b,a))
-        s.mesh('cup handle',(p,f),mat,origin,slot.orientation)
-    h=height-r.uniform(9.,23.)
-    q=inner-1.8*(height-4.-h)/(height-18.)-.061
-    profile=[(0,8.01),(inner-6.2,8.01),(inner-3.,11.1),(inner-1.9,14.1),
-             (q,h+1.18),(q-.3,h+.56),(q-1.6,h+.09),(q-4.,h),(0,h)]
+                    a=i*20+k
+                    b=i*20+(k+1)%20
+                    f.append((a-20,b-20,b,a))
+        s.mesh('cup handle',(p,f),mat,origin,(0.,0.,slot.angle+(pi if direction<0 else 0.)))
+    h=height-r.triangular(7.,12.,.51*height)
+    q=inside(h)-.079
+    profile=[(0,base+.021),(foot-3.26,base+.021),(foot-1.93,base+.416),
+             (foot-.597,base+2.03),(foot-.097,14.),(q,h+1.18),
+             (q-.3,h+.56),(q-1.6,h+.09),(q-4.,h),(0,h)]
     fdc,density,base,transmission={
-        'juice':(169098,1.044,'ef9227',.15),
-        'coffee':(171890,1.005,'2a1306',.032),
-        'tea':(174155,1.,'7d390f',.22),
-        'milk':(171265,1.031,'f4f1dc',.01),
-        'water':(175103,.998,'f4fcfd',.995),
+        'juice':(169098,1.044,'eb880f',.241),
+        'coffee':(171890,1.005,'201207',.072),
+        'tea':(174155,1.,'73320d',.416),
+        'milk':(171265,1.031,'f1ecd5',.01),
+        'water':(175103,.998,'f6feff',1.),
+        'cola':(174852,1.044,'351c0e',.658),
     }[content]
-    liq=Surface(content,base,.126,coat=.19,transmission=transmission)
+    liq=Surface(content,base,.074,coat=.061,transmission=transmission,
+                scatter=1.54 if content in ('juice','milk') else 0.)
     liq.set('IOR',1.339)
     if content=='water': liq.transmit_shadows((.956,.976,.992))
-    if content=='coffee':
+    if content in ('coffee','cola'):
         crema=liq.ramp(liq.noise(6.9,5,1.3),[(.34,'321a0d'),(.55,'835330'),(.76,'c69769')])
         x,y=[liq.math("MULTIPLY",liq.axis(c),1000.) for c in 'XY']
         radial=liq.math("SQRT",liq.math('ADD',liq.math('MULTIPLY',x,x),liq.math('MULTIPLY',y,y)))
         edge=liq.math('DIVIDE',liq.math('MULTIPLY_ADD',liq.noise(11,5,.75),6.,radial),q+3.)
-        liq.set("Base Color",liq.mix(base,crema,liq.ramp(edge,[(.81,0.),(.94,.26),(.986,.9)])))
+        foam=liq.ramp(edge,[(.81,0.),(.94,.26),(.986,.9)])
+        bubble=liq.ramp(liq.cells(1.86),[(.04,.0),(.289,.56),(.354,.91),(.524,.67)])
+        grains=liq.math('MULTIPLY',bubble,foam)
+        liq.set('Base Color',liq.mix(base,crema,grains))
+        liq.bump(grains,.221)
     liq.bump(liq.noise(11.),.029)
     food=s.ingredient(content.capitalize(),fdc,density,target=False)
-    s.mesh(content,rings(profile,128),liq.mat,origin,food=food)
+    s.mesh(content,rings(profile,n),liq.mat,origin,food=food)
     return content
 
 
-def apple(s,slot,r):
-    # A small serving plate. The woody stem is a separate non-food component.
+def accompaniment(s,slot,r,breakfast):
+    choices=('apple','orange','roll','condiment') if breakfast else ('lemon','orange','roll','roll','condiment')
+    kind=str(r.choice(choices))
+    if kind=='condiment':
+        return dip(s,slot,r,['jam','maple syrup'] if breakfast else ['salsa','ketchup'])
     center=slot.point(0,0,0)
     s.mesh('side plate',rings([(0,2),(38,2),(40,0),(44,0),(46,3),(65,11),(66,13),
            (65,14),(60,12),(49,7),(42,6),(0,6)],96),porcelain(r),center)
+    if kind in ('lemon','orange'): return citrus(s,slot,r,kind=='lemon')
+    if kind=='roll': return roll(s,slot,r)
+    # The woody apple stem is a separate non-food component.
     a=r.uniform(32.,42.)
     b=r.uniform(.83,1.08)*a
     def warp(x,y,z,t):
-        scale=1.+.041*cos(5*t+.4*z)+.014*sin(2*t+1.4)
-        return x*scale,y*scale,z+.05*abs(z/b)**4*cos(5*t)*x
+        scale=1.+.019*cos(5*t+.014*z)+.021*sin(2*t+1.4)
+        return x*scale,y*scale,z+.069*abs(z/b)**5*cos(5*t)*np.hypot(x,y)
     p=[(0,-.63),(.12,-.72),(.21,-.84),(.33,-.87),(.47,-.85),(.65,-.73),
        (.8,-.53),(.93,-.27),(.99,.08),(1,.23),(.962,.44),(.866,.61),(.76,.765),
        (.64,.85),(.53,.867),(.4,.844),(.24,.74),(.125,.54),(.07,.49),(0,.48)]
-    v,f=rings([(a*q,b*h) for q,h in p],96,warp)
+    for _ in range(2):
+        p=[p[0]]+[tuple(v) for start,end in zip(p,p[1:]) for v in (
+            np.add(np.multiply(start,.75),np.multiply(end,.25)),
+            np.add(np.multiply(start,.25),np.multiply(end,.75)))]+[p[-1]]
+    v,f=rings([(a*q,b*h) for q,h in p],116,warp)
     h=6.-min(v0[2] for v0 in v)
     mat=Surface('waxy peel','a93613',.34,coat=.127,scatter=.91)
     band=mat.noise(12.,detail=5,stretch=(1,1,5),warp=.64)
     blotch=mat.noise(61,4,.6)
-    tones=r.choice([['541414','901b0c','c74123','edbe60'],['597314','819224','b6bd31','cfd076']])
+    tones=r.choice([['631616','9c0e0a','bf1b13','eba737'],['667719','91a419','adc32c','c8d136']])
     paint=mat.ramp(mat.mix(band,blotch,.59),list(zip((.24,.42,.53,.71),tones)))
     dots=mat.ramp(mat.cells(2.5),[(0,.72),(.082,.52),(.121,0.)])
     mat.set('Base Color',mat.mix(paint,'f6ce89',dots))
-    mat.bump(mat.noise(2.),.077)
+    mat.bump(mat.noise(2.),.043).bump(mat.noise(.62),.024).bump(mat.noise(11.2),.342)
     food=s.ingredient('Apple',171688,.84,target=False)
     s.mesh('apple',(v,f),mat.mat,slot.point(0,0,h),food=food)
     stem=mottled('stem',['3a210e','78502d','927449'],1.3,.51,.15,.63)
     s.mesh('stem',rings([(0,0),(1.8,0),(1.6,4),(1.25,19),(1.73,22),(0,23)],15),
            stem,slot.point(0,0,h+b*.46),(.09,.21,.33))
+    return kind
 
 
 def napkin(s,slot,r):
-    # A hemmed linen with intersecting warp and weft and a slightly curled fold.
-    linen=Surface('linen',r.choice(['b0a991','3c4c50','e7dfce','c8c3b8','66423b','ebe5d6']),.84)
-    linen.set('Sheen Weight',.21)
+    """One continuous folded textile, including the bends joining the layers."""
+    from shapes import attribute,shader_attr
+    ground=str(r.choice(['dcd1b9','37454a','f4eee3','c7bfad','794737','eae4d8','f3f1e8']))
+    linen=Surface('linen',ground,.822)
+    linen.set('Sheen Weight',.36)
     m=linen.math
-    x,y=[m('MULTIPLY',linen.axis(c),12300) for c in 'XY']
-    fiber=m('MULTIPLY',m('SINE',x),m('SINE',y))
-    linen.bump(fiber,.063).bump(linen.noise(.81),.21).bump(linen.noise(42.,stretch=(.4,2.6,1)),1.3)
+    u,v=[shader_attr(linen,name) for name in ('warp','weft')]
+    fiber=m('MULTIPLY',m('SINE',m('MULTIPLY',u,14.31)),m('SINE',m('MULTIPLY',v,13.1)))
+    seam=m('SUBTRACT',116.,m('ABSOLUTE',v))
+    end=m('MINIMUM',u,m('SUBTRACT',308.,u))
+    hem=m('MINIMUM',seam,end)
+    stitch=linen.ramp(hem,[(.009,.38),(.014,.82),(.016,.49),(.023,.68)])
+    # All stops are in physical distances normalized to a 20 mm repeat.
+    inside=m('MULTIPLY',seam,.05)
+    stripe=linen.ramp(inside,[(0.,.67),(.066,.85),(.104,.02),(.223,.08),
+            (.241,.87),(.323,.95),(.34,.02),(.4,.02),(.452,.73),(.48,.06),(.92,0.)])
+    accent=str(r.choice(['385469','8e3e31','335447','ab8660']))
+    if ground in ('37454a','794737'): accent='edd9b7'
+    dyed=linen.mix(ground,accent,m('MULTIPLY',stripe,r.choice([.17,.61,.93])))
+    pick=linen.noise(2.66,3,.146,stretch=(.25,3,1))
+    cloth=linen.mix(dyed,pick,.24,'MULTIPLY')
+    if r.random()<.356:
+        # A checked tea towel with yarns dyed before weaving.
+        bands=[]
+        for d in (u,v):
+            repeat=m('FRACT',m('MULTIPLY',d,.043))
+            bands.append(linen.ramp(repeat,[(.01,.04),(.195,.055),(.217,.39),(.367,.43),(.395,.08),(.88,.03)]))
+        cloth=linen.mix(cloth,accent,m('ADD',*bands))
+    linen.set('Base Color',cloth)
+    linen.bump(fiber,.079).bump(linen.noise(.83),.21).bump(pick,.15).bump(stitch,.22)
+    linen.bump(linen.noise(34.,stretch=(.42,2.1,1)),1.15)
     phase=r.uniform(-pi,pi)
-    crinkle=r.uniform(.34,1.27)
+    crinkle=r.uniform(.95,2.89)
+    # A stack of three spans. An oval bend at each edge keeps the
+    # solidified weave from leaving an open gap along a fold.
+    section=[]
+    length=0.
     for k in range(3):
-        p,f=[],[]
-        for j in range(59):
-            for i in range(32):
-                x=(i/31.-.5)*103.
-                y=(j/58.-.5)*232.
-                z=1.+k*1.53+.29*sin(.084*y+phase)
-                z+=crinkle*((x/55)**4+(y/121)**4)*(1.36+.93*sin(.25*x+.03*y))
-                z+=2.75*(abs(x)/53)**5*(k*.45+.5)*(.8+.67*sin(.146*y+phase))
-                p.append((x+.73*sin(.04*y+k)+k*.96,y+.84*sin(.06*x+phase)-k*.53,z))
-                if i and j:
-                    n=j*32+i
-                    f.append((n-33,n-32,n,n-1))
-        sheet=s.mesh('folded linen',(p,f),linen.mat,slot.point(0,0,0),slot.orientation)
-        mod=sheet.modifiers.new("weave thickness",'SOLIDIFY')
-        mod.thickness=.00126
-        mod.offset=0.
-        mod=sheet.modifiers.new("hem",'BEVEL')
-        mod.width=.00045
-        mod.segments=3
+        sign=(-1.)**k
+        for x in np.linspace(-50.,50.,84):
+            section.append((sign*x,.926+k*1.591,length+x+50.))
+        length+=100.
+        if k<2:
+            for a in np.linspace(0.,pi,11)[1:-1]:
+                section.append((sign*(50.+.891*sin(a)),.926+k*1.591+.7955*(1.-cos(a)),length+.841*a))
+            length+=.841*pi
+    n=len(section)
+    p,f=[],[]
+    for j in range(128):
+        y=(j/127.-.5)*232.
+        for i,(x,layer,u) in enumerate(section):
+            foot=(x/51.)**4
+            soft=(y/116.)**6
+            ease=1.-.7*np.exp(-(x/19.)**2)
+            wave=.38+.184*sin(y*.31+x*.125)+.199*sin(.096*y+phase+.33*x)
+            wrinkles=crinkle*(foot+.53*soft)*wave
+            creases=.91+1.42*sin(.117*y+phase+.085*x)**4+.94*sin(.064*y-.3*x)**4
+            lift=creases*(.9*foot+.59*soft)*ease
+            bend=.985*max(0.,(abs(x)-25.)/25.)**1.76*layer
+            z=layer+.216*sin(.155*y+phase)+wrinkles+lift+bend*(.57+.52*sin(.082*y+phase))
+            dx=1.119*sin(.033*y+phase)+.174*sin(.23*y+phase)
+            dy=1.399*sin(.079*x+phase)+.273*sin(.266*x+phase)
+            p.append((x+dx,y+dy,z))
+            if i and j:
+                a=j*n+i
+                f.append((a-1-n,a-n,a,a-1))
+    sheet=s.mesh('folded linen',(p,f),linen.mat,slot.point(0,0,0),slot.orientation)
+    attribute(sheet,'warp',np.tile([row[2] for row in section],128))
+    attribute(sheet,'weft',np.repeat(np.linspace(-116.,116.,128),n))
+    mod=sheet.modifiers.new("weave thickness",'SOLIDIFY')
+    mod.thickness=.00129
+    mod.offset=0.
+    mod=sheet.modifiers.new("hem",'BEVEL')
+    mod.width=.00037
+    mod.segments=3
+    mod.limit_method='ANGLE'
+    mod.angle_limit=.97
 
 
 def utensil(s,slot,r,spoon):
-    steel=Surface('flatware',r.choice(['dddfe1','d4d2d0','d0cfcb']),.22,metal=.97)
-    steel.set('Roughness',steel.ramp(steel.noise(.84,stretch=(1,18,1)),[(.23,.13),(.8,.3)]))
-    steel.bump(steel.noise(.33,stretch=(1,23,1)),.006)
-    p,f=[],[]
-    for i in range(64):
-        q=i/63
-        half=4.7+4.2*(1-q)**2+1.12*cos(q*2*pi)
-        if q<.045: half*=max(.12,1.-(1.-q/.045)**2)**.5
-        z=6.5+7.4*q**2.7+.95*sin(3*q)
-        for k in range(16):
-            t=k*tau/16.
-            p.append((half*cos(t),q*139.-91.,1.46*sin(t)+z))
-            if i:
-                a=i*16+k
-                b=i*16+(k+1)%16
-                f.append((a-16,a,b,b-16))
-    f.extend([tuple(range(16)),tuple(reversed(range(63*16,64*16)))])
-    s.mesh('handle',(p,f),steel.mat,slot.point(0,0,0),slot.orientation)
+    steel=Surface('flatware',r.choice(['dddfe1','d4d2d0','d0cfcb']),.22,metal=.985)
+    steel.set('Roughness',steel.ramp(steel.noise(.74,stretch=(1,33,1)),[(.23,.124),(.8,.286)]))
+    steel.bump(steel.noise(.279,stretch=(1,23,1)),.014)
+    turn=r.uniform(-.103,.117)
+    x0,y0,z0=slot.point(r.uniform(-8,8),r.uniform(-8,6),0)
+    pose=Footprint(x0,y0,36.,106.,slot.angle+turn)
+    def body(name,profiles):
+        # Continuous rounded edge from the tip of the handle. The section
+        # gives the centerline and both radii at each station along its arc.
+        v,f=[],[]
+        for i,(x,y,z,w,h) in enumerate(profiles):
+            for k in range(20):
+                t=k*tau/20.
+                v.append((x+w*cos(t),y,z+h*sin(t)))
+                if i:
+                    a=i*20+k
+                    b=i*20+(k+1)%20
+                    f.append((a-20,a,b,b-20))
+        f.extend([tuple(range(20)),tuple(reversed(range(len(v)-20,len(v))))])
+        s.mesh(name,(v,f),steel.mat,pose.point(0,0,0),pose.orientation)
+    factor=r.uniform(.746,1.17)
+    profile=[]
+    for q in np.linspace(0.,1.,96):
+        half=(4.97+4.23*(1-q)**2+1.12*cos(q*2*pi))*factor
+        if q<.065: half*=max(.021,1.-(1.-q/.065)**2)**.5
+        z=6.489+7.864*q**2.7+.57*sin(3*q)
+        profile.append((0.,q*137.-93.,z,half,1.48))
     if spoon:
+        body('spoon handle',profile)
         s.mesh('spoon',rings([(0,0),(8,.85),(12,2.6),(16,5.1),(19,8.47),(19.8,10.4),(19.7,10.98),
           (19.1,11.04),(18.2,9.1),(15,5.7),(12,3.82),(8,2.14),(0,1.36)],
-          deform=lambda x,y,z,t:(x,1.48*y,z)),steel.mat,slot.point(0,74,5.2),slot.orientation)
+          deform=lambda x,y,z,t:(x,1.48*y,z)),steel.mat,pose.point(0,72,5.1),pose.orientation)
     else:
-        s.block('fork',(24,17,2.24),slot.point(0,53.,12.95),steel.mat,1.,(-.18,0,slot.angle))
-        for x in (-10.1,-3.4,3.4,10.1):
-            s.block('tine',(3.18,38,1.98),slot.point(x,78.,12.9),steel.mat,.95,(.053,0,slot.angle))
+        for q in np.linspace(.04,1.,26):
+            shoulder=(.5-.5*cos(q*pi))
+            width=(1.-shoulder)*profile[95][3]+shoulder*11.84
+            z=14.43+.836*sin(q*pi)-4.31*q*q
+            profile.append((0.,44.+q*17.,z,width,1.47-.567*q))
+        body('fork',profile)
+        for x in (-9.37,-3.136,3.136,9.37):
+            tines=[]
+            for q in np.linspace(0.,1.,37):
+                lift=10.96-3.75*sin(q*pi*.93)+5.61*q*q
+                radius=.81+1.21*(1.-q)**.87+.514*max(0.,1.-6*q)
+                tines.append((x*(1.-.117*q*q),60.+q*38.,lift,radius,.99-.43*q))
+            body('tine',tines)
 
 
 def extras(s,key,slot,r):
@@ -312,6 +428,7 @@ def furnish(s,seed,kind,recipe,context=None):
     pick=str(r.choice(CONTEXTS,p=[.114,.439,.352,.095]))
     distribution=context or pick
     slots=layout(r,kind,distribution)
+    breakfast=recipe in ('berries','toast','pancakes')
     records={}
     for key,slot in slots.items():
         cfg=dict(vars(slot))
@@ -319,7 +436,9 @@ def furnish(s,seed,kind,recipe,context=None):
         if key in ('drink','glass'):
             cfg['content']=drink(s,slot,r,tumbler=(key=='glass' or r.random()<.34))
         elif key=='guest': cfg.update(neighbor(s,slot,seed,recipe))
-        elif key=='fruit': apple(s,slot,r)
+        elif key=='side': cfg['content']=accompaniment(s,slot,r,breakfast)
+        elif key=='sauce':
+            cfg['content']=dip(s,slot,r,['jam','maple syrup'] if breakfast else ['salsa','ketchup'])
         elif key in ('cloth','flatware'):
             napkin(s,slot,r)
             if key=='flatware': utensil(s,slot,r,recipe in ('berries','beans'))

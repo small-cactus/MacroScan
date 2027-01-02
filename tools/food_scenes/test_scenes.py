@@ -228,6 +228,28 @@ class SceneTests(unittest.TestCase):
             self.assertEqual(side,{k for k,v in s.entries.items() if not v['target']})
             with TemporaryDirectory() as tmp: save_solids(s,Path(tmp))
 
+    def test_incidental_portions(self):
+        from accompaniments import citrus,dip,roll
+        from tabletop import Footprint
+        from render import setup
+        from geometry import Scene,save_solids
+        import json
+        for seed in (152,373):
+            setup(seed,96,1,None)
+            s=Scene(seed)
+            slot=Footprint(0.,0.,69.,69.,.44)
+            citrus(s,slot,s.rng,lemon=seed==373)
+            roll(s,slot,s.rng)
+            dip(s,slot,s.rng,['jam','maple syrup'])
+            with TemporaryDirectory() as tmp:
+                root=Path(tmp)
+                save_solids(s,root)
+                label=json.loads(json.dumps(s.labels()))
+                self.assertEqual(len(label['ingredients']),4)
+                self.assertEqual(label['totals']['kcal'],0.)
+                self.assertTrue(all(e['nutrition']['grams']>0 for e in label['ingredients'].values()))
+                check_solids(root/'solids.npz',label)
+
     def test_film(self):
         from liquid import flow,sheet
         from topology import self_intersections
