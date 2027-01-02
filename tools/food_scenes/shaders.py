@@ -95,6 +95,22 @@ class Surface:
                 m.inputs[i].default_value=color(v) if isinstance(v,str) else v
         return m.outputs[0]
 
+    def transmit_shadows(self, rgb):
+        """Attenuate direct light without a refractive caustic path.
+
+        Camera and indirect paths still see the full refractive BSDF. Use
+        only on thin layers or clear materials, with linear transmittance.
+        """
+        path=self.node('LightPath')
+        direct=self.node('BsdfTransparent')
+        direct.inputs['Color'].default_value=(*rgb,1.)
+        mixed=self.node('MixShader')
+        self.tree.links.new(path.outputs['Is Shadow Ray'],mixed.inputs[0])
+        self.tree.links.new(self.p.outputs[0],mixed.inputs[1])
+        self.tree.links.new(direct.outputs[0],mixed.inputs[2])
+        self.tree.links.new(mixed.outputs[0],self.tree.nodes.get('Material Output').inputs['Surface'])
+        return self
+
     def bump(self, height, distance_mm, strength=.45):
         bump = self.node("Bump")
         bump.inputs['Strength'].default_value = strength

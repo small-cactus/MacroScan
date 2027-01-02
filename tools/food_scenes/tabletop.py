@@ -86,7 +86,7 @@ def drink(s,slot,r,tumbler=False):
         height=r.uniform(98.,148.)
         wall=2.5
         mat=Surface('tumbler','ffffff',.069,transmission=.993)
-        mat.set('IOR',1.51)
+        mat.set('IOR',1.51).transmit_shadows((.902,.941,.929))
         mat=mat.mat
         content=str(r.choice(['juice','water','milk']))
     else:
@@ -131,6 +131,7 @@ def drink(s,slot,r,tumbler=False):
     }[content]
     liq=Surface(content,base,.126,coat=.19,transmission=transmission)
     liq.set('IOR',1.339)
+    if content=='water': liq.transmit_shadows((.956,.976,.992))
     if content=='coffee':
         crema=liq.ramp(liq.noise(6.9,5,1.3),[(.34,'321a0d'),(.55,'835330'),(.76,'c69769')])
         x,y=[liq.math("MULTIPLY",liq.axis(c),1000.) for c in 'XY']

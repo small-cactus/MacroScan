@@ -126,14 +126,7 @@ def pour(s,bed,center,radius):
     mat.tree.links.new(absorption.outputs[0],mat.tree.nodes.get('Material Output').inputs['Volume'])
     # Straight-through shadow transport approximates otherwise noisy
     # refractive caustics. Path-traced camera rays still see real refraction.
-    path=mat.node('LightPath')
-    direct=mat.node('BsdfTransparent')
-    direct.inputs['Color'].default_value=(.86,.77,.59,1.)
-    mixed=mat.node('MixShader')
-    mat.tree.links.new(path.outputs['Is Shadow Ray'],mixed.inputs[0])
-    mat.tree.links.new(mat.p.outputs[0],mixed.inputs[1])
-    mat.tree.links.new(direct.outputs[0],mixed.inputs[2])
-    mat.tree.links.new(mixed.outputs[0],mat.tree.nodes.get('Material Output').inputs['Surface'])
+    mat.transmit_shadows((.86,.77,.59))
     syrup=s.ingredient("Maple syrup",169661,1.326)
     s.mesh('syrup',geo,mat.mat,food=syrup)
     bed.cast(geo)

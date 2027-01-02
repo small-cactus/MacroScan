@@ -73,7 +73,7 @@ class Bed:
                 p=tree.ray_cast(Vector((x,y,ceiling)),down)[0]
                 if p is not None: self.z[j,i]=max(p.z,self.z[j,i])
 
-    def drop(self,stamp,candidates,penalty=None,*,embed=0.,balance=False):
+    def drop(self,stamp,candidates,penalty=None,*,embed=0.,balance=False,stable_center=None):
         """Choose a low stable position from candidate x,y offsets."""
         points=np.rint(np.atleast_2d(candidates)/self.step).astype(int)+self.mid
         x=points[:,0:1]+stamp.x
@@ -93,7 +93,21 @@ class Bed:
                 valid&=np.any(touching[:,axis<=slack],axis=1)
                 valid&=np.any(touching[:,axis>=-slack],axis=1)
         if not valid.any(): return None
-        cost=z+(0 if penalty is None else penalty)
+        cost=np.where(valid,z,0.)+(0 if penalty is None else penalty)
+        if stable_center is not None:
+            # Penalize the minimum tilt needed to contact the bed on each
+            # side of the projected center of mass. For irregular shapes a
+            # strict cutoff can leave no feasible sampled orientation.
+            x0,y0=stable_center
+            gap=np.where(valid,z,0.)[:,None]+stamp.bottom-support
+            miss=np.zeros(len(points))
+            for ax,ay in ((1,0),(0,1),(.707,.707),(-.707,.707)):
+                side=(stamp.x*self.step-x0)*ax+(stamp.y*self.step-y0)*ay
+                for sign in (1.,-1.):
+                    test=sign*side>=-.92
+                    if np.any(test):
+                        miss=np.maximum(miss,gap[:,test].min(axis=1))
+            cost+=2.7*np.maximum(0.,miss-.49)
         k=np.argmin(np.where(valid,cost,np.inf))
         height=z[k]-embed
         self.z[y[k],x[k]]=np.maximum(support[k],stamp.top+height)

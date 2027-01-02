@@ -34,7 +34,10 @@ def setup(seed, width, samples, gpu):
     sc.world.node_tree.nodes.get('Background').inputs[1].default_value=.16
     sc.cycles.samples=samples
     sc.cycles.seed=seed%2147483647
-    sc.cycles.max_bounces=6
+    # A glass of water can involve six interfaces before light reaches
+    # the far side of the glass, in addition to the first diffuse bounce.
+    sc.cycles.max_bounces=11
+    sc.cycles.transmission_bounces=10
     sc.cycles.diffuse_bounces=3
     sc.cycles.use_denoising=True
     sc.cycles.sample_clamp_indirect=7

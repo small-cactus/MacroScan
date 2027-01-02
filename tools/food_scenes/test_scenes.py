@@ -87,6 +87,12 @@ class SceneTests(unittest.TestCase):
         b.z.fill(0.)
         b.z[:,b.mid-6]=8.
         self.assertIsNone(b.drop(stamp,[0,0],balance=True))
+        # The stability term can override the proximity term. An off-plate
+        # candidate must be ignored without subtracting infinite heights.
+        b.z[0:5,0:5]=-np.inf
+        with np.errstate(invalid='raise'):
+            pos=b.drop(stamp,[[0,0],[9,0],[-23,-23]],[0.,8.,0.],stable_center=(0.,0.))
+        self.assertAlmostEqual(pos[0],9.)
         # A flake can bridge a gap between the higher supports.
         b.z.fill(1.)
         b.z[:,b.mid-4]=8.
