@@ -21,13 +21,13 @@ def kernel():
         pts=arr(np.float64,2)
         idx=arr(np.int32,1)
         integer=ctypes.c_int
-        fn.argtypes=[pts,arr(np.int32,2),integer,idx,idx,integer,integer,
+        fn.argtypes=[pts,arr(np.int32,2),integer,idx,idx,idx,integer,integer,
                      ctypes.c_double,pts,pts,arr(np.float64,1),pts,pts,integer,ctypes.c_double]
         fn.restype=integer
         return fn
 
 
-def sample(parts,step=.32,*,balance=False):
+def sample(parts,step=.32,*,balance=False,bonded=None,density=None):
     """Iterate (part, ingredient, world vertices mm, triangles), with support first."""
     verts,faces,ids=[],[],[]
     ingredients={}
@@ -64,15 +64,29 @@ def sample(parts,step=.32,*,balance=False):
     axes=np.column_stack((np.cos(angles),np.sin(angles)))
     bearing=np.zeros((len(lookup),3+len(axes)))
     bearing[:,3:]=-np.inf
-    result=kernel()(points,tri,len(tri),np.concatenate(ids),lookup,len(pairs),n,step,rows,pairs,stats,
+    owner=np.arange(len(lookup),dtype=np.int32)
+    for shell,core in (bonded or {}).items():
+        if not (shell and core and shell in ingredients and core in ingredients and core not in bonded):
+            raise ValueError('Bad bond between solids')
+        owner[shell]=core
+    result=kernel()(points,tri,len(tri),np.concatenate(ids),owner,lookup,len(pairs),n,step,rows,pairs,stats,
                     bearing,axes,len(axes),.8)
     if result: raise ValueError('Unbalanced solid ray event, status '+str(result))
+    if bonded: rows[:,1]=rows[owner,1]
     if balance:
         # Worst separating plane through the projected load-bearing points.
         # Positive extends past the centroid. Negative indicates overhang.
-        center=bearing[:,:2]/np.maximum(rows[:,0:1],1.e-20)
+        if bonded:
+            rho=np.array([density[food] if food else 0. for food in lookup])
+            if not np.isfinite(rho).all() or (rho[lookup>0]<=0).any():
+                raise ValueError('Invalid density for contact audit')
+            masses=np.bincount(owner,rows[:,0]*rho,minlength=len(owner))
+            xy=np.array([np.bincount(owner,m*rho,minlength=len(owner)) for m in bearing[:,:2].T]).T
+            center=xy/np.maximum(masses[:,None],1.e-20)
+        else:
+            center=bearing[:,:2]/np.maximum(rows[:,0:1],1.e-20)
         margin=(bearing[:,3:]-center@axes.T).min(axis=1)
-        return rows,pairs,stats,margin,bearing[:,2]
+        return rows,pairs,stats,margin[owner],bearing[owner,2]
     return rows,pairs,stats
 
 
@@ -111,8 +125,13 @@ def world(solids,label,guest=False):
 def report(path,step=.32,guest=False):
     root=Path(path)
     label=json.loads((root/'scene.json').read_text())
+    bonded={}
+    if not guest and label.get('recipe')=='pasta':
+        bonded={item['coat']:item['core'] for item in label['solver']['units']}
+    density={int(k):v['density_g_cc'] for k,v in label['ingredients'].items()}
     with np.load(root/'solids.npz') as solids:
-        rows,pairs,stats,margin,area=sample(world(solids,label,guest),step,balance=True)
+        rows,pairs,stats,margin,area=sample(world(solids,label,guest),step,balance=True,
+                                            bonded=bonded,density=density)
     mask=group(label,guest)
     target=[int(k) for k,p in label['parts'].items() if p['ingredient'] in mask]
     volume=np.array([label['parts'][str(k)]['volume_cc'] for k in target])
@@ -127,12 +146,16 @@ def report(path,step=.32,guest=False):
     gaps.sort(key=lambda k:-label['parts'][str(k)]['volume_cc'])
     collisions=[k for k in target if rows[k,2]+rows[k,3]>.1]
     collisions.sort(key=lambda k:-rows[k,2]-rows[k,3])
-    large=[k for k in target if label['parts'][str(k)]['volume_cc']>.25]
+    body={}
+    for k in target:
+        i=bonded.get(k,k)
+        body[i]=body.get(i,0.)+label['parts'][str(k)]['volume_cc']
+    large=[k for k in body if body[k]>.25]
     tips=[k for k in large if margin[k]<-1.]
     tips.sort(key=lambda k:margin[k])
     balance=dict(test='isolated_vertical_load_v1',tolerance_mm=.8,directions=32,
                  pieces=len(large),overhangs=len(tips),largest=[details(k) for k in tips[:10]],
-                 overhang_cc=sum(label['parts'][str(k)]['volume_cc'] for k in tips))
+                 overhang_cc=sum(body[k] for k in tips),bonds=len(bonded))
     return dict(balance=balance,method='orthographic_columns_v1',step_mm=step,parts=len(target),
         sampled_cc=sampled*.001,exact_cc=volume.sum(),union_cc=stats[0]*.001,
         relative_volume_error=abs(sampled*.001/volume.sum()-1.),

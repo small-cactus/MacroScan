@@ -220,6 +220,9 @@ def arrange(r,back,stove,slots,density):
     busy=density in ('busy','shared')
     count=int(r.integers(2 if busy else 1,5)) if r.random()<.921 else 0
     occupied=[Footprint(stove,back-320.,310.,261.,0.),*slots.values()]
+    if abs(stove)<315.:
+        occupied[0]=Footprint(stove,106.,325.,290.5,0.)
+        occupied.append(Footprint(-np.sign(stove)*227.,-46.,101.,85.,0.))
     occupied.append(Footprint(0.,0.,185.,142.,0.))
     items={}
     for k in r.permutation(list(BOUNDS.keys()))[:count]:

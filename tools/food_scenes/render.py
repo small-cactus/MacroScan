@@ -123,11 +123,12 @@ def render(sc, file):
     bpy.ops.render.render(write_still=True)
 
 
-def cook(seed,family,requested=None,layout='grouped',menu=None,setting=None,light=None):
+def cook(seed,family,requested=None,layout='grouped',menu=None,setting=None,light=None,cut=None,serving=None,served=0):
     """Common construction path for camera runs and geometry-only audits."""
     scene=Scene(seed)
     scene.layout=layout
     scene.menu=menu
+    scene.cut,scene.serving,scene.served=cut,serving,served
     recipe,kinds=RECIPES[family]
     suggested=str(scene.rng.choice(kinds))
     kind=requested or suggested
@@ -138,7 +139,7 @@ def cook(seed,family,requested=None,layout='grouped',menu=None,setting=None,ligh
         scene.menu=menu or str(np.random.default_rng([seed,4456]).choice(choices))
     elif menu and family!='grill': raise ValueError(f"No menu available for {family}")
     if layout=='mixed' and family!='salmon': raise ValueError("Layout not available for this recipe")
-    lighting=kitchen(scene,seed,setting,light)
+    lighting=kitchen(scene,seed,setting,light,hob=kind=='skillet')
     z=recipe(scene,vessel(scene,kind,family),kind)
     return scene,kind,z,lighting
 
@@ -149,9 +150,10 @@ def run(args,destinations):
         dest.mkdir(parents=True,exist_ok=False)
     dest=destinations[0]
     sc=setup(args.seed,args.width,args.samples,args.gpu)
-    scene,kind,z,lighting=cook(args.seed,args.recipe,args.vessel,args.layout,args.menu,args.setting,args.light)
+    scene,kind,z,lighting=cook(args.seed,args.recipe,args.vessel,args.layout,args.menu,args.setting,args.light,
+                                args.cut,args.serving,args.served)
     context=furnish(scene,args.seed,kind,args.recipe,args.context)
-    diameter={'bowl':204*getattr(scene,'bowl_scale',1.),'plate':272,'board':334}[kind]
+    diameter={'bowl':204*getattr(scene,'bowl_scale',1.),'plate':272,'board':334,'skillet':284}[kind]
     save_solids(scene,dest)
     if args.flow:
         from visibility import export_environment
@@ -221,6 +223,9 @@ if __name__=='__main__':
     p.add_argument('--sequence-fps',type=int,default=0,help='Sample one handheld move at 1–60 frames/s')
     p.add_argument('--view',type=int,default=0)
     p.add_argument('--vessel')
+    p.add_argument('--cut',choices=('rigatoni','penne','elbows'))
+    p.add_argument('--serving',type=int,help='One-based pasta portion on a plate or in a bowl')
+    p.add_argument('--served',type=int,default=0,help='Bowlfuls already removed from a skillet')
     p.add_argument('--context',choices=CONTEXTS)
     p.add_argument('--setting',choices=SETTINGS)
     p.add_argument('--light',choices=LIGHTS)
@@ -233,6 +238,8 @@ if __name__=='__main__':
     p.add_argument('--count',type=int,default=1)
     p.add_argument('--views',type=int,default=1)
     args=p.parse_args()
+    if (args.cut or args.serving is not None or args.served) and args.recipe!='pasta':
+        p.error('Cut and serving options require pasta')
     if args.menu and args.recipe not in ('grill',*OPTIONS): p.error(f'No menu for {args.recipe}')
     if args.width<96 or args.width%3 or min(args.samples,args.views,args.count)<1: p.error("Positive counts and 3:4 frame required")
     if args.flow and args.views<2: p.error('--flow requires at least two views')

@@ -32,12 +32,17 @@ def exercise(seed,family,vessel,layout,menu,step,context=None):
         scene,kind,z,lighting=cook(seed,family,vessel,layout,menu)
         adjacent=furnish(scene,seed,kind,family,context) if context else None
         save_solids(scene,root)
-        label=scene.labels()
+        label=dict(scene.labels(),recipe=family,solver=scene.solver,vessel=kind)
         if adjacent: label['context']=adjacent
         (root/'scene.json').write_text(json.dumps(label,allow_nan=False))
         label=json.loads((root/'scene.json').read_text())
         check_solids(root/'solids.npz',label)
-        if family=='pizza': check_slices(dict(label,solver=scene.solver))
+        if family=='pizza': check_slices(label)
+        if family=='pasta':
+            from check_transfer import composition
+            from portions import index
+            label['portions']=index(label)[0]
+            composition(label)
         qa=report(root,step)
         gate(label,qa)
         extra={}

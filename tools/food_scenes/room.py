@@ -8,6 +8,9 @@ from interiors import room as kitchen
 
 
 def vessel(s, kind, recipe):
+    if kind=='skillet':
+        from cookware import pan
+        return pan(s)
     r=s.furnishings
     glaze=r.choice([['b8b3a9','e2dfd7','f8f6f1'],['171b20','2f3538','47504e'],
                     ['668784','758f90','809998'],['ad7f58','ceaa88','ead5bc']])

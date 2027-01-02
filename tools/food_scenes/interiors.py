@@ -165,13 +165,13 @@ def lighting(s,r,mood,setting,back,opening):
     return dict(illuminant=mood,fixtures=fixtures)
 
 
-def room(s,seed,setting=None,light=None):
+def room(s,seed,setting=None,light=None,*,hob=False):
     architecture=np.random.default_rng([seed,666])
     lamps=np.random.default_rng([seed,671])
     r=architecture
     default_setting=str(r.choice(SETTINGS,p=[.36,.29,.235,.115]))
     default_light=str(lamps.choice(LIGHTS,p=[.45,.16,.19,.2]))
-    setting=setting or default_setting
+    setting=setting or ('counter' if hob else default_setting)
     mood=light or default_light
     timber=wood(r.random()<.48,r)
     slab=stone(r.choice([['afb0a8','e4e2dd','fffefa'],['302f2e','474545','706d69']]),r)
@@ -188,13 +188,16 @@ def room(s,seed,setting=None,light=None):
     side=int(lamps.choice([-1,1]))
     s.block('solid wall',(36,5050,2920),(-side*1390,0,442),wall)
     opening=window(s,lamps,side,wall,lamps.uniform(-360,147))
+    if hob:
+        from cookware import surface
+        active=surface(s,near)
     s.rear=None
     if setting=='nook':
         booth(s,r,timber)
         guard='booth'
     else:
         guard=shaker(s,r,back,case,slab,metal)
-        stove=stovetop(s,back,metal,r)
+        stove=active if hob and near else stovetop(s,back,metal,r)
         s.rear=dict(wall_y_mm=back,hob_x_mm=stove,guard=guard)
     if near:
         # Keep the rear run behind the meal and leave space for its rim.
@@ -213,4 +216,4 @@ def room(s,seed,setting=None,light=None):
     s.block("counter",(width,depth,39),(0,center,-19.5),top,4)
     s.furnishings=np.random.default_rng([seed,680])
     return dict(setting=setting,rear=s.rear,surface=top.name,backsplash=guard,window=opening,
-                **lighting(s,lamps,mood,setting,back,opening))
+                **(dict(cookware=s.cookware) if hob else {}),**lighting(s,lamps,mood,setting,back,opening))

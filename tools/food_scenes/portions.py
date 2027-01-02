@@ -26,6 +26,21 @@ def index(label):
     if label['recipe']=='pizza':
         for row in label['solver']['slices']:
             add('Slice '+str(row['id']),row['pieces'],crust=[row['rim']])
+    elif label['recipe']=='pasta':
+        meal=label['solver']
+        for dose in sorted(meal['pool']['portions'],key=lambda d:d['portion']):
+            n=dose['portion']
+            tubes=[p for p in meal['units'] if p['portion']==n]
+            sauce=[dose['part']]+[p['coat'] for p in tubes]
+            ids=[p['core'] for p in tubes]+sauce
+            cheese=[]
+            for p in meal.get('extras',[]):
+                if p['portion']!=n: continue
+                ids.append(p['part'])
+                if p['kind']=='parmesan': cheese.append(p['part'])
+            omit=dict(sauce=sauce)
+            if cheese: omit['parmesan']=cheese
+            add('Serving '+str(n),ids,**omit)
     elif label['recipe']=='toast':
         meal=label['solver']
         omissions={'bread':ids[meal['bread']['bread_id']]}

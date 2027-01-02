@@ -430,7 +430,11 @@ def furnish(s,seed,kind,recipe,context=None):
     r=np.random.default_rng([seed,918])
     pick=str(r.choice(CONTEXTS,p=[.114,.439,.352,.095]))
     distribution=context or pick
-    slots=layout(r,kind,distribution)
+    if kind=='skillet':
+        from cookware import settings
+        slots=settings(r,s.cookware,distribution)
+    else:
+        slots=layout(r,kind,distribution)
     breakfast=recipe in ('berries','toast','pancakes')
     records={}
     for key,slot in slots.items():

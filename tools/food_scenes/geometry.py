@@ -69,6 +69,7 @@ def volume_cc(mesh):
 
 class Scene:
     def __init__(self, seed):
+        self.seed = seed
         self.rng = np.random.default_rng(seed)
         self.entries = {}
         self.parts = {}

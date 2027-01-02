@@ -1,0 +1,113 @@
+"""Regressions for shared pots, topology and ingredient transfers."""
+import copy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+import numpy as np
+
+from check_transfer import composition,compare,shapes
+from portions import index,nutrition
+
+
+def fixture(vessel='skillet',served=0,serving=None):
+    label=dict(recipe='pasta',vessel=vessel,seed=880,parts={},generator=dict(source='same'),
+               ingredients={},totals=dict(grams=0.,kcal=0.,protein_g=0.))
+    for i,(density,cal) in enumerate([(1.1,157.),(1.05,50.)],1):
+        label['ingredients'][str(i)]=dict(name=str(i),target=True,fdc_id=i,density_g_cc=density,
+                                        per_100g=dict(kcal=cal,protein_g=i))
+    def part(i,v,key,n):
+        j=len(label['parts'])+1
+        label['parts'][str(j)]=dict(ingredient=i,volume_cc=v,mesh=key,
+                                    center_mm=[n,16.,33.],euler_xyz_rad=[0.,0.,0.])
+        return j
+    units,inventory,liquid=[],[],[]
+    for i in (1,2):
+        row=dict(portion=i,id=i,die=0)
+        inventory.append(row)
+        if i<=served or (serving and i!=serving): continue
+        n=i*(1. if vessel=='skillet' else 4.)
+        liquid.append(dict(portion=i,part=part(2,i,'free',i),dose_cc=i,meshed_cc=i))
+        units.append(dict(**row,core=part(1,2.,'tube',n),coat=part(2,.64,'coat',n)))
+    label['solver']=dict(engine='extruded_pasta_v1',batch_size=2,served=served,serving=serving,
+        pasta_id=1,sauce_id=2,units=units,pool=dict(portions=liquid),budget_cc={'1':1.,'2':2.},
+        inventory=inventory,profiles=[{}],die=dict(cut='elbows'),style='cream')
+    label['portions']=index(label)[0]
+    label['totals']=nutrition(label,label['parts'])
+    return label,dict(tube=1,coat=2,free=vessel)
+
+
+class Transfer(unittest.TestCase):
+    def test_liquid_can_flow_but_solid_shapes_cannot_change(self):
+        pan=fixture()
+        a=fixture('bowl',serving=1)
+        for rest in (fixture('skillet',1),fixture('plate',serving=2)):
+            result=compare(pan,[a,rest])
+            self.assertEqual(result['rigid_bodies_checked'],4)
+            self.assertAlmostEqual(result['difference']['grams'],0.)
+            rest[1]['coat']='changed'
+            with self.assertRaisesRegex(ValueError,'Geometry'): compare(pan,[a,rest])
+        with self.assertRaisesRegex(ValueError,'twice'): compare(pan,[a,a])
+        with self.assertRaisesRegex(ValueError,'every serving'): compare(pan,[a])
+
+    def test_reject_mutations(self):
+        for change in ('portion','mesh','dose','unbond','foreign','ids','roster'):
+            f=copy.deepcopy(fixture()[0])
+            p=f['solver']
+            if change=='portion': p['units'][0]['portion']=2
+            if change=='mesh': f['parts']['2']['mesh']='different'
+            if change=='dose': p['pool']['portions'][0]['dose_cc']*=3
+            if change=='unbond': f['parts']['3']['center_mm'][2]+=.05
+            if change=='foreign': f['ingredients']['2']['target']=False
+            if change=='ids': p['units'][0]['coat']=p['units'][0]['core']
+            if change=='roster': f['portions'].reverse()
+            with self.assertRaises(ValueError): composition(f)
+
+    def test_mesh_digest_detects_topology_and_coordinate_changes(self):
+        with TemporaryDirectory() as d:
+            path=Path(d)/'solids.npz'
+            def test(a,b):
+                np.savez(path,vertices_m=[[0.,a,1.],[0.,1.,0.],[1.,0.,0.]],triangles=[[0,b,2]],
+                         names=['mesh'],vertex_offsets=[0,3],triangle_offsets=[0,1])
+                return shapes(path)['mesh']
+            self.assertEqual(test(0.,1),test(0.,1))
+            self.assertNotEqual(test(.0001,1),test(0.,1))
+            self.assertNotEqual(test(0.,0),test(0.,1))
+
+    def test_bore_lips_and_sauce_do_not_fold(self):
+        import bpy
+        from pasta import stock,make_pair,SAUCES,SHAPES
+        from topology import self_intersections
+        for k,cut in enumerate(SHAPES):
+            for j,style in enumerate(SAUCES):
+                r=np.random.default_rng([k,j,321])
+                pair=make_pair(r,stock(r,cut,style),SAUCES[style][2])
+                v,t,center=pair.body
+                self.assertTrue((pair.layer>0).all())
+                self.assertTrue(0.<pair.grams<12.)
+                self.assertFalse(len(self_intersections(v,t)))
+                self.assertTrue((abs(center)<10.).all())
+                edges=t[:,[[0,1],[1,2],[2,0]]].reshape(-1,2)
+                np.testing.assert_array_equal(np.sort(edges@[len(v),1]),np.sort(edges@[1,len(v)]))
+
+    def test_kitchen_staging(self):
+        import bpy
+        from cookware import settings,INNER,well
+        from tabletop import Footprint
+        x,z=np.array(INNER).T
+        np.testing.assert_allclose(well(x),z)
+        for i in range(120):
+            r=np.random.default_rng(i)
+            sign=r.choice([-1,1])
+            bounds=[-153*sign,106.,650.,581.]
+            config=dict(side=sign,hob_bounds_mm=bounds,active=i%3>0)
+            avoid=[Footprint(0.,0.,142.,142.,0.),Footprint(sign*227.,-46.,101.,85.,0.)]
+            if config['active']: avoid.append(Footprint(-153*sign,106.,325.,290.5,0.))
+            density=['clear','busy','place','shared'][i%4]
+            slots=settings(r,config,density)
+            if density=='shared': self.assertIn('guest',slots)
+            if density=='clear': self.assertFalse(slots)
+            for item in slots.values():
+                self.assertFalse(any(item.overlaps(other) for other in avoid))
+                self.assertLess(item.y+item.extent(np.eye(2))[1],402.)
+                avoid.append(item)

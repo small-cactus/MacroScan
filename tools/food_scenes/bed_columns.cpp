@@ -48,7 +48,7 @@ struct Grid {
 // shared with another part, and volume inside the vessel. Pairs are indexed
 // by ingredient, upper triangle only. Volumes are returned in mm^3.
 extern "C" int columns(const double *v, const int *tri, int nf, const int *id,
-                       const int *food, int nc, int n, double step,
+                       const int *owner, const int *food, int nc, int n, double step,
                        double *rows, double *pairs, double *stats,
                        double *bearing, const double *axes, int na, double tolerance) {
     try {
@@ -93,14 +93,19 @@ extern "C" int columns(const double *v, const int *tri, int nf, const int *id,
                     vessel+=h.delta;
                     if (vessel<0) return 2;
                 } else if (h.delta>0) {
-                    double &gap=rows[4*h.part+1];
-                    double clearance=(vessel>0 || !active.empty())?0.:
-                        (below!=h.part?h.z-last:std::numeric_limits<double>::infinity());
+                    // Coatings can be separate ingredients but they cannot
+                    // independently support the solid they are bonded to.
+                    const int body=owner[h.part];
+                    double &gap=rows[4*body+1];
+                    bool external=vessel>0;
+                    for (int i:active) if (owner[i]!=body) { external=true; break; }
+                    double clearance=external?0.:
+                        (below!=body?h.z-last:std::numeric_limits<double>::infinity());
                     gap=std::min(gap,clearance);
                     // Half-plane description of the convex support region.
                     // A single touching corner cannot support an overhang.
                     if (clearance<=tolerance) {
-                        double *limits=bearing+h.part*(3+na);
+                        double *limits=bearing+body*(3+na);
                         limits[2]+=step*step;
                         for(int b=0;b<na;b++) limits[3+b]=std::max(limits[3+b],x*axes[2*b]+y*axes[2*b+1]);
                     }
@@ -110,7 +115,7 @@ extern "C" int columns(const double *v, const int *tri, int nf, const int *id,
                     if (it==active.end()) return 3;
                     active.erase(it);
                 }
-                if (h.delta<0) {last=h.z; below=h.part;}
+                if (h.delta<0) {last=h.z; below=owner[h.part];}
             }
             if (vessel || !active.empty()) return 4;
         }

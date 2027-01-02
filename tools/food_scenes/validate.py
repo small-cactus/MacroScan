@@ -288,6 +288,9 @@ def validate(path):
     folder=Path(path)
     label=json.loads((folder/'scene.json').read_text())
     if label.get('recipe')=='pizza': check_slices(label)
+    if label.get('recipe')=='pasta':
+        from check_transfer import composition
+        composition(label)
     if 'editable' in label:
         require(label['editable']=='scene.blend' and (folder/'scene.blend').is_file(),'missing editable scene')
     if 'solids' in label: check_solids(folder/'solids.npz',label)

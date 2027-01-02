@@ -32,6 +32,24 @@ class ColumnTests(unittest.TestCase):
         self.assertAlmostEqual(rows[1:,2].sum(),24.)
         self.assertAlmostEqual(rows[1:,1].sum(),0.)
 
+    def test_coatings_cannot_support_their_own_core(self):
+        base,f=box(-2.,0.)
+        v,_=box(0.,1.)
+        top,_=box(1.,1.3)
+        top[:,:2]*=5.
+        solids=[(0,0,base,f),(1,1,v,f),(2,2,top+[3,0,0],f)]
+        def bonded():
+            return sample(solids,.125,balance=True,bonded={2:1},density={1:1.,2:2.})
+        rows,_,_,margin,_=bonded()
+        np.testing.assert_allclose(rows[1:,0],[4.,30.])
+        np.testing.assert_allclose(margin[1:],1.-180./64.,atol=.08)
+        for k,i in [(1,2.),(2,2.)]:
+            a,b,c,d=solids[k]
+            solids[k]=a,b,c+[0.,0.,i],d
+        np.testing.assert_allclose(bonded()[0][1:,1],2.)
+        for bad in ({1:2,2:1},{0:1},{2:3}):
+            with self.assertRaisesRegex(ValueError,'bond'): sample(solids,bonded=bad)
+
     def test_gate(self):
         label={'ingredients':{'7':dict(volume_cc=20.,count=4,target=True),
                               '9':dict(volume_cc=439.,count=1,target=False)}}

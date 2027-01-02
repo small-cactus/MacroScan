@@ -7,11 +7,14 @@ from contact import Bed
 
 def dish_bed(kind,base,step=.4):
     """Plate, bowl and board interiors sampled on the same grid as small toppings."""
-    radius={'plate':128,'bowl':93,'board':101}[kind]
+    radius={'plate':128,'bowl':93,'board':101,'skillet':132}[kind]
     bed=Bed(radius,step=step)
     x,y=np.meshgrid(bed.coords,bed.coords)
     distance=np.hypot(x,y)
-    if kind=='bowl':
+    if kind=='skillet':
+        from cookware import well
+        bed.z[:]=well(distance)
+    elif kind=='bowl':
         bed.z[:]=np.interp(distance,[0,43,57,69,80,88,94],[11,11,13,18,26,39,55])
     elif kind=='plate':
         bed.z[:]=np.interp(distance,[0,85,93,109,126,134],[9,9,10,13,19,21])
