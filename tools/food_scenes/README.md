@@ -23,6 +23,7 @@ For an individual comparison, use two empty destination paths. The two commands 
 python render.py --recipe salmon --vessel bowl --layout grouped --seed 21 --out /path/to/grouped
 python render.py --recipe salmon --vessel bowl --layout mixed --seed 21 --out /path/to/mixed
 python check_pairs.py /path/to/grouped /path/to/mixed
+python compare.py /path/to/grouped /path/to/mixed /path/to/paired.html
 ```
 
 For a local human review, collect one validated frame per subdirectory of a gallery. Supply an equal number of real photos in comparable situations. Use references you have permission to use. Avoid using lockbox data. Both HTML files are self-contained and include the supplied photos.
