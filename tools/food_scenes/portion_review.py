@@ -49,7 +49,7 @@ def build(folder,dest):
     here=Path(__file__).parent
     template=(here/'portion_review.html').read_text().replace('/* MATH */',(here/'portion_math.js').read_text())
     dest.parent.mkdir(parents=True,exist_ok=True)
-    write(dest,template,dict(items=items,seed=str(label['seed']),recipe=label['recipe'],frames=frames,
+    write(dest,template,dict(items=items,portions=label.get('portions',[]),seed=str(label['seed']),recipe=label['recipe'],frames=frames,
               width=label['camera']['width'],height=label['camera']['height'],
               key=[p['ingredient']-1 for p in parts],
               total=[p['volume_cc']*items[p['ingredient']-1]['density_g_cc'] for p in parts]))

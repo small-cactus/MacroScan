@@ -28,6 +28,13 @@ assert.deepEqual([...right],[0,1,0,1])
 assert.deepEqual([...regionMask(2,2,[[0,0],[.5,0],[.5,2],[0,2]])],[0,0,0,0])
 assert.deepEqual([...regionMask(2,2,[[.5,0],[5,0],[5,2],[.5,2]])],[1,1,1,1])
 inflate(packet).then(raw=>{
+  data.total=[8,4,9,6]
+  data.portions=[{id:1,parts:[1,2],removable:{crust:[2]}},{id:2,parts:[3],removable:{}}]
+  const allow=filterPieces(data,new Set([1]),new Set(['crust']))
+  assert.deepEqual(allow,[true,false,false,true])
+  assert.equal(measure(data,raw,null,-1,-1,'mass',allow).grams,8)
+  assert.equal(measure(data,raw,right,-1,-1,'mass',allow).grams,1)
+  assert.equal(measure(data,raw,null,0,-1,'mass',allow).grams,3.5)
   const whole=measure(data,raw,null,-1,-1,'covered')
   assert.equal(whole.grams,16.5)
   assert.equal(whole.covered,5)

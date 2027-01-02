@@ -40,14 +40,25 @@ async function inflate(row) {
   return {obj,pixels,ptr,g}
 }
 
+function filterPieces(data,units,leave){
+  const allowed=data.key.map(k=>!data.items[k].target)
+  for(const u of data.portions) {
+    if(!units.has(u.id)) continue
+    for(const id of u.parts) allowed[id-1]=true
+    for(const name of leave) for(const id of u.removable[name]||[]) allowed[id-1]=false
+  }
+  return allowed
+}
+
 // Contributions are volumes, never inferred from visible pixel area.
 // "Covered" means that the center ray hits another food piece first.
-function measure(data,raw,mask,key,part,mode) {
+function measure(data,raw,mask,key,part,mode,allow=null) {
   const {obj,pixels,ptr,g}=raw
   const sum=new Float64Array(data.items.length), hidden=new Float64Array(sum.length)
   const pieces=new Float64Array(data.key.length), map=new Float32Array(obj.length)
   let grams=0, protein=0, kcal=0, covered=0
   for(let j=0;j<pieces.length;j++) {
+    if(allow&&!allow[j]) continue
     const k=data.key[j], item=data.items[k]
     const chosen=(key<0?item.target:k===key)&&(part<0||part===j)
     const scale=mode==='protein'?item.per_100g.protein_g*.01:1
@@ -60,6 +71,9 @@ function measure(data,raw,mask,key,part,mode) {
       if(behind) b+=v
       if(chosen&&(mode!=='covered'||behind)) map[p]+=scale*v
     }
+    // Whole-unit nutrition includes the part beyond the camera crop. Only
+    // in-frame contributions can count as covered or appear on the heatmap.
+    if(allow&&!mask&&key<0&&item.target) m=data.total[j]
     pieces[j]=m
     sum[k]+=m
     hidden[k]+=b

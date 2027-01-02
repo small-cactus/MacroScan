@@ -75,6 +75,39 @@ def check_slices(label):
     else: require(angle<2.*np.pi,'remaining pizza angle')
 
 
+def check_portions(label,gt,depth):
+    target={int(i) for i,p in label['parts'].items() if label['ingredients'][str(p['ingredient'])]['target']}
+    mapping=np.zeros(32768,dtype='uint16')
+    group_totals=np.zeros(7)
+    for index,g in enumerate(label['portions'],1):
+        ids=g['parts']
+        require(g['id']==index and g['name'] and ids and len(set(ids))==len(ids) and
+                set(ids)<=target and not mapping[ids].any(),'bad portion assignments')
+        mapping[ids]=index
+        for name,subset in g['removable'].items():
+            require(name and subset and set(subset)<=set(ids) and len(set(subset))==len(subset),
+                    'invalid removable pieces')
+        if label['recipe']=='pizza':
+            row=label['solver']['slices'][index-1]
+            require(set(row['pieces'])==set(ids) and g['removable']==dict(crust=[row['rim']]),'wrong slice')
+        if label['recipe']=='burger' and index==1:
+            solver=label['solver']
+            require(ids==solver['burger_parts'] and g['removable']==dict(bun=solver['bun_parts']),'wrong bun')
+        amounts=np.zeros(7)
+        for j in ids:
+            p=label['parts'][str(j)]
+            par=label['ingredients'][str(p['ingredient'])]
+            share=p['volume_cc']/par['volume_cc']
+            amounts+=np.array([par['nutrition'][n] for n in ('grams',*NAMES)])*share
+        np.testing.assert_allclose(amounts,[g['totals'][n] for n in ('grams',*NAMES)],rtol=1.e-9)
+        group_totals+=amounts
+    require(set(np.flatnonzero(mapping))==target,'missing portion')
+    np.testing.assert_allclose(group_totals,[label['totals'][n] for n in ('grams',*NAMES)],rtol=1.e-9)
+    for data in (gt,depth):
+        require(np.array_equal(data['portion_id'],mapping[data['object_id']]),'portion mask')
+        require(np.array_equal(data['portion_id']>0,data['serving_id']==1),'wrong portion target')
+
+
 def check_servings(label,gt,depth):
     records=label['ingredients']
     props=label['context']['props']
@@ -373,6 +406,8 @@ def validate(path):
         require(np.array_equal(ing,mapping[ids]),'ingredient provenance')
         if 'servings' in label or 'serving_id' in gt or 'serving_id' in depth:
             check_servings(label,gt,depth)
+        if 'portions' in label or 'portion_id' in gt or 'portion_id' in depth:
+            check_portions(label,gt,depth)
         require(np.all(gt['kcal_per_g'][ing==0]==0),'background calories')
         targets={int(k) for k,v in label['ingredients'].items() if v['target']}
         require(np.array_equal(gt['target'],np.isin(ing,list(targets))),'target mask')

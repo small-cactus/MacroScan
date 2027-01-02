@@ -157,13 +157,25 @@ Archived Blender objects use zero for the single-food ID on a mixture and carry 
 
 The packing audit also projects uniform-density centroids onto the support plane. It samples contacts within 0.8 mm and tests the supporting region along 32 horizontal directions. A piece over 0.25 cc with a centroid more than 1 mm beyond that region is flagged in `packing.balance`. This diagnostic distinguishes an unsupported overhang from a bridge resting on two edges. It does not model adhesion, a counterweight on top, interlocking parts, or side forces. Use it to find scenes for closer inspection. The separation and interpenetration gates run independently.
 
+### Full servings and leftovers
+
+Use `scene.json` → `portions` to select all the ingredients in a natural unit, even when another object hides them or they extend outside the frame. For pizza a unit is a slice. For a burger the sandwich and its fries are independent. Other recipes use each main ingredient as a unit. Each main food solid belongs to exactly one unit. `portion_id` in both `ground_truth.npz` and `depth.npz` records the first visible unit at that grid's resolution. Zero means no visible primary food. Secondary plates are excluded.
+
+```sh
+python portions.py /path/to/capture --list
+python portions.py /path/to/pizza --units 1 2 --leave crust
+python portions.py /path/to/burger --units 1 --leave bun
+```
+
+These report modeled nutrition for the selected food and the remainder. Use `--exclude` for specific one-based part IDs. Named omissions remove whole pieces, including sesame seeds with the bun. The pizza rim excludes neither interior dough nor toppings. These are possible choices, separate from the photographed portion and independent of whether a person would actually eat them.
+
 ### Measure a portion offline
 
 ```bash
 python portion_review.py /path/to/validated/camera/set /path/outside/repo/portions.html
 ```
 
-Open the HTML directly in a recent browser with compressed stream support. Pass either a single validated capture or a folder of matching views of one arrangement. Draw a loop to include pixel centers inside the loop and integrate all layers of the primary serving. Tap a piece or select an ingredient to isolate it. Change the camera angle to track the selected piece. The photo contains physical blur while the projection uses a sharp pinhole. In this viewer, *Covered* includes occlusion by other pieces of the same ingredient, so its value can exceed the cross-ingredient metric in `mass.npz`. It only considers food occluders and excludes vessels. The file embeds the original JPEG, byte-shuffled sparse rows and object mask. It runs locally without a server. The optional Node test checks hidden pieces, non-target servings, round-trip compression and adjacent lasso masks.
+Open the HTML directly in a recent browser with compressed stream support. Pass either a single validated capture or a folder of matching views of one arrangement. Draw a loop to include pixel centers inside the loop and integrate all layers of the primary serving. The pizza and burger controls show whole portions, including pieces outside the frame. A lasso or ingredient selection returns to measuring the projection in frame. Tap a piece or select an ingredient to isolate it. Change the camera angle to track the selected piece. The photo contains physical blur while the projection uses a sharp pinhole. In this viewer, *Covered* includes occlusion by other pieces of the same ingredient, so its value can exceed the cross-ingredient metric in `mass.npz`. It only considers food occluders and excludes vessels. The file embeds the original JPEG, byte-shuffled sparse rows and object mask. It runs locally without a server. The optional Node test checks hidden pieces, non-target servings, round-trip compression and adjacent lasso masks.
 
 ### Flexible food and sauces
 

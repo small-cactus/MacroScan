@@ -57,6 +57,10 @@ footer p{flex:1}
 @media(min-width:761px){
   .grid>div:first-child{position:sticky;top:12px;width:min(100%,max(304px,calc(75vh - 170px)));justify-self:center}
 }
+#choices{display:flex;flex-wrap:wrap;gap:4px;margin:11px 0}
+#choices button{border-radius:999px;font-size:13px;min-height:35px;color:var(--muted);border:1px solid var(--rule)}
+#choices button[aria-pressed=true]{color:white;background:var(--green);border-color:var(--green)}
+#choices button.omit[aria-pressed=true]{background:#82412e;border-color:#82412e}
 #page{max-width:46%;font-size:13px}
 #page[hidden]{display:none}
 @media(max-width:760px){
@@ -104,6 +108,7 @@ footer p{flex:1}
 </div>
 <p id="coverage"></p>
 <p class="caption" id="outside"></p>
+<div id="choices" role="group" aria-label="Included portions" hidden></div>
 <div id="pieces" hidden>
 <div class="wide">
 <label for="piece">Individual pieces</label>
@@ -122,6 +127,7 @@ footer p{flex:1}
 </div>
 </div>
 <footer>
+<p>Slice and burger buttons include the entire portion, even beyond the edge of the picture. Circling food or inspecting an ingredient limits measurements to the photo.</p>
 <p>The photo simulates a phone camera. Measurements use each pixel’s sharp central view. The grams include everything along its path through the scene. A circle can include food behind the piece you see.</p>
 <p>Covered grams use another food piece at the center of the pixel as a visibility estimate. Brighter gold indicates more material. Nutrition comes from the modeled density and USDA values. Changing the angle clears the circle and preserves the piece selection.</p>
 </footer>
@@ -160,6 +166,45 @@ const rows=items.map((entry,k)=>{
 })
 el('others').hidden=items.every(it=>it.target)
 
+const units=new Set(data.portions.map(x=>x.id)), leave=new Set()
+const enableUnits=data.portions.some(g=>Object.keys(g.removable).length)
+function showChoices() {
+  if(!enableUnits) return
+  const controls=el('choices')
+  controls.hidden=false
+  controls.replaceChildren()
+  for(const unit of data.portions) {
+    const button=document.createElement('button')
+    button.textContent=unit.name
+    button.setAttribute('aria-pressed',String(units.has(unit.id)))
+    button.onclick=()=>{
+      if(units.has(unit.id)) units.delete(unit.id)
+      else units.add(unit.id)
+      updateGroup()
+    }
+    controls.append(button)
+  }
+  for(const name of new Set(data.portions.flatMap(u=>Object.keys(u.removable)))) {
+    const button=document.createElement('button')
+    button.textContent='Leave '+name
+    button.setAttribute('aria-pressed',String(leave.has(name)))
+    button.className='omit'
+    button.onclick=()=>{
+      if(leave.has(name)) leave.delete(name)
+      else leave.add(name)
+      updateGroup()
+    }
+    controls.append(button)
+  }
+}
+function updateGroup() {
+  key=part=-1
+  if(mode==='photo') mode='mass'
+  showChoices()
+  update()
+}
+showChoices()
+
 async function readFrame(i) {
   const req=++request
   el('loader').hidden=false
@@ -187,6 +232,7 @@ function choose(k,p=-1) {
   update()
 }
 el('reset').onclick=()=>{
+  data.portions.forEach(u=>units.add(u.id));leave.clear();showChoices()
   points=[];mask=null;mode='photo';choose(-1)
 }
 el('clear').onclick=()=>{points=[];mask=null;update()}
@@ -219,23 +265,28 @@ function update(rebuild=true,page=null) {
   if(!raw) return
   el('clear').disabled=!mask
   const group=key<0?null:items[key], view=frames[index]
-  const result=measure(data,raw,mask,key,part,mode)
+  const allow=enableUnits?filterPieces(data,units,leave):null
+  const partial=enableUnits&&(units.size<data.portions.length||leave.size>0)
+  const result=measure(data,raw,mask,key,part,mode,allow)
+  const full=enableUnits&&!mask&&key<0
   el('scope').textContent=(group&&!group.target?'Other serving':key<0?'Main meal':'Main ingredient')+
-                            (mask?' · Circled area':' · In frame')
-  el('selection').textContent=(group?group.name:(mask?'Your portion':'Food in view'))+(part<0?'':' #'+(part+1))
-  el('column').textContent=mask?'Inside circle':'In frame'
+                            (mask?' · Circled area':full?' · Full pieces':' · In frame')
+  el('selection').textContent=(group?group.name:(mask||partial?'Your portion':full?'Whole meal':'Food in view'))+(part<0?'':' #'+(part+1))
+  el('column').textContent=mask?'Inside circle':full?'Full pieces':'In frame'
   reading('weight',result.grams,' g')
   reading('protein',result.protein,' g')
   reading('energy',result.kcal)
   el('coverage').textContent=grams(result.covered)+' behind another piece of food'
   const cropped=data.total.reduce((mass,total,j)=>{
+    if(allow&&!allow[j]) return mass
     if((part>=0&&part!==j)||(key<0?!items[data.key[j]].target:data.key[j]!==key)) return mass
     return mass+Math.max(0,total-view.inside[j])
   },0)
-  el('outside').textContent=cropped>.0005?grams(cropped)+' outside the photo':''
+  el('outside').textContent=cropped>.0005?grams(cropped)+' outside the photo'+(full?' included':''):''
   el('instruction').textContent=key<0?'Circle all layers or tap one piece.':'Circle within this selection or tap a piece.'
   const max=Math.max(...result.sum,.001)
   rows.forEach((row,k)=>{
+    row.disabled=!!allow&&!data.key.some((id,j)=>id===k&&allow[j])
     row.lastChild.textContent=grams(result.sum[k])
     row.setAttribute('aria-pressed',String(k===key))
     row.style.setProperty('--w',(100*result.sum[k]/max)+'%')
@@ -245,7 +296,7 @@ function update(rebuild=true,page=null) {
     const list=el('piece')
     if(rebuild) {
       const subset=[]
-      data.key.forEach((k,i)=>{if(k===key)subset.push(i)})
+      data.key.forEach((k,i)=>{if(k===key&&(!allow||allow[i]))subset.push(i)})
       subset.sort((a,b)=>result.pieces[b]-result.pieces[a])
       const options=new DocumentFragment(), pages=el('page'), size=80
       pages.hidden=subset.length<=size
@@ -319,7 +370,7 @@ plot.onpointerup=e=>{
     const [x,y]=points[0].map(Math.floor)
     points=saved
     const p=raw.obj[y*w+x]-1
-    if(p>=0&&p<data.key.length) choose(data.key[p],p)
+    if(p>=0&&p<data.key.length&&(!enableUnits||filterPieces(data,units,leave)[p])) choose(data.key[p],p)
     else choose(-1)
     return
   }

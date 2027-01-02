@@ -7,6 +7,7 @@ import OpenEXR
 from PIL import Image
 from depth_response import response
 from mass import dense_mass
+import portions
 
 
 def gaussian_filter(a, sigma):
@@ -246,14 +247,16 @@ def process(folder):
         obj[int(i)]=entry['target']
     ing=parts[ids]
     group,label['servings']=servings(label)
-    np.savez_compressed(dest/'ground_truth.npz',z_mm=z,normal_world=normal,serving_id=group[ing],
+    label['portions'],portion=portions.index(label)
+    np.savez_compressed(dest/'ground_truth.npz',z_mm=z,normal_world=normal,serving_id=group[ing],portion_id=portion[ids],
         diffuse=albedo,object_id=ids,ingredient_id=ing,target=obj[ing],kcal_per_g=nutrients[ing],**pbr)
     native=OpenEXR.File(str(dest/'native.exr'),separate_channels=True).channels()
     shared=np.random.default_rng([label['seed'],index,9701])
     noise_state=(label['seed'],sequence['timestamp_s']) if sequence else None
     grid=lidar(native,cam,shared,time_noise=noise_state)
     native_ing=parts[grid['object_id']]
-    np.savez_compressed(dest/'depth.npz',ingredient_id=native_ing,serving_id=group[native_ing],**grid)
+    np.savez_compressed(dest/'depth.npz',ingredient_id=native_ing,serving_id=group[native_ing],
+                        portion_id=portion[grid['object_id']],**grid)
     label['depth']=dict(profile='aligned-depth-v2',unit='mm',width=192,height=256,
                         clean='native pinhole',footprint_sigma_px=float(grid['footprint_sigma_px']))
     if sequence:

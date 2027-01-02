@@ -322,10 +322,13 @@ def burger(s,base,kind):
     if r.random()<.715 or s.menu=='classic':
         pickles(s,bed,center,r.uniform(-pi,pi),radius)
     high=bun(s,bed,center+r.uniform(-3.41,3.41,2),radius,roll,mat,True,angle+r.uniform(-.12,.12))
+    without_seeds=len(s.entries)
     count=int(r.integers(58,157)) if r.random()<.704 else 0
     if count: sesame(s,bed,center,radius,count)
     data['crown_seeds']=0 if not count else s.entries[len(s.entries)]['count']
     data['patties']=s.entries[patty]['count']
+    data['burger_parts']=list(s.parts)
+    data['bun_parts']=[i for i,p in s.parts.items() if p['ingredient']==roll or p['ingredient']>without_seeds]
     if side:
         from sides import fries
         position=-center*r.uniform(58.,73.)/np.linalg.norm(center)
