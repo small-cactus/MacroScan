@@ -32,30 +32,49 @@ def blueberry(a):
         deform=lambda x,y,z,t: deform(x/a,y/a,z/a,t))
 
 
+def bramble(radius,seed):
+    # Uneven packing of individual drupelets on a hollow, tapered receptacle.
+    rng=np.random.default_rng(741+seed)
+    n=128
+    a=np.arange(n)*tau/n
+    z=np.linspace(-.999,.998,104)
+    u,v=np.meshgrid(a,z)
+    r=(1-v*v)**.37*(.793+.185*v)
+    xyz=np.stack([r*np.cos(u),r*np.sin(u),v*1.015],-1)
+    delta=np.full(u.shape,100.)
+    for row in range(9):
+        height=-np.cos(pi*(row+.5)/9)
+        b=(1-height**2)**.37*(.793+.185*height)
+        cells=max(3,round(tau*b/.357))
+        offset=rng.uniform(-.38,.38)+.5*(row%2)
+        for k in range(cells):
+            t=(k+offset+rng.normal(0,.074))*tau/cells
+            c=np.array([b*cos(t),b*sin(t),height+rng.normal(0,.037)])
+            diff=xyz-c
+            dist=(diff**2).sum(-1)/rng.uniform(.185,.255)**2
+            delta=np.minimum(delta,dist)
+    grain=np.sqrt(np.clip(1.-delta*.93,0,1))
+    rr=r*(.91+.165*grain+.043*np.sin(3*u+v*5)+.022*np.sin(7*u+v*2))
+    zz=v*1.052+.095*grain*v+.025*np.cos(u*4-v*7)+.045*np.sin(2*u+4*v)
+    # Invert the stem end smoothly so the material has a real, shadowed cavity.
+    zz-=np.maximum(v,0)**15*1.04
+    pts=np.stack((rr*np.cos(u),rr*np.sin(u),zz),-1).reshape(-1,3)*radius
+    pts=np.vstack(([0,0,-1.133*radius],pts,[0,0,.016*radius]))
+    tris=[]
+    for k in range(n):
+        tris.append((0,1+(k+1)%n,k+1))
+        j=1+n*(len(z)-1)
+        tris.append((j+k,j+(k+1)%n,len(pts)-1))
+    for k in range((len(z)-1)*n):
+        i=k+1
+        j=i+1 if i%n else i-n+1
+        tris.append((i,j,j+n,i+n))
+    return pts,tris
+
+
 def raspberry(s, xyz, radius, food, mat, seed):
-    # Drupelets share one edible core. Volume is that of a single continuous,
-    # corrugated surface, rather than the sum of overlapping spheres.
-    ring_count=9
-    phase=seed*.73
-    def warp(x,y,z,t):
-        h=(z/radius+.98)/2.08
-        u=(h-.5)*pi
-        bands=h*ring_count
-        row=round(bands)
-        number=max(4,round(14*cos((row/ring_count-.5)*pi*.9)))
-        dx=((t*number/tau+phase+.5*(row%2))+.5)%1-.5
-        dy=bands-row
-        profile=max(0,1-3.74*(dx*dx+dy*dy))**.55
-        radial=.79+.20*profile+.059*sin(3*t+2*u)
-        radial*=1+.11*sin(u)
-        return x*radial,y*radial,z
-    profile=[(0,-radius*.98)]
-    for i in range(1,106):
-        q=i/106
-        profile.append((radius*sin(q*pi)**.49,radius*(q*2.08-.98)))
-    profile.append((0,1.10*radius))
-    s.mesh("raspberry",lambda:rings(profile,132,warp),mat,xyz,(seed*.34,seed*.24,seed),food,
-        cache=('raspberry',seed,radius))
+    rot=tuple(s.rng.uniform(-pi,pi,3))
+    s.mesh("raspberry",lambda:bramble(radius,seed),mat,xyz,rot,food,cache=('raspberry',seed,radius))
 
 
 def breakfast(s, base, kind):
@@ -77,23 +96,29 @@ def breakfast(s, base, kind):
     blue=s.ingredient("Blueberries",171711,.985)
     raspberry_id=s.ingredient("Raspberries",167755,.72)
     berry=blueberry_mat()
-    red=Surface("ruby","c82131",.36,scatter=1.7)
-    red.set('Base Color',red.ramp(red.noise(4.6),[(.24,'71051b'),(.44,'b40e29'),(.56,'dc2339'),(.75,'ff674a')]))
+    red=Surface("ruby","c82131",.38,scatter=1.97)
+    red.set('Base Color',red.ramp(red.noise(4.6),[(.24,'71051b'),(.44,'a60927'),(.56,'c42437'),(.75,'ff7559')]))
     red.bump(red.noise(.23),.057)
     # Gravity contact on the viscous surface. A small submerged fraction displaces cream.
     seats=[]
     angle=r.uniform(-pi,pi)
-    for typ in ('red','blue'):
+    for typ in (('red','blue') if r.random()<.7 else ('blue','red')):
         center=(34*cos(angle),34*sin(angle))
-        angle+=r.uniform(1.9,3.7)
+        angle+=r.uniform(1.35,3.1)
         for _ in range(int(r.integers(5,10) if typ=='red' else r.integers(14,33))):
             a=int(r.integers(10,13) if typ=='red' else r.integers(6,9))
             for attempt in range(80):
                 x,y=r.normal(center,12+attempt*.32,2)
                 if x*x+y*y > (edge-a-2)**2: continue
-                if all((x-u)**2+(y-v)**2>=(a+b+.2)**2 for u,v,b in seats):
+                if all((x-u)**2+(y-v)**2>=(a+b-.05)**2 for u,v,b in seats):
+                    # A short settling roll until the berry touches an earlier
+                    # berry or reaches the lowest point of this local cluster.
+                    for step in range(20):
+                        xp,yp=x+.12*(center[0]-x),y+.12*(center[1]-y)
+                        if any((xp-u)**2+(yp-v)**2<(a+b)**2 for u,v,b in seats): break
+                        x,y=xp,yp
                     seats.append((x,y,a))
-                    z=wave(x,y,height,np.arctan2(y,x))[2]+a*.72
+                    z=wave(x,y,height,np.arctan2(y,x))[2]+a*r.uniform(.42,.78)
                     if typ=='red':
                         raspberry(s,(x,y,z),a,raspberry_id,red.mat,int(r.integers(8)))
                     else:
@@ -101,6 +126,8 @@ def breakfast(s, base, kind):
                     break
     nuts=s.ingredient("Granola",171646,.66)
     oat=mottled("toasted oats",['743b15','b8793f','e7be83','ffe5b2'],3,.42,.13,.58)
+    nut=mottled("honey oat",['502407','955120','dda554'],2,.63,.19,.46)
+    light=mottled("rolled oat",['b68246','e2b776','f7dbac'],3,.21,.08,.55)
     piles=[]
     hip=r.uniform(-pi,pi)
     for _ in range(int(r.integers(1450,3100))):
@@ -112,17 +139,19 @@ def breakfast(s, base, kind):
         x=d*cos(a);y=d*sin(a)
         if any((x-u)**2+(y-v)**2<(b+2)**2 for u,v,b in seats): continue
         z=wave(x,y,height,a)[2]
-        j=int(r.integers(8))
+        j=int(r.integers(16))
         layer=z+1.
         for u,v,w in piles:
             d2=(x-u)**2+(y-v)**2
             if d2<14: layer=max(layer,w+2.6-.065*d2)
         if layer>z+15: continue
         piles.append((x,y,layer))
-        s.mesh('granola',lambda:ellipsoid((3+j*.27,1.7+j*.11,1+j*.1),14,
-            lambda x,y,z,t:(x*(1+.18*sin(4*t)),y*(1+.15*cos(3*t)),z+.26*cos(5*t))),oat,
+        thick=.58 if j<6 else 1.5
+        material=light if j<6 else nut if j<10 else oat
+        s.mesh('granola',lambda:ellipsoid((2.2+j*.2,1.25+j*.09,thick),14,
+            lambda x,y,z,t:(x*(1+.18*sin(4*t)),y*(1+.15*cos(3*t)),z+.26*cos(5*t))),material,
             (x,y,layer),(r.normal(0,.45),r.normal(0,.23),r.uniform(-pi,pi)),nuts,cache=('grain',j))
-    return height+12
+    return height+9
 
 
 RECIPES={'berries':(breakfast,['bowl'])}
