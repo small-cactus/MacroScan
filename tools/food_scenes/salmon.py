@@ -2,6 +2,7 @@
 from math import pi, tau, sin, cos
 import numpy as np
 from contact import Bed
+import gravity
 from geometry import ellipsoid, rings
 from mathutils import Vector, Euler
 from mathutils.bvhtree import BVHTree
@@ -207,6 +208,7 @@ def salmon(s,base,kind):
         shape=cube((X*r.uniform(.72,1.15),Y*r.uniform(.79,1.15),r.uniform(6.3,10.6)),int(r.integers(1<<30)))
         pieces.append(shape)
     initial=bed.z.copy()
+    contacts=[]
     def settle(stamp,loc,deviation,limit,pull,embed,patch=True):
         q=rng.normal(loc,deviation,(141,2))
         q[-24:]=rng.uniform(-limit,limit,(24,2))
@@ -219,7 +221,11 @@ def salmon(s,base,kind):
         # Penalize perching on earlier toppings. A portion should spread out
         # across the rice before building another layer at the same x,y.
         penalty+=np.maximum(0.,bed.z[j,i]-initial[j,i]-2.)*(.51 if mixed else .92)
-        return bed.drop(stamp,q,penalty,embed=embed,patch=patch)
+        if not patch:
+            return bed.drop(stamp,q,penalty,embed=embed)
+        landing,euler,contact=gravity.repose(bed,stamp,q,penalty,embed)
+        contacts.append(contact)
+        return landing,euler
 
     soy=[]
     def beans(start,end):
@@ -228,7 +234,7 @@ def salmon(s,base,kind):
             rot=(rng.normal(0,.44),rng.normal(0,.29),rng.uniform(-pi,pi))
             shape=bed.stamp(('soy',k),lambda:edamame(j),rot)
             center=rng.normal(0,rad*.43,2) if mixed else path*rad*.48+rng.normal(0,19.,2)
-            p=settle(shape,center,21.,rad-7,.36,.14)
+            p,rot=settle(shape,center,21.,rad-7,.36,.14)
             soy.append((shape.mesh,p,rot,j))
 
     total=int(r.integers(42,79))
@@ -239,7 +245,7 @@ def salmon(s,base,kind):
         rot=(*rng.normal(0,.28 if mixed else .158,2),rng.uniform(-pi,pi))
         stamp=bed.stamp(('salmon',i),shape,rot)
         center=rng.normal(0,rad*.49,2) if mixed else rng.normal(-path*rad*.185,17.,2)
-        origin=settle(stamp,center,20.,rad-17,.285 if mixed else .426,.49)
+        origin,rot=settle(stamp,center,20.,rad-17,.285 if mixed else .426,.49)
         blocks.append((shape,origin,rot))
     beans(before,total)
     finish(True)
@@ -271,6 +277,6 @@ def salmon(s,base,kind):
             stamp=bed.stamp(('scallion',j),geo,rot)
             pos=settle(stamp,rng.normal(0.,24.,2),4.,rad-6,1.91,.086,patch=False)
             s.mesh('scallion',geo,mats[r.choice(3,p=[.6,.3,.1])],pos,rot,onion)
-    s.solver=dict(engine='vertical deposition',step_mm=bed.step,rice=s.cooking,
+    s.solver=dict(engine='tilt and slip on discrete grains',step_mm=bed.step,rice=s.cooking,contacts=contacts,
         compression_mm=dict(grain=.098,salmon=.49,edamame=.14,scallion=.086))
     return floor+13

@@ -96,3 +96,47 @@ def settle(geometry,rotation,xy,surface,step):
                 best,h=delta[i],z[i]
     best[2]+=h
     return rotation,best,h0-h
+
+def repose(bed,initial,points,loss,embed,tries=10):
+    """Seat a piece at a local minimum with support around its load center.
+    Compare other landing sites if the first resting place would let it tip.
+    """
+    from contact import footprint
+    from mathutils import Matrix,Euler
+    body=solid(initial.mesh)
+    pose=np.asarray(Euler(initial.rotation).to_matrix())
+    center=(pose@body[2])[:2]
+    phi=np.arange(32)*np.pi/16
+    axes=np.array([np.cos(phi),np.sin(phi)])
+    points,loss=np.asarray(points),np.asarray(loss)
+    choices=[]
+    for _ in range(tries):
+        start=bed.drop(initial,points,loss,patch=True,stable_center=center,commit=False)
+        if start is None: break
+        rotation,pos,drop=settle(body,pose,start[:2],bed.z,bed.step)
+        euler=tuple(Matrix(rotation).to_euler())
+        final=footprint(initial.mesh,euler,bed.step)
+        raw=bed.drop(final,pos[:2],commit=False)
+        far=np.linalg.norm(points-start[:2],axis=1)>6.
+        points,loss=points[far],loss[far]
+        if raw is not None:
+            x,y=np.rint(pos[:2]/bed.step).astype(int)+bed.mid
+            diff=raw[2]+final.bottom-bed.z[final.y+y,final.x+x]
+            supported=diff<=.28+embed*.75
+            offsets=np.column_stack((final.x[supported],final.y[supported]))*bed.step
+            com=rotation@body[2]
+            margin=float((((offsets-com[:2])@axes).max(axis=0)).min())
+            area=len(offsets)*bed.step**2
+            score=raw[2]+com[2]+max(0.,.3-margin)*11.+max(0.,.72-area)*4.
+            choices.append((score,final,euler,pos,dict(drop_mm=drop,
+                slip_mm=float(np.linalg.norm(pos[:2]-start[:2])),support_mm2=area,margin_mm=margin)))
+            if margin>=.30 and area>=.72: break
+        if not len(points): break
+    if not choices: raise ValueError('No landing on the support surface')
+    # Prefer a stable contact to a lower perch, even when the drop
+    # was large enough to compensate a penalty in the weighted objective.
+    _,final,euler,pos,record=min(choices,key=lambda row:
+        (max(0.,.04-row[-1]['margin_mm']),row[0]))
+    record['trials']=len(choices)
+    location=bed.drop(final,pos[:2],embed=embed)
+    return location,euler,record

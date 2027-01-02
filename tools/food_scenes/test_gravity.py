@@ -37,6 +37,32 @@ class GravityTests(unittest.TestCase):
             if slope==.13: self.assertAlmostEqual(pos[0],0.)
             else: self.assertLess(pos[0],-2.)
 
+    def test_small_piece_lands_on_ridges(self):
+        import bpy
+        from contact import Bed,footprint
+        from mathutils import Euler
+        from gravity import repose
+        step=.34
+        bed=Bed(42.,step)
+        x,y=np.meshgrid(bed.coords,bed.coords)
+        bed.z[:]=8.+.21*x+.76*np.sin(x*2.)+.23*np.sin(y*3.2)
+        piece=box(-1.,1.)
+        shape=(piece[0]*[6.,4.,3.],piece[1])
+        stamp=footprint(shape,(.37,.3,.9),step)
+        before=bed.z.copy()
+        at,rotation,record=repose(bed,stamp,[(0.,0.),(-12.,8.),(13.,-9.)],[0.,6.,5.],.16)
+        self.assertGreater(record['drop_mm'],0.)
+        self.assertGreater(record['support_mm2'],.6)
+        self.assertGreaterEqual(record['margin_mm'],-.25)
+        self.assertFalse(np.array_equal(bed.z,before))
+        final=footprint(shape,rotation,step)
+        i,j=np.rint(np.asarray(at[:2])/step).astype(int)+bed.mid
+        ys,xs=final.y+j,final.x+i
+        self.assertAlmostEqual(np.min(at[2]+final.bottom-before[ys,xs]),-.16)
+        np.testing.assert_allclose(bed.z[ys,xs],np.maximum(before[ys,xs],final.top+at[2]))
+        R=np.asarray(Euler(rotation).to_matrix())
+        self.assertAlmostEqual(np.linalg.det(R),1.,places=6)
+
     def test_unsafe(self):
         floor=np.full((221,221),-np.inf,dtype='f')
         with self.assertRaises(ValueError): settle(self.body,np.eye(3),[0.,0.],floor,.32)
