@@ -207,6 +207,29 @@ class SceneTests(unittest.TestCase):
         self.assertLess(np.nanmedian(abs(a['sensor_mm']-z)),4.)
         self.assertGreater(np.nanmean(a['sensor_mm'][:,99:])-np.nanmean(a['sensor_mm'][:,:93]),350.)
 
+    def test_displacement(self):
+        from soft import SoftBed
+        from geometry import ellipsoid
+        def solve(density):
+            bed=SoftBed(24.,.42,compliance=.5)
+            x,y=np.meshgrid(bed.coords,bed.coords)
+            floor=np.maximum(np.hypot(x,y)-15.,0.)*3.
+            bed.fill(floor,np.full_like(x,10.),floor<8.)
+            ball=bed.stamp(0,ellipsoid((6.,6.,6.),36),(0,0,0))
+            bed.density=density
+            first=bed.drop(ball,[[0.,0.]])
+            second=bed.drop(ball,[[0.,0.]])
+            self.assertAlmostEqual(second[2]-first[2],12.,places=4)
+            z,qa=bed.finish()
+            self.assertAlmostEqual(qa['initial_cc'],qa['solved_cc'],places=5)
+            self.assertGreater(qa['lift_mm'],0.)
+            self.assertLessEqual(z[bed.mid,bed.mid],first[2]-5.99)
+            return first[2],qa['displaced_cc']
+        light=solve(.47)
+        heavy=solve(1.14)
+        self.assertLess(heavy[0],light[0])
+        self.assertGreater(heavy[1],light[1])
+
     def test_sampled_grain_mass(self):
         import rice
         from topology import self_intersections

@@ -9,11 +9,14 @@ def blueberry_mat():
     s=Surface("blueberry wax","35385b",.48,scatter=.46)
     frost=s.noise(7.2,5,.73)
     pores=s.noise(.33,2.5)
-    macro=s.ramp(frost,[(.28,'15111d'),(.43,'1f1c35'),(.48,'323750'),(.55,'535f78'),(.7,'83909f')])
-    ring=s.ramp(s.axis('Z',True),[(.92,0),(.956,.7),(.98,1)])
+    macro=s.ramp(frost,[(.28,'13121f'),(.43,'282339'),(.48,'30334d'),(.55,'3e4a60'),(.7,'596c86')])
+    rub=s.noise(11.,4,.47,stretch=(1.,.31,1.3))
+    macro=s.mix(macro,'191524',s.ramp(rub,[(.35,.78),(.436,.28),(.5,0.)]))
+    macro=s.mix(macro,'8393a7',s.ramp(pores,[(.555,0.),(.677,.19),(.74,.3)]))
+    ring=s.ramp(s.axis('Z',True),[(.905,0),(.943,.66),(.977,1)])
     s.set('Base Color',s.mix(macro,'191425',ring))
-    s.set("Roughness",s.ramp(frost,[(.3,.19),(.69,.61)]))
-    return s.bump(pores,.043).bump(frost,.093).mat
+    s.set("Roughness",s.ramp(frost,[(.3,.205),(.69,.487)]))
+    return s.bump(pores,.051).bump(frost,.067).mat
 
 
 def blueberry(a):
@@ -72,15 +75,18 @@ def bramble(radius,seed):
 
 
 def bramble_mat():
-    red=Surface("ruby","c82131",.35,scatter=1.56,coat=.07)
-    red.set('Base Color',red.ramp(red.noise(5.7),[(.19,'500318'),(.45,'9c071c'),(.56,'cf1036'),(.78,'fc5946')]))
-    red.bump(red.noise(.23),.074)
+    red=Surface("ruby","c82131",.442,scatter=.83,coat=.038)
+    red.set('Base Color',red.ramp(red.noise(5.7),[(.19,'590919'),(.45,'990b1c'),(.56,'ce151f'),(.78,'fa4830')]))
+    red.set('Sheen Weight',.054).set('Sheen Roughness',.47)
+    red.bump(red.noise(.23),.092).bump(red.noise(1.09),.105)
     return red.mat
 
 
 def fruit_cluster(s,bed,kind,center,limit,count,size_range,material,food,*,follow_surface=False):
     r=s.rng
     reference=bed.z.copy() if follow_surface else None
+    initial=reference if follow_surface else getattr(bed,'free',bed.z.copy())
+    top=float(np.percentile(initial[np.isfinite(initial)],99.5))
     for _ in range(count):
         radius=int(r.integers(*size_range))
         variety=int(r.integers(6))
@@ -89,16 +95,21 @@ def fruit_cluster(s,bed,kind,center,limit,count,size_range,material,food,*,follo
         spin=tuple(r.uniform(-pi,pi,3))
         shape=bed.stamp((base,spin),geo,spin)
         where=r.normal(center,14.,2)
-        points=r.normal(where,15.,(63,2))
-        points[-12:]=r.uniform(-limit,limit,(12,2))
+        points=r.normal(where,18.,(96,2))
+        points[-32:]=r.uniform(-limit,limit,(32,2))
         points=points[np.linalg.norm(points,axis=1)<limit-radius]
         if not len(points): continue
         penalty=.24*np.linalg.norm(points-where,axis=1)+r.exponential(1.,len(points))
         if follow_surface:
             penalty-=.99*heights(bed,points[:,0],points[:,1],reference)
-        z=bed.drop(shape,points,penalty,embed=.15,balance=True)
+        # A mathematically balanced but improbable vertical pile is not a
+        # physical resting state for a handful of fruit. Limit height and
+        # let the heavier berries spread to neighboring surface depressions.
+        ceiling=top+1.74*radius
+        z=bed.drop(shape,points,penalty,embed=.15,balance=True,ceiling=ceiling)
+        if z is None:
+            z=bed.drop(shape,points,penalty,embed=.15,patch=True,ceiling=ceiling)
         if z is None and s.entries[food]['count']==0:
-            # Include at least one fruit of each requested kind.
-            z=bed.drop(shape,points,penalty,embed=.15)
+            z=bed.drop(shape,points,penalty,embed=.15,patch=True)
         if z is None: continue
         s.mesh(kind,shape.mesh,material,z,spin,food,cache=base)

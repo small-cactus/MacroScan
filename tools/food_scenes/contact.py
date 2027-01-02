@@ -73,15 +73,22 @@ class Bed:
                 p=tree.ray_cast(Vector((x,y,ceiling)),down)[0]
                 if p is not None: self.z[j,i]=max(p.z,self.z[j,i])
 
-    def drop(self,stamp,candidates,penalty=None,*,embed=0.,balance=False,stable_center=None,patch=False):
+    def support(self,y,x,stamp):
+        return self.z[y,x]
+
+    def land(self,y,x,stamp,height):
+        self.z[y,x]=np.maximum(self.z[y,x],stamp.top+height)
+
+    def drop(self,stamp,candidates,penalty=None,*,embed=0.,balance=False,stable_center=None,patch=False,ceiling=None):
         """Choose a low stable position from candidate x,y offsets."""
         points=np.rint(np.atleast_2d(candidates)/self.step).astype(int)+self.mid
         x=points[:,0:1]+stamp.x
         y=points[:,1:2]+stamp.y
         inside=(x>=0)&(y>=0)&(x<self.z.shape[1])&(y<self.z.shape[0])
-        support=self.z[y.clip(0,self.mid*2),x.clip(0,self.mid*2)]
+        support=self.support(y.clip(0,self.mid*2),x.clip(0,self.mid*2),stamp)
         z=(support-stamp.bottom).max(axis=1)
         valid=inside.all(1)&np.isfinite(support).all(1)
+        if ceiling is not None: valid&=z<=ceiling
         if balance:
             # Reject off-centre, single-point contacts that would let a round
             # piece roll away. Require support on both sides along several
@@ -120,5 +127,5 @@ class Bed:
             cost+=2.7*np.maximum(0.,miss-.49)
         k=np.argmin(np.where(valid,cost,np.inf))
         height=z[k]-embed
-        self.z[y[k],x[k]]=np.maximum(support[k],stamp.top+height)
+        self.land(y[k],x[k],stamp,height)
         return self.coords[points[k,0]],self.coords[points[k,1]],height

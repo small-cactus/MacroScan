@@ -1,8 +1,8 @@
 """Assemblies. All recipe solids use outward-wound closed surfaces."""
 from math import pi, tau, sin, cos
-from contact import Bed
+from soft import SoftBed
 from salmon import salmon
-from geometry import ellipsoid, rings
+from geometry import ellipsoid
 from shaders import Surface, mottled
 import numpy as np
 from fruit import fruit_cluster,blueberry_mat,bramble_mat
@@ -27,33 +27,29 @@ def cream_surface(s):
         swirl=np.cos(.235*path+a+1.2*np.sin(a+path*.063))
         spatula=3.2*np.maximum(0,swirl)**3-1.25*np.sin(.19*path+a*2)
         curve=spatula*np.minimum(1.,path*.14)+.89*np.sin(u*.063+phase)+.22*np.sin(v*.44+u*.01)
-        rim=np.maximum(0.,d-edge+4.2)/4.2
-        return height+curve*np.clip((edge-d)/9,0.,1.)+rim*rim*(1.86+.7*np.sin(t*5+phase))
-    profile=[(0,11.04),(43,11.04),(57,13.04),(69,18.04),(80,26.04)]
-    if height>39: profile.append((88,39.04))
-    profile.extend([(radius,height)])
-    profile.extend([(rr,height) for rr in np.linspace(radius-.2,.55,152)])
-    points,faces=rings(profile+[(0,height)],232)
-    xyz=np.asarray(points)
-    mask=xyz[:,2]>=height
-    xyz[:,:2]*=scale
-    xyz[mask,2]=top(*xyz[mask,:2].T)
-    # Taper the sides to meet the glaze without a circular gap.
+        rim=np.clip((d-edge+4.2)/4.2,0.,1.)
+        return height+curve*np.clip((edge-d)/9,0.,1.)+rim*rim*(1.51+.62*np.sin(t*5+phase))
+    bed=SoftBed(edge+7.,step=.493,compliance=.38)
+    x,y=np.meshgrid(bed.coords,bed.coords)
+    dist=np.hypot(x,y)
+    floor=np.interp(dist/scale,[0.,43.,57.,69.,80.,88.,94.],[11.,11.,13.,18.,26.,39.,55.])+.046
+    bed.fill(floor,top(x,y),dist<edge-.2)
     cream=Surface("strained yogurt","f4f1e9",.21,scatter=1.62,coat=.096)
     grain=cream.noise(2.4,detail=2)
     milk=cream.ramp(grain,[(.21,'eee8de'),(.66,'fcf9f1')])
     cream.set('Base Color',milk)
     cream.bump(cream.noise(.69,detail=2),.075).bump(cream.noise(8.4),.275)
     food=s.ingredient("Greek yogurt",170894,1.038)
-    s.mesh('yogurt',(xyz,faces),cream.mat,food=food)
-    bed=Bed(edge)
-    x,y=np.meshgrid(bed.coords,bed.coords)
-    bed.z[:]=np.where(np.hypot(x,y)<edge-.2,top(x,y),-np.inf)
-    return height,edge,bed
+    def finish():
+        geo,solver=bed.mesh()
+        s.mesh('yogurt',geo,cream.mat,food=food)
+        s.solver=dict(**solver,meshed_cc=s.entries[food]['volume_cc'])
+    return height,edge,bed,finish
 
 
 def oats(s,bed,edge,angle):
     r=s.rng
+    bed.density=.64
     nuts=s.ingredient("Granola",171646,.64)
     oat=mottled("toasted oats",['753407','af6421','dea561','f2cb92'],2.9,.53,.21,.52)
     nut=mottled("honey oat",['421703','985217','d9892b'],1.8,.63,.28,.46)
@@ -68,9 +64,9 @@ def oats(s,bed,edge,angle):
         if dr<.11: a=r.uniform(0,tau)
         loc=np.array([d*cos(a),d*sin(a)])
         index=int(r.integers(36))
-        if index<10:
+        if index<15:
             material=light
-            axes=3.15+.64*sin(index),1.53+.38*sin(index*5.),.55+.21*cos(index)
+            axes=3.5+.81*sin(index),1.81+.38*sin(index*5.),.51+.195*cos(index)
         elif index<25:
             material=nut if index>19 else oat
             axes=3.65+1.15*sin(index),2.1+.7*cos(index),1.68+.74*sin(index)
@@ -79,22 +75,26 @@ def oats(s,bed,edge,angle):
             axes=1.36+.55*sin(index),1.04+.18*cos(index),.87+.25*sin(index)
         def distort(x,y,z,t):
             u,v=x/axes[0],y/axes[1]
-            f=1+.22*sin(4*t+index)+.15*cos(6*t+1.8*index+v)
+            if index<15:
+                seam=.127*max(0.,1.-v*v*15.)
+                return x*(1.+.043*cos(5*t)),y*(1.+.19*u+.088*sin(4*t+index)),z+.34*u*u-seam+.18*u*v
+            f=1+.156*sin(4*t+index)+.11*cos(6*t+1.8*index+v)
             g=.37*(u*u+v*v)
             return (x*f,y*f,z*(.93+.11*cos(4*t)) + g*sin(index+2*t)+.3*u*v)
         rot_id=int(r.integers(12))
         rng=np.random.default_rng([6051,rot_id,index])
         rotation=(rng.normal(0,.56),rng.normal(0,.32),rng.uniform(-pi,pi))
         stamp=bed.stamp(('oat',index,rot_id),lambda:ellipsoid(axes,16,distort),rotation)
-        points=r.normal(loc,3.4,(7,2))
-        pos=bed.drop(stamp,points,.08*np.linalg.norm(points-origin,axis=1)+r.uniform(0,2.3,7),embed=.055)
+        points=r.normal(loc,5.6,(12,2))
+        pos=bed.drop(stamp,points,.082*np.linalg.norm(points-origin,axis=1)+r.uniform(0,2.3,len(points)),
+                     embed=.055,patch=index<25)
         if pos is not None:
             s.mesh('granola',stamp.mesh,material,pos,rotation,nuts,cache=('oat',index))
 
 
 def breakfast(s,base,kind):
     r=s.rng
-    height,edge,bed=cream_surface(s)
+    height,edge,bed,finish=cream_surface(s)
     blue=s.ingredient("Blueberries",171711,.985)
     raspberry_id=s.ingredient("Raspberries",167755,.72)
     berry=blueberry_mat()
@@ -106,11 +106,13 @@ def breakfast(s,base,kind):
     for typ in (('red','blue') if r.random()<.7 else ('blue','red')):
         center=edge*.41*np.array([cos(angle),sin(angle)])
         angle-=r.uniform(1.05,2.4)
+        bed.density=.72 if typ=='red' else .985
         if typ=='red':
             fruit_cluster(s,bed,'raspberry',center,edge,int(r.integers(5,13)),(10,14),red,raspberry_id)
         else:
             fruit_cluster(s,bed,'blueberry',center,edge,int(r.integers(15,32)),(6,10),berry,blue)
     if not earlier: oats(s,bed,edge,oat_angle)
+    finish()
     return height+13
 
 

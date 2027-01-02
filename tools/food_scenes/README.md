@@ -128,3 +128,7 @@ Run `python archive_roundtrip.py` for a short CPU render exercise. Add `--gpu ME
 ### Cooked rice
 
 The portion sampler integrates the actual stock of rounded, creased and occasionally broken grains. It selects the nearest cumulative mass around the requested value. Neighboring grains have correlated orientations and the optical model varies scattering, roughness and direct transmission with a simulated moisture index. The index is a relative recipe parameter. It is not a measured water fraction. See [water-dependent cooked grain rendering](https://www.sciencepg.com/article/10.11648/j.ajcst.20210401.13) for motivation. This implementation uses its own surface, quasi-static placement and Cycles shading. The exported nutrient labels always use the sum over the final solids. The grouped and mixed variants share those same solids.
+
+### Yielding bases
+
+Fruit and granola press into yogurt according to a column-load proxy, a density and a compliance setting. The depositor stores both the bottom envelope of these solids and the highest supporting surface. A constrained, smoothed height solve redistributes the displaced yogurt to unconstrained regions. It preserves the initial grid volume to a numerical tolerance. The solver record also states the meshed volume after contouring. Only the latter supplies nutrition labels. This is a static approximation that cannot model a splash or the time history of mixing. Tests exercise equal-volume bases under two loads, a rigid stack over a soft bed and volume preservation.
