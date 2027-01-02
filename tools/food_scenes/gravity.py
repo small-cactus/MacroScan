@@ -39,6 +39,38 @@ def solid(geo):
     return points,faces,com
 
 
+def raster(geometry,rotation,step):
+    """Get exact upper and lower envelopes at grid centers. This is for
+    the contact solver only. It never replaces a hollow solid in exports.
+    """
+    from contact import Stamp
+    v,f,_=geometry
+    rotation=np.asarray(rotation,float)
+    if (rotation.shape!=(3,3) or not np.isfinite(rotation).all() or
+            step<=0 or not np.isfinite(step)):
+        raise ValueError('Invalid contact transform')
+    radius=np.max(abs(v@rotation[:2].T))
+    mid=int(np.ceil(radius/step))+1
+    if mid>1536:
+        raise ValueError('Contact footprint too large')
+    n=2*mid+1
+    base=np.zeros((n,n),'f')
+    # Seen from above, the top is the lowest surface after reflecting z
+    # and reversing triangle winding. Do not fill empty columns.
+    bounds=np.full((2,n,n),-np.inf)
+    basis=np.zeros((1,3,4))
+    basis[0,:,:3]=rotation
+    result=np.zeros(1)
+    for index,faces in enumerate((f,np.ascontiguousarray(f[:,::-1]))):
+        if index: basis[0,2]*=-1
+        ok=kernel()(v,len(v),faces,len(faces),basis,1,base,n,step,result,bounds[index].ctypes.data)
+        if ok or not np.isfinite(result[0]):
+            raise ValueError('No measurable contact on this grid')
+    j,i=np.where(np.all(np.isfinite(bounds),axis=0))
+    if not len(i): raise ValueError('No solid column on this grid')
+    return Stamp(i-mid,j-mid,-bounds[0,j,i],bounds[1,j,i],rotation,(v,f))
+
+
 def tilts(a,n=8):
     """Spin about horizontal axes spanning the directions of possible tipping."""
     az=np.arange(n)*2.*np.pi/n

@@ -12,6 +12,25 @@ class GravityTests(unittest.TestCase):
         self.step=.32
         self.grid=np.arange(-110,111)*self.step
 
+    def test_envelopes(self):
+        import bpy
+        from contact import footprint
+        from gravity import raster
+        from mathutils import Matrix,Euler
+        from geometry import ellipsoid
+        for shape in (self.body,solid(ellipsoid((8.4,6.68,3.48),32))):
+            for tilt in tilts(.294,5):
+                e=Matrix(tilt).to_euler()
+                R=np.asarray(Euler(e).to_matrix())
+                current=raster(shape,R,self.step)
+                ref=footprint(shape[:2],e,self.step)
+                self.assertEqual(len(current.x),len(ref.x))
+                def ordered(s):
+                    i=np.lexsort([s.y,s.x])
+                    return np.column_stack((s.x,s.y,s.bottom,s.top))[i]
+                np.testing.assert_allclose(ordered(current),ordered(ref),atol=.00027)
+        with self.assertRaises(ValueError): raster(self.body,np.eye(3),0.)
+
     def test_plate(self):
         rotation=tilts(.278)[3]
         floor=np.full((221,221),11.,'f')
