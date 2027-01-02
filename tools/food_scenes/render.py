@@ -11,6 +11,7 @@ import bpy
 from mathutils import Vector, Euler
 from geometry import Scene, save_solids
 from room import kitchen, vessel
+from interiors import SETTINGS, LIGHTS
 from shaders import material_passes
 from recipes import RECIPES
 from optics import capture_profile
@@ -112,7 +113,7 @@ def run(args):
     suggested=str(scene.rng.choice(kinds))
     kind=args.vessel or suggested
     if kind not in kinds: raise ValueError("Unsupported vessel")
-    lighting=kitchen(scene,args.seed)
+    lighting=kitchen(scene,args.seed,args.setting,args.light)
     if args.layout=='mixed' and args.recipe!='salmon': raise ValueError("Layout not available for this recipe")
     z=recipe(scene,vessel(scene,kind,args.recipe),kind)
     diameter={'bowl':204*getattr(scene,'bowl_scale',1.),'plate':272,'board':334}[kind]
@@ -150,6 +151,8 @@ if __name__=='__main__':
     p.add_argument('--seed',type=int,default=10)
     p.add_argument('--view',type=int,default=0)
     p.add_argument('--vessel')
+    p.add_argument('--setting',choices=SETTINGS)
+    p.add_argument('--light',choices=LIGHTS)
     p.add_argument('--layout',choices=['grouped','mixed'],default='grouped')
     p.add_argument('--width',type=int,default=768)
     p.add_argument('--samples',type=int,default=16)

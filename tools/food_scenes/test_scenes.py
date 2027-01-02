@@ -94,6 +94,26 @@ class SceneTests(unittest.TestCase):
         pos=b.drop(stamp,[0,0],balance=True)
         self.assertTrue(11.3<pos[2]<11.6)
 
+    def test_fixed_serving_across_interiors(self):
+        from geometry import Scene
+        from render import setup
+        from room import kitchen,vessel
+        from interiors import SETTINGS,LIGHTS
+        def scene(setting=None,light=None):
+            setup(724,96,1,None)
+            s=Scene(724)
+            cfg=kitchen(s,724,setting,light)
+            vessel(s,'plate','salmon')
+            self.assertIn('counter',s.background)
+            self.assertIn('plate',s.background)
+            return cfg,s.rng.integers(0,1<<60)
+        cfg,stream=scene()
+        self.assertEqual((cfg,stream),scene(cfg['setting'],cfg['illuminant']))
+        for place,light in zip(SETTINGS,LIGHTS):
+            data,random_value=scene(place,light)
+            self.assertEqual(random_value,stream)
+            self.assertEqual((data['setting'],data['illuminant']),(place,light))
+
     def test_film(self):
         from liquid import flow,sheet
         from topology import self_intersections

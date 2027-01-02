@@ -142,6 +142,7 @@ class Scene:
         bpy.context.scene.collection.objects.link(ob)
         ob.location=Vector(xyz)*.001
         ob.rotation_euler=(Vector(at)-Vector(xyz)).to_track_quat('-Z','Y').to_euler()
+        return ob
 
     def labels(self):
         totals = {n:0. for n in (*NUTRIENTS,'grams')}
