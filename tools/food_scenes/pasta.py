@@ -373,6 +373,12 @@ def scatter(r,kind):
     return xy,penalty
 
 
+def turn_travel(dispersion,initial,final):
+    """Horizontal RMS slip in mm if the center of mass does not translate."""
+    delta=(final-initial)[:2]
+    return float(np.sqrt(np.maximum(0.,np.trace(delta@dispersion@delta.T))))
+
+
 def deposit(bed,body,kind,r):
     from mathutils import Euler
     roll=r.uniform(-pi,pi)
@@ -381,18 +387,24 @@ def deposit(bed,body,kind,r):
     rotation=np.asarray(Euler((roll,pitch,yaw)).to_matrix())
     points,cost=scatter(r,kind)
     # A short roll or yaw as the piece falls can let it nest between
-    # neighbors. Compare descent at multiple pre-contact orientations.
-    # Add a friction cost to avoid globally aligned rows.
+    # neighbors. Compare the potential energy gain against friction from turning
+    # the ends of the noodle. Divide energy by weight to compare in mm.
+    v=body[0]-body[2]
+    dispersion=v.T@v/len(v)
     best=np.inf
     pose=rotation
-    for step in (0.,1.031,-.917):
+    turn=0.
+    for step in (0.,.743,-.669):
         mat=np.asarray(Euler((roll+.561*step,pitch*(1.-.72*abs(step)),yaw+step)).to_matrix())
         stamp=raster(body,mat,bed.step)
         pos=bed.drop(stamp,points,cost,commit=False)
         if pos is None: continue
-        elevation=pos[2]+(mat@body[2])[2]+abs(step)*1.27
-        if elevation<best: pose,best=mat,elevation
-    return place(bed,body,pose,points,cost,patch=False)
+        slip=turn_travel(dispersion,rotation,mat)
+        j=np.argmin(np.sum((points-pos[:2])**2,axis=1))
+        height=pos[2]+(mat@body[2])[2]+.33*slip+cost[j]
+        if height<best: pose,best,turn=mat,height,float(slip)
+    pos,angles,support=place(bed,body,pose,points,cost,patch=False)
+    return pos,angles,dict(**support,initial_euler_rad=[roll,pitch,yaw],turn_travel_mm=turn)
 
 
 def place(bed,body,rotation,points,penalty,*,patch=True):
@@ -402,12 +414,18 @@ def place(bed,body,rotation,points,penalty,*,patch=True):
     directions=np.array([np.cos(phi),np.sin(phi)])
     center=(rotation@body[2])[:2]
     possible=[]
-    for attempt in range(15 if patch else 9):
+    for attempt in range(15 if patch else 21):
         if len(points)==0: break
         if patch and attempt and attempt%3==0:
             # Crumbles can turn onto a different facet before coming to
             # rest. Moving sideways alone won't fix a pointed bottom.
             rotation=np.asarray(Euler((1.147,-.391,.774)).to_matrix())@rotation
+            initial=raster(body,rotation,bed.step)
+            center=(rotation@body[2])[:2]
+        elif not patch and attempt in (9,15):
+            # Let a precarious tube roll about its own long axis. Try
+            # a different set of contacts before accepting an overhang.
+            rotation=rotation@np.asarray(Euler((1.18,.059,-.194)).to_matrix())
             initial=raster(body,rotation,bed.step)
             center=(rotation@body[2])[:2]
         site=bed.drop(initial,points,penalty,stable_center=center,patch=patch,commit=False)

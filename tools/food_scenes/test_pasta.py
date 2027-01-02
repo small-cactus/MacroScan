@@ -82,6 +82,18 @@ class Transfer(unittest.TestCase):
             self.assertNotEqual(test(.0001,1),test(0.,1))
             self.assertNotEqual(test(0.,0),test(0.,1))
 
+    def test_rotational_drag(self):
+        import bpy
+        from pasta import turn_travel
+        from mathutils import Euler
+        v=np.random.default_rng(11).normal(size=(168,3))*[18.,4.,3.]
+        a,b=[np.asarray(Euler(x).to_matrix()) for x in [(1.8,-.3,1.1),(.8,.1,2.1)]]
+        cov=v.T@v/len(v)
+        expected=np.sqrt(np.mean(np.sum((v@a.T-v@b.T)[:,:2]**2,axis=1)))
+        self.assertAlmostEqual(turn_travel(cov,a,b),expected)
+        self.assertAlmostEqual(turn_travel(4.*cov,b,a),expected*2.)
+        self.assertEqual(turn_travel(cov,a,a),0.)
+
     def test_bore_lips_and_sauce_do_not_fold(self):
         import bpy
         from pasta import stock,make_pair,SAUCES,SHAPES
