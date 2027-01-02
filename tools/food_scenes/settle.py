@@ -50,7 +50,7 @@ def settle(scene,kind,frames=85):
         part=scene.parts[ob.pass_index]
         # Common multiplier for inertial masses avoids very small solver values.
         rb.mass=part['volume_cc']*scene.entries[part['ingredient']]['density_g_cc']
-        rb.collision_shape='SPHERE' if ob.name.split('.')[0] in ('chickpea','tomato','mozzarella') else 'CONVEX_HULL'
+        rb.collision_shape='SPHERE' if ob.name.split('.')[0] in ('chickpea','tomato') else 'CONVEX_HULL'
         rb.use_margin=True
         rb.collision_margin=.00025
         rb.restitution=.025

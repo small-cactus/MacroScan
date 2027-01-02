@@ -219,7 +219,7 @@ def salmon(s,base,kind):
         shape=cube((X*r.uniform(.72,1.15),Y*r.uniform(.79,1.15),r.uniform(6.7,11.8)),int(r.integers(1<<30)))
         pieces.append(shape)
     initial=bed.z.copy()
-    def settle(stamp,loc,deviation,limit,pull,embed):
+    def settle(stamp,loc,deviation,limit,pull,embed,patch=True):
         q=rng.normal(loc,deviation,(78,2))
         q[-24:]=rng.uniform(-limit,limit,(24,2))
         q[-1]=0.
@@ -228,7 +228,7 @@ def salmon(s,base,kind):
         # The displacement cost includes the surface slope and local base
         # height so ingredients can settle naturally on a mound of rice.
         penalty=pull*np.linalg.norm(q-loc,axis=1)-initial[j,i]*.49+rng.exponential(1.45,len(q))
-        return bed.drop(stamp,q,penalty,embed=embed)
+        return bed.drop(stamp,q,penalty,embed=embed,patch=patch)
 
     soy=[]
     def beans(start,end):
@@ -278,7 +278,7 @@ def salmon(s,base,kind):
             geo=scallion((r.uniform(2.6,4.55),r.uniform(2.,3.35),r.uniform(.58,1.26)),j)
             rot=(rng.normal(0,.31),rng.normal(0,.4),rng.uniform(-pi,pi))
             stamp=bed.stamp(('scallion',j),geo,rot)
-            pos=settle(stamp,rng.normal(0.,24.,2),4.,rad-6,1.91,.086)
+            pos=settle(stamp,rng.normal(0.,24.,2),4.,rad-6,1.91,.086,patch=False)
             s.mesh('scallion',geo,mats[r.choice(3,p=[.6,.3,.1])],pos,rot,onion)
     s.solver=dict(engine='vertical deposition',step_mm=bed.step,
         compression_mm=dict(grain=.098,salmon=.49,edamame=.14,scallion=.086))

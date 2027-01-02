@@ -93,6 +93,12 @@ class SceneTests(unittest.TestCase):
         with np.errstate(invalid='raise'):
             pos=b.drop(stamp,[[0,0],[9,0],[-23,-23]],[0.,8.,0.],stable_center=(0.,0.))
         self.assertAlmostEqual(pos[0],9.)
+        # A single high, nearly vertical rim contact is less stable than
+        # a broad area under the part.
+        b.z.fill(0.)
+        b.z[b.mid,b.mid-7]=3.9
+        pos=b.drop(stamp,[[0,0],[9,0]],[0.,5.],patch=True)
+        self.assertAlmostEqual(pos[0],9.)
         # A flake can bridge a gap between the higher supports.
         b.z.fill(1.)
         b.z[:,b.mid-4]=8.

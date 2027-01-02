@@ -73,7 +73,7 @@ class Bed:
                 p=tree.ray_cast(Vector((x,y,ceiling)),down)[0]
                 if p is not None: self.z[j,i]=max(p.z,self.z[j,i])
 
-    def drop(self,stamp,candidates,penalty=None,*,embed=0.,balance=False,stable_center=None):
+    def drop(self,stamp,candidates,penalty=None,*,embed=0.,balance=False,stable_center=None,patch=False):
         """Choose a low stable position from candidate x,y offsets."""
         points=np.rint(np.atleast_2d(candidates)/self.step).astype(int)+self.mid
         x=points[:,0:1]+stamp.x
@@ -94,6 +94,16 @@ class Bed:
                 valid&=np.any(touching[:,axis>=-slack],axis=1)
         if not valid.any(): return None
         cost=np.where(valid,z,0.)+(0 if penalty is None else penalty)
+        if patch:
+            # An almost vertical grazing contact can be the first hit while
+            # lowering the part. Favor a patch in the lower third of the
+            # solid that can actually take the load, even in a tight pile.
+            low=stamp.bottom.min()
+            foot=stamp.bottom<low+.33*(stamp.top.max()-low)
+            gaps=np.where(valid,z,0.)[:,None]-(support[:,foot]-stamp.bottom[foot])
+            gaps[~valid]=0.
+            area=(gaps<.47).sum(axis=1)*self.step**2
+            cost+=np.maximum(0.,gaps.min(axis=1)-.23)*19.+37.5*np.maximum(0.,.64-area)
         if stable_center is not None:
             # Penalize the minimum tilt needed to contact the bed on each
             # side of the projected center of mass. For irregular shapes a
