@@ -15,11 +15,11 @@ def vessel(s, kind, recipe):
     if kind=='board':
         mat=wood(r.random()<.4,s.furnishings)
         a=float(r.uniform(-.16,.16))
-        s.block('end grain cutting board',(334,233,24),(0,0,12),mat,8,(0,0,a))
+        s.support.append(s.block('end grain cutting board',(334,233,24),(0,0,12),mat,8,(0,0,a)))
         for sign in (-1,1):
             for x,y,w,d in [(sign*160,0,10,219),(0,sign*109,314,10)]:
-                s.block('board rim',(w,d,14),(x*cos(a)-y*sin(a),x*sin(a)+y*cos(a),27),
-                        mat,3,(0,0,a))
+                s.support.append(s.block('board rim',(w,d,14),(x*cos(a)-y*sin(a),x*sin(a)+y*cos(a),27),
+                                         mat,3,(0,0,a)))
         return 24.
     if kind=='plate':
         profile=[(0,4),(65,4),(66,0),(70,0),(71,3),(96,6),(116,10),(134,16),
@@ -32,5 +32,5 @@ def vessel(s, kind, recipe):
         s.bowl_scale=s.furnishings.uniform(.78,.94) if recipe=='berries' else 1.
         profile=[(r0*s.bowl_scale,z) for r0,z in profile]
         h=11.
-    s.mesh(kind,rings(profile,192),ceramic)
+    s.support.append(s.mesh(kind,rings(profile,192),ceramic))
     return h

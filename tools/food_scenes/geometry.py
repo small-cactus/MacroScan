@@ -74,6 +74,7 @@ class Scene:
         self.parts = {}
         self.mesh_cache = {}
         self.background = {}
+        self.support = []
 
     def ingredient(self, name, fdc, density, target=True):
         description, *facts = USDA[fdc]
@@ -112,11 +113,13 @@ class Scene:
             label["count"] += 1
             # Each component has a stable integer index. Parent ingredient
             # maps allow, e.g., individual grains to share a serving label.
+            if len(self.parts)>=29999: raise ValueError('Part ID space exhausted')
             ob.pass_index = len(self.parts)+1
             self.parts[ob.pass_index] = dict(ingredient=food, volume_cc=volume,
                 mesh=mesh.name, center_mm=list(xyz), euler_xyz_rad=list(rotation))
         else:
             if name not in self.background:
+                if len(self.background)>=2768: raise ValueError('Background ID space exhausted')
                 self.background[name] = 30000+len(self.background)
             ob.pass_index = self.background[name]
         return ob
@@ -181,6 +184,21 @@ def save_solids(scene, folder):
         triangles.append(fs.reshape(-1,3))
         vo.append(vo[-1]+len(mesh.vertices))
         to.append(to[-1]+len(mesh.loop_triangles))
-    np.savez_compressed(folder/'solids.npz', names=names, vertex_offsets=vo,
+    # Preserve the evaluated vessel surface too, including beveled boards.
+    # Support meshes are stored in world space and never count as food.
+    support={}
+    if scene.support:
+        graph=bpy.context.evaluated_depsgraph_get()
+        v,f=[],[]
+        for src in scene.support:
+            ob=src.evaluated_get(graph)
+            mesh=ob.data
+            mesh.calc_loop_triangles()
+            x=np.array([tuple(p.co) for p in mesh.vertices])
+            m=np.asarray(ob.matrix_world)
+            f.append(np.array([tuple(t.vertices) for t in mesh.loop_triangles],np.int32)+sum(map(len,v)))
+            v.append(x@m[:3,:3].T+m[:3,3])
+        support=dict(support_vertices_m=np.concatenate(v),support_triangles=np.concatenate(f))
+    np.savez_compressed(folder/'solids.npz', **support, names=names, vertex_offsets=vo,
         triangle_offsets=to, vertices_m=np.concatenate(vertices), triangles=np.concatenate(triangles),
         part_id=sorted(poses), local_to_world_m=np.stack([poses[k] for k in sorted(poses)]))

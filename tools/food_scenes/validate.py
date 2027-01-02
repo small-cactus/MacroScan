@@ -47,7 +47,21 @@ def check_solids(path,label):
         R=poses[:,:3,:3]
         np.testing.assert_allclose(np.linalg.det(R),1.,atol=2e-6)
         np.testing.assert_allclose(R.transpose(0,2,1)@R,np.broadcast_to(np.eye(3),R.shape),atol=2e-6)
+        np.testing.assert_allclose(poses[:,3,:],np.broadcast_to([0,0,0,1],(len(ids),4)))
+        if 'packing' in label:
+            from packing import gate
+            base,shell=data['support_vertices_m'],data['support_triangles']
+            require(base.ndim==shell.ndim==2 and shell.shape[1]==base.shape[1]==3 and
+                    np.isfinite(base).all() and shell.min()>=0 and shell.max()<len(base),'invalid support')
+            gate(label,label['packing'])
         parts=[label['parts'][str(k)] for k in ids]
+        if all('euler_xyz_rad' in p for p in parts):
+            e=np.asarray([p['euler_xyz_rad'] for p in parts]).T
+            x,y,z=np.cos(e)
+            a,b,c=np.sin(e)
+            expected=np.array([[z*y,z*b*a-c*x,z*b*x+c*a],
+                               [c*y,c*b*a+z*x,c*b*x-z*a],[-b,y*a,y*x]]).transpose(2,0,1)
+            np.testing.assert_allclose(R,expected,atol=2.e-6)
         np.testing.assert_allclose(poses[:,:3,3]*1000,[p['center_mm'] for p in parts],atol=.0002)
         np.testing.assert_allclose([volumes[p['mesh']] for p in parts],[p['volume_cc'] for p in parts],rtol=1e-8)
 

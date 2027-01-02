@@ -19,6 +19,10 @@ def matched(left,right,verbose=True):
             for field in ('names','vertex_offsets','triangle_offsets','vertices_m','triangles'):
                 if not np.array_equal(x[field],y[field]):
                     raise ValueError(f'Different food solids ({field})')
+            if 'packing' in a or 'packing' in b:
+                for field in ('support_vertices_m','support_triangles'):
+                    if not np.array_equal(x[field],y[field]):
+                        raise ValueError(f'Different supports ({field})')
             if a.get('layout')==b.get('layout') and not np.array_equal(x['local_to_world_m'],y['local_to_world_m']):
                 raise ValueError('Different transforms')
     if a['view']==b['view'] and a['camera']!=b['camera']: raise ValueError('different camera')

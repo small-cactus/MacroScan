@@ -10,6 +10,7 @@ import numpy as np
 import bpy
 from mathutils import Vector, Euler
 from geometry import Scene, save_solids
+import packing
 from room import kitchen, vessel
 from interiors import SETTINGS, LIGHTS
 from tabletop import CONTEXTS,furnish
@@ -126,6 +127,9 @@ def run(args):
     save_solids(scene,dest)
     label=dict(solids="solids.npz",samples=args.samples,engine=bpy.app.version_string,seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,layout=args.layout,
         camera=cam,lighting=lighting,context=context,solver=getattr(scene,"solver",None),**scene.labels())
+    (dest/'scene.json').write_text(json.dumps(label,allow_nan=False,indent=1))
+    label['packing']=packing.report(dest)
+    packing.gate(label,label['packing'])
     (dest/'scene.json').write_text(json.dumps(label,allow_nan=False,indent=1))
     if args.photosites:
         # Each RGGB site sees its own ray bundle, finite aperture and row time.

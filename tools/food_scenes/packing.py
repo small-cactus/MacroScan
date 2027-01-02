@@ -1,0 +1,137 @@
+"""Measure voids and common space independently from the camera and placer."""
+import ctypes
+from functools import lru_cache
+import json
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import numpy as np
+
+
+@lru_cache(maxsize=1)
+def kernel():
+    with TemporaryDirectory() as tmp:
+        so=Path(tmp)/'packing.so'
+        subprocess.run([os.environ.get('CXX','c++'),'-O3','-std=c++17','-shared','-fPIC',
+                        str(Path(__file__).with_name('bed_columns.cpp')),'-o',str(so)],check=True)
+        fn=ctypes.CDLL(str(so)).columns
+        def arr(t,nd):
+            return np.ctypeslib.ndpointer(t,ndim=nd,flags=('C_CONTIGUOUS','ALIGNED'))
+        pts=arr(np.float64,2)
+        idx=arr(np.int32,1)
+        integer=ctypes.c_int
+        fn.argtypes=[pts,arr(np.int32,2),integer,idx,idx,integer,integer,
+                     ctypes.c_double,pts,pts,arr(np.float64,1)]
+        fn.restype=integer
+        return fn
+
+
+def sample(parts,step=.32):
+    """Iterate (part, ingredient, world vertices mm, triangles), with support first."""
+    verts,faces,ids=[],[],[]
+    ingredients={}
+    count=0
+    for key,food,v,f in parts:
+        v=np.asarray(v,dtype=np.float64)
+        f=np.asarray(f,dtype=np.int32)
+        if (v.ndim!=2 or f.ndim!=2 or v.shape[1]!=3 or f.shape[1]!=3 or not len(v) or not len(f)
+                or not np.isfinite(v).all() or f.min()<0 or f.max()>=len(v)):
+            raise ValueError('Invalid audit mesh')
+        if not 0<=key<30000 or not 0<=food<1024 or key in ingredients or (key==0)!=(food==0):
+            raise ValueError('Invalid support or part ID')
+        ingredients[int(key)]=int(food)
+        verts.append(v)
+        faces.append(f+count)
+        ids.append(np.full(len(f),key,dtype=np.int32))
+        count+=len(v)
+    if 0 not in ingredients or len(ingredients)<2:
+        raise ValueError('Include both support and food geometry')
+    points=np.ascontiguousarray(np.concatenate(verts))
+    tri=np.ascontiguousarray(np.concatenate(faces),dtype=np.int32)
+    extent=np.abs(points[:,:2]).max()
+    if extent>420. or not .125<=step<=1.:
+        raise ValueError('Geometry outside packing audit domain')
+    n=int(np.ceil(extent/step)+2)*2
+    if n>3200: raise ValueError('Audit grid exceeds memory bound')
+    lookup=np.zeros(max(ingredients)+1,dtype=np.int32)
+    for k,v in ingredients.items(): lookup[k]=v
+    rows=np.zeros((len(lookup),4))
+    rows[:,1]=np.inf
+    pairs=np.zeros((int(lookup.max())+1,)*2)
+    stats=np.zeros(2)
+    result=kernel()(points,tri,len(tri),np.concatenate(ids),lookup,len(pairs),n,step,rows,pairs,stats)
+    if result: raise ValueError('Unbalanced solid ray event, status '+str(result))
+    return rows,pairs,stats
+
+
+def world(solids,label):
+    """Select only the target meal and the primary vessel."""
+    yield 0,0,solids['support_vertices_m']*1000.,solids['support_triangles']
+    names=solids['names'].tolist()
+    points=solids['vertices_m'].astype(float)
+    faces=solids['triangles']
+    vo,to=solids['vertex_offsets'],solids['triangle_offsets']
+    meshes={name:(points[vo[i]:vo[i+1]],faces[to[i]:to[i+1]]) for i,name in enumerate(names)}
+    for pose,key in zip(solids['local_to_world_m'],solids['part_id']):
+        part=label['parts'][str(key)]
+        food=part['ingredient']
+        if not label['ingredients'][str(food)]['target']: continue
+        v,f=meshes[part['mesh']]
+        yield int(key),food,(v@pose[:3,:3].T+pose[:3,3])*1000.,f
+
+
+def report(path,step=.32):
+    root=Path(path)
+    label=json.loads((root/'scene.json').read_text())
+    with np.load(root/'solids.npz') as solids:
+        rows,pairs,stats=sample(world(solids,label),step)
+    target=[int(k) for k,p in label['parts'].items() if label['ingredients'][str(p['ingredient'])]['target']]
+    volume=np.array([label['parts'][str(k)]['volume_cc'] for k in target])
+    sampled=rows[:,0].sum()
+    if sampled<=0: raise ValueError('No measurable food on the support')
+    def details(k):
+        p=label['parts'][str(k)]
+        return dict(part=k,mesh=p['mesh'],cc=p['volume_cc'],gap_mm=float(rows[k,1]) if np.isfinite(rows[k,1]) else None,
+                    contact_overlap_cc=rows[k,2]*.001,inside_vessel_cc=rows[k,3]*.001)
+    gaps=[k for k in target if rows[k,1]>1. and label['parts'][str(k)]['volume_cc']>.025]
+    gaps.sort(key=lambda k:-label['parts'][str(k)]['volume_cc'])
+    collisions=[k for k in target if rows[k,2]+rows[k,3]>.1]
+    collisions.sort(key=lambda k:-rows[k,2]-rows[k,3])
+    return dict(method='orthographic_columns_v1',step_mm=step,parts=len(target),
+        sampled_cc=sampled*.001,exact_cc=volume.sum(),union_cc=stats[0]*.001,
+        relative_volume_error=abs(sampled*.001/volume.sum()-1.),
+        shared_fraction=max(0.,(sampled-stats[0])/sampled),inside_vessel_fraction=stats[1]/sampled,
+        pair_intersections_cc={f'{i},{j}':pairs[i,j]*.001 for i,j in zip(*np.where(pairs>0.))},
+        large_gaps=len(gaps),gap_cc=sum(label['parts'][str(k)]['volume_cc'] for k in gaps),
+        largest_gaps=[details(k) for k in gaps[:10]],largest_contacts=[details(k) for k in collisions[:10]])
+
+
+def gate(label,qa):
+    """Reject gross collisions or levitation. Small soft contacts are retained."""
+    target=[i for i in label['ingredients'].values() if i['target']]
+    exact=sum(i['volume_cc'] for i in target)
+    n=sum(i['count'] for i in target)
+    if (qa['method']!='orthographic_columns_v1' or qa['parts']!=n or
+            abs(qa['exact_cc']-exact)>1.e-7 or not .125<=qa['step_mm']<=.32):
+        raise ValueError('Wrong support audit')
+    if not np.isfinite([qa[k] for k in ('exact_cc','sampled_cc','union_cc','gap_cc')]).all():
+        raise ValueError('Missing physical audit')
+    sampled=qa['sampled_cc']
+    if not sampled>0. or qa['gap_cc']<0. or qa['gap_cc']>exact*.01:
+        raise ValueError('Excessive unsupported food volume')
+    if not (0.<=qa['relative_volume_error']<=.0025 and
+            0.<=qa['shared_fraction']<=.003 and
+            0.<=qa['inside_vessel_fraction']<=.0015):
+        raise ValueError('Excessive common space or volume integration error')
+    np.testing.assert_allclose(qa['shared_fraction'],1.-qa['union_cc']/sampled,atol=1.e-9)
+    np.testing.assert_allclose(qa['relative_volume_error'],abs(1.-sampled/exact),atol=1.e-9)
+
+
+if __name__=='__main__':
+    import argparse
+    p=argparse.ArgumentParser()
+    p.add_argument('roots',nargs='+',type=Path)
+    p.add_argument('--step',type=float,default=.32)
+    args=p.parse_args()
+    for root in args.roots: print(root,json.dumps(report(root,args.step),indent=1,allow_nan=False))
