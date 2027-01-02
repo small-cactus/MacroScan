@@ -112,6 +112,19 @@ class SceneTests(unittest.TestCase):
             lenses.add(c['lens_mm'])
         self.assertEqual(len(lenses),4)
 
+    def test_tone(self):
+        from sensor import develop
+        ramp=np.broadcast_to(np.geomspace(.0001,4.,480,dtype='f')[None,:,None],(56,480,3)).copy()
+        orig=ramp.copy()
+        out,black,key=develop(ramp,0.,.26)
+        self.assertTrue(0<black<.05 and .4<key<1.7)
+        np.testing.assert_array_equal(orig,ramp)
+        self.assertTrue(np.isfinite(out).all())
+        self.assertLess(np.max(np.ptp(out,axis=2)),1.e-5)
+        self.assertGreater(np.min(np.diff(out[28,3:-3,0])),-.002)
+        dark=np.zeros((20,24,3),'f')
+        np.testing.assert_array_equal(develop(dark,0.,.25)[0],dark)
+
     def test_neutral_exposure(self):
         # Bright neutral rice used to clip before white balance, turning pink.
         field=np.full((160,120,3),4.,dtype=np.float32)

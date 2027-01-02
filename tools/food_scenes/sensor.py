@@ -22,6 +22,50 @@ def srgb(x):
     return np.where(x<.0031308,12.92*x,1.055*np.maximum(0,x)**(1/2.4)-.055)
 
 
+def develop(xlin,ev,smoothing):
+    """Display-referred phone approximation. Leave the linear capture alone.
+
+    Guide the local exposure by the log-luminance image itself. A plain
+    Gaussian base bleeds over high-contrast plate edges and can leave
+    strong bright outlines around dark subjects.
+    """
+    y3=np.array([.213,.715,.072],'f')
+    w=xlin.shape[1]
+    luma=xlin@y3
+    black,mid,high=np.percentile(luma,[5.,48.,99.45])
+    key=np.clip((.26/max(.01,mid))**.32*(1.1/max(.01,high))**.15,.45,1.65)
+    key*=2**ev
+    black=max(0.,min(.042,.71*black*key,.17*mid*key))
+    xlin=xlin*key
+    luma*=key
+    log=np.log(np.maximum(luma,.003)+.035)
+    width=(w//14)*2+1
+    def box(x): return cv2.boxFilter(x,-1,(width,width))
+    mu=box(log)
+    var=np.maximum(0,box(log**2)-mu**2)
+    weight=var/(var+.25)
+    base=box(weight)*log+box((1-weight)*mu)
+    # Limit the shadow lift near the noise floor. Apply a common toe to
+    # all channels so that removing the black point preserves hue.
+    stops=np.clip(np.log(.34)-base,-.93,.97)
+    brighten=np.exp(.31*stops*np.clip(luma/.112,0.,1.))
+    xx=np.maximum(luma,.0001)
+    toe=np.minimum(xx/max(black*1.11,.0001),1.)
+    xlin=np.maximum(xlin,0)*(brighten*(1.-toe*black/xx)/(1.-black))[...,None]
+    xlin=np.minimum(xlin,.495)+.595*(-np.expm1(-np.maximum(xlin-.495,0)/.595))
+    xlin=srgb(xlin)
+    lum=xlin@y3
+    # Reduce chroma gain for colors that are already vivid. Confine
+    # sharpening to fine luminance structure with soft overshoot limits.
+    amplitude=np.clip((np.ptp(xlin,axis=2)-.07)*2.,0,1)
+    xlin=lum[...,None]+(xlin-lum[...,None])*(1.1-.17*amplitude[...,None])
+    xlin=gaussian_filter(xlin,smoothing)
+    high=lum-gaussian_filter(lum,.78)
+    medium=lum-gaussian_filter(lum,2.9)
+    xlin+=(.096*np.tanh((high*1.17-medium*.04)/.096))[...,None]
+    return xlin,float(black),float(key)
+
+
 def phone(linear, cam, rng, *, photons=None):
     # Incident radiance weighed by aperture, integration time and field angle.
     h,w=cam.get('height',linear.shape[0]),cam.get('width',linear.shape[1])
@@ -107,35 +151,15 @@ def phone(linear, cam, rng, *, photons=None):
     balance=np.clip(neutral[1]/neutral,.76,1.36)**.77
     wb=rng.uniform(-.027,.027)
     xlin*=balance*np.array([1+wb,1.,1-wb],dtype='f')
-    luma=xlin@np.array([.213,.715,.072],'f')
-    # Keep highlight texture even when the frame contains only a few
-    # white objects. Limit changes in backlit and dark environments.
-    mid,high=np.percentile(luma,[48,99.45])
-    key=np.clip((.24/max(.01,mid))**.23*(1./max(.01,high))**.53,.4,1.23)
-    key*=2**rng.normal(0,.122)
-    xlin*=key
-    luma*=key
-    # Local contrast stretch and a slight black point with sensor noise.
-    base=gaussian_filter(luma,max(1,w/27))
-    xlin*=np.clip(((luma+.042)/(base+.042))**.145,.78,1.3)[...,None]
-    black=min(.0105,.49*float(np.percentile(np.maximum(luma,0),2.5)))
-    xlin=np.maximum(xlin-black,0.)
-    xlin*=1./(1.-black)
-    # A shoulder with nonzero slope above diffuse white.
-    xlin=np.minimum(xlin,.48)+.52*(-np.expm1(-np.maximum(xlin-.48,0)/.52))
-    xlin=srgb(xlin)
-    lum=xlin@np.array([.213,.715,.072],'f')
-    xlin=lum[...,None]+(xlin-lum[...,None])*.94
-    smoothing=float(rng.uniform(.22,.44))
-    xlin=gaussian_filter(xlin,smoothing)
-    high=lum-gaussian_filter(lum,.92)
-    medium=lum-gaussian_filter(lum,2.9)
-    xlin+=np.clip(high*.57+medium*.16,-.086,.086)[...,None]
+    ev=float(rng.normal(0,.122))
+    smoothing=float(rng.uniform(.198,.396))
+    xlin,black,key=develop(xlin,ev,smoothing)
     quality=int(rng.integers(88,98))
     return np.clip(255*xlin+.5,0,255).astype('uint8'),raw,dict(
         ray_grid="photosites" if native else "output_pixels",site_pitch_um=pitch_um,
         psf_sigma_rggb_sites=psf,lateral_ca_sites=lateral,demosaic="edge_aware_rggb",
-        black_level=float(black),tone_gain=float(key),mosaic="RGGB", white_balance=balance.tolist(), clipped_fraction=float((raw==4095).mean()), registered_exposures=burst, full_well_e=full_well, read_noise_e=read_noise, wb=wb, gain=float(gain),jpeg_quality=quality,
+        tone_curve="guided-log-1",exposure_offset_ev=ev,black_level=black,tone_gain=key,
+        mosaic="RGGB", white_balance=balance.tolist(), clipped_fraction=float((raw==4095).mean()), registered_exposures=burst, full_well_e=full_well, read_noise_e=read_noise, wb=wb, gain=float(gain),jpeg_quality=quality,
         electrons_per_unit=photons_per_unit, efficiency=efficiency.tolist(),smoothing_px=smoothing)
 
 
