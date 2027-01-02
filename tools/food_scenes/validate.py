@@ -111,6 +111,22 @@ def validate(path):
         ing=gt['ingredient_id']
         mapping=np.zeros(65536,dtype=np.uint16)
         for k,p in label['parts'].items(): mapping[int(k)]=p['ingredient']
+        if 'depth' in label:
+            require((folder/'native.exr').is_file(),'missing native rays')
+            native_ids=depth['object_id']
+            require(set(np.unique(native_ids)) <= {0,*map(int,label['parts']),*label['background'].values()},'native object')
+            require(np.array_equal(depth['ingredient_id'],mapping[native_ids]),'native ingredient')
+            clean=depth['clean_mm']
+            require(np.all((clean>=0)&np.isfinite(clean)),'native depth')
+            require(np.all(depth['confidence'][~depth['valid']]==0),'invalid confidence')
+            require(np.all(depth['sensor_mm'][depth['valid']]>0),'negative depth')
+            for key in ['registration_dx_px','registration_dy_px','noise_scale_mm']:
+                require(depth[key].shape==clean.shape and np.isfinite(depth[key]).all(),key)
+            native_counter=native_ids==label['background']['counter']
+            if native_counter.any():
+                rays_native=rays(dict(width=192,height=256,K=depth['K']))
+                height=(rays_native@pose[2,:3])*clean+pose[2,3]*1000
+                require(np.median(np.abs(height[native_counter]))<.04,'native backprojection')
         require(np.array_equal(ing,mapping[ids]),'ingredient provenance')
         require(np.all(gt['kcal_per_g'][ing==0]==0),'background calories')
         targets={int(k) for k,v in label['ingredients'].items() if v['target']}

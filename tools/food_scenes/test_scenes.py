@@ -31,6 +31,23 @@ class SceneTests(unittest.TestCase):
         np.testing.assert_array_equal(rgb,replay)
         np.testing.assert_array_equal(mosaic,raw)
 
+    def test_response(self):
+        from depth_response import response
+        z=np.full((256,192),116.,'f')
+        unit=np.ones_like(z)
+        z[:,96:]=480.
+        z[42:57,13:55]=0
+        def draw():
+            return response(z,unit,unit,unit*0,np.random.default_rng(295))
+        a,b=draw(),draw()
+        valid=a['valid']
+        self.assertGreater(valid.mean(),.98)
+        self.assertFalse(valid[z==0].any())
+        self.assertEqual(a['confidence'][z==0].max(),0)
+        np.testing.assert_array_equal(a['sensor_mm'],b['sensor_mm'])
+        self.assertLess(np.nanmedian(abs(a['sensor_mm']-z)),4.)
+        self.assertGreater(np.nanmean(a['sensor_mm'][:,99:])-np.nanmean(a['sensor_mm'][:,:93]),350.)
+
     def test_integrity(self):
         # A tetrahedron of side lengths 10 mm on its three orthogonal axes.
         label={'parts':{'1':{'mesh':'t','center_mm':[0,0,0],'volume_cc':1/6}}}

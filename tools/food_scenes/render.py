@@ -123,6 +123,10 @@ def run(args):
     layer.use_pass_z=layer.use_pass_normal=layer.use_pass_diffuse_color=layer.use_pass_object_index=True
     material_passes(layer)
     render(sc,dest/'truth.exr')
+    # Sample the actual LiDAR grid's rays, not a rounded nearest RGB pixel.
+    sc.render.resolution_x=192
+    sc.render.resolution_y=256
+    render(sc,dest/'native.exr')
 
 
 if __name__=='__main__':

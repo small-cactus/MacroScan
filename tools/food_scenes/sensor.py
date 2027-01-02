@@ -5,6 +5,7 @@ import numpy as np
 import cv2
 import OpenEXR
 from PIL import Image
+from depth_response import response
 
 
 def gaussian_filter(a, sigma):
@@ -91,37 +92,18 @@ def rays(cam):
     return np.dstack(((x+.5-K[0,2])/K[0,0],(y+.5-K[1,2])/K[1,1],np.ones_like(x))).astype('f')
 
 
-def lidar(z, normals, rgb, cam, rng):
-    h,w=z.shape
-    out_h,out_w=256,192
-    px,py=w/out_w,h/out_h
-    y,x=np.mgrid[0:out_h,0:out_w].astype('f')
-    ij=((y+.5)*py-.5,(x+.5)*px-.5)
-    def sample(a,order=1):
-        return cv2.remap(a,ij[1],ij[0],order,borderMode=cv2.BORDER_REPLICATE)
-    clean=sample(z,0)
-    # Edge mixing, shot uncertainty, correlated reconstruction residuals.
-    energy=np.maximum(.03,sample(rgb.mean(2)))
-    v=rays(cam) @ np.array(cam['cv_camera_to_world_m'])[:3,:3].T
-    incidence=np.abs(np.sum(normals*v,axis=-1))/np.linalg.norm(v,axis=-1)
-    cos_i=sample(incidence)
-    good=(clean>0)&(clean<4000)
-    d=np.where(good,clean,0)
-    den=gaussian_filter(good.astype('f'),.81)
-    blur=gaussian_filter(d,.81)/np.maximum(.01,den)
-    edge=np.abs(blur-d)
-    spread=np.sqrt(gaussian_filter((blur-d)**2,.9))
-    strength=cos_i*np.sqrt(np.minimum(energy,1.))/(.7+(d/1000)**2)
-    conf=np.where((spread>12)|(strength<.09),0,np.where((spread>3)|(strength<.28),1,2)).astype('uint8')
-    sigma=rng.uniform(.65,2.05)*(1+(.001*d)**2)/np.maximum(.25,np.sqrt(strength))
-    correlated=cv2.resize(rng.standard_normal((32,24)),(out_w,out_h),interpolation=cv2.INTER_CUBIC)
-    delta=sigma*(.32*rng.standard_normal(d.shape)+.68*correlated)+rng.normal(0,1.4)
-    valid=good&(d>145)&(rng.random(d.shape)>.0008+.065*(conf==0)+.004*(conf==1))
-    obs=(d+.55*(blur-d)+delta).astype('f')
-    obs[~valid]=np.nan
-    conf[~valid]=0
-    K=np.diag([1/px,1/py,1])@np.array(cam['K'])
-    return dict(clean_mm=clean, sensor_mm=obs, confidence=conf,K=K,valid=valid)
+def lidar(native, cam, rng):
+    K=np.diag([192/cam['width'],256/cam['height'],1])@np.array(cam['K'])
+    clean=channel(native,'Depth','Z')*1000.
+    clean[clean>10000]=0
+    normals=channel(native,'Normal','XYZ')
+    objects=channel(native,'IndexOB','X').astype(np.uint16)
+    albedo=channel(native,'Base','RGB').mean(2)
+    specular=np.maximum(channel(native,'Metal','X'),.36*channel(native,'Coat','X'))
+    v=rays(dict(width=192,height=256,K=K))@np.array(cam['cv_camera_to_world_m'])[:3,:3].T
+    incidence=np.abs(np.sum(normals*v,axis=-1)/np.linalg.norm(v,axis=-1)).astype('f')
+    degraded=response(clean,incidence,albedo,specular,rng)
+    return dict(clean_mm=clean,K=K,object_id=objects,**degraded)
 
 
 def process(folder):
@@ -154,7 +136,11 @@ def process(folder):
     ing=parts[ids]
     np.savez_compressed(dest/'ground_truth.npz',z_mm=z,normal_world=normal,
         diffuse=albedo,object_id=ids,ingredient_id=ing,target=obj[ing],kcal_per_g=nutrients[ing],**pbr)
-    np.savez_compressed(dest/'depth.npz',**lidar(z,normal,linear,cam,rng))
+    native=OpenEXR.File(str(dest/'native.exr'),separate_channels=True).channels()
+    grid=lidar(native,cam,np.random.default_rng([label['seed'],label['view'],9701]))
+    np.savez_compressed(dest/'depth.npz',ingredient_id=parts[grid['object_id']],**grid)
+    label['depth']=dict(profile='aligned-depth-v2',unit='mm',width=192,height=256,
+                        clean='native pinhole',footprint_sigma_px=float(grid['footprint_sigma_px']))
     label['isp']=isp
     (dest/'scene.json').write_text(json.dumps(label,indent=1,allow_nan=False))
     return label
