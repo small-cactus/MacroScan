@@ -142,30 +142,24 @@ def add_cluster(s,kind,base,recipe):
             hulls.append((x,y,z,a,place(z)))
     hulls=settle(s,kind)
     if recipe in ('caprese','mediterranean'):
-        # Leaf lamina has a closed, thin physical volume, with a folded
-        # midrib, curved blade, veins and crinkled margin.
+        from shapes import dish_bed
+        from salad import basil,basil_mat
+        bed=dish_bed(kind,base,.474)
+        down=Vector((0.,0.,-1.))
+        # Reuse the settled triangle BVHs including the through holes in olives.
+        for x,y,z,a,tree in hulls:
+            for i in np.flatnonzero(abs(bed.coords-x)<=a):
+                for j in np.flatnonzero(abs(bed.coords-y)<=a):
+                    if not np.isfinite(bed.z[j,i]): continue
+                    hit=tree.ray_cast(Vector((bed.coords[i],bed.coords[j],z+a+1)),down)[0]
+                    if hit is not None: bed.z[j,i]=max(hit.z,bed.z[j,i])
         leaves=s.ingredient("Sweet basil",172232,.78)
-        herb=mottled("basil",['133815','32621b','659325'],5,.35,.046,.37,scatter=.17)
-        for _ in range(int(r.integers(9,17))):
-            x,y,z,a,tree=hulls[int(r.integers(len(hulls)))]
-            length,width=r.uniform(13,21),r.uniform(6,12)
-            t=r.uniform(-pi,pi)
-            def bend(u,v,w,az):
-                q=v/width
-                edge=1.+.054*sin(14*az)
-                return (u,v*edge,w+abs(q)*2.7-.013*u*u+.58*cos(6*az)+.19*cos(31*az))
-            v,f=ellipsoid((length,width,.205),44,bend)
-            rot=(r.uniform(-.29,.29),r.uniform(-.21,.21),t)
-            vv=np.asarray(v)@np.asarray(Euler(rot).to_matrix()).T
-            need=[]
-            for dx,dy,dz in vv[::6]:
-                u,vv0=x+dx,y+dy
-                for X,Y,Z,A,other in hulls:
-                    if abs(u-X)<A+1 and abs(vv0-Y)<A+1:
-                        hit=other.ray_cast(Vector((u,vv0,150)),Vector((0,0,-1)))[0]
-                        if hit is not None: need.append(hit.z-dz)
-            z=max(need,default=z+a)+.15
-            s.mesh('leaf',(v,f),herb,(x,y,z),rot,leaves)
+        herb=basil_mat()
+        count=int(r.integers(6,12))
+        for index in r.choice(len(hulls),count,replace=False):
+            x,y,z,a,tree=hulls[index]
+            scale=min(1.,(74. if kind=='board' else 98.)/max(1.,np.hypot(x,y)))
+            basil(s,bed,(x*scale,y*scale),r.uniform(0.,tau),r.uniform(10.2,21.),leaves,herb)
     return float(np.percentile([z+a for x,y,z,a,_ in hulls],75))
 
 

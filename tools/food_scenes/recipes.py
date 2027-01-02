@@ -130,9 +130,10 @@ from griddle import pancakes
 from supper import supper,grill
 from skillet import brunch
 from catalog import FAMILIES
+from salad import caprese
 
 BUILDERS={'berries':breakfast,'salmon':salmon,'pancakes':pancakes,'supper':supper,'grill':grill,'toast':brunch,
-          **{key:assembly(key) for key in CLUSTERS}}
+          'caprese':caprese,**{key:assembly(key) for key in CLUSTERS if key!='caprese'}}
 if set(BUILDERS)!=FAMILIES.keys():
     raise ValueError("A registered family needs both a recipe and compatible serving vessels")
 RECIPES={key:(BUILDERS[key],vessels) for key,vessels in FAMILIES.items()}

@@ -29,6 +29,48 @@ def flow(support,initial,steps,mobility=.91,tension=.034,pinning=.04):
     return h
 
 
+def drain_edges(bed,h,limit):
+    """Move film away from steps too steep for a single height field.
+
+    At a discontinuity the liquid can run off a cut face. Move the small
+    remainder to the lowest neighboring admissible site in a sequence
+    of widening rings. Preserve total volume, including dry holes.
+    """
+    width=np.ones((3,3),'uint8')
+    safe=(cv2.dilate(bed,width)-cv2.erode(bed,width)<=limit)&(bed<145.)
+    safe=cv2.morphologyEx(safe.astype("uint8"),cv2.MORPH_OPEN,np.ones((5,5),"uint8"))>0
+    y,x=np.where((h>0)&~safe)
+    if not safe.any(): raise ValueError('No stable location for dressing')
+    out=h.copy()
+    out[y,x]=0.
+    for radius in (2,5,12,24,46):
+        if not len(y): break
+        dy,dx=np.mgrid[-radius:radius+1,-radius:radius+1].reshape(2,-1)
+        # Uniform column area. A small distance cost avoids moving a
+        # patch of stationary film unnecessarily far across the plate.
+        penalty=.16*np.hypot(dx,dy)
+        left=[]
+        for i in range(0,len(y),768):
+            rows,cols=y[i:i+768],x[i:i+768]
+            yy=np.clip(rows[:,None]+dy,0,h.shape[0]-1)
+            xx=np.clip(cols[:,None]+dx,0,h.shape[1]-1)
+            dest=np.where(safe[yy,xx],bed[yy,xx]+penalty,np.inf)
+            best=dest.argmin(1)
+            ok=np.isfinite(dest.min(1))
+            idx=np.flatnonzero(ok)
+            np.add.at(out,(yy[idx,best[idx]],xx[idx,best[idx]]),h[rows[idx],cols[idx]])
+            left.extend(i+np.flatnonzero(~ok))
+        if not left: break
+        y,x=y[left],x[left]
+    else:
+        raise ValueError('Could not drain the edge of a pour')
+    # Flux entering a low site may temporarily raise that column by more
+    # than the thickness of the food. Let it spread over the local terrace.
+    barrier=np.where(safe,bed,bed.max()+500.)
+    out=flow(barrier,out,64,mobility=1.31,tension=0.,pinning=.017)
+    return out
+
+
 def sheet(coords,z,h,threshold=.064):
     """Contour a triangulated liquid surface at a wet/dry threshold.
 

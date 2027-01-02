@@ -47,6 +47,7 @@ def check_solids(path,label):
         require(len(vo)==len(to)==len(names)+1 and vo[0]==to[0]==0 and
                 vo[-1]==len(verts) and to[-1]==len(faces),'geometry offsets')
         require(len(set(names))==len(names) and set(names)=={p['mesh'] for p in label['parts'].values()},'mesh inventory')
+        coatings={p['mesh']:p['coating'] for p in label['parts'].values() if 'coating' in p}
         volumes={}
         for j,name in enumerate(names):
             v=verts[vo[j]:vo[j+1]].astype(np.float64)
@@ -64,6 +65,17 @@ def check_solids(path,label):
             vol=np.sum(normal*(p+q+r)/3)*1e6/6
             require(vol>0,'mesh volume')
             volumes[name]=vol
+            if name in coatings:
+                film=coatings[name]
+                n=len(v)//2
+                absorption=np.asarray(film['attenuation_rgb_per_mm'])
+                require(film['model']=='single_interface' and 1.<film['ior']<2.
+                        and absorption.shape==(3,) and np.all(np.isfinite(absorption))
+                        and np.all(absorption>=0.),'film optics')
+                require(len(v)==n*2 and np.array_equal(v[:n,:2],v[n:,:2]),'film faces')
+                thickness=(v[n:,2]-v[:n,2])*1000.
+                require((thickness>0.).all(),'inverted coating')
+                np.testing.assert_allclose([thickness.min(),thickness.max()],film['thickness_mm'],atol=2.e-5)
         poses=data['local_to_world_m']
         ids=data['part_id'].tolist()
         require(ids==sorted(map(int,label['parts'])) and poses.shape==(len(ids),4,4),'pose IDs')
