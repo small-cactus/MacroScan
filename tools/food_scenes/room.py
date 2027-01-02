@@ -70,9 +70,9 @@ def kitchen(s):
         s.mesh("spoon",rings([(0,0),(14,3),(19,7),(20,9),(20,10),(18,8),(14,5),(0,1.5)],
             deform=lambda x,y,z,t:(x,1.42*y,z)),satin,(x-62*sin(a),y+62*cos(a),6),(0,0,a))
     window=r.choice([-1,1])
-    power=r.uniform(14,43)
+    power=r.uniform(85,190)
     s.light((window*r.uniform(510,970),r.uniform(-420,415),r.uniform(460,1200)),(0,0,0),
-        r.uniform(435,1170),r.uniform(620,1390),power,(1.,.961,.913))
+        r.uniform(420,1050),r.uniform(495,1150),power,(1.,.961,.913))
     fill=r.uniform(1.5,7.)
     s.light((-window*470,140,660),(0,0,30),400,510,fill,(1,.76,.54))
     return dict(surface=top.name, key_watts=power, fill_watts=fill, side=int(window))
@@ -81,8 +81,8 @@ def kitchen(s):
 def vessel(s, kind):
     r=s.rng
     glaze=r.choice([['b8b3a9','e2dfd7','f8f6f1'],['171b20','2f3538','47504e'],
-                    ['538681','7ca59a','a8c6b6'],['ad7f58','ceaa88','ead5bc']])
-    ceramic=mottled('fired glaze',glaze,19,.75,.035,.24,coat=.18)
+                    ['668784','758f90','809998'],['ad7f58','ceaa88','ead5bc']])
+    ceramic=mottled('fired glaze',glaze,63,.46,.021,.20,coat=.27)
     if kind=='board':
         s.block('end grain cutting board',(334,233,24),(0,0,12),wood(r.random()<.4),8,(0,0,r.uniform(-.16,.16)))
         return 24.

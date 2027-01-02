@@ -27,7 +27,7 @@ def setup(seed, width, samples, gpu):
         sc.cycles.device='GPU'
     sc.world=bpy.data.worlds.new("ambient")
     sc.world.use_nodes=True
-    sc.world.node_tree.nodes.get('Background').inputs[1].default_value=.33
+    sc.world.node_tree.nodes.get('Background').inputs[1].default_value=.16
     sc.cycles.samples=samples
     sc.cycles.seed=seed%2147483647
     sc.cycles.max_bounces=6
@@ -50,10 +50,10 @@ def camera(sc, r, subject_z):
     ob=bpy.data.objects.new('phone',cam)
     sc.collection.objects.link(ob)
     sc.camera=ob
-    angle=r.uniform(.53,1.22)
+    angle=r.uniform(.60,1.24)
     yaw=r.uniform(-.39,.39)
-    distance=r.uniform(.29,.403)
-    aim=Vector((r.uniform(-.02,.02),r.uniform(-.018,.022),subject_z*.001))
+    distance=r.uniform(.196,.248) if subject_z>=42 else r.uniform(.21,.31)
+    aim=Vector((r.uniform(-.014,.014),r.uniform(-.023,.014),subject_z*.001))
     heading=Vector((math.sin(yaw)*math.cos(angle),-math.cos(yaw)*math.cos(angle),math.sin(angle)))
     pos=aim+distance*heading
     rot=heading.to_track_quat('Z','Y')

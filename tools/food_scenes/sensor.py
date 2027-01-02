@@ -49,7 +49,7 @@ def phone(linear, cam, rng):
     base=gaussian_filter(luma,max(1,w/35))
     wb=rng.uniform(-.065,.065)
     xlin*=np.array([1+wb,1.,1-wb],dtype='f')
-    xlin*=1.44/(1.+.55*base[...,None]+.29*luma[...,None])
+    xlin*=1.04/(1.+.23*base[...,None]+.085*luma[...,None])
     xlin=np.clip(xlin,0,1)
     xlin=srgb(xlin)
     smoothing=float(rng.uniform(.24,.62))
