@@ -11,6 +11,7 @@ import bpy
 from mathutils import Vector, Euler
 from geometry import Scene, save_solids
 import packing
+from provenance import outside_repo,versions,seal
 from room import kitchen, vessel
 from interiors import SETTINGS, LIGHTS
 from tabletop import CONTEXTS,furnish
@@ -109,7 +110,7 @@ def render(sc, file):
 
 
 def run(args):
-    dest=Path(args.out).resolve()
+    dest=outside_repo(args.out)
     dest.mkdir(parents=True,exist_ok=False)
     sc=setup(args.seed,args.width,args.samples,args.gpu)
     scene=Scene(args.seed)
@@ -125,7 +126,7 @@ def run(args):
     diameter={'bowl':204*getattr(scene,'bowl_scale',1.),'plate':272,'board':334}[kind]
     cam=camera(sc,np.random.default_rng([args.seed,args.view,5001]),z,kind,getattr(scene,"frame_width_mm",diameter),lighting['illuminant'])
     save_solids(scene,dest)
-    label=dict(solids="solids.npz",samples=args.samples,engine=bpy.app.version_string,seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,layout=args.layout,
+    label=dict(generator=versions(),backend=args.gpu or 'CPU',solids="solids.npz",samples=args.samples,engine=bpy.app.version_string,seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,layout=args.layout,
         camera=cam,lighting=lighting,context=context,solver=getattr(scene,"solver",None),**scene.labels())
     (dest/'scene.json').write_text(json.dumps(label,allow_nan=False,indent=1))
     label['packing']=packing.report(dest)
@@ -172,7 +173,8 @@ if __name__=='__main__':
     p.add_argument('--views',type=int,default=1)
     args=p.parse_args()
     if args.width<96 or args.width%3 or min(args.samples,args.views,args.count)<1: p.error("Positive counts and 3:4 frame required")
-    seed0, view0, root=args.seed,args.view,Path(args.out).resolve()
+    if min(args.seed,args.view)<0: p.error('Nonnegative seed and view required')
+    seed0, view0, root=args.seed,args.view,outside_repo(args.out)
     for index in range(args.count):
         for view in range(args.views):
             args.seed=seed0+index
@@ -181,4 +183,4 @@ if __name__=='__main__':
             run(args)
             for script in ("sensor.py","validate.py"):
                 subprocess.run([sys.executable,str(Path(__file__).with_name(script)),str(args.out)],check=True)
-            (args.out/"VALIDATED").touch()
+            seal(args.out)

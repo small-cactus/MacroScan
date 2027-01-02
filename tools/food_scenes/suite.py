@@ -1,6 +1,5 @@
 """Finite, resumable, storage-bounded generation. No uploads or training side effects."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -11,9 +10,9 @@ import numpy as np
 from validate import validate
 from check_pairs import matched
 from catalog import FAMILIES
+from provenance import VERSION,check_completed,sha256,outside_repo,versions,verify
 
 HERE=Path(__file__).resolve().parent
-VERSION='synthetic-v0.2.0'
 
 
 def plan(index):
@@ -35,23 +34,16 @@ def plan(index):
         split=split)
 
 
-def fingerprint():
-    h=hashlib.sha256()
-    for f in [*sorted(HERE.glob('*.py')),*sorted(HERE.glob('*.cpp')),HERE/'requirements.txt',HERE.parents[1]/'service/sr.json']:
-        if f.name!='review.py': h.update(f.read_bytes())
-    return h.hexdigest()
-
-
 def size(path):
     return sum(p.stat().st_size for p in path.rglob('*') if p.is_file())
 
 
 def run(args):
-    out=args.out.resolve()
-    if (HERE.parents[1] in out.parents or HERE.parents[1]==out):
-        raise ValueError('Keep generated samples outside the app repository')
+    out=outside_repo(args.out)
     out.mkdir(exist_ok=True,parents=True)
-    spec=dict(version=VERSION,source=fingerprint(),views=args.views,width=args.width,samples=args.samples,
+    spec=dict(version=VERSION,source=versions()['source'],
+              packages=versions()['packages'],platform=versions()['platform'],architecture=versions()['architecture'],
+              views=args.views,width=args.width,samples=args.samples,
               backend=args.gpu or 'CPU',paired=args.paired,photosites=args.photosites)
     config=out/'settings.json'
     if config.exists():
@@ -64,12 +56,14 @@ def run(args):
         meal=plan(i)
         split=meal['split']
         layouts=['grouped','mixed'] if args.paired and meal['recipe']=='salmon' else ['grouped']
+        if (out/split).is_symlink(): raise ValueError('Invalid split directory')
         dest=out/split/f'{i:08d}'
         if (dest/'complete.json').exists():
-            if meal!=json.loads((dest/'complete.json').read_text())['meal']: raise ValueError('Scene mismatch')
+            check_completed(dest,meal,layouts,args.views,spec['source'])
+            print(f'Verified scene {i}',flush=True)
             continue
         stage=dest.with_name('.'+dest.name+'.partial')
-        if stage.exists(): raise ValueError(f'Review or move unfinished work first: {stage}')
+        if stage.exists() or stage.is_symlink(): raise ValueError(f'Review or move unfinished work first: {stage}')
         reserve=max(256*1024**2,args.views*len(layouts)*args.width**2*(420 if args.photosites else 295))
         if args.limit_gib*1024**3-used<reserve or shutil.disk_usage(out).free<reserve+2*1024**3:
             print(f'Stopping before scene {i} to preserve disk space.',flush=True)
@@ -87,13 +81,19 @@ def run(args):
             captures=sorted(marker.parent for marker in path.rglob('VALIDATED'))
             if len(captures)!=args.views: raise ValueError('Missing frame')
             for k,folder in enumerate(captures):
+                verify(folder)
                 checks=validate(folder)
+                data=json.loads((folder/'scene.json').read_text())
+                if data['generator']['source']!=spec['source']: raise ValueError('Generator changed during run')
                 if k: matched(captures[0],folder,verbose=False)
                 if originals: matched(originals[k],folder,verbose=False)
-                rows.append(dict(path=str(folder.relative_to(stage)),layout=layout,view=k,validation=checks))
+                rows.append(dict(path=str(folder.relative_to(stage)),layout=layout,view=k,validation=checks,
+                                 seal_sha256=sha256(folder/'VALIDATED')))
             if not originals: originals=captures
         (stage/'complete.json').write_text(json.dumps(dict(meal=meal,frames=rows),indent=1))
         used+=size(stage)
+        if used>args.limit_gib*1024**3:
+            raise ValueError('Actual scene exceeds budget. Inspect staged files before retrying.')
         stage.rename(dest)
         print(f'Validated {len(rows)} frames, {used/1024**2:.1f} MiB total',flush=True)
 
