@@ -156,3 +156,7 @@ def breakfast(s, base, kind):
 
 
 RECIPES={'berries':(breakfast,['bowl']),'salmon':(salmon,['plate','bowl'])}
+
+from assemblies import assembly, RECIPES as CLUSTERS
+for recipe in CLUSTERS:
+    RECIPES[recipe]=(assembly(recipe),['plate','board'] if recipe in ('snack','caprese') else ['plate'])

@@ -50,9 +50,9 @@ def camera(sc, r, subject_z):
     ob=bpy.data.objects.new('phone',cam)
     sc.collection.objects.link(ob)
     sc.camera=ob
-    angle=r.uniform(.60,1.24)
+    angle=r.uniform(.67,1.24)
     yaw=r.uniform(-.39,.39)
-    distance=r.uniform(.196,.248) if subject_z>=42 else r.uniform(.21,.31)
+    distance=r.uniform(.196,.248) if subject_z>=42 else r.uniform(.187,.26)
     aim=Vector((r.uniform(-.014,.014),r.uniform(-.023,.014),subject_z*.001))
     heading=Vector((math.sin(yaw)*math.cos(angle),-math.cos(yaw)*math.cos(angle),math.sin(angle)))
     pos=aim+distance*heading

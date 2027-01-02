@@ -27,7 +27,7 @@ def phone(linear, cam, rng):
     y,x=np.mgrid[0:h,0:w].astype('f')
     fx=cam['K'][0][0]
     frame=cam['exposure_s']/(cam['aperture']**2)
-    photons_per_unit=1.5e6*frame
+    photons_per_unit=4.5e6*frame
     highlights=max(.02,np.percentile(linear@np.array([.213,.715,.072],'f'),97.5))
     gain=np.clip(5200/(highlights*photons_per_unit),.05,20)
     r2=((x+.5-w/2)**2+(y+.5-h/2)**2)/fx**2
@@ -36,14 +36,29 @@ def phone(linear, cam, rng):
     efficiency=np.asarray([.68,1.,.60],dtype='f')
     full_well=12500
     read_noise=float(rng.uniform(1.4,3.6))
-    signal=np.maximum(linear,0)*efficiency*falloff[...,None]*photons_per_unit
-    # A 2x2 RGGB bin is resolved for each output sample. Neighbouring
-    # channels have small differences in their optical point-spread function.
-    raw=rng.poisson(np.minimum(signal,full_well)).astype('f')
-    raw[:,:,1]=.5*(raw[:,:,1]+rng.poisson(np.minimum(signal[:,:,1],full_well)))
-    raw+=rng.normal(0,read_noise,raw.shape).astype('f')
-    raw=np.clip(np.rint(raw*4095/full_well),0,4095).astype(np.uint16)
-    xlin=raw.astype('f')*(full_well/4095)*gain/5200/efficiency/(falloff[...,None]**.86)
+    # A 2x2 RGGB block for each output sample. Keep frame one as a
+    # genuine single-exposure mosaic even when the rendered JPEG is fused.
+    burst=int(np.clip(np.ceil(gain*1.25),2,9))
+    merged=np.zeros_like(linear)
+    raw=np.empty((2*h,2*w),np.uint16)
+    noise=np.random.default_rng(rng.integers(1<<62))
+    for row,col,c in [(0,0,0),(0,1,1),(1,0,1),(1,1,2)]:
+        plane=cv2.remap(linear[:,:,c],x+(col-.5)*.5,y+(row-.5)*.5,cv2.INTER_LINEAR,
+                        borderMode=cv2.BORDER_REPLICATE)
+        signal=np.clip(plane*efficiency[c]*falloff*photons_per_unit,0,full_well)
+        def sample(count):
+            return noise.poisson(signal*count).astype('f')+noise.normal(0,read_noise*np.sqrt(count),signal.shape).astype('f')
+        first=np.clip(np.rint(sample(1)*4095/full_well),0,4095).astype(np.uint16)
+        raw[row::2,col::2]=first
+        # Sum independent Poisson counts and read variances analytically for
+        # the registered exposures. This assumes static, perfectly aligned content.
+        combined=first*(full_well/4095)+sample(burst-1)
+        merged[:,:,c]+=(combined/burst).astype('f')*(.5 if c==1 else 1.)
+    xlin=merged*gain/5200/efficiency/(falloff[...,None]**.86)
+    # Stronger chroma smoothing in low light and a weak local detail pass.
+    y0=xlin@np.array([.213,.715,.072],'f')
+    chroma=xlin-y0[...,None]
+    xlin=gaussian_filter(chroma,.73+.058*gain)+y0[...,None]
     # Luminance-guided tone compression and a small amount of local detail.
     luma=xlin@np.array([.213,.715,.072],'f')
     base=gaussian_filter(luma,max(1,w/35))
@@ -55,9 +70,9 @@ def phone(linear, cam, rng):
     smoothing=float(rng.uniform(.24,.62))
     xlin=gaussian_filter(xlin,smoothing)
     xlin+=.37*(xlin-gaussian_filter(xlin,1.15))
-    quality=int(rng.integers(87,98))
+    quality=int(rng.integers(88,98))
     return np.clip(255*xlin+.5,0,255).astype('uint8'),raw,dict(
-        full_well_e=full_well, read_noise_e=read_noise, wb=wb, gain=float(gain),jpeg_quality=quality,
+        mosaic="RGGB", registered_exposures=burst, full_well_e=full_well, read_noise_e=read_noise, wb=wb, gain=float(gain),jpeg_quality=quality,
         electrons_per_unit=photons_per_unit, efficiency=efficiency.tolist(),smoothing_px=smoothing)
 
 
@@ -109,7 +124,7 @@ def process(folder):
     linear=channel(dest/'rgb.exr','Combined','RGB')
     out,raw,isp=phone(linear,cam,rng)
     Image.fromarray(out).save(dest/'photo.jpg',quality=isp['jpeg_quality'],subsampling=0)
-    np.savez_compressed(dest/'sensor.npz',rgb12=raw)
+    np.savez_compressed(dest/'sensor.npz',bayer12=raw)
     gt=dest/'truth.exr'
     depth=channel(gt,'Depth','Z')
     ids=channel(gt,'IndexOB','X').astype(np.uint16)

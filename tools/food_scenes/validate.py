@@ -23,6 +23,10 @@ def validate(path):
     with Image.open(folder/'photo.jpg') as img:
         require(img.size==(w,h),'photo shape')
         img.verify()
+    if label['isp'].get('mosaic')=='RGGB':
+        with np.load(folder/'sensor.npz') as raw:
+            bayer=raw['bayer12']
+            require(bayer.shape==(2*h,2*w) and bayer.dtype==np.uint16 and bayer.max()<4096,"invalid sensor")
     mass=defaultdict(float)
     count=defaultdict(int)
     for p in label['parts'].values():
