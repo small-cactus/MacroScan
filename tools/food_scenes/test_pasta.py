@@ -50,6 +50,14 @@ class Transfer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'twice'): compare(pan,[a,a])
         with self.assertRaisesRegex(ValueError,'every serving'): compare(pan,[a])
 
+    def test_piece_set_does_not_depend_on_local_part_numbers(self):
+        from transfer_review import units
+        pan=units(fixture()[0])
+        second=units(fixture('bowl',serving=2)[0])
+        self.assertEqual(set(second),{'tube/2','pool/2'})
+        self.assertEqual(pan['tube/2'],dict(portion=2,parts=[5,6]))
+        self.assertEqual(second['tube/2'],dict(portion=2,parts=[2,3]))
+
     def test_reject_mutations(self):
         for change in ('portion','mesh','dose','unbond','foreign','ids','roster'):
             f=copy.deepcopy(fixture()[0])

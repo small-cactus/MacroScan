@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>From pan to plate · MacroScan</title>
+<style>
+:root{color-scheme:light;--bg:#f8f7f4;--ink:#1f201f;--sub:#626560;--border:#d6d7d1;--accent:#055742}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:16px/1.45 -apple-system,BlinkMacSystemFont,Arial,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+main{margin:0 auto;padding:32px clamp(15px,4vw,62px) 52px;max-width:1600px}header,.row,.right,.tools,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,footer,.row,.tools{justify-content:space-between}header{font-weight:640;letter-spacing:-.4px;font-size:18px}small,p,footer{color:var(--sub)}small{font-size:14px;font-weight:440;letter-spacing:0}
+h1{font:500 clamp(37px,5.25vw,68px)/1.03 Georgia,serif;letter-spacing:-.05em;margin:28px 0 11px}p{margin:0;max-width:67ch}
+.tools{border-top:1px solid var(--border);padding-top:16px;margin:23px 0 14px}
+button,select{cursor:pointer;color:var(--ink);min-height:41px;border:1px solid var(--border);border-radius:12px;background:transparent;font:inherit;font-weight:550;font-size:14px;padding:8px 13px}button:focus-visible,canvas:focus-visible,select:focus-visible{outline:3px solid #c18025;outline-offset:2px}select{max-width:44vw;appearance:none;min-height:41px;padding-right:29px;background:linear-gradient(45deg,transparent 50%,#4b514f 50%) right 16px center / 6px 6px no-repeat,linear-gradient(135deg,#4b514f 50%,transparent 50%) right 10px center / 6px 6px no-repeat,#fff}button[aria-pressed=true]{color:#fff;background:var(--ink);border-color:transparent}button:disabled{opacity:.45}
+nav{gap:5px}.panel{display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:clamp(14px,1.65vw,32px)}article{min-width:0}h2{letter-spacing:-.025em;margin:0;font-size:clamp(17px,1.7vw,23px);font-weight:620}
+.media{position:relative;aspect-ratio:3/4;margin:8px 0 11px}canvas,img{display:block;width:100%;height:100%;position:absolute;inset:0;border-radius:15px}canvas{cursor:crosshair;touch-action:manipulation}
+.caption{margin-top:6px;color:var(--sub);font-size:14px;display:flex;gap:9px;align-items:center;flex-wrap:wrap}.mass{font-size:20px;color:var(--ink);font-weight:600;letter-spacing:-.04em}#item{color:var(--accent);font-weight:600}#details{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between;align-items:baseline;margin:17px 0 20px;padding:13px 0;border-block:1px solid var(--border);font-size:15px}
+#legend{display:flex;gap:15px;font-size:14px;color:var(--sub);flex-wrap:wrap}.swatch{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}#help{font-size:15px}
+.tag{font-size:14px;line-height:1.24;color:var(--accent);font-weight:550;min-height:1.24em;margin:3px 0}
+table{width:100%;font-size:15px;text-align:right;border-collapse:collapse}th,td{border-bottom:1px solid var(--border);padding:11px 7px;white-space:nowrap}td:first-child,th:first-child{text-align:left;padding-left:0}th{font-weight:530;color:var(--sub)}tbody tr:last-child{font-weight:650}.tab{overflow-x:auto;margin-bottom:14px}footer{margin-top:32px;font-size:13px}
+[hidden]{display:none!important}
+@media(max-width:920px){.panel{grid-template-columns:repeat(2,minmax(0,1fr))}.caption{font-size:13px}.mass{width:100%}main{padding-top:18px}}
+@media(max-width:680px){.panel{gap:14px 10px}.media{margin:3px 0 8px}.caption{gap:3px 6px;margin-top:0}header small{font-size:12px}canvas,img{border-radius:10px}header{font-size:16px}h1{margin-top:23px}.tools{margin-top:19px}.right,nav{gap:6px}button{font-size:14px;padding:9px 12px}.right{display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto auto}.right select{width:100%;max-width:100%;min-width:0;font-size:16px}.right button{padding:8px 10px}#details{gap:4px}.row{gap:2px}article .row small{display:none}.mass{font-size:18px}.tag{font-size:13px}h2{font-size:16px}}
+</style>
+<main>
+<header><span>macroscan &nbsp; <small>Capture lab</small></span><small id="seed"></small></header>
+<h1>From pan to plate</h1>
+<p>Tap a piece to follow it into a serving, even if it’s hidden.</p>
+<section class="tools">
+<nav aria-label="Trace view"><button id="photo" aria-pressed="true">Photo</button><button id="visible" aria-pressed="false">Visible</button><button id="below" aria-pressed="false">Underneath</button></nav>
+<div class="right"><select aria-label="Track a piece" id="which"><option value="0">All food</option></select><button id="next">Next piece</button><button id="clear" disabled>Reset</button></div>
+</section>
+<section class="panel" id="panel" aria-label="Cooking and plating"></section>
+<div id="details" aria-live="polite"><span id="item">Loading the measured layers…</span><div id="legend"></div></div>
+<div class="tab"><table><thead><tr><th>Serving</th><th>Weight</th><th>Calories</th><th>Protein</th><th>Carbs</th><th>Fat</th></tr></thead><tbody id="total"></tbody></table></div>
+<p id="help">The first surface is measured at mid-exposure. Underneath shows a projection through the entire pile. The remaining pan and the later servings contain the same food, so only plated servings are added up.</p>
+<footer><span id="proof"></span><span>Simulated food · Ingredient densities and nutrition are recipe assumptions.</span></footer>
+</main>
+<script>
+'use strict'
+const dataset=DATA
+/* MATH */
+const by=id=>document.getElementById(id)
+const colors=['#edaa35','#17b0ae','#9452c1','#c7496b']
+const cards=dataset.cards, items=[null,...dataset.labels]
+const views=['photo','visible','below']
+const fmt=(n,d=1)=>n.toFixed(d)
+let selection=0,mode='photo',ready=false
+function node(parent,tag,text,cls){
+ const el=document.createElement(tag)
+ if(text!=null) el.textContent=text
+ if(cls) el.className=cls
+ parent.append(el)
+ return el
+}
+function itemName(i){const q=items[i];return q.name+' #'+q.id}
+function gram(n){return fmt(n,n<.1?4:n<1?3:n<10?2:1)+' g'}
+function init(card){
+ const el=node(by('panel'),'article'),line=node(el,'div',null,'row')
+ node(line,'h2',card.name)
+ node(line,'small',card.n+' noodles')
+ const media=node(el,'div',null,'media')
+ const image=node(media,'img');image.alt=card.name;image.src=card.image
+ const cv=node(media,'canvas')
+ cv.width=card.width;cv.height=card.height
+ cv.setAttribute('aria-label','Find food in '+card.name)
+ const sub=node(el,'div',null,'caption'),n=card.totals
+ node(sub,'span',gram(n.grams),'mass')
+ node(sub,'span',Math.round(n.kcal)+' kcal')
+ node(sub,'span',fmt(n.protein_g)+' g protein')
+ card.note=node(el,'div',null,'tag')
+ card.canvas=cv
+ cv.addEventListener('click',e=>{
+  if(!ready)return
+  const box=cv.getBoundingClientRect()
+  const i=Math.min(cv.width-1,Math.max(0,Math.floor((e.clientX-box.left)/box.width*cv.width)))
+  const j=Math.min(cv.height-1,Math.max(0,Math.floor((e.clientY-box.top)/box.height*cv.height)))
+  const p=j*cv.width+i
+  const id=(mode==='below'&&card.deep[p])||card.mapping[card.raw.obj[p]]
+  if(id) choose(id,mode==='photo'?'below':mode)
+  else choose(0,mode)
+ })
+}
+function field(card){
+ const {obj,pixels,ptr,g}=card.raw
+ const front=new Uint16Array(obj.length),back=new Uint16Array(obj.length),weight=new Float32Array(obj.length)
+ for(let p=0;p<obj.length;p++)front[p]=card.mapping[obj[p]]||0
+ for(let j=1;j<card.mapping.length;j++){
+  const id=card.mapping[j]
+  if(!id) continue
+  for(let n=ptr[j-1];n<ptr[j];n++){
+   const p=pixels[n]
+   if(g[n]>weight[p]) {weight[p]=g[n];back[p]=id}
+  }
+ }
+ card.front=front;card.deep=back
+}
+function draw(card){
+ const {obj,ptr,pixels,g}=card.raw
+ const cv=card.canvas,ctx=cv.getContext('2d'),layer=ctx.createImageData(cv.width,cv.height)
+ const set=card.mapping.includes(selection)
+ const trace=selection!==0
+ let under=card.deep,any=0,seen=0
+ if(trace&&set){
+  under=new Uint16Array(obj.length)
+  for(let j=1;j<card.mapping.length;j++)if(card.mapping[j]===selection){
+    for(let n=ptr[j-1];n<ptr[j];n++)if(g[n]>0)under[pixels[n]]=selection
+  }
+ }
+ let focus=mode==='below'?under:card.front
+ if(mode!=='photo')for(let p=0;p<obj.length;p++){
+  const k=p*4,top=card.front[p],id=focus[p]
+  if(trace&&under[p]===selection) any++
+  if(trace&&top===selection) seen++
+  if(id&&(!trace||id===selection)){
+   const tint=colors[items[id].unit-1]
+   layer.data[k]=parseInt(tint.slice(1,3),16)
+   layer.data[k+1]=parseInt(tint.slice(3,5),16)
+   layer.data[k+2]=parseInt(tint.slice(5,7),16)
+   layer.data[k+3]=trace?((top!==id&&((p%cv.width+Math.floor(p/cv.width))%8)<3)?114:214):119
+  }else if(trace) layer.data[k+3]=set?120:144
+ }
+ ctx.putImageData(layer,0,0)
+ card.note.textContent=!trace||mode==='photo'?'':!set?'Absent':seen>0?'Visible':any?'Covered':'Out of frame'
+}
+function choose(id,next){
+ if(!ready)return
+ selection=id;mode=next
+ for(const k of views)by(k).setAttribute('aria-pressed',String(mode===k))
+ by('which').value=String(id)
+ by('clear').disabled=!id&&mode==='photo'
+ by('item').textContent=id?itemName(id)+' · Serving '+items[id].unit+' · '+gram(items[id].grams)+' · '+fmt(items[id].kcal,2)+' kcal':
+   mode==='photo'?'The same batch, served in order':mode==='visible'?'Color shows the first visible surface':'Color shows the largest mass contribution per pixel'
+ by('legend').replaceChildren()
+ if(id){
+   node(by('legend'),'span',items[id].ingredients.join(' + ')+(mode==='below'?' · Stripes show hidden parts':''))
+ }else for(const n of dataset.result.portions){
+   const l=node(by('legend'),'span');node(l,'i','','swatch').style.backgroundColor=colors[n.portion-1]
+   node(l,'span','Serving '+n.portion)
+ }
+ for(const c of cards)draw(c)
+}
+async function start(){
+ const q=dataset.result
+ by('seed').textContent='Batch '+dataset.seed+' · '+q.die+' · '+q.sauce
+ by('panel').style.setProperty('--columns',Math.min(4,cards.length))
+ for(const c of cards)init(c)
+ for(const n of [...q.portions.map(p=>['Serving '+p.portion,p.nutrition]),['All servings',q.after],['Full pan',q.whole]]){
+   const row=node(by('total'),'tr')
+   node(row,'td',n[0])
+   const t=n[1]
+   for(const v of [gram(t.grams),fmt(t.kcal),fmt(t.protein_g)+' g',fmt(t.carbs_g)+' g',fmt(t.fat_g)+' g'])node(row,'td',v)
+ }
+ by('proof').textContent=q.rigid_bodies_checked.toLocaleString()+' unchanged solids · Weight difference '+(Math.abs(q.difference.grams)*1e6).toFixed(1)+' µg'
+ for(let id=1;id<items.length;id++){const el=node(by('which'),'option',itemName(id));el.value=String(id)}
+ await Promise.all(cards.map(async c=>{c.raw=await inflate(c);field(c)}))
+ ready=true
+ for(const view of views)by(view).onclick=()=>choose(selection,view)
+ by('which').onchange=e=>choose(Number(e.target.value),mode==='photo'?'below':mode)
+ by('next').onclick=()=>choose(selection%(items.length-1)+1,'below')
+ by('clear').onclick=()=>choose(0,'photo')
+ choose(0,'photo')
+}
+start().catch(e=>{by('item').textContent='Couldn’t open the measurement layers. '+e.message})
+</script>
+</html>

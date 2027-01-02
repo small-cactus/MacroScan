@@ -28,6 +28,14 @@ python render.py --recipe pasta --menu marinara --seed 512 --cut penne --vessel 
 python check_transfer.py /path/to/pan /path/to/bowl /path/to/rest
 ```
 
+Inspect a two-serving batch by rendering the second plate or bowl with `--serving 2` and the same seed, cut and menu. The optional remaining pan is a later view of the same food. It is compared with the full pan in a separate accounting pass.
+
+```sh
+python transfer_review.py /path/to/pan /path/to/bowl /path/to/second --remaining /path/to/rest --out /path/to/trace.html
+```
+
+Tap any target ingredient or choose a piece from the menu. A noodle includes its own coating. **Visible** selects the sharp central-ray hits. **Underneath** traces the full projected solid. With all food selected, the latter colors each pixel by the serving of the largest contributing individual part. The free sauce can flow between views. Its portion ID follows the simulated dose rather than a specific molecule.
+
 The transfer checker verifies each sealed capture, reassembles portions from the batch inventory and compares local mesh digests for each solid. Liquid shapes are allowed to change. Volume, mass and nutrient checks include the liquid, with tolerance for single-precision mesh storage. Each state also has an independent projection of the parts, portions and nutrient maps. The contact audit treats a bonded coating and its core as one load, while retaining distinct overlap and volume statistics.
 
 For an open sandwich, select `--recipe toast` and choose `--menu egg`, `--menu avocado` or `--menu avocado-egg`. The baker grows a population of gas cavities inside a dome and cuts the loaf before texturing the exposed crumb. The remaining solid uses an effective density for the finer pores below mesh resolution. The yolk uses the same triangulation as the top of the egg white up to the clipped contact line. Their volumes and distinct ingredient IDs are reported under `solver.egg`. A soft yolk uses the composition of fresh yolk (USDA 172184). The albumen includes egg white (172183), retained olive oil (171413) and optional table salt (173468) by mass. These are recipe assumptions. No evaporation is applied to the egg. A whole avocado half is pitted before the fan is cut. In the spread version the egg can hide the avocado almost entirely. Pepper, chili and sesame toppings are separate ingredients.
