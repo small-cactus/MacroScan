@@ -84,7 +84,13 @@ def vessel(s, kind):
                     ['668784','758f90','809998'],['ad7f58','ceaa88','ead5bc']])
     ceramic=mottled('fired glaze',glaze,63,.46,.021,.20,coat=.27)
     if kind=='board':
-        s.block('end grain cutting board',(334,233,24),(0,0,12),wood(r.random()<.4),8,(0,0,r.uniform(-.16,.16)))
+        mat=wood(r.random()<.4)
+        a=float(r.uniform(-.16,.16))
+        s.block('end grain cutting board',(334,233,24),(0,0,12),mat,8,(0,0,a))
+        for sign in (-1,1):
+            for x,y,w,d in [(sign*160,0,10,219),(0,sign*109,314,10)]:
+                s.block('board rim',(w,d,14),(x*cos(a)-y*sin(a),x*sin(a)+y*cos(a),27),
+                        mat,3,(0,0,a))
         return 24.
     if kind=='plate':
         profile=[(0,4),(65,4),(66,0),(70,0),(71,3),(96,6),(116,10),(134,16),

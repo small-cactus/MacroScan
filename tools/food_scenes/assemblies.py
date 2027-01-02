@@ -1,6 +1,7 @@
 """Small-food assemblies with gravity, friction and contact on supporting surfaces."""
 from math import pi, tau, sin, cos
 from geometry import ellipsoid, rings
+from settle import settle
 from shaders import Surface, mottled
 import numpy as np
 from mathutils import Euler, Vector
@@ -23,8 +24,8 @@ MARKET={
     'black bean':(173735,1.07,(6.,4.1,3.8),('130d12','28161a','4c2320'),.28,.4),
 }
 RECIPES={
-    'snack':(('cheddar',7,15),('grape',11,28),('almond',14,40)),
-    'caprese':(('tomato',10,23),('mozzarella',5,13),('olive',4,12)),
+    'snack':(('cheddar',7,15),('grape',22,37),('almond',21,42)),
+    'caprese':(('tomato',18,33),('mozzarella',12,20),('olive',8,15)),
     'mediterranean':(('tomato',6,13),('feta',7,15),('chickpea',80,190),('olive',8,16)),
     'beans':(('black bean',110,230),('corn',95,210),('edamame',38,75),('tomato',5,13)),
 }
@@ -139,6 +140,7 @@ def add_cluster(s,kind,base,recipe):
                     h=down
             s.mesh(name,(v,f),mat,(x,y,z),spin,food)
             hulls.append((x,y,z,a,place(z)))
+    hulls=settle(s,kind)
     if recipe in ('caprese','mediterranean'):
         # Leaf lamina has a closed, thin physical volume, with a folded
         # midrib, curved blade, veins and crinkled margin.

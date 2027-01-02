@@ -106,7 +106,7 @@ def run(args):
     z=recipe(scene,vessel(scene,kind),kind)
     cam=camera(sc,np.random.default_rng([args.seed,args.view,5001]),z)
     label=dict(seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,layout=args.layout,
-        camera=cam,lighting=lighting,**scene.labels())
+        camera=cam,lighting=lighting,solver=getattr(scene,"solver",None),**scene.labels())
     (dest/'scene.json').write_text(json.dumps(label,allow_nan=False,indent=1))
     render(sc,dest/'rgb.exr')
     sc.render.use_motion_blur=False
