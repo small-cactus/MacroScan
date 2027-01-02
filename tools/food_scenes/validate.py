@@ -108,7 +108,46 @@ def check_solids(path,label):
         np.testing.assert_allclose([volumes[p['mesh']] for p in parts],[p['volume_cc'] for p in parts],rtol=1e-8)
 
 
-def check_mass(folder,label,front):
+def check_part_mass(data,label,grams,objects):
+    """Reconstruct the ingredient channels from independent part rows."""
+    parts=label['parts']
+    count=len(parts)
+    _,h,w=grams.shape
+    require(label['mass']['parts']=='row_major_sparse_v1','unknown mass rows')
+    np.testing.assert_array_equal(data['part_id'],np.arange(1,count+1))
+    np.testing.assert_array_equal(data['part_visible_pixels'],
+        np.bincount(objects.ravel(),minlength=count+1)[1:count+1])
+    keys=data['part_ingredient_id']
+    np.testing.assert_array_equal(keys,[parts[str(i+1)]['ingredient'] for i in range(count)])
+    start=data['part_offsets']
+    px=data['part_pixels']
+    g=data['part_grams']
+    require(start.shape==(count+1,) and px.ndim==1 and g.ndim==1 and start.dtype.kind=='i'
+            and px.dtype.kind=='i' and len(g)==len(px)==start[-1] and start[0]==0
+            and np.all(np.diff(start)>=0) and np.all((px>=0)&(px<w*h))
+            and np.isfinite(g).all() and np.all(g>0),'invalid sparse part mass')
+    cropped=data['part_outside_g']
+    within=data['part_in_frame_g']
+    require(cropped.shape==within.shape==(count,) and np.all(cropped>=0.) and np.all(within>=0.),
+            'invalid part totals')
+    total=np.zeros(count)
+    expected=np.empty(count)
+    for key,channel in enumerate(grams,1):
+        density=label['ingredients'][str(key)]['density_g_cc']
+        field=np.zeros(h*w,'d')
+        for i in np.flatnonzero(keys==key):
+            a,b=start[i:i+2]
+            idx=px[a:b]
+            require(np.all(idx[1:]>idx[:-1]),'unordered or duplicated part pixel')
+            field[idx]+=g[a:b]
+            total[i]=g[a:b].sum(dtype=float)
+            expected[i]=density*parts[str(i+1)]['volume_cc']
+        np.testing.assert_allclose(field,channel.ravel(),atol=1.e-10,rtol=3.e-6)
+    np.testing.assert_allclose(total,within,rtol=1.e-6,atol=1.e-8)
+    np.testing.assert_allclose(total+cropped,expected,rtol=2.e-6,atol=1.e-7)
+
+
+def check_mass(folder,label,front,objects):
     h,w=front.shape
     records=label['ingredients']
     n=len(records)
@@ -116,6 +155,7 @@ def check_mass(folder,label,front):
         np.testing.assert_array_equal(data['ingredient_id'],np.arange(1,n+1))
         np.testing.assert_array_equal(data['K'],label['camera']['K'])
         grams=data['grams']
+        if 'parts' in label['mass']: check_part_mass(data,label,grams,objects)
         require(grams.shape==(n,h,w) and np.isfinite(grams).all() and grams.min()>=0.,'invalid dense mass')
         require(np.all(data['outside_g']>=0),'negative cropped mass')
         reconstructed=grams.sum(axis=(1,2),dtype=np.float64)
@@ -250,7 +290,7 @@ def validate(path):
         require(np.array_equal(np.isfinite(depth['sensor_mm']),depth['valid']),'invalid pixels')
         np.testing.assert_allclose(np.diag([w/192,h/256,1])@depth['K'],cam['K'])
         ing=gt['ingredient_id']
-        if 'mass' in label: check_mass(folder,label,ing)
+        if 'mass' in label: check_mass(folder,label,ing,ids)
         mapping=np.zeros(65536,dtype=np.uint16)
         for k,p in label['parts'].items(): mapping[int(k)]=p['ingredient']
         if 'depth' in label:

@@ -123,6 +123,19 @@ Rendering a bundle also requires a C++17 compiler on macOS or Linux. The first p
 
 `in_frame_g` and `outside_g` preserve framing losses separately, without rescaling the visible image to the full mass. Tiny residuals can come from floating-point geometry. `behind_other_food_center_g` reports the mass in pixels where another ingredient is frontmost at the center. That is a visibility proxy, especially at object boundaries. Use only target ingredients for meal totals. For example, multiply a target's gram map by its `per_100g.protein_g / 100` then sum across ingredients for a protein map. Map tests cover subpixel solids, occlusion, camera clipping, a half-cropped object and conservation when resolution changes.
 
+Every piece also has its own sparse gram map. An entire patty can have zero visible surface pixels and still contribute its full mass. `part_id` refers to both the `object_id` mask and the transform in `solids.npz`. `part_visible_pixels` counts frontmost center hits, including zero. `part_in_frame_g` and `part_outside_g` measure the material inside and outside the field of view. `part_ingredient_id` gives its nutrient lookup key. For example, read all mass projected into a particular region including layers behind the front surfaces.
+
+```python
+with np.load(folder / "mass.npz") as m:
+    row = part_id - 1
+    begin, end = m["part_offsets"][row:row + 2]
+    idx = m["part_pixels"][begin:end]   # flat y * width + x
+    grams = m["part_grams"][begin:end]
+    in_region_g = grams[region_mask.ravel()[idx]].sum(dtype=float)
+```
+
+The writer projects one tight window per piece. Validation reconstructs every dense ingredient field independently from the sparse rows, checks sorted unique addresses, and compares each row to its mesh volume and density including any cropped mass. Sparse fields are losslessly compressed float32 values with float64 totals.
+
 ### Flexible food and sauces
 
 The pancake generator ties edge thickness, vapor outlets and griddle browning together, informed by [experiments on pancake formation](https://www.ucl.ac.uk/brain-sciences/news/2016/feb/understanding-physics-pancakes-save-sight). Each layer bends over the stack beneath it. A pat of butter, a pour of maple syrup and fruit vary by seed. For syrup the simulator evolves a gravity-driven height field with conservative face fluxes, cubic mobility, a curvature term and a spreading threshold. See [viscous thin films](https://www.mis.mpg.de/pattern-formation-energy-landscapes-scaling-laws/viscous-thin-films) for the underlying approximation. The coefficients and timescale are hypotheses. The height field cannot model airborne drops, undercuts or absorption by a porous pancake. Pan oil and syrup use a closed liquid mesh and a thin coating approximation. Local thickness and internal ray angle set color attenuation by the Beer–Lambert law. The upper interface reflects according to its index of refraction. The lower one approximates optical contact with the support. This ignores lateral ray offsets and secondary reflections, especially for deep pools. The attenuation and thickness range are in each part's `coating` record. The ground-truth passes see the upper interface even where the food beneath it is visible.
