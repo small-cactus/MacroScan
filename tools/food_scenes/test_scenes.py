@@ -279,6 +279,32 @@ class SceneTests(unittest.TestCase):
         self.assertLess(abs(fine-target),abs(coarse-target))
         self.assertLess(abs(fine-target)/target,.003)
 
+    def test_bent_sheet(self):
+        from shapes import disk
+        from topology import self_intersections
+        q,t,angle,f=disk(70,23,7,paired_faces=True)
+        x,y=q*np.cos(t),q*np.sin(t)
+        z=.019*(1.-np.cos(angle))+1.6*np.sin(9*x+15*y)
+        p=np.stack((x,y,z),axis=1)
+        # Both faces of the film take the same diagonal through steep
+        # corners. A shared-edge test alone cannot rule out intersections.
+        self.assertEqual(len(self_intersections(p,f)),0)
+        self.assertTrue(all(len(face)==3 for face in f))
+
+    def test_avocado_order(self):
+        import bpy
+        from shapes import dish_bed
+        from geometry import Scene
+        from avocado import fan
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        s=Scene(30)
+        bed=dish_bed('board',21.,.42)
+        plan=fan(s,bed,(0.,0.),2.69)
+        self.assertEqual(plan['count'],len(s.parts))
+        self.assertLess(plan['peak_mm'],21.+42.)
+        self.assertGreater(plan['peak_mm'],21.+16.)
+        self.assertTrue(all(i['center_mm'][2]<31. for i in s.parts.values()))
+
     def test_mesh_folds(self):
         from topology import self_intersections
         from fruit import blueberry

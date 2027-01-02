@@ -9,7 +9,10 @@ FAMILIES={
     'pancakes': ('plate',),
     'supper': ('plate',),
     'grill': ('plate',),
+    'toast': ('plate','board'),
 }
+
+TOAST=('egg','avocado','avocado-egg')
 
 GRILL={
     'protein':('salmon','chicken','steak'),

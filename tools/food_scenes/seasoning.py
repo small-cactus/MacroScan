@@ -62,3 +62,37 @@ def cracked_pepper(s,bed,centers,count):
         dest=bed.drop(stamp,[p],embed=.144)
         if dest is not None:
             s.mesh('pepper',stamp.mesh,mat,dest,stamp.rotation,food,smooth=False,cache=('pepper',i))
+
+
+def sprinkle(s,bed,center,angle):
+    r=s.rng
+    # Whole sesame seeds, dried red pepper skin and a few pale cores.
+    distribution=r.choice(['sesame','chili','both'])
+    for seed in (True,False):
+        if (seed and distribution=='chili') or (not seed and distribution=='sesame'): continue
+        name='Toasted sesame' if seed else 'Dried red pepper'
+        food=s.ingredient(name,170151 if seed else 170932,.894 if seed else .842)
+        colors=['e6bd77','fbe7a3','ffefc9','e5c686'] if seed else ['9a2410','dc3511','bd1c0c','fabb3f']
+        mats=[Surface(name,c,.371,coat=.067).mat for c in colors]
+        count=int(r.integers(62,148) if seed else r.integers(15,46))
+        for _ in range(count):
+            index=int(r.integers(4))
+            scale=r.uniform(.81,1.18)
+            if seed:
+                def grain(x,y,z,t):
+                    return x,y*(1.-x*.21),z+.048*x*x
+                geo=ellipsoid((scale*1.64,scale*.859,.449),16,grain)
+            else:
+                length=r.uniform(.78,2.44)
+                p,f=ellipsoid((length,r.uniform(.663,1.32),.237),8)
+                p=np.array(p)
+                p[:,:2]*=r.uniform(.67,1.27,(len(p),1))
+                p[:,2]+=.184*p[:,0]**2+.103*p[:,1]**2
+                geo=p,f
+            rot=r.normal(0.,.31),r.normal(0.,.31),r.uniform(0.,6.28)
+            stamp=bed.stamp((name,_),geo,rot)
+            x,y=r.normal(0.,[25.,15.])
+            loc=center+np.array([x*np.cos(angle)-y*np.sin(angle),x*np.sin(angle)+y*np.cos(angle)])
+            poses=r.normal(loc,1.14,(7,2))
+            pos=bed.drop(stamp,poses,patch=True,embed=.092)
+            if pos is not None: s.mesh(name,geo,mats[index],pos,rot,food,smooth=seed)

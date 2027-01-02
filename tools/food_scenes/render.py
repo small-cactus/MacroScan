@@ -18,6 +18,7 @@ from interiors import SETTINGS, LIGHTS
 from tabletop import CONTEXTS,furnish
 from shaders import material_passes
 from recipes import RECIPES
+from catalog import TOAST
 from optics import capture_profile
 
 
@@ -119,7 +120,10 @@ def cook(seed,family,requested=None,layout='grouped',menu=None,setting=None,ligh
     suggested=str(scene.rng.choice(kinds))
     kind=requested or suggested
     if kind not in kinds: raise ValueError("Unsupported vessel")
-    if menu and family!='grill': raise ValueError("Menu only supported for grill")
+    if family=='toast':
+        if menu and menu not in TOAST: raise ValueError(f'Choose one of {TOAST}')
+        scene.menu=menu or str(np.random.default_rng([seed,4456]).choice(TOAST))
+    elif menu and family!='grill': raise ValueError("Menu only supported for grill or toast")
     if layout=='mixed' and family!='salmon': raise ValueError("Layout not available for this recipe")
     lighting=kitchen(scene,seed,setting,light)
     z=recipe(scene,vessel(scene,kind,family),kind)
@@ -189,7 +193,7 @@ if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('--out',required=True)
     p.add_argument('--recipe',choices=list(RECIPES),default="berries")
-    p.add_argument('--menu',help='Grill overrides, e.g. chicken,wedges,any')
+    p.add_argument('--menu',help='Grill, e.g. chicken,wedges,any or toast, e.g. avocado-egg')
     p.add_argument('--seed',type=int,default=10)
     p.add_argument('--view',type=int,default=0)
     p.add_argument('--vessel')
@@ -205,7 +209,7 @@ if __name__=='__main__':
     p.add_argument('--count',type=int,default=1)
     p.add_argument('--views',type=int,default=1)
     args=p.parse_args()
-    if args.menu and args.recipe!='grill': p.error('--menu requires --recipe grill')
+    if args.menu and args.recipe not in ('grill','toast'): p.error('--menu requires grill or toast')
     if args.width<96 or args.width%3 or min(args.samples,args.views,args.count)<1: p.error("Positive counts and 3:4 frame required")
     if min(args.seed,args.view)<0: p.error('Nonnegative seed and view required')
     seed0, view0, root=args.seed,args.view,outside_repo(args.out)

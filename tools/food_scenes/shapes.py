@@ -37,7 +37,7 @@ def bilinear(z,i,j):
     return result
 
 
-def disk(n=192,radial=64,edge=10):
+def disk(n=192,radial=64,edge=10,*,paired_faces=False):
     """A closed disk with matched surface vertices. Return radial distance,
     azimuth, edge angle and triangles. Flat faces end at radius 1 and the
     side parameter runs from 0 (bottom) to pi (top) at the rim.
@@ -49,7 +49,21 @@ def disk(n=192,radial=64,edge=10):
     sections.append((0.,np.pi))
     xyz,f=rings(sections,n)
     x,y,angle=np.array(xyz).T
-    return np.hypot(x,y),np.arctan2(y,x),angle,f
+    radii=np.hypot(x,y)
+    if paired_faces:
+        # Blender may choose opposite diagonals to tessellate the two
+        # sides of a bent sheet. Use identical radial diagonals so the
+        # thickness between corners also stays positive.
+        faces=[]
+        for poly in f:
+            if len(poly)==3:
+                faces.append(poly)
+                continue
+            i,j,k,l=poly
+            if radii[i]>radii[k]+1.e-7: faces.extend(((i,j,l),(j,k,l)))
+            else: faces.extend(((i,j,k),(i,k,l)))
+        f=faces
+    return radii,np.arctan2(y,x),angle,f
 
 
 def waves(rng,angles,groups):
