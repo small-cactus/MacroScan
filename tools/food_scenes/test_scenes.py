@@ -62,6 +62,25 @@ class SceneTests(unittest.TestCase):
                     self.assertGreater(np.ptp(v[:,2]),4.)
                     self.assertGreater(attr['ovule'].max(),.45)
 
+    def test_servings(self):
+        from sensor import servings
+        from validate import check_servings,NAMES
+        labels={str(i):dict(name='Toast',target=(i==1),
+            nutrition={k:float(i)*2 for k in ('grams',*NAMES)}) for i in range(1,4)}
+        label=dict(ingredients=labels,totals=labels['1']['nutrition'],
+                   context=dict(props=dict(guest=dict(ingredients=[2]),fruit=dict(ingredients=[3]))))
+        lut,groups=servings(label)
+        self.assertEqual(groups['1']['totals']['grams'],2.)
+        self.assertEqual(groups['2']['totals']['grams'],4.)
+        self.assertEqual(groups['3']['totals']['grams'],6.)
+        label['servings']=groups
+        gt=dict(ingredient_id=np.array([1,0,2]),serving_id=lut[[1,0,2]],target=np.array([True,False,False]))
+        grid=dict(ingredient_id=np.array([2,3]),serving_id=lut[[2,3]])
+        check_servings(label,gt,grid)
+        with self.assertRaises(ValueError): check_servings(label,gt,dict(grid,serving_id=np.array([1,3])))
+        label['context']['props']['guest']['ingredients']=[1]
+        with self.assertRaises(ValueError): servings(label)
+
     def test_photo_diagnostics(self):
         from study_images import measure
         field=np.zeros((240,320,3),dtype=np.uint8)
@@ -183,7 +202,15 @@ class SceneTests(unittest.TestCase):
         for n in range(240):
             context=CONTEXTS[n%len(CONTEXTS)]
             kind=('plate','board','bowl')[(n//3)%3]
-            slots=list(layout(np.random.default_rng(n),kind,context).values())
+            coords=layout(np.random.default_rng(n),kind,context)
+            if context=='shared':
+                self.assertIn('guest',coords)
+                from tabletop import Footprint
+                guest=coords['guest']
+                radius={'plate':136.,'board':185.,'bowl':102.}[kind]
+                self.assertFalse(guest.overlaps(Footprint(0.,0.,radius,min(radius,142.),0.)))
+                self.assertLess(guest.half_h+guest.y,430.)
+            slots=list(coords.values())
             for idx,a in enumerate(slots):
                 self.assertFalse(any(a.overlaps(b) for b in slots[idx+1:]))
         # The same solids can be fully occluded or fully visible without

@@ -35,6 +35,11 @@ def frame(folder,manifest,palette,near,far):
     with np.load(folder/'ground_truth.npz') as gt,np.load(folder/'depth.npz') as depth:
         front=gt['ingredient_id']
         fields['Ingredients']=rgb(palette[front])
+        if 'serving_id' in gt:
+            colors=[[24,29,35]]*(1+len(manifest['servings']))
+            for k,row in manifest['servings'].items():
+                colors[int(k)]=dict(meal=[253,179,104],guest=[124,188,237]).get(row['role'],[156,130,210])
+            fields['Servings']=rgb(np.asarray(colors)[gt['serving_id']])
         fields['True depth']=distance(gt['z_mm'])
         fields['Sensor depth']=distance(depth['sensor_mm'])
         confidence=np.array([[185,82,45],[245,196,91],[77,183,152]])
@@ -42,6 +47,18 @@ def frame(folder,manifest,palette,near,far):
         returns=100.*float(depth['valid'].mean())
         with np.load(folder/'mass.npz') as mass:
             grams=mass['grams']
+            excluded=[]
+            if 'serving_id' in gt:
+                ids=gt['serving_id']
+                weights=mass['in_frame_g']
+                for k,row in manifest['servings'].items():
+                    if row['role']=='meal': continue
+                    indices=row['ingredients']
+                    name=('Other meal' if row['role']=='guest' else
+                          ', '.join(dict.fromkeys(manifest['ingredients'][str(i)]['name'] for i in indices)))
+                    excluded.append(dict(name=name,portion=row['totals']['grams'],
+                        in_frame=float(weights[np.asarray(indices)-1].sum()),pixels=int((ids==int(k)).sum()),
+                        color=colors[int(k)]))
             rows=[]
             energy=np.zeros(front.shape,'f')
             hidden=np.zeros((*front.shape,3),'f')
@@ -64,7 +81,7 @@ def frame(folder,manifest,palette,near,far):
             key='next' if 'next' in manifest['flow']['links'] else 'prev'
             codes=flow[key+'_status']
             fields['Sightlines']=rgb(colors[codes])
-    return dict(view=manifest['view'],fields=fields,rows=rows,angle=m['elevation_deg'],
+    return dict(view=manifest['view'],fields=fields,rows=rows,excluded=excluded,angle=m['elevation_deg'],
                 focus=m['focus_m']*1000,coverage=returns,t=state.get('timestamp_s'),
                 arrow=key if 'flow' in manifest else None)
 

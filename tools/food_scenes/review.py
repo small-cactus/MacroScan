@@ -47,6 +47,8 @@ def layers(folder):
             'Metallic':paint(gt['metallic']),
             'Clear coat':paint(gt['coat']),
         }
+        if 'serving_id' in gt:
+            fields['Servings']=paint(palette[gt['serving_id']])
         if 'material_passes' in manifest:
             for title,key in [('Facets','normal_face_world'),('Smooth','normal_smooth_world'),
                               ('Relief','normal_detail_world')]:

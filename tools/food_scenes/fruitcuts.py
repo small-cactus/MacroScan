@@ -160,7 +160,11 @@ def slices(s,bed,name,count,center,*,radius=39.,follow_surface=True,foundation=N
         food=s.ingredient('Banana',173944,.949)
         material=banana_surface()
     bed.density=s.entries[food]['density_g_cc']
+    soft=hasattr(bed,'load_surface')
     surface=bed.z.copy() if foundation is None else foundation
+    if soft:
+        reference=float(np.median(bed.free[bed.allowed]))
+        ceiling=reference+(24. if berry else 17.)
     # Encourage slices near the requested ring even when a tall stack
     # would otherwise make the empty rim energetically preferable.
     phase=r.uniform(-pi,pi)
@@ -177,19 +181,23 @@ def slices(s,bed,name,count,center,*,radius=39.,follow_surface=True,foundation=N
         shape=solid(geo)
         pose=np.array(Euler(rot).to_matrix())
         candidates=np.vstack((r.normal(dest,12.,(38,2)),r.normal(center,19.,(14,2)),[0.,0.]))
-        cost=.632*np.linalg.norm(candidates-dest,axis=1)
+        if soft:
+            candidates=np.vstack((candidates,r.uniform(-bed.mid*bed.step,bed.mid*bed.step,(58,2))))
+        cost=(.156 if soft else .632)*np.linalg.norm(candidates-dest,axis=1)
         if follow_surface:
             x,y=np.clip(np.rint(candidates/bed.step).astype(int)+bed.mid,0,2*bed.mid).T
             cost-=np.where(np.isfinite(surface[y,x]),surface[y,x],0.)*.94
         pos=bed.drop(stamp,candidates,cost,stable_center=(pose@shape[2])[:2],patch=True,commit=False)
         if pos is None: raise ValueError('Fruit outside vessel')
-        if hasattr(bed,'free'):
-            final=bed.drop(stamp,pos[:2])
-        else:
-            tilted,xyz,_=settle(shape,pose,pos[:2],bed.z,bed.step)
-            rot=tuple(Matrix(tilted).to_euler())
-            final=bed.drop(footprint(geo,rot,bed.step),xyz[:2],embed=.056)
-        if final is None: raise ValueError('Fruit did not settle')
+        support=bed.load_surface(stamp) if soft else bed.z
+        tilted,xyz,_=settle(shape,pose,pos[:2],support,bed.step)
+        rot=tuple(Matrix(tilted).to_euler())
+        rested=footprint(geo,rot,bed.step)
+        final=bed.drop(rested,xyz[:2],embed=.016 if soft else .056,
+                       ceiling=ceiling-(tilted@shape[2])[2] if soft and s.entries[food]['count'] else None)
+        if final is None:
+            if soft and s.entries[food]['count']: continue
+            raise ValueError('Fruit did not settle')
         ob=s.mesh(name,geo,material,final,rot,food)
         for key,values in attrs.items(): attribute(ob,key,values)
     return food

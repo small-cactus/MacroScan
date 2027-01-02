@@ -101,9 +101,12 @@ def breakfast(s,base,kind):
     garnish=options[s.menu]
     angle=r.uniform(-pi,pi)
     oat_angle=angle+r.uniform(1.25,3.7)
-    earlier=r.random()<.4
+    earlier=r.random()<.4 and s.menu=='bramble'
     if earlier: oats(s,bed,edge,oat_angle)
-    for typ in (garnish if r.random()<.7 else garnish[::-1]):
+    # Heavy slices normally land first and on the yogurt itself. Roll
+    # loose berries into the spaces around the cut fruit.
+    order=garnish if r.random()<.7 else garnish[::-1]
+    for typ in sorted(order,key=lambda k:k in ('blue','red')):
         center=edge*.41*np.array([cos(angle),sin(angle)])
         angle-=r.uniform(1.05,2.4)
         bed.density=.72 if typ=='red' else .985
@@ -114,7 +117,8 @@ def breakfast(s,base,kind):
             blue=s.ingredient("Blueberries",171711,.985)
             fruit_cluster(s,bed,'blueberry',center,edge,int(r.integers(15,32)),(6,10),blueberry_mat(),blue)
         else:
-            slices(s,bed,typ,r.integers(4,8),center,radius=23.,follow_surface=False)
+            count=r.integers(3,6) if s.menu=='mixed' else r.integers(4,8)
+            slices(s,bed,typ,count,center,radius=23.,follow_surface=False)
     if not earlier: oats(s,bed,edge,oat_angle)
     finish()
     s.solver['menu']=s.menu

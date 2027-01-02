@@ -21,7 +21,7 @@ img{display:block;aspect-ratio:3/4;width:100%;height:auto;max-width:100%;backgro
 .controls{gap:9px;margin:13px 0 17px}.controls button{height:40px;min-width:38px;padding:6px 10px}
 #slider{min-width:0;flex:1;accent-color:#efc678;cursor:pointer}#number{white-space:nowrap;min-width:60px;text-align:right}
 .status{flex-wrap:wrap;justify-content:space-between;padding:14px 0;border-top:1px solid #34373c;border-bottom:1px solid #34373c;color:#d0d5d9;font-size:13px;gap:8px}
-#table{margin-top:17px}h2{font-size:18px;margin:0 0 11px;letter-spacing:-.032em;font-weight:600}
+#extra:not(:empty){margin-top:18px;padding-top:13px;border-top:1px solid #34373c}#extra h2{font-size:16px;margin-bottom:5px}#extra small{display:block;font-size:12px;line-height:1.4}.line.secondary{grid-template-columns:minmax(100px,1fr) 75px 77px}#table{margin-top:17px}h2{font-size:18px;margin:0 0 11px;letter-spacing:-.032em;font-weight:600}
 .line{display:grid;grid-template-columns:minmax(100px,1fr) 62px 64px 60px;gap:9px;text-align:right;padding:7px 0}
 .line span:first-child{text-align:left}span.name{display:flex;align-items:center;gap:9px}.chip{width:10px;height:10px;border-radius:10px;flex:0 0 10px}
 footer{margin-top:18px;color:#979da5;font-size:12px;justify-content:space-between;flex-wrap:wrap}
@@ -57,7 +57,7 @@ figcaption{font-size:14px}#stage{width:100%}.controls{gap:6px}.controls button{p
 <section id="table">
 <h2 id="heading">What the camera can see</h2>
 <p id="caption">The meal stays the same as the camera moves. Hidden grams are estimated from the food in front of each pixel.</p>
-<div class="line stamp"><span>Ingredient (g)</span><span>Served</span><span id="colA">In frame</span><span id="colB">Hidden</span></div><div id="rows"></div>
+<div class="line stamp"><span>Ingredient (g)</span><span>Served</span><span id="colA">In frame</span><span id="colB">Hidden</span></div><div id="rows"></div><div id="extra"></div>
 </section>
 </aside>
 </div>
@@ -78,6 +78,7 @@ if(paired){
 const explanation={
  'Photo':'Same portion, camera and lighting. Switch layers to see where the ingredients went.',
  'Ingredients':'Colors match the ingredient list. Background food is excluded from the meal total.',
+ 'Servings':'Orange is the meal to log. Blue is the neighboring meal and purple marks any other food or drink.',
  'Sensor depth':'Simulated 192 × 256 depth readings. Nearer surfaces look warmer. Black means no return.',
  'True depth':'Clean axial distance at the center of exposure. The warmest pixels are closest to the camera.',
  'Confidence':'Green indicates a strong return, gold a medium return and red a low one. Missing readings appear black.',
@@ -86,7 +87,7 @@ const explanation={
  'Sightlines':'Green stays visible. Orange becomes occluded, blue leaves the frame and gold marks uncertain rays.'
 };
 for (const key of layers) $('layer').add(new Option(key,key));
-$('layer').value=paired?'Photo':'Sensor depth';
+$('layer').value=paired?'Photo':data.frames[0].excluded.some(x=>x.name==='Other meal')?'Servings':'Sensor depth';
 $('slider').max=n-1;
 $('total').textContent=Math.round(data.totals.kcal)+' kcal · '+data.totals.protein_g.toFixed(1)+' g protein';
 $('mass').textContent=data.totals.grams.toFixed(2)+' g';
@@ -99,6 +100,20 @@ const rows=data.food.map(f=>{
  name.append(dot,document.createTextNode(f.name));row.append(name);
  const cols=[0,1,2].map(()=>document.createElement('span'));cols[0].textContent=fmt(f.grams);
  row.append(...cols);$('rows').append(row);return cols;
+});
+const side=data.frames[0].excluded;
+if(side.length){
+ const h=document.createElement('h2');h.textContent='Excluded from the log';
+ const note=document.createElement('small');note.textContent='Grams in frame include food behind objects. Pixels count only the visible surface.';
+ $('extra').append(h,note);
+}
+const otherRows=side.map(x=>{
+ const row=document.createElement('div');row.className='line value secondary';
+ const name=document.createElement('span');name.className='name';
+ const dot=document.createElement('i');dot.className='chip';dot.style.background='rgb('+x.color.join(',')+')';
+ name.append(dot,document.createTextNode(x.name));row.append(name);
+ const cols=[0,1].map(()=>document.createElement('span'));
+ row.append(...cols);$('extra').append(row);return [dot,...cols];
 });
 let index=0, start=0, playing=false, request=0;
 function show(i){
@@ -114,7 +129,11 @@ function show(i){
  $('valid').textContent=f.coverage.toFixed(1)+(paired?'% / '+other.coverage.toFixed(1):'')+'% depth coverage';
  $('explain').textContent=explanation[key]+(key==='Sightlines'?' Compared with the '+(f.arrow==='prev'?'previous':'next')+' view.':
  key.includes('depth')?' Scale runs from '+data.near+' to '+data.far+' mm.':'');
- f.rows.forEach((row,k)=>{rows[k][1].textContent=fmt(row[paired?1:0]);rows[k][2].textContent=fmt(other.rows[k][1]);});
+ f.excluded.forEach((x,k)=>{
+   otherRows[k][0].style.visibility=key==='Servings'?'visible':'hidden';
+   otherRows[k][1].textContent=fmt(x.in_frame)+' g';otherRows[k][2].textContent=x.pixels.toLocaleString()+' px';
+ });
+ f.rows.forEach((row,k)=>{rows[k][0].parentElement.querySelector('.chip').style.background=key==='Servings'?'rgb(253,179,104)':'rgb('+data.food[k].color.join(',')+')';rows[k][1].textContent=fmt(row[paired?1:0]);rows[k][2].textContent=fmt(other.rows[k][1]);});
 }
 function frame(now){
  if(!playing)return;

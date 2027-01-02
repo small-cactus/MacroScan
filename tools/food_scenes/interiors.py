@@ -200,7 +200,7 @@ def room(s,seed,setting=None,light=None):
             width,depth,center=2240,1020,-47
             s.block('island base',(2070,896,881),(0,center,-476),case,7)
         else:
-            width,depth,center=1840,884,-32
+            width,depth,center=1840,944,-28
             for i in (-1,1):
                 for j in (-1,1):
                     s.block('table leg',(68,68,710),(i*837,j*355+center,-394),timber,4)

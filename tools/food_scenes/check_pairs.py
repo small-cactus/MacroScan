@@ -10,6 +10,8 @@ def matched(left,right,verbose=True):
     a,b=[json.loads((Path(folder)/'scene.json').read_text()) for folder in (left,right)]
     for key in ('seed','recipe','ingredients','totals','vessel','lighting'):
         if a[key]!=b[key]: raise ValueError(f'{key} mismatch')
+    if a.get('context')!=b.get('context') or a.get('servings')!=b.get('servings'):
+        raise ValueError('Context mismatch')
     if a.get('solids') or b.get('solids'):
         def identity(manifest):
             return sorted((v['mesh'],v['ingredient'],v['volume_cc']) for v in manifest['parts'].values())
@@ -23,6 +25,9 @@ def matched(left,right,verbose=True):
                 for field in ('support_vertices_m','support_triangles'):
                     if not np.array_equal(x[field],y[field]):
                         raise ValueError(f'Different supports ({field})')
+            for field in ('guest_vertices_m','guest_triangles'):
+                if (field in x or field in y) and not (field in x and field in y and np.array_equal(x[field],y[field])):
+                    raise ValueError('Different neighboring supports')
             if a.get('layout')==b.get('layout') and not np.array_equal(x['local_to_world_m'],y['local_to_world_m']):
                 raise ValueError('Different transforms')
     if a['layout']==b['layout'] and abs(a['view']-b['view'])==1 and ('flow' in a or 'flow' in b):

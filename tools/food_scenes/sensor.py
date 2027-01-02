@@ -160,6 +160,26 @@ def lidar(native, cam, rng, *, time_noise=None):
     return dict(clean_mm=clean,K=K,object_id=objects,**degraded)
 
 
+def servings(label):
+    """Map ingredient IDs, including identical foods on different plates,
+    to the meal being logged or to their own independent place setting.
+    """
+    items=label['ingredients']
+    lut=np.zeros(len(items)+1,dtype='uint16')
+    primary=[int(k) for k,v in items.items() if v['target']]
+    groups=[('meal',primary)]
+    groups.extend((k,v['ingredients']) for k,v in label['context']['props'].items() if v['ingredients'])
+    data={}
+    for index,(role,keys) in enumerate(groups,1):
+        if not keys or len(set(keys))!=len(keys) or np.any(lut[keys]):
+            raise ValueError('Ambiguous serving')
+        lut[keys]=index
+        totals={k:sum(items[str(i)]['nutrition'][k] for i in keys) for k in label['totals']}
+        data[str(index)]=dict(role=role,ingredients=keys,totals=totals)
+    if lut[0]!=0 or not np.all(lut[1:]): raise ValueError('Incomplete serving labels')
+    return lut,data
+
+
 def process(folder):
     dest=Path(folder)
     label=json.loads((dest/'scene.json').read_text())
@@ -201,13 +221,15 @@ def process(folder):
         nutrients[int(i)]=entry['per_100g']['kcal']/100
         obj[int(i)]=entry['target']
     ing=parts[ids]
-    np.savez_compressed(dest/'ground_truth.npz',z_mm=z,normal_world=normal,
+    group,label['servings']=servings(label)
+    np.savez_compressed(dest/'ground_truth.npz',z_mm=z,normal_world=normal,serving_id=group[ing],
         diffuse=albedo,object_id=ids,ingredient_id=ing,target=obj[ing],kcal_per_g=nutrients[ing],**pbr)
     native=OpenEXR.File(str(dest/'native.exr'),separate_channels=True).channels()
     shared=np.random.default_rng([label['seed'],index,9701])
     noise_state=(label['seed'],sequence['timestamp_s']) if sequence else None
     grid=lidar(native,cam,shared,time_noise=noise_state)
-    np.savez_compressed(dest/'depth.npz',ingredient_id=parts[grid['object_id']],**grid)
+    native_ing=parts[grid['object_id']]
+    np.savez_compressed(dest/'depth.npz',ingredient_id=native_ing,serving_id=group[native_ing],**grid)
     label['depth']=dict(profile='aligned-depth-v2',unit='mm',width=192,height=256,
                         clean='native pinhole',footprint_sigma_px=float(grid['footprint_sigma_px']))
     if sequence:

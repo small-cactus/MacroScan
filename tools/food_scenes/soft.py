@@ -38,6 +38,11 @@ class SoftBed(Bed):
         floor=np.maximum(self.floor[y,x]+.26,self.occupied[y,x])
         return np.where(self.allowed[y,x],np.maximum(self.free[y,x]-press,floor),-np.inf)
 
+    def load_surface(self,stamp):
+        # The same compression model used by support(), including every
+        # previously deposited solid, for the rigid slice tilt solve.
+        return self.support(slice(None),slice(None),stamp)
+
     def land(self,y,x,stamp,height):
         self.occupied[y,x]=np.maximum(self.occupied[y,x],stamp.top+height)
         self.limit[y,x]=np.minimum(self.limit[y,x],stamp.bottom+height)

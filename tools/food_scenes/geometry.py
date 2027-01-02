@@ -75,6 +75,7 @@ class Scene:
         self.mesh_cache = {}
         self.background = {}
         self.support = []
+        self.secondary = []
 
     def ingredient(self, name, fdc, density, target=True):
         description, *facts = USDA[fdc]
@@ -192,10 +193,11 @@ def save_solids(scene, folder):
     # Preserve the evaluated vessel surface too, including beveled boards.
     # Support meshes are stored in world space and never count as food.
     support={}
-    if scene.support:
+    for name,objects in [('support',scene.support),('guest',scene.secondary)]:
+        if not objects: continue
         graph=bpy.context.evaluated_depsgraph_get()
         v,f=[],[]
-        for src in scene.support:
+        for src in objects:
             ob=src.evaluated_get(graph)
             mesh=ob.data
             mesh.calc_loop_triangles()
@@ -203,7 +205,8 @@ def save_solids(scene, folder):
             m=np.asarray(ob.matrix_world)
             f.append(np.array([tuple(t.vertices) for t in mesh.loop_triangles],np.int32)+sum(map(len,v)))
             v.append(x@m[:3,:3].T+m[:3,3])
-        support=dict(support_vertices_m=np.concatenate(v),support_triangles=np.concatenate(f))
+        support[name+'_vertices_m']=np.concatenate(v)
+        support[name+'_triangles']=np.concatenate(f)
     np.savez_compressed(folder/'solids.npz', **support, names=names, vertex_offsets=vo,
         triangle_offsets=to, vertices_m=np.concatenate(vertices), triangles=np.concatenate(triangles),
         part_id=sorted(poses), local_to_world_m=np.stack([poses[k] for k in sorted(poses)]))

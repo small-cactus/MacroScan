@@ -55,6 +55,7 @@ def settle(geometry,rotation,xy,surface,step):
     v,f,com=geometry
     xy=np.asarray(xy,dtype=float)
     rotation=np.asarray(rotation,dtype=float)
+    surface=np.ascontiguousarray(surface,dtype=np.float32)
     if (surface.ndim!=2 or surface.shape[0]!=surface.shape[1] or surface.shape[0]%2!=1
             or not np.isfinite(step) or step<=0 or not np.isfinite(xy).all()
             or xy.shape!=(2,) or rotation.shape!=(3,3) or not np.isfinite(rotation).all()):

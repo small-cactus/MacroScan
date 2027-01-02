@@ -15,6 +15,29 @@ def require(ok, message):
     if not ok: raise ValueError(message)
 
 
+def check_servings(label,gt,depth):
+    records=label['ingredients']
+    props=label['context']['props']
+    allowed={'meal',*(k for k,v in props.items() if v['ingredients'])}
+    seen=set()
+    lookup=np.zeros(len(records)+1,dtype=int)
+    for key,row in label['servings'].items():
+        role=row['role']
+        require(role in allowed and role not in seen and int(key)>0,'unknown serving')
+        require((key=='1')==(role=='meal'),'wrong main plate')
+        seen.add(role)
+        want=([int(i) for i,v in records.items() if v['target']] if key=='1' else props[role]['ingredients'])
+        require(row['ingredients']==want and bool(want) and all(lookup[i]==0 for i in want),'serving references')
+        lookup[want]=int(key)
+        for name in ('grams',*NAMES):
+            expected=sum(records[str(i)]['nutrition'][name] for i in want)
+            np.testing.assert_allclose(row['totals'][name],expected,rtol=1.e-9)
+    require(seen==allowed and np.all(lookup[1:]>0),'missing serving')
+    for data in (gt,depth):
+        require(np.array_equal(data['serving_id'],lookup[data['ingredient_id']]),'serving mask')
+    require(np.array_equal(gt['target'],gt['serving_id']==1),'primary serving')
+
+
 def check_solids(path,label):
     """Check topology, orientation, volumes and pose correspondence without Blender."""
     with np.load(path) as data:
@@ -54,6 +77,13 @@ def check_solids(path,label):
             require(base.ndim==shell.ndim==2 and shell.shape[1]==base.shape[1]==3 and
                     np.isfinite(base).all() and shell.min()>=0 and shell.max()<len(base),'invalid support')
             gate(label,label['packing'])
+            if 'guest' in label.get('context',{}).get('props',{}):
+                require('guest_packing' in label,'Missing neighboring meal audit')
+                shell=data['guest_vertices_m']
+                tri=data['guest_triangles']
+                require(shell.ndim==tri.ndim==2 and shell.shape[1]==tri.shape[1]==3 and
+                        np.isfinite(shell).all() and tri.min()>=0 and tri.max()<len(shell),'neighboring support')
+                gate(label,label['guest_packing'],guest=True)
         parts=[label['parts'][str(k)] for k in ids]
         if all('euler_xyz_rad' in p for p in parts):
             e=np.asarray([p['euler_xyz_rad'] for p in parts]).T
@@ -228,6 +258,8 @@ def validate(path):
                 height=(rays_native@pose[2,:3])*clean+pose[2,3]*1000
                 require(np.median(np.abs(height[native_counter]))<.04,'native backprojection')
         require(np.array_equal(ing,mapping[ids]),'ingredient provenance')
+        if 'servings' in label or 'serving_id' in gt or 'serving_id' in depth:
+            check_servings(label,gt,depth)
         require(np.all(gt['kcal_per_g'][ing==0]==0),'background calories')
         targets={int(k) for k,v in label['ingredients'].items() if v['target']}
         require(np.array_equal(gt['target'],np.isin(ing,list(targets))),'target mask')

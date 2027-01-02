@@ -2,11 +2,11 @@
 from dataclasses import dataclass
 from math import pi,tau,sin,cos
 import numpy as np
-from geometry import rings
+from geometry import Scene,rings
 from shaders import Surface,mottled
 from tableware import wood
 
-CONTEXTS=('clear','place','busy')
+CONTEXTS=('clear','place','busy','shared')
 
 
 @dataclass
@@ -43,6 +43,17 @@ def layout(r,kind,context):
     objects={'meal':main}
     if context=='clear': return {}
     sign=int(r.choice([-1,1]))
+    if context=='shared':
+        # The second place setting may sit across the table or obliquely
+        # beside the main dish. Bound the round plate by an axis-aligned box.
+        far=bounds[1]+136.+r.uniform(5.,19.)
+        if far<=292. and r.random()<.76:
+            gx=sign*r.uniform(0.,157.)
+            gy=far
+        else:
+            gx=sign*(bounds[0]+136.+r.uniform(8.,16.))
+            gy=r.uniform(60.,236.)
+        objects['guest']=Footprint(gx,gy,136.,136.,0.)
     def place(name,w,h,where):
         for _ in range(50):
             a=r.uniform(-.21,.21)
@@ -257,9 +268,48 @@ def extras(s,key,slot,r):
                        timber,slot.point((i-3)*6.5,(-1)**i*8,8),((r.uniform(-.12,.15)),.022*(i-3),0.))
 
 
+class Guest(Scene):
+    """An independent cook, placed on the same countertop. Keep mesh caches
+    separate and use the main scene's ingredient and object ID spaces.
+    """
+    def __init__(self,parent,slot,seed,table):
+        super().__init__(seed)
+        self.entries=parent.entries
+        self.parent=parent
+        self.slot=slot
+        self.layout='grouped'
+        self.furnishings=np.random.default_rng([table,680])
+        self.support=parent.secondary
+
+    def ingredient(self,name,fdc,density,target=False):
+        return self.parent.ingredient(name,fdc,density,False)
+
+    def mesh(self,name,geo,material,xyz=(0,0,0),rotation=(0,0,0),food=0,
+             smooth=True,cache=None):
+        return self.parent.mesh('second '+name,geo,material,self.slot.point(*xyz),
+            (*rotation[:2],rotation[2]+self.slot.angle),food,smooth,
+            ('guest',cache) if cache is not None else None)
+
+
+def neighbor(s,slot,seed,main):
+    from catalog import OPTIONS
+    from room import vessel
+    from recipes import RECIPES
+    r=np.random.default_rng([seed,356])
+    other=int(r.integers(2**62))
+    breakfast=main in ('berries','pancakes','toast')
+    choices=('pancakes','berries','toast') if breakfast else ('grill','supper','toast')
+    family=str(r.choice(choices))
+    kind='bowl' if family=='berries' else 'plate'
+    guest=Guest(s,slot,other,seed)
+    guest.menu=str(r.choice(OPTIONS[family])) if family in OPTIONS else None
+    RECIPES[family][0](guest,vessel(guest,kind,family),kind)
+    return dict(recipe=family,vessel=kind,seed=other,menu=guest.menu,solver=guest.solver)
+
+
 def furnish(s,seed,kind,recipe,context=None):
     r=np.random.default_rng([seed,918])
-    pick=str(r.choice(CONTEXTS,p=[.105,.53,.365]))
+    pick=str(r.choice(CONTEXTS,p=[.114,.439,.352,.095]))
     distribution=context or pick
     slots=layout(r,kind,distribution)
     records={}
@@ -268,6 +318,7 @@ def furnish(s,seed,kind,recipe,context=None):
         first=len(s.entries)+1
         if key in ('drink','glass'):
             cfg['content']=drink(s,slot,r,tumbler=(key=='glass' or r.random()<.34))
+        elif key=='guest': cfg.update(neighbor(s,slot,seed,recipe))
         elif key=='fruit': apple(s,slot,r)
         elif key in ('cloth','flatware'):
             napkin(s,slot,r)

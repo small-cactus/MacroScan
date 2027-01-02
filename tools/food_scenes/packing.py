@@ -65,9 +65,25 @@ def sample(parts,step=.32):
     return rows,pairs,stats
 
 
-def world(solids,label):
-    """Select only the target meal and the primary vessel."""
-    yield 0,0,solids['support_vertices_m']*1000.,solids['support_triangles']
+def group(label,guest=False):
+    if guest:
+        keys=label['context']['props']['guest']['ingredients']
+        entries={int(k):v for k,v in label['ingredients'].items()}
+        if not keys or any(entries[k]['target'] for k in keys):
+            raise ValueError('Missing or mislabeled neighboring meal')
+        return set(keys)
+    return {int(k) for k,v in label['ingredients'].items() if v['target']}
+
+
+def world(solids,label,guest=False):
+    """Audit each serving on its own substrate and local contact lattice."""
+    mask=group(label,guest)
+    support='guest' if guest else 'support'
+    offset=np.zeros(3)
+    if guest:
+        slot=label['context']['props']['guest']
+        offset[:2]=[slot['x'],slot['y']]
+    yield 0,0,solids[support+'_vertices_m'].astype(float)*1000.-offset,solids[support+'_triangles']
     names=solids['names'].tolist()
     points=solids['vertices_m'].astype(float)
     faces=solids['triangles']
@@ -76,17 +92,18 @@ def world(solids,label):
     for pose,key in zip(solids['local_to_world_m'],solids['part_id']):
         part=label['parts'][str(key)]
         food=part['ingredient']
-        if not label['ingredients'][str(food)]['target']: continue
+        if food not in mask: continue
         v,f=meshes[part['mesh']]
-        yield int(key),food,(v@pose[:3,:3].T+pose[:3,3])*1000.,f
+        yield int(key),food,(v@pose[:3,:3].T+pose[:3,3])*1000.-offset,f
 
 
-def report(path,step=.32):
+def report(path,step=.32,guest=False):
     root=Path(path)
     label=json.loads((root/'scene.json').read_text())
     with np.load(root/'solids.npz') as solids:
-        rows,pairs,stats=sample(world(solids,label),step)
-    target=[int(k) for k,p in label['parts'].items() if label['ingredients'][str(p['ingredient'])]['target']]
+        rows,pairs,stats=sample(world(solids,label,guest),step)
+    mask=group(label,guest)
+    target=[int(k) for k,p in label['parts'].items() if p['ingredient'] in mask]
     volume=np.array([label['parts'][str(k)]['volume_cc'] for k in target])
     sampled=rows[:,0].sum()
     if sampled<=0: raise ValueError('No measurable food on the support')
@@ -107,9 +124,10 @@ def report(path,step=.32):
         largest_gaps=[details(k) for k in gaps[:10]],largest_contacts=[details(k) for k in collisions[:10]])
 
 
-def gate(label,qa):
+def gate(label,qa,guest=False):
     """Reject gross collisions or levitation. Small soft contacts are retained."""
-    target=[i for i in label['ingredients'].values() if i['target']]
+    mask=group(label,guest)
+    target=[v for k,v in label['ingredients'].items() if int(k) in mask]
     exact=sum(i['volume_cc'] for i in target)
     n=sum(i['count'] for i in target)
     if (qa['method']!='orthographic_columns_v1' or qa['parts']!=n or
@@ -133,5 +151,6 @@ if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('roots',nargs='+',type=Path)
     p.add_argument('--step',type=float,default=.32)
+    p.add_argument('--guest',action='store_true')
     args=p.parse_args()
-    for root in args.roots: print(root,json.dumps(report(root,args.step),indent=1,allow_nan=False))
+    for root in args.roots: print(root,json.dumps(report(root,args.step,args.guest),indent=1,allow_nan=False))

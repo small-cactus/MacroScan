@@ -162,6 +162,9 @@ def run(args,destinations):
     (dest/'scene.json').write_text(json.dumps(common,allow_nan=False,indent=1))
     common['packing']=packing.report(dest)
     packing.gate(common,common['packing'])
+    if scene.secondary:
+        common['guest_packing']=packing.report(dest,guest=True)
+        packing.gate(common,common['guest_packing'],guest=True)
     optics=[]
     for i,folder in enumerate(destinations):
         view=args.view+i
