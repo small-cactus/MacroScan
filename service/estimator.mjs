@@ -1165,6 +1165,23 @@ export function applyRecentScanCoherence(food, recentScan, basis, camera = null,
   scaleFoodToCalories(food, targetK);
 }
 
+// Snapshot numeric values before in-place scaling. Never capture provider
+// payloads, instructions, image bytes, credentials or hidden model output.
+function portionSnapshot(food) {
+  if (!food) return;
+  const ingredients = (food.ingredients ?? []).slice(0, 32).map(row => ({
+    name: String(row.name ?? "").slice(0, 96),
+    ...Object.fromEntries(["grams", "cm3", "kcal", "p", "c", "f", "id"]
+      .filter(key => Number.isFinite(row[key])).map(key => [key, row[key]])),
+  }));
+  const nutrient = key => food[key]?.amount ?? food[key];
+  return {
+    grams: food.totalGrams ?? ingredients.reduce((n, i) => n + (i.grams ?? 0), 0),
+    calories: nutrient("calories"), protein: nutrient("proteins"), carbs: nutrient("carbohydrates"),
+    fat: nutrient("fats"), fiber: nutrient("fiber"), sodium: nutrient("sodium"), ingredients,
+  };
+}
+
 export async function estimate(input, key, fetcher, profile, deps, images, progress = () => {}, signal, includeDepthDebug = false) {
   if (!deps.validate(input)) throw Error("invalid_input");
   if (input.useSavedPortion) return { reused: true };
@@ -1755,6 +1772,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       if (!text) throw Error("no_result");
       const parsed = JSON.parse(text);
       const data = compact ? expandPortionResult(parsed) : parsed;
+      if (depthTrace && data.found) depthTrace.primary = portionSnapshot(data);
       fixComponent(data, input);
       if (!fast && !parallelTurbo && data.found && !round && !trace.includes("lookup_foods")) throw Error("missing_tool");
       // Branded fast-food carton / delivery order screenshot safety escalation:
@@ -1805,6 +1823,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const display = allowPhoto && data.found ? data.display : null;
       delete data.display;
       let formatted = finalize(data, { records, refs, trace, deps, input, model });
+      if (depthTrace) depthTrace.afterDatabase = portionSnapshot(formatted.food);
       // Accurate mode zero-latency 2-family decorrelated consensus (0.50*Sol-USDA + 0.50*Astra:med full-cm3)
       // when no printed nutrition label governs. Opposite biases cancel toward ~0 kcal/meal!
       if (batch && allowPhoto && formatted.food && data.basis !== "label" && formatted.food.calories.amount > 0) {
@@ -1845,6 +1864,7 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
           crossFamily && opinion ? opinion.catch(() => undefined) : undefined,
         ]);
         const [pureCand, indCand] = peerPair;
+        if (depthTrace) depthTrace.additionalPeers = [pureCand, indCand].map(c => portionSnapshot(c?.formatted?.food));
         if (crossFamily) {
           if (astraRes?.scene === "partial") partial = true;
           if (depthTrace && astraRes) depthTrace.visualCheck = astraRes;
@@ -1886,6 +1906,12 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
       const isDocumentedMenuHint = Boolean(menu || (match && (!input.region || input.region === "US")));
       // All-Signal Multimodal Reconciliation: fuse on-device MacroNet-2026 neural prior +
       // USDA bulk-density x VLM-masked 3D LiDAR volume with the VLM+USDA estimate (skips labels/edits/barcodes).
+      if (depthTrace) {
+        depthTrace.afterPeers = portionSnapshot(formatted.food);
+        depthTrace.portionView = data.portionView;
+        depthTrace.partial = partial;
+        depthTrace.documentedMenu = isDocumentedMenuHint;
+      }
       let recTrace = null;
       if (allowPhoto && formatted.food && camera?.neuralPrior && evalAblation !== "no_reconcile") {
         recTrace = reconcileMealWithNeuralAndPhysics(
@@ -1899,12 +1925,14 @@ export async function estimate(input, key, fetcher, profile, deps, images, progr
         );
         if (depthTrace && recTrace) depthTrace.neuralReconcile = recTrace;
       }
+      if (depthTrace) depthTrace.afterPhysics = portionSnapshot(formatted.food);
       // Re-Scan Coherence anchor for visually matched saved meals scanned from another angle.
       if (allowPhoto && formatted.food && input.recentScan && !partial && !isDocumentedMenuHint &&
           !data.batch && !(data.remainingFraction > 0 && data.remainingFraction < 1) &&
           (!display?.scene || display.scene === "meal")) {
         applyRecentScanCoherence(formatted.food, input.recentScan, data.basis, camera, data.portionView);
       }
+      if (depthTrace) depthTrace.afterRecentMatch = portionSnapshot(formatted.food);
       if (withClues && formatted.food?.details && (input.selection ?? "all") === "all") {
         const batch = sharedServings(data.batch);
         if (batch) formatted.food.details.batch = batch;

@@ -198,6 +198,31 @@ test("Worker, full food index and HTTP contract", async (t) => {
     assert.equal(db.prepare("SELECT scans FROM accounts").get().scans,0);
     requests = 0; // Subsequent tests count their own mock model requests.
   });
+  await t.test("calculation receipts isolate per-stage estimates from private debug fields", async () => {
+    try {
+      const photo = { image: "/9j/YQ==", cameraEvidence: { optics: {}, neuralPrior: {
+        source: "rgb", grams: 160, calories: 149, sigma: 0.19,
+      } } };
+      for (const stream of [true, false]) {
+        const r = await submit("fast", stream, photo, undefined, true, null, { "X-Scan-Receipt": "1" });
+        const result = stream ? r.last.result : r.last;
+        assert.equal(result.depthDebug, undefined);
+        const record = result.scanReceipt;
+        assert.equal(record.primary.calories, 89);
+        assert.equal(record.primary.ingredients[0].grams, 100);
+        assert.equal(record.afterDatabase.calories, record.afterPeers.calories);
+        assert.ok(record.neuralReconcile.weights.neuralMass > 0);
+        assert.ok(record.afterPhysics.grams > record.primary.grams);
+        assert.equal(record.afterRecentMatch.calories, result.food.calories.amount);
+        assert.doesNotMatch(JSON.stringify(record), /usage|authorization|base64|YQ==|transaction/i);
+      }
+      const legacy = await submit("fast", false, photo);
+      assert.equal(legacy.last.scanReceipt, undefined);
+    } finally {
+      db.exec("UPDATE accounts SET scans=0, accurate=0, searches=0, day=NULL");
+      requests = 0;
+    }
+  });
   await t.test("X-Scan-Debug emits depthDebug only on internal builds when requested", async () => {
     const proof = {bundleId:"com.macroscan.app", receiptType:"Sandbox", applicationVersion:"30", receiptCreationDate:Date.UTC(2026,11,21)};
     const cameraEvidence = {

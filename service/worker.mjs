@@ -232,8 +232,20 @@ async function handler(request, env, ctx) {
 
 async function executeScan(request, env, ctx, profile, data, refund = async () => {}) {
   const includeDepthDebug = Boolean(env.INTERNAL_BUILD) && request.headers.get("X-Scan-Debug") === "1";
+  // A versioned, per-response calculation record for the requesting device.
+  // Keep internal diagnostics gated, with no extra storage or model call.
+  const receipt = request.headers.get("X-Scan-Receipt") === "1";
   const run = async (progress, signal) => {
-    const result = await analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(profile), env.IMAGES, progress, signal, includeDepthDebug);
+    const result = await analyze(data, env.OPENAI_API_KEY, fetch, activeProfile(profile), env.IMAGES, progress, signal, includeDepthDebug || receipt);
+    if (receipt && result.depthDebug) {
+      const { primary, afterDatabase, visualCheck, additionalPeers, afterPeers, neuralReconcile,
+        afterPhysics, afterRecentMatch, portionView, partial, documentedMenu, measuredRegions,
+        rulerOverlayUsed, relativeDepthUsed, usdaAudit } = result.depthDebug;
+      result.scanReceipt = { version: 1, primary, afterDatabase, visualCheck, additionalPeers, afterPeers,
+        neuralReconcile, afterPhysics, afterRecentMatch, portionView, partial, documentedMenu,
+        measuredRegions, rulerOverlayUsed, relativeDepthUsed, usdaAudit };
+      if (!includeDepthDebug) delete result.depthDebug;
+    }
     return refund.gifted && (result.food || result.reused === true) ? { ...result, tutorialGift: true } : result;
   };
   const titles = request.headers.get("X-Scan-Title") === "1";
