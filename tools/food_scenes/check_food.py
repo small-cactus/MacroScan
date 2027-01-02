@@ -45,7 +45,7 @@ def exercise(seed,family,vessel,layout,menu,step,context=None):
             gate(label,other,guest=True)
             extra['guest']=dict(recipe=adjacent['props']['guest']['recipe'],parts=other['parts'],
                                 relative_volume_error=other['relative_volume_error'])
-        return dict(parts=qa['parts'],totals=label['totals'],**extra,**{
+        return dict(parts=qa['parts'],totals=label['totals'],balance=qa['balance'],**extra,**{
             k:qa[k] for k in ('relative_volume_error','shared_fraction','inside_vessel_fraction',
                               'large_gaps','gap_cc','union_cc')})
 

@@ -136,6 +136,10 @@ with np.load(folder / "mass.npz") as m:
 
 The writer projects one tight window per piece. Validation reconstructs every dense ingredient field independently from the sparse rows, checks sorted unique addresses, and compares each row to its mesh volume and density including any cropped mass. Sparse fields are losslessly compressed float32 values with float64 totals.
 
+### Detect pieces that could tip
+
+The packing audit also projects uniform-density centroids onto the support plane. It samples contacts within 0.8 mm and tests the supporting region along 32 horizontal directions. A piece over 0.25 cc with a centroid more than 1 mm beyond that region is flagged in `packing.balance`. This diagnostic distinguishes an unsupported overhang from a bridge resting on two edges. It does not model adhesion, a counterweight on top, interlocking parts, or side forces. Use it to find scenes for closer inspection. The separation and interpenetration gates run independently.
+
 ### Measure a portion offline
 
 ```bash

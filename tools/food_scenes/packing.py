@@ -22,12 +22,12 @@ def kernel():
         idx=arr(np.int32,1)
         integer=ctypes.c_int
         fn.argtypes=[pts,arr(np.int32,2),integer,idx,idx,integer,integer,
-                     ctypes.c_double,pts,pts,arr(np.float64,1)]
+                     ctypes.c_double,pts,pts,arr(np.float64,1),pts,pts,integer,ctypes.c_double]
         fn.restype=integer
         return fn
 
 
-def sample(parts,step=.32):
+def sample(parts,step=.32,*,balance=False):
     """Iterate (part, ingredient, world vertices mm, triangles), with support first."""
     verts,faces,ids=[],[],[]
     ingredients={}
@@ -60,8 +60,19 @@ def sample(parts,step=.32):
     rows[:,1]=np.inf
     pairs=np.zeros((int(lookup.max())+1,)*2)
     stats=np.zeros(2)
-    result=kernel()(points,tri,len(tri),np.concatenate(ids),lookup,len(pairs),n,step,rows,pairs,stats)
+    angles=np.arange(32)*np.pi/16
+    axes=np.column_stack((np.cos(angles),np.sin(angles)))
+    bearing=np.zeros((len(lookup),3+len(axes)))
+    bearing[:,3:]=-np.inf
+    result=kernel()(points,tri,len(tri),np.concatenate(ids),lookup,len(pairs),n,step,rows,pairs,stats,
+                    bearing,axes,len(axes),.8)
     if result: raise ValueError('Unbalanced solid ray event, status '+str(result))
+    if balance:
+        # Worst separating plane through the projected load-bearing points.
+        # Positive extends past the centroid. Negative indicates overhang.
+        center=bearing[:,:2]/np.maximum(rows[:,0:1],1.e-20)
+        margin=(bearing[:,3:]-center@axes.T).min(axis=1)
+        return rows,pairs,stats,margin,bearing[:,2]
     return rows,pairs,stats
 
 
@@ -101,7 +112,7 @@ def report(path,step=.32,guest=False):
     root=Path(path)
     label=json.loads((root/'scene.json').read_text())
     with np.load(root/'solids.npz') as solids:
-        rows,pairs,stats=sample(world(solids,label,guest),step)
+        rows,pairs,stats,margin,area=sample(world(solids,label,guest),step,balance=True)
     mask=group(label,guest)
     target=[int(k) for k,p in label['parts'].items() if p['ingredient'] in mask]
     volume=np.array([label['parts'][str(k)]['volume_cc'] for k in target])
@@ -110,12 +121,19 @@ def report(path,step=.32,guest=False):
     def details(k):
         p=label['parts'][str(k)]
         return dict(part=k,mesh=p['mesh'],cc=p['volume_cc'],gap_mm=float(rows[k,1]) if np.isfinite(rows[k,1]) else None,
+                    balance_mm=float(margin[k]) if np.isfinite(margin[k]) else None,support_mm2=area[k],
                     contact_overlap_cc=rows[k,2]*.001,inside_vessel_cc=rows[k,3]*.001)
     gaps=[k for k in target if rows[k,1]>1. and label['parts'][str(k)]['volume_cc']>.025]
     gaps.sort(key=lambda k:-label['parts'][str(k)]['volume_cc'])
     collisions=[k for k in target if rows[k,2]+rows[k,3]>.1]
     collisions.sort(key=lambda k:-rows[k,2]-rows[k,3])
-    return dict(method='orthographic_columns_v1',step_mm=step,parts=len(target),
+    large=[k for k in target if label['parts'][str(k)]['volume_cc']>.25]
+    tips=[k for k in large if margin[k]<-1.]
+    tips.sort(key=lambda k:margin[k])
+    balance=dict(test='isolated_vertical_load_v1',tolerance_mm=.8,directions=32,
+                 pieces=len(large),overhangs=len(tips),largest=[details(k) for k in tips[:10]],
+                 overhang_cc=sum(label['parts'][str(k)]['volume_cc'] for k in tips))
+    return dict(balance=balance,method='orthographic_columns_v1',step_mm=step,parts=len(target),
         sampled_cc=sampled*.001,exact_cc=volume.sum(),union_cc=stats[0]*.001,
         relative_volume_error=abs(sampled*.001/volume.sum()-1.),
         shared_fraction=max(0.,(sampled-stats[0])/sampled),inside_vessel_fraction=stats[1]/sampled,

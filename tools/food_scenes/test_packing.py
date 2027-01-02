@@ -43,6 +43,24 @@ class ColumnTests(unittest.TestCase):
                     ('gap_cc',1.),('sampled_cc',np.nan),('step_mm',1.)]:
             with self.assertRaises(ValueError): gate(label,{**ok,k:v})
 
+    def test_single_point_contact_does_not_imply_balance(self):
+        base,f=box(-2.,0.)
+        top,_=box(0.,1.)
+        top[:,:2]*=6.
+        for dx,expected in ((4.,-3.),(0.,1.)):
+            # A corner perched on another object has zero vertical gap
+            # but would still tip in the absence of a second contact.
+            rows,_,_,margin,area=sample([(0,0,base+[dx,0,0],f),(1,1,top,f)],.125,balance=True)
+            self.assertAlmostEqual(rows[1,1],0.)
+            self.assertAlmostEqual(area[1],4.)
+            self.assertAlmostEqual(margin[1],expected,delta=.13)
+        # A bridge is supported on two edges with open space in between.
+        pedestal,_=box(-2,0)
+        base*= [10.,10.,.2]
+        _,_,_,margin,_=sample([(0,0,base-[0,0,2],f),(1,1,pedestal+[4,0,0],f),
+                               (2,1,pedestal-[4,0,0],f),(3,2,top,f)],.125,balance=True)
+        self.assertGreater(margin[3],.8)
+
     def test_invalid(self):
         v,f=box(2,3)
         for a in ([],[(0,0,v,f)],[(0,0,v,f),(1,2,v,[[0,1,4],[1,3,99]])],

@@ -49,15 +49,19 @@ struct Grid {
 // by ingredient, upper triangle only. Volumes are returned in mm^3.
 extern "C" int columns(const double *v, const int *tri, int nf, const int *id,
                        const int *food, int nc, int n, double step,
-                       double *rows, double *pairs, double *stats) {
+                       double *rows, double *pairs, double *stats,
+                       double *bearing, const double *axes, int na, double tolerance) {
     try {
         Grid grid(n,step);
         auto point=[&](int i){return Vec{v[3*i],v[3*i+1],v[3*i+2]};};
         for (int k=0;k<nf;++k)
             grid.add(point(tri[k*3]),point(tri[k*3+1]),point(tri[k*3+2]),id[k]);
         std::vector<int> active;
-        for (auto& ray:grid.rays) {
+        for (size_t ri=0;ri<grid.rays.size();++ri) {
+            auto& ray=grid.rays[ri];
             if (ray.empty()) continue;
+            const double x=(double(ri%n)+.3734521-n/2)*step;
+            const double y=(double(ri/n)+.5913729-n/2)*step;
             std::sort(ray.begin(),ray.end(),[](Hit a, Hit b) {
                 if (a.z!=b.z) return a.z<b.z;
                 return a.delta<b.delta; // resolve a shared face by leaving first
@@ -72,6 +76,9 @@ extern "C" int columns(const double *v, const int *tri, int nf, const int *id,
                     for (size_t i=0;i<active.size();++i) {
                         const int a=active[i];
                         rows[4*a]+=dv;
+                        double *moments=bearing+a*(3+na);
+                        moments[0]+=x*dv;
+                        moments[1]+=y*dv;
                         if (active.size()>1) rows[4*a+2]+=dv;
                         if (vessel>0) rows[4*a+3]+=dv;
                         for (size_t j=0;j<i;++j) {
@@ -87,8 +94,16 @@ extern "C" int columns(const double *v, const int *tri, int nf, const int *id,
                     if (vessel<0) return 2;
                 } else if (h.delta>0) {
                     double &gap=rows[4*h.part+1];
-                    if (vessel>0 || !active.empty()) gap=0.;
-                    else if (below!=h.part) gap=std::min(gap,h.z-last);
+                    double clearance=(vessel>0 || !active.empty())?0.:
+                        (below!=h.part?h.z-last:std::numeric_limits<double>::infinity());
+                    gap=std::min(gap,clearance);
+                    // Half-plane description of the convex support region.
+                    // A single touching corner cannot support an overhang.
+                    if (clearance<=tolerance) {
+                        double *limits=bearing+h.part*(3+na);
+                        limits[2]+=step*step;
+                        for(int b=0;b<na;b++) limits[3+b]=std::max(limits[3+b],x*axes[2*b]+y*axes[2*b+1]);
+                    }
                     active.push_back(h.part);
                 } else {
                     auto it=std::find(active.begin(),active.end(),h.part);
