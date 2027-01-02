@@ -44,7 +44,7 @@ def run(args):
     spec=dict(version=VERSION,source=versions()['source'],
               packages=versions()['packages'],platform=versions()['platform'],architecture=versions()['architecture'],
               views=args.views,width=args.width,samples=args.samples,
-              backend=args.gpu or 'CPU',paired=args.paired,photosites=args.photosites)
+              backend=args.gpu or 'CPU',paired=args.paired,photosites=args.photosites,blend=args.blend)
     config=out/'settings.json'
     if config.exists():
         if spec!=json.loads(config.read_text()): raise ValueError('Changed configuration. Use a fresh output directory.')
@@ -64,7 +64,8 @@ def run(args):
             continue
         stage=dest.with_name('.'+dest.name+'.partial')
         if stage.exists() or stage.is_symlink(): raise ValueError(f'Review or move unfinished work first: {stage}')
-        reserve=max(256*1024**2,args.views*len(layouts)*args.width**2*(420 if args.photosites else 295))
+        per_view=args.width**2*(520 if args.photosites else 390)+(96*1024**2 if args.blend else 0)
+        reserve=max(256*1024**2,args.views*len(layouts)*per_view)
         if args.limit_gib*1024**3-used<reserve or shutil.disk_usage(out).free<reserve+2*1024**3:
             print(f'Stopping before scene {i} to preserve disk space.',flush=True)
             return
@@ -77,7 +78,8 @@ def run(args):
             subprocess.run([sys.executable,str(HERE/'render.py'),'--recipe',meal['recipe'],
                 '--vessel',meal['vessel'],'--seed',str(meal['seed']),'--layout',layout,
                 '--width',str(args.width),'--samples',str(args.samples),'--views',str(args.views),
-                '--gpu',args.gpu,'--out',str(path),*(['--photosites'] if args.photosites else [])],check=True,stdout=subprocess.DEVNULL)
+                '--gpu',args.gpu,'--out',str(path),*(['--photosites'] if args.photosites else []),
+                *(['--blend'] if args.blend else [])],check=True,stdout=subprocess.DEVNULL)
             captures=sorted(marker.parent for marker in path.rglob('VALIDATED'))
             if len(captures)!=args.views: raise ValueError('Missing frame')
             for k,folder in enumerate(captures):
@@ -109,6 +111,7 @@ if __name__=='__main__':
     p.add_argument('--limit-gib',type=float,default=4)
     p.add_argument('--paired',action='store_true')
     p.add_argument('--photosites',action='store_true')
+    p.add_argument('--blend',action='store_true')
     p.add_argument('--gpu',default='')
     args=p.parse_args()
     if args.start<0 or min(args.views,args.count,args.samples,args.limit_gib)<=0 or args.width<96 or args.width%3:

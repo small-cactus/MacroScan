@@ -134,7 +134,11 @@ def mottled(name, palette, size, pores, relief, rough=.44, *, stretch=(1,1,1), *
 def material_passes(view_layer):
     """Radiometrically independent PBR channels for the sharp pinhole pass."""
     for name, kind, socket in (('Base','COLOR','Base Color'), ('Rough','VALUE','Roughness'),
-                                ('Metal','VALUE','Metallic'), ('Coat','VALUE','Coat Weight')):
+                                ('Metal','VALUE','Metallic'), ('Coat','VALUE','Coat Weight'),
+                                ('PassIOR','VALUE','IOR'), ('PassTransmit','VALUE','Transmission Weight'),
+                                ('Scatter','VALUE','Subsurface Weight'), ('ScatterScale','VALUE','Subsurface Scale'),
+                                ('Facet','COLOR','True Normal'), ('Smooth','COLOR','Normal'),
+                                ('Relief','COLOR','Normal'), ('Location','COLOR','Position')):
         aov=view_layer.aovs.add()
         aov.name=name
         aov.type=kind
@@ -145,8 +149,17 @@ def material_passes(view_layer):
             if not bsdf: continue
             output=tree.nodes.new("ShaderNodeOutputAOV")
             output.aov_name=name
-            source=bsdf.inputs[socket]
             dest=output.inputs['Color' if kind=='COLOR' else 'Value']
+            if name in ('Facet','Smooth','Relief','Location'):
+                # True face, interpolated surface and material normal can
+                # differ. Export all three in the same world coordinate system.
+                if name=='Relief' and bsdf.inputs['Normal'].is_linked:
+                    origin=bsdf.inputs['Normal'].links[0].from_socket
+                else:
+                    origin=tree.nodes.new("ShaderNodeNewGeometry").outputs[socket]
+                tree.links.new(origin,dest)
+                continue
+            source=bsdf.inputs[socket]
             if source.is_linked:
                 tree.links.new(source.links[0].from_socket,dest)
             else:

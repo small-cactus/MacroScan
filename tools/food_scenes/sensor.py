@@ -180,6 +180,12 @@ def process(folder):
     if 'ViewLayer.Base.R' in gt:
         pbr=dict(base_color=channel(gt,'Base','RGB'),metallic=channel(gt,'Metal','X'),
                  roughness=channel(gt,'Rough','X'),coat=channel(gt,'Coat','X'))
+    if 'ViewLayer.Location.R' in gt:
+        pbr.update(ior=channel(gt,'PassIOR','X'),transmission=channel(gt,'PassTransmit','X'),
+            subsurface_weight=channel(gt,'Scatter','X'),subsurface_scale_m=channel(gt,'ScatterScale','X'),
+            normal_face_world=channel(gt,'Facet','RGB'),normal_smooth_world=channel(gt,'Smooth','RGB'),
+            normal_detail_world=channel(gt,'Relief','RGB'),position_world_m=channel(gt,'Location','RGB'))
+        label['material_passes']='geometry_and_shading_v2'
     z=depth*1000  # Cycles perspective Z is axial, verified by backprojection.
     z[depth>10]=0.
     parts=np.zeros(32768,dtype=np.uint16)

@@ -47,6 +47,12 @@ def layers(folder):
             'Metallic':paint(gt['metallic']),
             'Clear coat':paint(gt['coat']),
         }
+        if 'material_passes' in manifest:
+            for title,key in [('Facets','normal_face_world'),('Smooth','normal_smooth_world'),
+                              ('Relief','normal_detail_world')]:
+                fields[title]=paint(gt[key]*.5+.5)
+            fields['Transmission']=paint(gt['transmission'])
+            fields['Scattering']=paint(gt['subsurface_weight'])
         if 'mass' in manifest:
             with np.load(folder/'mass.npz') as data:
                 mass=data['grams']

@@ -92,6 +92,8 @@ def check_mass(folder,label,front):
 def validate(path):
     folder=Path(path)
     label=json.loads((folder/'scene.json').read_text())
+    if 'editable' in label:
+        require(label['editable']=='scene.blend' and (folder/'scene.blend').is_file(),'missing editable scene')
     if 'solids' in label: check_solids(folder/'solids.npz',label)
     cam=label['camera']
     w,h=cam['width'],cam['height']
@@ -156,6 +158,27 @@ def validate(path):
         z=gt['z_mm']
         require(z.shape==(h,w) and np.isfinite(z).all() and z.min()>=0,'Z')
         require(np.all(z[gt['target']]>0),'hole inside target')
+        if 'material_passes' in label:
+            mask=gt['target']
+            require(mask.shape==(h,w) and mask.dtype==np.bool_,'target extent')
+            for key in ('transmission','subsurface_weight','ior','subsurface_scale_m'):
+                v=gt[key]
+                maximum=4. if key=='ior' else 1.
+                require(v.shape==(h,w) and np.isfinite(v).all() and v.min()>=0 and
+                        v.max()<=maximum+1.e-5,'material '+key)
+            require(np.all(gt['ior'][mask]>=1.),'material IOR')
+            for key in ('normal_world','normal_face_world','normal_smooth_world','normal_detail_world'):
+                v=gt[key]
+                require(v.shape==(h,w,3) and np.isfinite(v).all(),'normal '+key)
+                require(np.all(np.abs(np.linalg.norm(v[mask],axis=1)-1.)<.002),'normalization '+key)
+            # The shader provides the hit position independently of depth.
+            # Confirm all target pixels refer to the same physical surface.
+            pose=np.asarray(cam['cv_camera_to_world_m'])
+            pts=gt['position_world_m']
+            require(pts.shape==(h,w,3) and np.isfinite(pts).all(),'invalid position map')
+            expected=(rays(cam)[mask]*z[mask,None]*.001)@pose[:3,:3].T+pose[:3,3]
+            error_mm=np.linalg.norm(pts[mask]-expected,axis=1)*1000
+            require(np.all(error_mm<.02+.00006*z[mask]),'geometric registration')
         target_area=gt['target'].mean()
         require(.025<target_area<.93,'framing')
         counter=ids==label['background']['counter']

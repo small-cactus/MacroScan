@@ -115,6 +115,11 @@ class Scene:
             # maps allow, e.g., individual grains to share a serving label.
             if len(self.parts)>=29999: raise ValueError('Part ID space exhausted')
             ob.pass_index = len(self.parts)+1
+            ob['ingredient_id']=int(food)
+            ob['food_name']=label['name']
+            ob['fdc_id']=int(label['fdc_id'])
+            ob['target']=bool(label['target'])
+            ob['grams']=float(volume*label['density_g_cc'])
             self.parts[ob.pass_index] = dict(ingredient=food, volume_cc=volume,
                 mesh=mesh.name, center_mm=list(xyz), euler_xyz_rad=list(rotation))
         else:

@@ -5,6 +5,7 @@ import math
 import json
 import os
 import sys
+import shutil
 import subprocess
 import numpy as np
 import bpy
@@ -109,9 +110,11 @@ def render(sc, file):
     bpy.ops.render.render(write_still=True)
 
 
-def run(args):
-    dest=outside_repo(args.out)
-    dest.mkdir(parents=True,exist_ok=False)
+def run(args,destinations):
+    """Build the food once. Each view receives the exact same poses and shapes."""
+    for dest in destinations:
+        dest.mkdir(parents=True,exist_ok=False)
+    dest=destinations[0]
     sc=setup(args.seed,args.width,args.samples,args.gpu)
     scene=Scene(args.seed)
     scene.layout=args.layout
@@ -124,22 +127,37 @@ def run(args):
     z=recipe(scene,vessel(scene,kind,args.recipe),kind)
     context=furnish(scene,args.seed,kind,args.recipe,args.context)
     diameter={'bowl':204*getattr(scene,'bowl_scale',1.),'plate':272,'board':334}[kind]
-    cam=camera(sc,np.random.default_rng([args.seed,args.view,5001]),z,kind,getattr(scene,"frame_width_mm",diameter),lighting['illuminant'])
     save_solids(scene,dest)
-    label=dict(generator=versions(),backend=args.gpu or 'CPU',solids="solids.npz",samples=args.samples,engine=bpy.app.version_string,seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,layout=args.layout,
-        camera=cam,lighting=lighting,context=context,solver=getattr(scene,"solver",None),**scene.labels())
-    (dest/'scene.json').write_text(json.dumps(label,allow_nan=False,indent=1))
-    label['packing']=packing.report(dest)
-    packing.gate(label,label['packing'])
-    (dest/'scene.json').write_text(json.dumps(label,allow_nan=False,indent=1))
-    if args.photosites:
-        # Each RGGB site sees its own ray bundle, finite aperture and row time.
-        sc.render.resolution_percentage=200
-    render(sc,dest/'rgb.exr')
-    sc.render.resolution_percentage=100
+    common=dict(generator=versions(),backend=args.gpu or 'CPU',solids="solids.npz",samples=args.samples,
+        engine=bpy.app.version_string,seed=args.seed,recipe=args.recipe,vessel=kind,layout=args.layout,
+        lighting=lighting,context=context,solver=getattr(scene,"solver",None),**scene.labels())
+    (dest/'scene.json').write_text(json.dumps(common,allow_nan=False,indent=1))
+    common['packing']=packing.report(dest)
+    packing.gate(common,common['packing'])
+    optics=[]
+    for i,folder in enumerate(destinations):
+        view=args.view+i
+        cam=camera(sc,np.random.default_rng([args.seed,view,5001]),z,kind,
+                   getattr(scene,"frame_width_mm",diameter),lighting['illuminant'])
+        sc.camera.name=f'capture {view}'
+        sc.camera.data.name=sc.camera.name
+        optics.append(sc.camera)
+        if i: shutil.copyfile(dest/'solids.npz',folder/'solids.npz')
+        label=dict(common,camera=cam,view=view)
+        if args.photosites:
+            # Each RGGB site sees its own ray bundle and rolling row time.
+            sc.render.resolution_percentage=200
+        if args.blend:
+            label['editable']='scene.blend'
+            # Preserve the original scene, before the pinhole and AOV changes.
+            sc.render.filepath='//exposure-'
+            status=bpy.ops.wm.save_as_mainfile(filepath=str(folder/'scene.blend'),compress=True,copy=True)
+            if 'FINISHED' not in status: raise RuntimeError('Failed to write editable scene')
+        (folder/'scene.json').write_text(json.dumps(label,allow_nan=False,indent=1))
+        render(sc,folder/'rgb.exr')
+        sc.render.resolution_percentage=100
     sc.render.use_motion_blur=False
     sc.cycles.rolling_shutter_type='NONE'
-    sc.camera.data.dof.use_dof=False
     sc.cycles.use_denoising=False
     sc.cycles.samples=1
     sc.cycles.max_bounces=0
@@ -147,11 +165,16 @@ def run(args):
     layer=sc.view_layers[0]
     layer.use_pass_z=layer.use_pass_normal=layer.use_pass_diffuse_color=layer.use_pass_object_index=True
     material_passes(layer)
-    render(sc,dest/'truth.exr')
-    # Sample the actual LiDAR grid's rays, not a rounded nearest RGB pixel.
-    sc.render.resolution_x=192
-    sc.render.resolution_y=256
-    render(sc,dest/'native.exr')
+    for cam,folder in zip(optics,destinations):
+        sc.camera=cam
+        sc.camera.data.dof.use_dof=False
+        sc.render.resolution_x=args.width
+        sc.render.resolution_y=args.width*4//3
+        render(sc,folder/'truth.exr')
+        # Sample the actual native grid's rays, not rounded RGB pixels.
+        sc.render.resolution_x=192
+        sc.render.resolution_y=256
+        render(sc,folder/'native.exr')
 
 
 if __name__=='__main__':
@@ -168,6 +191,7 @@ if __name__=='__main__':
     p.add_argument('--width',type=int,default=768)
     p.add_argument('--samples',type=int,default=16)
     p.add_argument('--photosites',action='store_true')
+    p.add_argument('--blend',action='store_true',help='Keep an editable, compressed Cycles scene per view')
     p.add_argument('--gpu',default=os.environ.get('CYCLES_DEVICE',''))
     p.add_argument('--count',type=int,default=1)
     p.add_argument('--views',type=int,default=1)
@@ -176,11 +200,11 @@ if __name__=='__main__':
     if min(args.seed,args.view)<0: p.error('Nonnegative seed and view required')
     seed0, view0, root=args.seed,args.view,outside_repo(args.out)
     for index in range(args.count):
-        for view in range(args.views):
-            args.seed=seed0+index
-            args.view=view0+view
-            args.out=root if args.views==args.count==1 else root/f"{args.seed:09d}_v{args.view:03d}"
-            run(args)
+        args.seed=seed0+index
+        destinations=[root] if args.views==args.count==1 else [
+            outside_repo(root/f"{args.seed:09d}_v{view:03d}") for view in range(view0,view0+args.views)]
+        run(args,destinations)
+        for folder in destinations:
             for script in ("sensor.py","validate.py"):
-                subprocess.run([sys.executable,str(Path(__file__).with_name(script)),str(args.out)],check=True)
-            seal(args.out)
+                subprocess.run([sys.executable,str(Path(__file__).with_name(script)),str(folder)],check=True)
+            seal(folder)
