@@ -120,3 +120,7 @@ All requested `--views` of a seed and layout now share one geometry build, inclu
 The ground truth now includes separate world-space normals for flat triangle faces, interpolated shading and the material's relief input, plus Cycles' final normal. The positions in metres come directly from a geometry shader. The validator checks these positions for the target against independently unprojected axial depth. Material passes also include IOR, transmission, subsurface weight and subsurface scale in metres. The scale can be nonzero for a shader with zero subsurface weight.
 
 Run `python archive_roundtrip.py` for a short CPU render exercise. Add `--gpu METAL` for the GPU path. It builds a two-view meal, renders the second view independently, compares depth, labels, transforms, geometry and dense mass, then opens the two saved Blender files and checks their active cameras and food records. The integration test uses a temporary directory and no external services.
+
+### Diagnosing appearance
+
+`python study_images.py --edge 720 --reference /path/to/allowed-angled-photos/*.jpg --candidate /path/to/captures/*/photo.jpg` reports means and standard deviations of exposure, color, edge and texture measurements at a common long edge. It preserves aspect ratio, accepts either orientation and refuses to upsample smaller references. Include `--report /path/to/report.json` to save aggregate numbers. Use comparable lighting, subjects, views and framing. Differences in composition affect every measure. These diagnostics do not assess realism on behalf of a viewer.

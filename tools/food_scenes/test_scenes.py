@@ -27,6 +27,20 @@ class SceneTests(unittest.TestCase):
             self.assertEqual(p['split'],'train' if k<48 else 'dev' if k<54 else 'lockbox_test')
             self.assertIn(p['vessel'],FAMILIES[p['recipe']])
 
+    def test_photo_diagnostics(self):
+        from study_images import measure
+        field=np.zeros((240,320,3),dtype=np.uint8)
+        field[:]=[160,110,77]
+        result=measure(field,320)
+        self.assertAlmostEqual(result['red_minus_blue'],83.)
+        self.assertEqual(result['chroma_median'],83.)
+        self.assertLess(result['local_rms'],.0001)
+        a=np.random.default_rng(1).integers(10,250,(360,480,3),dtype=np.uint8)
+        original,rotated=measure(a,384),measure(np.rot90(a),384)
+        for key in original:
+            self.assertAlmostEqual(original[key],rotated[key],delta=.001)
+        with self.assertRaises(ValueError): measure(a,600)
+
     def test_camera_population(self):
         from optics import capture_profile
         r=np.random.default_rng(1234)
