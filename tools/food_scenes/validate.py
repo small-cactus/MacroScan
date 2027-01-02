@@ -151,6 +151,36 @@ def check_servings(label,gt,depth):
     require(np.array_equal(gt['target'],gt['serving_id']==1),'primary serving')
 
 
+def check_leaf_coatings(label,vertices,poses):
+    """Check each dose against its own solid and original support vertices."""
+    dressing=label['solver']['dressing']
+    rows=dressing['patches']
+    parts=label['parts']
+    leaves=set(dressing['leaf_ingredients'].values())
+    ingredient=dressing['food']
+    actual={int(i) for i,p in parts.items() if p['ingredient']==ingredient}
+    require(dressing['method']=='tossed_v1' and rows and
+            len(rows)==len(actual)==len(set(item['leaf'] for item in rows)) and
+            {row['coat'] for row in rows}==actual,'missing or repeated salad film')
+    for row in rows:
+        leaf=parts[str(row['leaf'])]
+        shell=parts[str(row['coat'])]
+        require(leaf['ingredient'] in leaves and leaf['ingredient']!=ingredient,'attached to wrong ingredient')
+        require(np.array_equal(poses[row['leaf']-1],poses[row['coat']-1]),'detached dressing')
+        np.testing.assert_allclose(row['dose_cc'],shell['volume_cc'],rtol=.00025,atol=1.e-6)
+        v=vertices(leaf['mesh'])
+        coat=vertices(shell['mesh'])
+        n=len(coat)//2
+        require(n*2==len(coat) and np.array_equal(coat[:n,:2],coat[n:,:2]) and
+                (coat[:n,2]<coat[n:,2]).all(),'inverted dressing')
+        # Whole wet vertices remain first in vertex-index order. Extra
+        # contour vertices interpolate along leaf edges at the wet boundary.
+        anchors=v[len(v)//2:]
+        xy=np.flatnonzero((anchors[:,:2]==coat[0,:2]).all(1))
+        require(len(xy)==1 and abs(coat[0,2]-anchors[xy[0],2]-.000008)<3.e-8,
+                'wrong leaf under dressing')
+
+
 def check_solids(path,label):
     """Check topology, orientation, volumes and pose correspondence without Blender."""
     with np.load(path) as data:
@@ -192,6 +222,12 @@ def check_solids(path,label):
         poses=data['local_to_world_m']
         ids=data['part_id'].tolist()
         require(ids==sorted(map(int,label['parts'])) and poses.shape==(len(ids),4,4),'pose IDs')
+        if label.get('recipe')=='salad':
+            lookup={name:i for i,name in enumerate(names)}
+            def vertices(name):
+                j=lookup[name]
+                return verts[vo[j]:vo[j+1]]
+            check_leaf_coatings(label,vertices,poses)
         R=poses[:,:3,:3]
         np.testing.assert_allclose(np.linalg.det(R),1.,atol=2e-6)
         np.testing.assert_allclose(R.transpose(0,2,1)@R,np.broadcast_to(np.eye(3),R.shape),atol=2e-6)

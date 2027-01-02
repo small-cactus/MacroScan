@@ -128,6 +128,8 @@ def report(path,step=.32,guest=False):
     bonded={}
     if not guest and label.get('recipe')=='pasta':
         bonded={item['coat']:item['core'] for item in label['solver']['units']}
+    if not guest and label.get('recipe')=='salad':
+        bonded={item['coat']:item['leaf'] for item in label['solver']['dressing']['patches']}
     density={int(k):v['density_g_cc'] for k,v in label['ingredients'].items()}
     with np.load(root/'solids.npz') as solids:
         rows,pairs,stats,margin,area=sample(world(solids,label,guest),step,balance=True,

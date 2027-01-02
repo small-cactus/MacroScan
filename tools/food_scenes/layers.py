@@ -139,8 +139,17 @@ def balance(bed,xyz,faces,clearance=.032,max_slope=.68):
     Its XY footprint is invariant, including every contact column. A flat
     shift would rest at the highest point without checking the load center.
     """
-    from gravity import kernel,solid
+    from gravity import solid
     v,f,center=solid((xyz,faces))
+    plane=support_plane(bed,v,f,center[:2],max_slope)
+    out=v.copy()
+    out[:,2]+=(v[:,:2]-center[:2])@plane[:2]+plane[2]+clearance
+    return out
+
+
+def support_plane(bed,v,f,center,max_slope):
+    """Shear needed for static contact beneath a specified horizontal load."""
+    from gravity import kernel
     gap=np.full(bed.z.shape,-np.inf)
     result=np.zeros(1)
     ok=kernel()(v,len(v),f,len(f),np.eye(3,4)[None],1,bed.z,len(bed.z),bed.step,
@@ -148,7 +157,4 @@ def balance(bed,xyz,faces,clearance=.032,max_slope=.68):
     if ok or not np.isfinite(result[0]): raise ValueError('Off the support')
     y,x=np.where(np.isfinite(gap))
     xy=np.column_stack((bed.coords[x],bed.coords[y]))-center[:2]
-    plane=contact_plane(xy,gap[y,x],max_slope)
-    out=v.copy()
-    out[:,2]+=(v[:,:2]-center[:2])@plane[:2]+plane[2]+clearance
-    return out
+    return contact_plane(xy,gap[y,x],max_slope)

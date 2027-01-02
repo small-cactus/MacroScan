@@ -152,11 +152,11 @@ def material_sheet(kind,r,length):
 
 
 def toss(s,bed,center,angle,*,radius=(37.,26.),kinds=('green','red','spinach'),count=24,
-         scale=1.,wet=False):
+         scale=1.,wet=False,dressing=None):
     """Toss a side salad, favoring lower-energy landings in the same area."""
     r=s.rng
-    materials={}
-    records={}
+    materials={} if dressing is None else dressing.materials
+    records={} if dressing is None else dressing.leaves
     ring=np.asarray(radius)
     for j in range(count):
         kind=str(r.choice(kinds))
@@ -193,6 +193,8 @@ def toss(s,bed,center,angle,*,radius=(37.,26.),kinds=('green','red','spinach'),c
             materials[kind]=greens_mat(kind,r,wet)
         bottom=rest.ravel()
         xyz=np.tile(xx.ravel(),2),np.tile(yy.ravel(),2),np.r_[bottom,bottom+thick.ravel()]
-        put(s,bed,KINDS[kind][0],xyz,sheet_faces(*x.shape),materials[kind],records[kind],flexible=True,
-            veins=np.tile(veins.ravel(),2),maturity=np.tile(mature.ravel(),2))
+        args=(s,bed,KINDS[kind][0],xyz,sheet_faces(*x.shape),materials[kind],records[kind])
+        fields=dict(veins=np.tile(veins.ravel(),2),maturity=np.tile(mature.ravel(),2))
+        if dressing is None: put(*args,flexible=True,**fields)
+        else: dressing.put(*args,**fields)
     return dict(method='loaded_leaf_v1',leaves=count,ingredients=records)
