@@ -378,8 +378,14 @@ def place(bed,body,rotation,points,penalty,*,patch=True):
     directions=np.array([np.cos(phi),np.sin(phi)])
     center=(rotation@body[2])[:2]
     possible=[]
-    for _ in range(9):
+    for attempt in range(15 if patch else 9):
         if len(points)==0: break
+        if patch and attempt and attempt%3==0:
+            # Crumbles can turn onto a different facet before coming to
+            # rest. Moving sideways alone won't fix a pointed bottom.
+            rotation=np.asarray(Euler((1.147,-.391,.774)).to_matrix())@rotation
+            initial=raster(body,rotation,bed.step)
+            center=(rotation@body[2])[:2]
         site=bed.drop(initial,points,penalty,stable_center=center,patch=patch,commit=False)
         if site is None: break
         other=np.linalg.norm(points-site[:2],axis=1)>5.
@@ -405,7 +411,7 @@ def place(bed,body,rotation,points,penalty,*,patch=True):
         if robust>=.16 and margin>=.51 and area>=1.54: break
     if not possible: raise ValueError('No landing on this dish')
     robust,margin,area,placed,euler,pos,drop=max(possible,key=lambda x:
-        (min(.5,x[1]),min(.15,x[0]),x[1],x[2]))
+        (min(0.,x[1]),min(.15,x[0]),min(.52,x[1]),x[2]))
     pos=bed.drop(placed,[pos[:2]],embed=.028)
     return pos,euler,dict(drop_mm=drop,bearing_mm=margin,redundant_mm=robust,
                           contact_mm2=area,trials=len(possible))
