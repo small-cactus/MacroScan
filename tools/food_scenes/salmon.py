@@ -63,8 +63,8 @@ def cube(sizes,seed):
 def rice(s,base,kind):
     r=s.rng
     brown=r.random()<.32
-    mat=mottled("rice",['bfa17a','cdad86','ead6b1'] if brown else
-        ['c9b596','f6e7c8','fffdf3'],2.7,.45,.024,.26,scatter=.82)
+    mat=mottled("rice",['bda378','dac496','f8e8c2'] if brown else
+        ['dbceb3','f6edda','fffef9'],2.7,.45,.024,.25,scatter=1.52)
     code=169704 if brown else 168878
     # Model the opaque packed core at cooked bulk density. Skin consists of
     # separate solid grains, measured at hydrated kernel density.
@@ -78,16 +78,23 @@ def rice(s,base,kind):
         radius=80+8*(height-26)/13-.42
         profile=[(0,11.05),(43,11.08),(57,13.1),(69,18.1),(79.7,26.2),(radius,height)]
     else:
-        profile=[(0,base),(radius-6,base),(radius,base+3),(radius,base+7),(radius-6,height-1)]
-        radius-=7
+        radius+=5
+        profile=[(0,base),(radius,base)]
     phase=r.uniform(0,tau)
     def mound(x,y):
         q=sqrt(x*x+y*y)/radius
-        return height+4.1*(1-q*q)+q*(1.3*sin(.16*x+phase)*cos(.081*y)+.56*sin(.46*y+.22*x))
+        ripple=sin(.16*x+phase)*cos(.081*y)+.49*sin(.46*y+.22*x)
+        if kind=='plate':
+            # An unconfined scoop spreads to an irregular, shallow apron.
+            theta=np.arctan2(y,x)
+            q*=1.+.043*sin(5*theta+phase)+.027*cos(8*theta+2*phase)+.018*sin(13*theta)
+            edge=min(1.,max(0.,(1-q)*3.6))
+            return base+.2+edge*(height-base+5.1*(1.-q*q)+q*2.25*ripple)
+        return height+4.1*(1-q*q)+q*2.15*ripple
     def wiggle(x,y,z,t):
         return x,y,mound(x,y) if z>=height else z
     profile.extend([(r0,height) for r0 in np.linspace(radius-.3,1,70)])
-    s.mesh('rice mass',rings(profile+[(0,height+4.1)],152,wiggle),mat,food=core)
+    s.mesh('rice mass',rings(profile+[(0,mound(0,0))],152,wiggle),mat,food=core)
     # Use a single multi-shell mesh per sector to reduce draw calls.
     variants=[ellipsoid((r.uniform(2.5,3.7),r.uniform(.92,1.31),r.uniform(.95,1.42)),12,
         lambda x,y,z,t:(x,y+.035*x*x,z)) for _ in range(8)]
@@ -96,16 +103,27 @@ def rice(s,base,kind):
     # Consecutive strata and irregular rows leave a few visible gaps.
     for band in range(2):
         poses=[]
-        gap=3.35
+        gap=3.05
         for y in np.arange(-radius+2,radius,gap):
-            for x in np.arange(-radius+2,radius,4.95):
+            for x in np.arange(-radius+2,radius,4.28):
                 u,v=x+r.uniform(-1.8,1.8),y+r.uniform(-1.6,1.6)
                 d=np.hypot(u,v)
                 if d>radius-2 or (band and r.random()<.39): continue
-                poses.append((u,v,mound(u,v)+.88+band*1.91+r.uniform(-.45,.46)))
+                z=mound(u,v)
+                if kind=='plate' and z<base+.4 and (band or r.random()<.69): continue
+                poses.append((u,v,z+.89+band*1.82+r.uniform(-.36,.41)))
+        if not band and kind=='plate':
+            for _ in range(65):
+                a=r.uniform(-pi,pi)
+                d=r.uniform(radius-2,94)
+                poses.append((d*cos(a),d*sin(a),base+1.17+max(0,d-85)*.13))
         v=v0[r.integers(0,len(v0),len(poses))]
         t=r.uniform(-pi,pi,len(poses))
-        phi=r.normal(0,.287,len(poses))
+        phi=r.normal(0,.236,len(poses))
+        for i,(u,y,_) in enumerate(poses):
+            du,dv=2*cos(t[i]),2*sin(t[i])
+            slope=(mound(u+du,y+dv)-mound(u-du,y-dv))/4
+            phi[i]-=.9*np.arctan(slope)
         R=np.array([[np.cos(t)*np.cos(phi),-np.sin(t),np.cos(t)*np.sin(phi)],
                     [np.sin(t)*np.cos(phi), np.cos(t),np.sin(t)*np.sin(phi)],
                     [-np.sin(phi),np.zeros_like(t),np.cos(phi)]]).transpose(2,0,1)
@@ -127,7 +145,7 @@ def salmon(s,base,kind):
     # Use an independent layout stream so even rejected candidate placements
     # cannot alter geometry, component counts or the following recipe draws.
     rng=np.random.default_rng(int(r.integers(1<<32)))
-    packed=[((i%3-1)*(X*1.89)+rng.uniform(-1.8,1.8),(i//3-1)*Y*2.+rng.uniform(-2,2)) for i in range(count)]
+    packed=[((i%3-1)*(X*2.01)+rng.uniform(-4.,4.),(i//3-1)*Y*2.18+rng.uniform(-4,4)) for i in range(count)]
     scattered=[]
     while len(scattered)<count:
         C=rng.uniform(-rad*.83,rad*.83,(180,2))
@@ -143,9 +161,9 @@ def salmon(s,base,kind):
         x,y=(scattered if s.layout=='mixed' else packed)[i]
         x,y=cos(yaw)*x-sin(yaw)*y,sin(yaw)*x+cos(yaw)*y
         tilt=r.normal(0,.21 if mixed else .11,2)
-        angle=yaw+r.uniform(-.28,.28)*(9.6 if mixed else 1.)
-        z=r.uniform(8.7,11.9)
-        shape=cube((X*r.uniform(.86,1.),Y*r.uniform(.86,1.),z),int(r.integers(1<<30)))
+        angle=yaw+r.uniform(-.28,.28)*(9.6 if mixed else 1.82)
+        z=r.uniform(7.8,11.9)
+        shape=cube((X*r.uniform(.83,1.05),Y*r.uniform(.81,1.),z),int(r.integers(1<<30)))
         origin=(x,y,floor(x,y)+z+(1.1 if mixed else 2.1))
         rotation=(*tilt,angle)
         s.mesh('salmon',shape,fish,origin,rotation,food)
@@ -171,7 +189,7 @@ def salmon(s,base,kind):
     centers=[]
     for k in range(int(r.integers(36,63))):
         phi=rng.uniform(-pi,pi,96) if mixed else rng.normal(yaw+.27,.61,96)
-        d=rad*np.sqrt(r.uniform(.02 if mixed else .21,.92,96))
+        d=rad*np.sqrt(r.uniform(.02 if mixed else .21,.81 if kind=="plate" else .92,96))
         trial=np.stack([d*np.cos(phi),d*np.sin(phi)],axis=1)
         zs=[]
         for x,y in trial:
@@ -184,7 +202,10 @@ def salmon(s,base,kind):
                 d2=(u-x)**2+(v-y)**2
                 if d2<145: z=max(z,h+8.3*sqrt(1-d2/145))
             zs.append(z)
-        cost=np.array(zs)+r.uniform(0,11,96)
+        # A bean settles relative to the rice under it. Ranking by absolute
+        # world height would send every bean to the perimeter of the scoop.
+        bed=np.asarray([floor(x,y) for x,y in trial])
+        cost=np.asarray(zs)-bed+r.uniform(0,12,96)
         idx=int(cost.argmin())
         x,y=trial[idx]
         centers.append((x,y,zs[idx]))

@@ -80,17 +80,17 @@ def raspberry(s, xyz, radius, food, mat, seed):
 
 def breakfast(s, base, kind):
     r=s.rng
-    height=r.uniform(36,51)
+    height=r.uniform(24,36)
     cream=mottled("yogurt",['ddd6c6','f3eee1','fffdf4'],29,1.7,.06,.28,scatter=1.1)
     food=s.ingredient("Greek yogurt",170894,1.038)
-    edge=88+(height-39)*.375 if height>=39 else 80+(height-26)*8/13
+    edge=69+(height-18)*11/8 if height<26 else 80+(height-26)*8/13
     def wave(x,y,z,t):
         d=sqrt(x*x+y*y)
         if z==height:
             z+=min(1,d/18)*(.7*cos(d*.41+2*t)+.51*sin(d*.27-3*t)+.31*sin(8*t))
         return x,y,z
-    profile=[(0,base),(43,11),(57,13),(69,18),(80,26)]
-    if height>39: profile.append((88,39))
+    profile=[(0,base+.05),(43,11.05),(57,13.05),(69,18.05)]
+    if height>26: profile.append((80,26.05))
     profile.extend([(edge,height+.6),(edge-1,height+.55)])
     profile.extend([(float(rad),height) for rad in np.linspace(edge-2,1,95)])
     s.mesh("yogurt",rings(profile+[(0,height)],144,wave),cream,food=food)

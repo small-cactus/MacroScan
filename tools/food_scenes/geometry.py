@@ -43,7 +43,12 @@ def ellipsoid(size, n=28, deform=None):
         v = (a*x, b*y, c*z)
         return deform(*v, t) if deform else v
     profile = [(0,-1)] + [(sin(pi*k/(n//2)), -cos(pi*k/(n//2))) for k in range(1,n//2)] + [(0,1)]
-    return rings(profile, n, scale)
+    points, faces = rings(profile, n, scale)
+    # rings() takes axis points literally. Transform both poles in the
+    # same coordinate system as their adjacent latitude rings.
+    points[0] = scale(0, 0, -1, 0)
+    points[-1] = scale(0, 0, 1, 0)
+    return points, faces
 
 
 def volume_cc(mesh):
