@@ -8,7 +8,7 @@ import time
 
 import numpy as np
 
-from catalog import FAMILIES,GRILL,TOAST
+from catalog import FAMILIES,GRILL,OPTIONS
 from geometry import save_solids
 from packing import gate,report
 from render import cook,setup
@@ -20,7 +20,7 @@ def scenarios(families):
     for family in families:
         layouts=['grouped','mixed'] if family=='salmon' else ['grouped']
         menus=[','.join(m) for m in product(*GRILL.values())] if family=='grill' else [None]
-        if family=='toast': menus=TOAST
+        if family in OPTIONS: menus=OPTIONS[family]
         yield from product([family],FAMILIES[family],layouts,menus)
 
 

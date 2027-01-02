@@ -18,7 +18,7 @@ from interiors import SETTINGS, LIGHTS
 from tabletop import CONTEXTS,furnish
 from shaders import material_passes
 from recipes import RECIPES
-from catalog import TOAST
+from catalog import OPTIONS
 from optics import capture_profile
 
 
@@ -132,10 +132,11 @@ def cook(seed,family,requested=None,layout='grouped',menu=None,setting=None,ligh
     suggested=str(scene.rng.choice(kinds))
     kind=requested or suggested
     if kind not in kinds: raise ValueError("Unsupported vessel")
-    if family=='toast':
-        if menu and menu not in TOAST: raise ValueError(f'Choose one of {TOAST}')
-        scene.menu=menu or str(np.random.default_rng([seed,4456]).choice(TOAST))
-    elif menu and family!='grill': raise ValueError("Menu only supported for grill or toast")
+    if family in OPTIONS:
+        choices=OPTIONS[family]
+        if menu and menu not in choices: raise ValueError(f'Choose one of {choices}')
+        scene.menu=menu or str(np.random.default_rng([seed,4456]).choice(choices))
+    elif menu and family!='grill': raise ValueError(f"No menu available for {family}")
     if layout=='mixed' and family!='salmon': raise ValueError("Layout not available for this recipe")
     lighting=kitchen(scene,seed,setting,light)
     z=recipe(scene,vessel(scene,kind,family),kind)
@@ -211,7 +212,7 @@ if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('--out',required=True)
     p.add_argument('--recipe',choices=list(RECIPES),default="berries")
-    p.add_argument('--menu',help='Grill, e.g. chicken,wedges,any or toast, e.g. avocado-egg')
+    p.add_argument('--menu',help='Grill, e.g. chicken,wedges,any or an option from '+str(OPTIONS))
     p.add_argument('--seed',type=int,default=10)
     p.add_argument('--flow',action='store_true',help='Add exact surface motion, geometric visibility and environment meshes')
     p.add_argument('--sequence-fps',type=int,default=0,help='Sample one handheld move at 1–60 frames/s')
@@ -229,7 +230,7 @@ if __name__=='__main__':
     p.add_argument('--count',type=int,default=1)
     p.add_argument('--views',type=int,default=1)
     args=p.parse_args()
-    if args.menu and args.recipe not in ('grill','toast'): p.error('--menu requires grill or toast')
+    if args.menu and args.recipe not in ('grill',*OPTIONS): p.error(f'No menu for {args.recipe}')
     if args.width<96 or args.width%3 or min(args.samples,args.views,args.count)<1: p.error("Positive counts and 3:4 frame required")
     if args.flow and args.views<2: p.error('--flow requires at least two views')
     if not 0<=args.sequence_fps<=60: p.error('Sequence rate must be in [1,60], or 0 for independent views')

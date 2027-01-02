@@ -14,6 +14,10 @@ FAMILIES={
 
 TOAST=('egg','avocado','avocado-egg')
 
+PANCAKES=('classic','berries','strawberry','banana','shortcake')
+YOGURT=('bramble','strawberry','banana','mixed')
+OPTIONS={'toast':TOAST,'pancakes':PANCAKES,'berries':YOGURT}
+
 GRILL={
     'protein':('salmon','chicken','steak'),
     'starch':('mash','sweet','wedges'),

@@ -5,6 +5,8 @@ import numpy as np
 from shapes import dish_bed,disk,heights,waves,attribute,shader_attr,bilinear
 from shaders import Surface
 from liquid import pour
+from fruitcuts import slices
+from finishings import dust,whip
 from fruit import fruit_cluster,blueberry_mat,bramble_mat
 
 
@@ -132,21 +134,30 @@ def pancakes(s,base,kind):
     count=int(r.choice((1,2,3,4),p=[.085,.45,.39,.075]))
     radius=r.uniform(60.,80.)*(1.12 if count==1 else 1.)
     thickness=r.uniform(8.6,14.8)
-    browning=r.uniform(.326,.43)
+    browning=r.uniform(.363,.47)
     for n in range(count):
         center=r.uniform(-6.8,6.8,2)
         pancake(s,bed,food,mat,center,radius*r.uniform(.93,1.065),
                  thickness*r.uniform(.94,1.06),browning+r.normal(0,.037),n)
-    if r.random()<.67:
+    if s.menu in ('classic','berries') and r.random()<.87:
         butter(s,bed,center+r.uniform(-19.,19.,2))
-    sauce=pour(s,bed,center,radius)
-    if r.random()<.78:
+    sauce=pour(s,bed,center,radius) if s.menu!='shortcake' else None
+    foundation=bed.z.copy()
+    if s.menu=='shortcake':
+        whip(s,bed,center)
+    if s.menu in ('strawberry','banana','shortcake'):
+        kind='banana' if s.menu=='banana' else 'strawberry'
+        slices(s,bed,kind,int(r.integers(5,9)),center,radius=radius*.636,foundation=foundation)
+    if s.menu in ('berries','shortcake') or (s.menu in ('strawberry','banana') and r.random()<.55):
         blue=s.ingredient("Blueberries",171711,.985)
-        center=r.uniform(-32,32,2)
-        fruit_cluster(s,bed,'blueberry',center,99.,int(r.integers(8,26)),(6,9),blueberry_mat(),blue,follow_surface=True)
-        if r.random()<.4:
+        focus=r.uniform(-25,25,2)
+        count_blue=int(r.integers(7,15 if s.menu=='shortcake' else 23))
+        fruit_cluster(s,bed,'blueberry',focus,99.,count_blue,(6,9),blueberry_mat(),blue,
+                      follow_surface=True,foundation=foundation)
+        if s.menu=='berries' and r.random()<.48:
             red=s.ingredient("Raspberries",167755,.72)
-            fruit_cluster(s,bed,'raspberry',r.uniform(-35,36,2),96.,int(r.integers(4,10)),(9,13),bramble_mat(),red,follow_surface=True)
-    s.solver=dict(engine='flexible stack',layers=count,step_mm=bed.step,syrup=sauce)
-    s.frame_width_mm=max(radius*3.,218.)
+            fruit_cluster(s,bed,'raspberry',r.uniform(-35,36,2),96.,int(r.integers(4,10)),(9,13),bramble_mat(),red,follow_surface=True,foundation=foundation)
+    if s.menu=='shortcake': dust(s,bed,center*.3,radius)
+    s.solver=dict(engine='flexible stack',menu=s.menu,layers=count,step_mm=bed.step,syrup=sauce)
+    s.frame_width_mm=max(radius*2.64,188.)
     return float(np.percentile(bed.z[bed.z>base+6.],81))

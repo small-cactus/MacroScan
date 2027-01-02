@@ -82,9 +82,9 @@ def bramble_mat():
     return red.mat
 
 
-def fruit_cluster(s,bed,kind,center,limit,count,size_range,material,food,*,follow_surface=False):
+def fruit_cluster(s,bed,kind,center,limit,count,size_range,material,food,*,follow_surface=False,foundation=None):
     r=s.rng
-    reference=bed.z.copy() if follow_surface else None
+    reference=(bed.z.copy() if foundation is None else foundation) if follow_surface else None
     initial=reference if follow_surface else getattr(bed,'free',bed.z.copy())
     top=float(np.percentile(initial[np.isfinite(initial)],99.5))
     for _ in range(count):
@@ -105,7 +105,7 @@ def fruit_cluster(s,bed,kind,center,limit,count,size_range,material,food,*,follo
         # A mathematically balanced but improbable vertical pile is not a
         # physical resting state for a handful of fruit. Limit height and
         # let the heavier berries spread to neighboring surface depressions.
-        ceiling=top+1.74*radius
+        ceiling=top+(2.19 if foundation is not None else 1.74)*radius
         z=bed.drop(shape,points,penalty,embed=.15,balance=True,ceiling=ceiling)
         if z is None:
             z=bed.drop(shape,points,penalty,embed=.15,patch=True,ceiling=ceiling)

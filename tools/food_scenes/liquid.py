@@ -55,9 +55,13 @@ def sheet(coords,z,h,threshold=.064):
         edge=fringe[:,[[0,1],[0,2]]].reshape(-1,2)
         edges,remap=np.unique(np.sort(edge,axis=1),axis=0,return_inverse=True)
         u,v=edges.T
-        t=(threshold-h[u])/(h[v]-h[u])
+        # Keep the two crossing points on adjacent edges distinct even
+        # after float32 conversion to scene metres. Otherwise an equality
+        # or a very close sample folds an entire vertical contour triangle.
+        # The possible lateral displacement is at most 0.1% of one edge.
+        t=np.clip((threshold-h[u])/(h[v]-h[u]),.001,.999)
         added=nodes[u]+(nodes[v]-nodes[u])*t[:,None]
-        # Avoid zero-sized triangles at the exact equality threshold.
+        added[:,3]=threshold
         k=len(nodes)+remap.reshape(-1,2)
         nodes=np.vstack((nodes,added))
         outside,inside=split

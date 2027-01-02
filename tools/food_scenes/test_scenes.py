@@ -39,6 +39,29 @@ class SceneTests(unittest.TestCase):
             self.assertEqual(p['split'],'train' if k<48 else 'dev' if k<54 else 'lockbox_test')
             self.assertIn(p['vessel'],FAMILIES[p['recipe']])
 
+    def test_fruit_sections(self):
+        from fruitcuts import strawberry,banana
+        from gravity import solid
+        from topology import self_intersections
+        for seed in (8467,196):
+            rng=np.random.default_rng(seed)
+            for name,(geo,attr) in [('berry',strawberry(rng)),('banana',banana(rng,14.,.4))]:
+                v,f,com=solid(geo)
+                edges=f[:,[[0,1],[1,2],[2,0]]].reshape(-1,2)
+                order=np.array([len(v),1])
+                np.testing.assert_array_equal(np.sort(edges@order),np.sort(edges[:,::-1]@order))
+                self.assertEqual(len(self_intersections(v,f)),0)
+                for channel in attr.values():
+                    self.assertEqual(channel.shape,(len(v),))
+                    self.assertTrue(np.isfinite(channel).all())
+                if name=='berry':
+                    self.assertLess(com[2],-2.)
+                    self.assertTrue(np.max(attr['achene'])>.75)
+                    self.assertLess(np.max(attr['achene'][attr['face']>.9]),1.e-6)
+                else:
+                    self.assertGreater(np.ptp(v[:,2]),4.)
+                    self.assertGreater(attr['ovule'].max(),.45)
+
     def test_photo_diagnostics(self):
         from study_images import measure
         field=np.zeros((240,320,3),dtype=np.uint8)
@@ -191,6 +214,14 @@ class SceneTests(unittest.TestCase):
         self.assertGreaterEqual(state.min(),0.)
         self.assertAlmostEqual(float(state.sum()/heights.sum()),1.,places=5)
         self.assertLess((state*x).sum()/state.sum(),-1.)
+        # A single high sample touching the threshold can collapse the
+        # contour after conversion to metres, particularly far from zero.
+        thickness=np.full((5,5),.158)
+        thickness[2,2]=.158+1.e-10
+        xyz,tri=sheet(np.arange(5)*.4+96,np.full((5,5),33.),thickness,.158)
+        xyz=(xyz*.001).astype('f')*1000.
+        self.assertEqual(len(np.unique(xyz,axis=0)),len(xyz))
+        self.assertFalse(len(self_intersections(xyz,np.asarray(tri))))
         # A wet ring surrounds an open, dry center.
         h=np.where((x*x+y*y<196)&(x*x+y*y>36),.86,0.)
         v,faces=sheet(c,slope,h)

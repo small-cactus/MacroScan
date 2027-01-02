@@ -6,6 +6,7 @@ from geometry import ellipsoid
 from shaders import Surface, mottled
 import numpy as np
 from fruit import fruit_cluster,blueberry_mat,bramble_mat
+from fruitcuts import slices
 
 
 def cream_surface(s):
@@ -95,24 +96,28 @@ def oats(s,bed,edge,angle):
 def breakfast(s,base,kind):
     r=s.rng
     height,edge,bed,finish=cream_surface(s)
-    blue=s.ingredient("Blueberries",171711,.985)
-    raspberry_id=s.ingredient("Raspberries",167755,.72)
-    berry=blueberry_mat()
-    red=bramble_mat()
+    options={'bramble':['red','blue'],'strawberry':['strawberry','blue'],
+             'banana':['banana','red'],'mixed':['strawberry','banana','blue']}
+    garnish=options[s.menu]
     angle=r.uniform(-pi,pi)
     oat_angle=angle+r.uniform(1.25,3.7)
     earlier=r.random()<.4
     if earlier: oats(s,bed,edge,oat_angle)
-    for typ in (('red','blue') if r.random()<.7 else ('blue','red')):
+    for typ in (garnish if r.random()<.7 else garnish[::-1]):
         center=edge*.41*np.array([cos(angle),sin(angle)])
         angle-=r.uniform(1.05,2.4)
         bed.density=.72 if typ=='red' else .985
         if typ=='red':
-            fruit_cluster(s,bed,'raspberry',center,edge,int(r.integers(5,13)),(10,14),red,raspberry_id)
+            raspberry_id=s.ingredient("Raspberries",167755,.72)
+            fruit_cluster(s,bed,'raspberry',center,edge,int(r.integers(5,13)),(10,14),bramble_mat(),raspberry_id)
+        elif typ=='blue':
+            blue=s.ingredient("Blueberries",171711,.985)
+            fruit_cluster(s,bed,'blueberry',center,edge,int(r.integers(15,32)),(6,10),blueberry_mat(),blue)
         else:
-            fruit_cluster(s,bed,'blueberry',center,edge,int(r.integers(15,32)),(6,10),berry,blue)
+            slices(s,bed,typ,r.integers(4,8),center,radius=23.,follow_surface=False)
     if not earlier: oats(s,bed,edge,oat_angle)
     finish()
+    s.solver['menu']=s.menu
     return height+13
 
 
