@@ -448,4 +448,6 @@ def furnish(s,seed,kind,recipe,context=None):
         else: extras(s,key,slot,r)
         cfg['ingredients']=list(range(first,len(s.entries)+1))
         records[key]=cfg
-    return dict(density=distribution,props=records)
+    from kitchen_props import stage
+    rear=stage(s,seed,getattr(s,'rear',None),slots,distribution)
+    return dict(density=distribution,props=records,fixtures=rear)

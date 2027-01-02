@@ -52,7 +52,8 @@ def shaker(s,r,back,finish,slab,metal):
     grout=Surface('grout',r.choice(['dddaca','ccc6bb','696d6a']),.89).mat
     style=str(r.choice(['plaster','slab','square','running bond']))
     if style=='plaster': return style
-    s.block('splash guard',(3570,14,604),(0,back-7,300),grout)
+    s.block('splash guard',(3570,21.3,604),(0,back-10.65,300),grout)
+    s.block('back seal',(3280.,5.,5.),(0.,back-22.,1.9),grout,2.2)
     if style=='slab':
         s.block('background slab',(3570,10,587),(0,back-18,293),slab,1.)
     else:
@@ -81,6 +82,7 @@ def stovetop(s,back,metal,r):
         s.mesh('saucepan',rings([(0,0),(75,0),(85,2),(91,13),(94,98),(96,99),
             (96,101),(92,101),(90,98),(88,17),(81,7),(0,7)]),metal,(x,y,9.4))
         s.block('pan handle',(28,180,18),(x,y+175,81),stove,7)
+    return range_x
 
 
 def chair(s,x,y,timber):
@@ -186,12 +188,14 @@ def room(s,seed,setting=None,light=None):
     side=int(lamps.choice([-1,1]))
     s.block('solid wall',(36,5050,2920),(-side*1390,0,442),wall)
     opening=window(s,lamps,side,wall,lamps.uniform(-360,147))
+    s.rear=None
     if setting=='nook':
         booth(s,r,timber)
         guard='booth'
     else:
         guard=shaker(s,r,back,case,slab,metal)
-        stovetop(s,back,metal,r)
+        stove=stovetop(s,back,metal,r)
+        s.rear=dict(wall_y_mm=back,hob_x_mm=stove,guard=guard)
     if near:
         # Keep the rear run behind the meal and leave space for its rim.
         width,depth,center=2630,840,back-420
@@ -208,5 +212,5 @@ def room(s,seed,setting=None,light=None):
                 for j in (-1,1): chair(s,j*r.uniform(271,450),584,timber)
     s.block("counter",(width,depth,39),(0,center,-19.5),top,4)
     s.furnishings=np.random.default_rng([seed,680])
-    return dict(setting=setting,surface=top.name,backsplash=guard,window=opening,
+    return dict(setting=setting,rear=s.rear,surface=top.name,backsplash=guard,window=opening,
                 **lighting(s,lamps,mood,setting,back,opening))
