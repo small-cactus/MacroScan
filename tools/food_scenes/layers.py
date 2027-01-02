@@ -46,6 +46,30 @@ def drape(bed,x,y,*,slope=.55,bend=1.5,clearance=.063):
     return bilinear(z,i-a,j-b)+clearance
 
 
+def drape_implicit(bed,field,points,center,**settings):
+    """Warp an implicit solid by translating vertical grid lines in Z.
+
+    Each tetrahedron in the mesher has a triangular XY projection with
+    the same lower-left to upper-right diagonal. Barycentric interpolation
+    on that triangle is affine within the tetrahedron. It preserves volume
+    and cannot fold even a very narrow marching-tetrahedra sliver through
+    its neighbor. Sampling the bed independently at cut vertices can.
+    """
+    xy=(points[:,:2]-field.lo[:2])/field.step
+    ij=np.floor(xy).astype(int)
+    d=xy-ij
+    side=np.where((d[:,0]>=d[:,1])[:,None],(1,0),(0,1))
+    nodes=np.vstack((ij,ij+side,ij+1))
+    stride=len(field.coords[1])
+    packed,idx=np.unique(nodes[:,0]*stride+nodes[:,1],return_inverse=True)
+    nx,ny=np.divmod(packed,stride)
+    x=nx*field.step+field.lo[0]+center[0]
+    y=ny*field.step+field.lo[1]+center[1]
+    z=drape(bed,x,y,**settings)
+    low,mid,high=z[idx].reshape(3,-1)
+    return low+(mid-low)*d.max(1)+(high-mid)*d.min(1)
+
+
 def lower(bed,xyz,faces,clearance=.032):
     """After elastic bending remove clearance due solely to the
     dilated footprint. Check every covered column under every face.

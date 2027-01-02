@@ -37,6 +37,26 @@ class LayerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             drape(bed,x,y)
 
+    def test_implicit_bending(self):
+        from implicit import Solid
+        from layers import drape_implicit
+        from contact import Bed
+        from topology import self_intersections
+        b=Bed(29.,step=.351)
+        u,v=np.meshgrid(b.coords,b.coords)
+        b.z[:]=3.+np.sin(u*.79)*.91+.84*np.cos(v*.36)+10.*(u-v>3.)
+        field=Solid(((-17.,-17.,-12.),(17.,17.,12.)),1.119)
+        field.add((-6.,5.,0.),(5.,-5.,0.),8.23,7.41)
+        p,f=field.extract()
+        bent=p.copy()
+        bent[:,2]+=drape_implicit(b,field,p,(1.4,3.2),slope=1.31,bend=.63)
+        def volume(vertices):
+            a,b,c=vertices[f].transpose(1,0,2)
+            return np.sum(a*np.cross(b,c))/6.
+        self.assertGreater(np.ptp(bent[:,2]-p[:,2]),5.)
+        self.assertAlmostEqual(volume(bent),volume(p),places=8)
+        self.assertFalse(len(self_intersections(bent,f)))
+
     def test_edge_pour(self):
         from liquid import drain_edges
         h=np.zeros((101,101),'f')

@@ -11,6 +11,44 @@ from implicit import Solid,value_noise
 from shaders import Surface
 
 
+def fry_position(bed,stamp,shape,pose,points,cost):
+    """Use a low approach and a small load-bearing footprint.
+
+    Narrow sticks can brush a neighboring edge at one lattice sample.
+    If the tilted landing rests on such a point, try up to two other
+    approaches and weigh contact area and stability against height.
+    """
+    trials=[]
+    for attempt in range(3):
+        place=bed.drop(stamp,points,cost,commit=False)
+        if place is None: break
+        tilted,pos,delta=settle(shape,pose,place[:2],bed.z,bed.step)
+        rested=tuple(Matrix(tilted).to_euler())
+        footprint0=footprint(stamp.mesh,rested,bed.step)
+        at=bed.drop(footprint0,pos[:2],commit=False)
+        if at is None: continue
+        i,j=np.rint(np.asarray(at[:2])/bed.step).astype(int)+bed.mid
+        gap=footprint0.bottom+at[2]-bed.z[footprint0.y+j,footprint0.x+i]
+        contact=gap<.399
+        area=contact.sum()*bed.step**2
+        u=footprint0.x[contact]*bed.step
+        v=footprint0.y[contact]*bed.step
+        cx,cy,cz=tilted@shape[2]
+        # Opposing support along the dominant axis limits tipping.
+        axis=tilted[:2,1]
+        t=axis[0]*(u-cx)+axis[1]*(v-cy)
+        miss=max(0.,t.min(),-t.max())
+        score=at[2]+cz+max(0.,.754-area)*18.+miss*1.58
+        trials.append((score,rested,pos,delta,footprint0,float(area)))
+        if area>=.719 and miss<3.7: break
+        keep=np.linalg.norm(points-place[:2],axis=1)>13.
+        points,cost=points[keep],cost[keep]
+        if not len(points): break
+    if not trials: raise ValueError('No supported fry placement')
+    _,rested,pos,delta,landing,area=min(trials,key=lambda trial:trial[0])
+    return rested,bed.drop(landing,pos[:2],embed=.114),delta,dict(patch_mm2=area,attempts=len(trials))
+
+
 def vegetable(s,bed,position,angle,food,mat,name,index,geo,rot,attrs,group):
     """Lower the new piece over a small region. Penalize a tipped support
     or a landing far outside the cook's intended area on the plate.
@@ -27,14 +65,24 @@ def vegetable(s,bed,position,angle,food,mat,name,index,geo,rot,attrs,group):
     shape=solid(geo)
     pose=np.array(Euler(rot).to_matrix())
     centroid=(pose@shape[2])[:2]
-    place=bed.drop(stamp,points,cost,stable_center=centroid,patch=True,commit=False)
-    if place is None: raise ValueError('Vegetable cannot fit plate')
-    tilted,pos,delta=settle(shape,pose,place[:2],bed.z,bed.step)
-    rested=tuple(Matrix(tilted).to_euler())
-    final=bed.drop(footprint(geo,rested,bed.step),pos[:2],embed=.096)
+    if name=='fry':
+        # A handful of long fries otherwise makes a tower. Their narrow
+        # contacts have large penalties in the patch model used by wedges.
+        # Choose a low approach first and let gravity resolve the tilt.
+        field=r.normal(size=(112,2))*[25.,51.]
+        points=np.vstack((field@axis+position,points))
+        cost=.084*np.linalg.norm(points-position,axis=1)+.027*np.linalg.norm(points-dest,axis=1)
+        rested,final,delta,diagnostics=fry_position(bed,stamp,shape,pose,points,cost)
+    else:
+        place=bed.drop(stamp,points,cost,stable_center=centroid,patch=True,commit=False)
+        if place is None: raise ValueError('Vegetable cannot fit plate')
+        tilted,pos,delta=settle(shape,pose,place[:2],bed.z,bed.step)
+        rested=tuple(Matrix(tilted).to_euler())
+        final=bed.drop(footprint(geo,rested,bed.step),pos[:2],embed=.096)
+        diagnostics={}
     if final is None: raise ValueError('Unstable vegetable')
     if not hasattr(bed,'gravity'): bed.gravity=[]
-    bed.gravity.append(dict(food=name,part=index,com_drop_mm=float(delta)))
+    bed.gravity.append(dict(food=name,part=index,com_drop_mm=float(delta),**diagnostics))
     obj=s.mesh(name,geo,mat,final,rested,food)
     for key,values in attrs.items(): attribute(obj,key,values)
 
@@ -131,6 +179,66 @@ def carrots(s,bed,position,angle,count):
         pith=1.-q*(1.+.05*np.sin(t*13.)+.086*np.cos(t*8.))
         rot=(r.normal(0.,.114),np.arctan(skew)+r.normal(0.,.16),r.uniform(-pi,pi))
         vegetable(s,bed,position,angle,food,m.mat,'carrot',i,geo,rot,dict(pith=pith),(25.,17.))
+
+
+def shoestring(r,width):
+    """A fry with a narrow rounded rectangular cut, blisters and a
+    bend along the stem. A short end cut usually takes more color.
+    """
+    from geometry import rings
+    length=r.uniform(34.,93.)
+    if r.random()<.16: length*=.57
+    n=int(np.ceil(length/2.43))
+    sections=[(0.,-.5),(.627,-.5),(.843,-.5),(.958,-.498)]
+    sections.extend((1.,v) for v in np.linspace(-.488,.488,n))
+    sections.extend([(.944,.497),(.778,.5),(.551,.5),(0.,.5)])
+    p,f=rings(sections,24)
+    x,y,u=np.asarray(p).T
+    t=np.arctan2(y,x)
+    squircle=(np.abs(np.cos(t))**8.74+np.abs(np.sin(t))**8.74)**(-1/8.74)
+    width=width*r.uniform(.392,.561)
+    end=2.*abs(u)
+    small=r.choice([-1.,1.])
+    tip=np.maximum(0.,small*u*2.)**3
+    raw=(1.-r.uniform(0.,.467)*tip)*(1.+waves(r,t,[(2,4,.036)]))
+    radial=width*squircle*raw
+    waviness=r.uniform(.041,.109)*np.sin(10.57*u+r.uniform(0.,tau))
+    taper=r.uniform(.813,1.084)
+    a=x*radial*(1.+waviness)
+    b=y*radial*(1.-waviness)*taper
+    pts=np.column_stack([a,b,u*length])
+    grain=value_noise(pts,2.26,r)
+    radius=1.+.037*grain
+    turn=r.uniform(-.623,.61)*u
+    bend=length*r.uniform(-.32,.32)*u*u
+    x=(a*np.cos(turn)-b*np.sin(turn))*radius+bend
+    z=(b*np.cos(turn)+a*np.sin(turn))*radius+length*r.uniform(-.269,.261)*u*u
+    y=u*length+x*r.uniform(-.165,.174)
+    heat=end**9*r.uniform(.082,.247)+.109*tip+.017*grain+r.uniform(-.053,.063)
+    peel=np.clip((x-bend)/width-.69,0.,.43)*r.choice([0.,0.,2.])
+    return (np.column_stack((x,y,-z)),f),dict(heat=heat,peel=peel)
+
+
+def fries(s,bed,center,angle,count):
+    r=s.rng
+    food=s.ingredient('French fries, fried in vegetable oil',170698,r.uniform(.637,.779))
+    m=Surface('fried potato','f1b842',.329,scatter=1.25,coat=.087)
+    streak=m.noise(3.72,4,.495,stretch=(1,2.66,1))
+    grain=m.noise(.81,4,.38)
+    patches=m.noise(11.38,5,.46)
+    heat=m.math('ADD',shader_attr(m,'heat'),m.mix(streak,patches,.55))
+    flesh=m.ramp(heat,[(.21,'fff1cc'),(.356,'ffd584'),(.493,'f4b549'),(.639,'db811b'),
+                         (.792,'923906'),(.944,'411905')])
+    peel=m.ramp(streak,[(.176,'6b2605'),(.421,'9e4312'),(.667,'e69239')])
+    m.set('Base Color',m.mix(flesh,peel,shader_attr(m,'peel')))
+    m.set('Roughness',m.ramp(grain,[(.28,.192),(.661,.461)]))
+    m.bump(patches,.314).bump(streak,.592,.742).bump(grain,.277,.769)
+    width=r.uniform(6.73,9.32)
+    for i in range(count):
+        geo,attrs=shoestring(r,width)
+        spin=(r.normal(0.,.113),r.normal(0.,.324),angle+r.normal(0.,.69))
+        vegetable(s,bed,center,angle,food,m.mat,'fry',i,geo,spin,attrs,(14.,23.))
+    return food
 
 
 def wedge(r):
