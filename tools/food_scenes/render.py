@@ -9,7 +9,7 @@ import subprocess
 import numpy as np
 import bpy
 from mathutils import Vector, Euler
-from geometry import Scene
+from geometry import Scene, save_solids
 from room import kitchen, vessel
 from shaders import material_passes
 from recipes import RECIPES
@@ -108,7 +108,8 @@ def run(args):
     if args.layout=='mixed' and args.recipe!='salmon': raise ValueError("Layout not available for this recipe")
     z=recipe(scene,vessel(scene,kind),kind)
     cam=camera(sc,np.random.default_rng([args.seed,args.view,5001]),z)
-    label=dict(seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,layout=args.layout,
+    save_solids(scene,dest)
+    label=dict(solids="solids.npz",samples=args.samples,engine=bpy.app.version_string,seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,layout=args.layout,
         camera=cam,lighting=lighting,solver=getattr(scene,"solver",None),**scene.labels())
     (dest/'scene.json').write_text(json.dumps(label,allow_nan=False,indent=1))
     render(sc,dest/'rgb.exr')

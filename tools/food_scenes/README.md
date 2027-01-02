@@ -45,3 +45,7 @@ Open blind.html before inspect.html. The first shuffles photos and renders at th
 ## Modeling references
 
 The camera model takes inspiration from [Brooks et al. on sensor noise and processing](https://openaccess.thecvf.com/content_CVPR_2019/papers/Brooks_Unprocessing_Images_for_Learned_Raw_Denoising_CVPR_2019_paper.pdf). [Huang et al. describe synchronized RGB, depth and confidence](https://openaccess.thecvf.com/content/CVPR2025W/MAI/supplemental/Huang_Robust_6DoF_Pose_CVPRW_2025_supplemental.pdf). The references inform the model structure. Neither provides calibration for the generated scenes.
+
+### Auditing volumes
+
+New renders include `solids.npz`. Look up a part's `mesh` in `names`, then slice `vertices_m` by adjacent `vertex_offsets` and `triangles` by adjacent `triangle_offsets`. Triangle indices are local to each slice. Use `part_id` to look up the corresponding `local_to_world_m` homogeneous transform. Shared meshes have one copy and multiple poses. These solids cover food only. The background is identified in the pixel passes. The validator checks for open edges, inconsistent winding and non-rigid transforms and independently integrates oriented triangle area times centroid to recover volume. This checks the integrity of each simulated solid. It cannot detect every intersection between separate foods or verify the density assumptions.

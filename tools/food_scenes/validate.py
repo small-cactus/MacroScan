@@ -15,9 +15,47 @@ def require(ok, message):
     if not ok: raise ValueError(message)
 
 
+def check_solids(path,label):
+    """Check topology, orientation, volumes and pose correspondence without Blender."""
+    with np.load(path) as data:
+        names=data['names'].tolist()
+        vo,to=data['vertex_offsets'],data['triangle_offsets']
+        verts,faces=data['vertices_m'],data['triangles']
+        require(len(vo)==len(to)==len(names)+1 and vo[0]==to[0]==0 and
+                vo[-1]==len(verts) and to[-1]==len(faces),'geometry offsets')
+        require(len(set(names))==len(names) and set(names)=={p['mesh'] for p in label['parts'].values()},'mesh inventory')
+        volumes={}
+        for j,name in enumerate(names):
+            v=verts[vo[j]:vo[j+1]].astype(np.float64)
+            f=faces[to[j]:to[j+1]]
+            require(np.isfinite(v).all() and f.min()>=0 and f.max()<len(v),'mesh bounds')
+            # A consistently wound closed surface has each directed edge once
+            # and its reverse once. Encode a pair of indices with 64-bit math.
+            a=f.astype(np.int64).ravel()
+            b=f[:,[1,2,0]].ravel().astype(np.int64)
+            forward=np.sort(a*len(v)+b)
+            require((np.diff(forward)>0).all() and np.array_equal(forward,np.sort(b*len(v)+a)),
+                    'mesh is open or inconsistently wound: '+name)
+            p,q,r=v[f].transpose(1,0,2)
+            normal=np.cross(q-p,r-p)
+            vol=np.sum(normal*(p+q+r)/3)*1e6/6
+            require(vol>0,'mesh volume')
+            volumes[name]=vol
+        poses=data['local_to_world_m']
+        ids=data['part_id'].tolist()
+        require(ids==sorted(map(int,label['parts'])) and poses.shape==(len(ids),4,4),'pose IDs')
+        R=poses[:,:3,:3]
+        np.testing.assert_allclose(np.linalg.det(R),1.,atol=2e-6)
+        np.testing.assert_allclose(R.transpose(0,2,1)@R,np.broadcast_to(np.eye(3),R.shape),atol=2e-6)
+        parts=[label['parts'][str(k)] for k in ids]
+        np.testing.assert_allclose(poses[:,:3,3]*1000,[p['center_mm'] for p in parts],atol=.0002)
+        np.testing.assert_allclose([volumes[p['mesh']] for p in parts],[p['volume_cc'] for p in parts],rtol=1e-8)
+
+
 def validate(path):
     folder=Path(path)
     label=json.loads((folder/'scene.json').read_text())
+    if 'solids' in label: check_solids(folder/'solids.npz',label)
     cam=label['camera']
     w,h=cam['width'],cam['height']
     with Image.open(folder/'photo.jpg') as img:
@@ -38,6 +76,9 @@ def validate(path):
     for key,info in label['ingredients'].items():
         desc,*per100=TABLE[info['fdc_id']]
         require(desc==info['food'] and count[key]==info['count']>0,'identity or count')
+        require(info['density_g_cc']>0 and info['volume_cc']>0,'invalid material')
+        np.testing.assert_allclose(info['volume_cc']*info['density_g_cc'],mass[key],rtol=1e-9)
+        np.testing.assert_allclose([info['per_100g'][n] for n in NAMES],per100)
         amounts=np.array([100,*per100])*mass[key]*.01
         np.testing.assert_allclose(amounts,[info['nutrition'][i] for i in ('grams',*NAMES)],rtol=1e-9)
         if info['target']: totals+=amounts
@@ -68,6 +109,10 @@ def validate(path):
         require(np.array_equal(np.isfinite(depth['sensor_mm']),depth['valid']),'invalid pixels')
         np.testing.assert_allclose(np.diag([w/192,h/256,1])@depth['K'],cam['K'])
         ing=gt['ingredient_id']
+        mapping=np.zeros(65536,dtype=np.uint16)
+        for k,p in label['parts'].items(): mapping[int(k)]=p['ingredient']
+        require(np.array_equal(ing,mapping[ids]),'ingredient provenance')
+        require(np.all(gt['kcal_per_g'][ing==0]==0),'background calories')
         targets={int(k) for k,v in label['ingredients'].items() if v['target']}
         require(np.array_equal(gt['target'],np.isin(ing,list(targets))),'target mask')
         for k,info in label['ingredients'].items():

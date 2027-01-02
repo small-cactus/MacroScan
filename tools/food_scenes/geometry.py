@@ -151,3 +151,32 @@ class Scene:
                 for k,x in entry["nutrition"].items():
                     totals[k] += x
         return dict(ingredients=self.entries, parts=self.parts, background=self.background, totals=totals)
+
+
+def save_solids(scene, folder):
+    """Keep original local triangle coordinates once per food mesh, plus every pose."""
+    bpy.context.view_layer.update()
+    meshes = {}
+    poses = {}
+    for ob in bpy.context.scene.objects:
+        if ob.pass_index in scene.parts:
+            meshes[ob.data.name] = ob.data
+            poses[ob.pass_index] = np.array(ob.matrix_world, dtype=np.float32)
+    if set(poses) != set(scene.parts):
+        raise ValueError('Missing food pose')
+    names, vertices, triangles = [], [], []
+    vo, to = [0], [0]
+    for name, mesh in sorted(meshes.items()):
+        mesh.calc_loop_triangles()
+        vs = np.empty(len(mesh.vertices)*3, np.float32)
+        fs = np.empty(len(mesh.loop_triangles)*3, np.int32)
+        mesh.vertices.foreach_get('co', vs)
+        mesh.loop_triangles.foreach_get('vertices', fs)
+        names.append(name)
+        vertices.append(vs.reshape(-1,3))
+        triangles.append(fs.reshape(-1,3))
+        vo.append(vo[-1]+len(mesh.vertices))
+        to.append(to[-1]+len(mesh.loop_triangles))
+    np.savez_compressed(folder/'solids.npz', names=names, vertex_offsets=vo,
+        triangle_offsets=to, vertices_m=np.concatenate(vertices), triangles=np.concatenate(triangles),
+        part_id=sorted(poses), local_to_world_m=np.stack([poses[k] for k in sorted(poses)]))
