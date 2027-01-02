@@ -8,6 +8,7 @@ import numpy as np
 
 from sensor import phone
 from suite import plan
+from catalog import FAMILIES
 from validate import check_solids
 
 
@@ -18,7 +19,13 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(len({p['seed'] for p in plans}),len(plans))
         self.assertEqual(Counter(p['split'] for p in plans),dict(train=4800,dev=600,lockbox_test=600))
         for split in ('train','dev','lockbox_test'):
-            self.assertEqual(len({p['recipe'] for p in plans if p['split']==split}),6)
+            counts=Counter(p['recipe'] for p in plans if p['split']==split)
+            self.assertEqual(set(counts),set(FAMILIES))
+            self.assertLessEqual(max(counts.values())-min(counts.values()),1)
+        for p in plans:
+            k=p['scene']%60
+            self.assertEqual(p['split'],'train' if k<48 else 'dev' if k<54 else 'lockbox_test')
+            self.assertIn(p['vessel'],FAMILIES[p['recipe']])
 
     def test_camera_population(self):
         from optics import capture_profile
@@ -70,6 +77,30 @@ class SceneTests(unittest.TestCase):
         pos=b.drop(stamp,[0,0],balance=True)
         self.assertTrue(11.3<pos[2]<11.6)
 
+    def test_film(self):
+        from liquid import flow,sheet
+        from topology import self_intersections
+        c=np.arange(-25,26)
+        x,y=np.meshgrid(c,c)
+        # A tilted rigid plane should send the liquid downhill without
+        # creating negative thickness or adding mass at a grid boundary.
+        slope=x*.17
+        heights=4.*np.exp(-(x*x+y*y)/26.)
+        state=flow(slope,heights,84)
+        self.assertGreaterEqual(state.min(),0.)
+        self.assertAlmostEqual(float(state.sum()/heights.sum()),1.,places=5)
+        self.assertLess((state*x).sum()/state.sum(),-1.)
+        # A wet ring surrounds an open, dry center.
+        h=np.where((x*x+y*y<196)&(x*x+y*y>36),.86,0.)
+        v,faces=sheet(c,slope,h)
+        f=np.array(faces)
+        edges=np.sort(f[:,[[0,1],[1,2],[2,0]]].reshape(-1,2),axis=1)
+        self.assertTrue((np.unique(edges,axis=0,return_counts=True)[1]==2).all())
+        self.assertFalse(len(self_intersections(v,f)))
+        self.assertGreater(np.linalg.norm(v[:,:2],axis=1).min(),5.)
+        a,b,d=v[f].transpose(1,0,2)
+        self.assertGreater(np.sum(a*np.cross(b,d)),0.)
+
     def test_response(self):
         from depth_response import response
         z=np.full((256,192),116.,'f')
@@ -89,7 +120,7 @@ class SceneTests(unittest.TestCase):
 
     def test_mesh_folds(self):
         from topology import self_intersections
-        from recipes import blueberry
+        from fruit import blueberry
         from salmon import cube
         from geometry import Scene, save_solids
         import bpy

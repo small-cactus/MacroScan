@@ -10,29 +10,29 @@ import sys
 import numpy as np
 from validate import validate
 from check_pairs import matched
+from catalog import FAMILIES
 
 HERE=Path(__file__).resolve().parent
-VERSION='synthetic-v0.1.0'
-FAMILIES={
-    'berries': ('bowl',),
-    'salmon': ('plate','bowl'),
-    'snack': ('plate','board'),
-    'caprese': ('plate','board'),
-    'mediterranean': ('plate',),
-    'beans': ('plate',),
-}
+VERSION='synthetic-v0.2.0'
 
 
 def plan(index):
     # All views and layouts of a scene are indivisible. Independent
     # namespaces keep held-out scenes out of the development sampler.
     rng=np.random.default_rng([index,311])
-    family=list(FAMILIES)[index%len(FAMILIES)]
-    group=index//len(FAMILIES)
+    # Split assignment must never change when families are added.
+    block,offset=divmod(index,60)
+    if offset<48:
+        split,position='train',block*48+offset
+    elif offset<54:
+        split,position='dev',block*6+offset-48
+    else:
+        split,position='lockbox_test',block*6+offset-54
+    family=list(FAMILIES)[position%len(FAMILIES)]
     seed=int(np.random.SeedSequence([index,798]).generate_state(1,dtype='uint64')[0])
     return dict(scene=index,seed=seed,recipe=family,
         vessel=str(rng.choice(FAMILIES[family])),
-        split='lockbox_test' if group%10==9 else 'dev' if group%10==8 else 'train')
+        split=split)
 
 
 def fingerprint():

@@ -1,76 +1,11 @@
 """Assemblies. All recipe solids use outward-wound closed surfaces."""
-from math import pi, tau, sin, cos, sqrt
+from math import pi, tau, sin, cos
 from contact import Bed
 from salmon import salmon
 from geometry import ellipsoid, rings
 from shaders import Surface, mottled
 import numpy as np
-
-
-def blueberry_mat():
-    s=Surface("blueberry wax","35385b",.48,scatter=.46)
-    frost=s.noise(7.2,5,.73)
-    pores=s.noise(.33,2.5)
-    macro=s.ramp(frost,[(.28,'15111d'),(.43,'1f1c35'),(.48,'323750'),(.55,'535f78'),(.7,'83909f')])
-    ring=s.ramp(s.axis('Z',True),[(.92,0),(.956,.7),(.98,1)])
-    s.set('Base Color',s.mix(macro,'191425',ring))
-    s.set("Roughness",s.ramp(frost,[(.3,.19),(.69,.61)]))
-    return s.bump(pores,.043).bump(frost,.093).mat
-
-
-def blueberry(a):
-    # Depressed stem cavity with a five-pointed, slightly irregular calyx.
-    p=[(0,-.88),(.09,-.94),(.26,-.93),(.5,-.81),(.72,-.66),(.9,-.43),
-       (.98,-.22),(1,.05),(.95,.31),(.83,.56),(.65,.71),(.45,.814),
-       (.34,.838),(.27,.846),(.245,.92),(.225,.922),(.209,.827),(.142,.774),(.07,.743),(0,.76)]
-    def deform(x,y,z,t):
-        f=1+.02*sin(3*t+z)+.009*cos(8*t-z)
-        v=cos(5*t)
-        f+=.24*v*max(0,z)**4
-        z+=.085*v*max(0,z)**5
-        return a*f*x,a*f*y*.97,a*z
-    return rings([(a*r,a*z) for r,z in p],n=40,
-        deform=lambda x,y,z,t: deform(x/a,y/a,z/a,t))
-
-
-def bramble(radius,seed):
-    # Uneven packing of individual drupelets on a hollow, tapered receptacle.
-    rng=np.random.default_rng(741+seed)
-    n=128
-    a=np.arange(n)*tau/n
-    z=np.linspace(-.999,.998,104)
-    u,v=np.meshgrid(a,z)
-    r=(1-v*v)**.37*(.793+.185*v)
-    xyz=np.stack([r*np.cos(u),r*np.sin(u),v*1.015],-1)
-    delta=np.full(u.shape,100.)
-    for row in range(9):
-        height=-np.cos(pi*(row+.5)/9)
-        b=(1-height**2)**.37*(.793+.185*height)
-        cells=max(3,round(tau*b/.357))
-        offset=rng.uniform(-.38,.38)+.5*(row%2)
-        for k in range(cells):
-            t=(k+offset+rng.normal(0,.074))*tau/cells
-            c=np.array([b*cos(t),b*sin(t),height+rng.normal(0,.037)])
-            diff=xyz-c
-            dist=(diff**2).sum(-1)/rng.uniform(.185,.255)**2
-            delta=np.minimum(delta,dist)
-    grain=np.sqrt(np.clip(1.-delta*.93,0,1))
-    rr=r*(.91+.165*grain+.043*np.sin(3*u+v*5)+.022*np.sin(7*u+v*2))
-    zz=v*1.052+.095*grain*v+.025*np.cos(u*4-v*7)+.045*np.sin(2*u+4*v)
-    # Invert the stem end smoothly so the material has a real, shadowed cavity.
-    zz-=np.maximum(v,0)**15*1.04
-    pts=np.stack((rr*np.cos(u),rr*np.sin(u),zz),-1).reshape(-1,3)*radius
-    pts=np.vstack(([0,0,-1.133*radius],pts,[0,0,.016*radius]))
-    tris=[]
-    for k in range(n):
-        tris.append((0,1+(k+1)%n,k+1))
-        j=1+n*(len(z)-1)
-        tris.append((j+k,j+(k+1)%n,len(pts)-1))
-    for k in range((len(z)-1)*n):
-        i=k+1
-        j=i+1 if i%n else i-n+1
-        tris.append((i,j,j+n,i+n))
-    return pts,tris
+from fruit import fruit_cluster,blueberry_mat,bramble_mat
 
 
 def cream_surface(s):
@@ -115,36 +50,6 @@ def cream_surface(s):
     x,y=np.meshgrid(bed.coords,bed.coords)
     bed.z[:]=np.where(np.hypot(x,y)<edge-.2,top(x,y),-np.inf)
     return height,edge,bed
-
-
-def bramble_mat():
-    red=Surface("ruby","c82131",.35,scatter=1.56,coat=.07)
-    red.set('Base Color',red.ramp(red.noise(5.7),[(.19,'500318'),(.45,'9c071c'),(.56,'cf1036'),(.78,'fc5946')]))
-    red.bump(red.noise(.23),.074)
-    return red.mat
-
-
-def fruit_cluster(s,bed,kind,center,limit,count,size_range,material,food):
-    r=s.rng
-    for _ in range(count):
-        radius=int(r.integers(*size_range))
-        variety=int(r.integers(6))
-        base=(kind,variety,radius)
-        geo=lambda:bramble(radius,variety) if kind=='raspberry' else blueberry(radius)
-        spin=tuple(r.uniform(-pi,pi,3))
-        shape=bed.stamp((base,spin),geo,spin)
-        where=r.normal(center,14.,2)
-        points=r.normal(where,15.,(63,2))
-        points[-12:]=r.uniform(-limit,limit,(12,2))
-        points=points[np.linalg.norm(points,axis=1)<limit-radius]
-        if not len(points): continue
-        penalty=.24*np.linalg.norm(points-where,axis=1)+r.exponential(1.,len(points))
-        z=bed.drop(shape,points,penalty,embed=.15,balance=True)
-        if z is None and s.entries[food]['count']==0:
-            # Include at least one fruit of each requested kind.
-            z=bed.drop(shape,points,penalty,embed=.15)
-        if z is None: continue
-        s.mesh(kind,shape.mesh,material,z,spin,food,cache=base)
 
 
 def oats(s,bed,edge,angle):
@@ -209,8 +114,12 @@ def breakfast(s,base,kind):
     return height+13
 
 
-RECIPES={'berries':(breakfast,['bowl']),'salmon':(salmon,['plate','bowl'])}
-
 from assemblies import assembly, RECIPES as CLUSTERS
-for recipe in CLUSTERS:
-    RECIPES[recipe]=(assembly(recipe),['plate','board'] if recipe in ('snack','caprese') else ['plate'])
+from griddle import pancakes
+from catalog import FAMILIES
+
+BUILDERS={'berries':breakfast,'salmon':salmon,'pancakes':pancakes,
+          **{key:assembly(key) for key in CLUSTERS}}
+if set(BUILDERS)!=FAMILIES.keys():
+    raise ValueError("A registered family needs both a recipe and compatible serving vessels")
+RECIPES={key:(BUILDERS[key],vessels) for key,vessels in FAMILIES.items()}

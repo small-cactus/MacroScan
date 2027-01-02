@@ -13,7 +13,7 @@ python -m pip install -r requirements.txt
 python suite.py --out /path/to/dev-set --start 48 --count 6 --paired --views 2 --limit-gib 4
 ```
 
-This generates a dev scene from each of the six current families. Each scene has two camera views. The salmon scene also has two layouts. Change the start index for another batch. Add `--gpu METAL` on a compatible Mac. The CPU is the default. Hardware and renderer versions can change the exact pixels and the physics simulation. The reproducibility checks compare the recipe, transforms and camera parameters independently.
+This generates six development scenes. Families cycle independently inside each split. See `catalog.py` for the compatible combinations. Each scene has two camera views. The salmon scene also has two layouts. Change the start index for another batch. Add `--gpu METAL` on a compatible Mac. The CPU is the default. Hardware and renderer versions can change the exact pixels and the physics simulation. The reproducibility checks compare the recipe, transforms and camera parameters independently.
 
 Use `--width 1440 --samples 96` for 1440 × 1920 imagery. The quick preview defaults to 768 × 1024. Width must be divisible by three. Full multilayer data takes much more room than JPEGs. The suite checks a conservative estimate before each scene and leaves 2 GiB free. Both are preflight checks. Monitor actual use for large runs. Restart with the same arguments to skip complete scenes. A partial folder is kept for inspection on failure. Move it before retrying that index. Use a new destination after changing the source or configuration.
 
@@ -32,7 +32,7 @@ For a local human review, collect one validated frame per subdirectory of a gall
 python review.py /path/to/gallery /path/to/review /path/to/real/*.jpg
 ```
 
-Open blind.html before inspect.html. The first shuffles photos and renders at the same display size and collects a forced choice for each. It calculates scores in memory. It never sends results anywhere. The second switches among ten aligned render passes. For a formal test use previously unseen images, match meal type and framing, hide image provenance, randomize order, recruit independent viewers and record viewing distance. A small pilot cannot establish visual equivalence.
+Open blind.html before inspect.html. The first shuffles photos and renders at the same display size and collects a forced choice for each. It calculates scores in memory. It never sends results anywhere. The second switches among the available render passes. For a formal test use previously unseen images, match meal type and framing, hide image provenance, randomize order, recruit independent viewers and record viewing distance. A small pilot cannot establish visual equivalence.
 
 ## Data contract
 
@@ -78,3 +78,9 @@ Rendering a bundle also requires a C++17 compiler on macOS or Linux. The first p
 `mass.npz` contains `grams[ingredient_id - 1, y, x]`. This integrates all simulated material inside each sharp camera pixel's pyramid, including completely covered solids. The generation model treats individual ingredient masses as additive even where soft contact allows a small overlap. For each oriented triangle, clipping in homogeneous camera coordinates gives its in-frame part. Clipping in screen coordinates with affine reciprocal depth then gives its intersection with each pixel. A fan triangle with signed projected area A and axial depths z₁, z₂ and z₃ contributes A z₁ z₂ z₃ / (3 fx fy) cubic mm. Summation over an oriented closed solid cancels the empty space between the camera and the food.
 
 `in_frame_g` and `outside_g` preserve framing losses separately, without rescaling the visible image to the full mass. Tiny residuals can come from floating-point geometry. `behind_other_food_center_g` reports the mass in pixels where another ingredient is frontmost at the center. That is a visibility proxy, especially at object boundaries. Use only target ingredients for meal totals. For example, multiply a target's gram map by its `per_100g.protein_g / 100` then sum across ingredients for a protein map. Map tests cover subpixel solids, occlusion, camera clipping, a half-cropped object and conservation when resolution changes.
+
+### Flexible food and sauces
+
+The pancake generator ties edge thickness, vapor outlets and griddle browning together, informed by [experiments on pancake formation](https://www.ucl.ac.uk/brain-sciences/news/2016/feb/understanding-physics-pancakes-save-sight). Each layer bends over the stack beneath it. A pat of butter, a pour of maple syrup and fruit vary by seed. For syrup the simulator evolves a gravity-driven height field with conservative face fluxes, cubic mobility, a curvature term and a spreading threshold. See [viscous thin films](https://www.mis.mpg.de/pattern-formation-energy-landscapes-scaling-laws/viscous-thin-films) for the underlying approximation. The coefficients and timescale are hypotheses. The height field cannot model airborne drops, undercuts or absorption by a porous pancake. The camera traces refracted rays through a closed liquid mesh. Direct shadow transport uses a straight-through approximation.
+
+The scene manifest distinguishes poured, simulated and meshed volumes. A small amount can fall below the geometric contour cutoff. Only the closed mesh contributes to the portion labels. Tests check flow direction, volume preservation, holes and boundary closure.

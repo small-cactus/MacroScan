@@ -116,7 +116,7 @@ def run(args):
     if args.layout=='mixed' and args.recipe!='salmon': raise ValueError("Layout not available for this recipe")
     z=recipe(scene,vessel(scene,kind,args.recipe),kind)
     diameter={'bowl':204*getattr(scene,'bowl_scale',1.),'plate':272,'board':334}[kind]
-    cam=camera(sc,np.random.default_rng([args.seed,args.view,5001]),z,kind,diameter,lighting['illuminant'])
+    cam=camera(sc,np.random.default_rng([args.seed,args.view,5001]),z,kind,getattr(scene,"frame_width_mm",diameter),lighting['illuminant'])
     save_solids(scene,dest)
     label=dict(solids="solids.npz",samples=args.samples,engine=bpy.app.version_string,seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,layout=args.layout,
         camera=cam,lighting=lighting,solver=getattr(scene,"solver",None),**scene.labels())
