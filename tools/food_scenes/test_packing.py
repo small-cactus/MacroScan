@@ -79,6 +79,41 @@ class ColumnTests(unittest.TestCase):
                                (2,1,pedestal-[4,0,0],f),(3,2,top,f)],.125,balance=True)
         self.assertGreater(margin[3],.8)
 
+    def test_contact_boundaries(self):
+        # A nearly invisible ledge provides the second load-bearing
+        # patch. A fixed raster can pass entirely between its edges.
+        foot,f=box(-2.,0.)
+        sheet,_=box(.1,1.)
+        sheet[:,:2]*=6.
+        ledge=foot*[.002,1.,1.]+[4.055,0.,0.]
+        base=foot+[0.,0.,-3.]
+        base[:,:2]*=12.
+        for dx in (0.,2.013,8.111):
+            data=[(i,i,q+[dx,0.,0.],f) for i,q in enumerate((base,foot-[4.,0.,0.],ledge,sheet))]
+            for step in (.144,.21,.32):
+                *_,contacts=sample(data,step,balance=True,contact_ids=[3])
+                x,y,n,margin=contacts[3]
+                np.testing.assert_allclose([x,y,margin],[dx,0.,1.],atol=.00001)
+                self.assertEqual(n,4.)
+            *_,contacts=sample(data[:2]+[data[3]],.32,balance=True,contact_ids=[3])
+            self.assertAlmostEqual(contacts[3,3],-3.,places=5)
+
+    def test_slanted_patch(self):
+        # Top face slopes up to the right. A clearance of 0.8 mm
+        # clips the footprint to the interval [-0.35, 1] along X.
+        ramp,f=box(-3.,-.625)
+        ramp[:,2]+=.5*ramp[:,0]
+        sheet,_=box(0.,1.)
+        data=[(0,0,ramp,f),(1,1,sheet,f)]
+        *_,contacts=sample(data,.28,balance=True,contact_ids=[1])
+        np.testing.assert_allclose(contacts[1],[0.,0.,4.,.35],atol=.00001)
+        coat,_=box(1.,1.2)
+        coat[:,0]+=.5
+        *_,contacts=sample(data+[(2,2,coat,f)],.25,balance=True,contact_ids=[1],
+                           bonded={2:1},density={1:1.,2:2.})
+        np.testing.assert_allclose(contacts[1],[1./7.,0.,4.,.35+1./7.],atol=.00001)
+        with self.assertRaises(ValueError): sample(data,.25,balance=True,contact_ids=[3])
+
     def test_invalid(self):
         v,f=box(2,3)
         for a in ([],[(0,0,v,f)],[(0,0,v,f),(1,2,v,[[0,1,4],[1,3,99]])],

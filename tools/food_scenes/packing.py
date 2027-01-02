@@ -27,7 +27,36 @@ def kernel():
         return fn
 
 
-def sample(parts,step=.32,*,balance=False,bonded=None,density=None):
+@lru_cache(maxsize=1)
+def triangle_kernel():
+    with TemporaryDirectory() as tmp:
+        so=Path(tmp)/'hull.so'
+        subprocess.run([os.environ.get('CXX','c++'),'-O3','-std=c++17','-shared','-fPIC',
+                        str(Path(__file__).with_name('contact_hull.cpp')),'-o',str(so)],check=True)
+        fn=ctypes.CDLL(str(so)).contacts
+        def arr(t,nd):
+            return np.ctypeslib.ndpointer(t,ndim=nd,flags=('C_CONTIGUOUS','ALIGNED'))
+        real=arr(np.float64,2)
+        idx=arr(np.int32,1)
+        integer=ctypes.c_int
+        fn.argtypes=[real,arr(np.int32,2),integer,idx,arr(np.float64,1),idx,integer,ctypes.c_double,real]
+        fn.restype=integer
+        return fn
+
+
+def contact_polygons(points,tri,ids,owner,rho,chosen):
+    """Density-weighted center, vertex count and signed support hull margin."""
+    selected=np.zeros(len(owner),np.int32)
+    if (not np.isfinite(rho).all() or any(k<=0 or k>=len(owner) or owner[k]!=k or rho[k]<=0 for k in chosen)):
+        raise ValueError('Invalid support check')
+    selected[list(chosen)]=1
+    result=np.zeros((len(owner),4))
+    status=triangle_kernel()(points,tri,len(tri),owner[ids],rho[ids],selected,len(selected),.8,result)
+    if status: raise ValueError('Failed to resolve contact hulls, status '+str(status))
+    return result
+
+
+def sample(parts,step=.32,*,balance=False,bonded=None,density=None,contact_ids=None):
     """Iterate (part, ingredient, world vertices mm, triangles), with support first."""
     verts,faces,ids=[],[],[]
     ingredients={}
@@ -69,24 +98,28 @@ def sample(parts,step=.32,*,balance=False,bonded=None,density=None):
         if not (shell and core and shell in ingredients and core in ingredients and core not in bonded):
             raise ValueError('Bad bond between solids')
         owner[shell]=core
-    result=kernel()(points,tri,len(tri),np.concatenate(ids),owner,lookup,len(pairs),n,step,rows,pairs,stats,
+    ids=np.concatenate(ids)
+    result=kernel()(points,tri,len(tri),ids,owner,lookup,len(pairs),n,step,rows,pairs,stats,
                     bearing,axes,len(axes),.8)
     if result: raise ValueError('Unbalanced solid ray event, status '+str(result))
     if bonded: rows[:,1]=rows[owner,1]
     if balance:
         # Worst separating plane through the projected load-bearing points.
         # Positive extends past the centroid. Negative indicates overhang.
+        rho=np.array([(density[food] if density else 1.) if food else 0. for food in lookup],float)
+        if not np.isfinite(rho).all() or (rho[lookup>0]<=0).any() or (bonded and not density):
+            raise ValueError('Invalid density for contact audit')
         if bonded:
-            rho=np.array([density[food] if food else 0. for food in lookup])
-            if not np.isfinite(rho).all() or (rho[lookup>0]<=0).any():
-                raise ValueError('Invalid density for contact audit')
             masses=np.bincount(owner,rows[:,0]*rho,minlength=len(owner))
             xy=np.array([np.bincount(owner,m*rho,minlength=len(owner)) for m in bearing[:,:2].T]).T
             center=xy/np.maximum(masses[:,None],1.e-20)
         else:
             center=bearing[:,:2]/np.maximum(rows[:,0:1],1.e-20)
         margin=(bearing[:,3:]-center@axes.T).min(axis=1)
-        return rows,pairs,stats,margin[owner],bearing[owner,2]
+        values=rows,pairs,stats,margin[owner],bearing[owner,2]
+        if contact_ids is not None:
+            return (*values,contact_polygons(points,tri,ids,owner,rho,contact_ids))
+        return values
     return rows,pairs,stats
 
 
@@ -131,12 +164,17 @@ def report(path,step=.32,guest=False):
     if not guest and label.get('recipe')=='salad':
         bonded={item['coat']:item['leaf'] for item in label['solver']['dressing']['patches']}
     density={int(k):v['density_g_cc'] for k,v in label['ingredients'].items()}
-    with np.load(root/'solids.npz') as solids:
-        rows,pairs,stats,margin,area=sample(world(solids,label,guest),step,balance=True,
-                                            bonded=bonded,density=density)
     mask=group(label,guest)
     target=[int(k) for k,p in label['parts'].items() if p['ingredient'] in mask]
     volume=np.array([label['parts'][str(k)]['volume_cc'] for k in target])
+    body={}
+    for k in target:
+        i=bonded.get(k,k)
+        body[i]=body.get(i,0.)+label['parts'][str(k)]['volume_cc']
+    large=[k for k in body if body[k]>.25]
+    with np.load(root/'solids.npz') as solids:
+        rows,pairs,stats,margin,area,support=sample(world(solids,label,guest),step,balance=True,
+                                            bonded=bonded,density=density,contact_ids=large)
     sampled=rows[:,0].sum()
     if sampled<=0: raise ValueError('No measurable food on the support')
     def details(k):
@@ -148,16 +186,19 @@ def report(path,step=.32,guest=False):
     gaps.sort(key=lambda k:-label['parts'][str(k)]['volume_cc'])
     collisions=[k for k in target if rows[k,2]+rows[k,3]>.1]
     collisions.sort(key=lambda k:-rows[k,2]-rows[k,3])
-    body={}
-    for k in target:
-        i=bonded.get(k,k)
-        body[i]=body.get(i,0.)+label['parts'][str(k)]['volume_cc']
-    large=[k for k in body if body[k]>.25]
-    tips=[k for k in large if margin[k]<-1.]
-    tips.sort(key=lambda k:margin[k])
-    balance=dict(test='isolated_vertical_load_v1',tolerance_mm=.8,directions=32,
-                 pieces=len(large),overhangs=len(tips),largest=[details(k) for k in tips[:10]],
-                 overhang_cc=sum(body[k] for k in tips),bonds=len(bonded))
+    tips=sorted((k for k in large if support[k,3]<-1.),key=lambda k:support[k,3])
+    grid=sorted((k for k in large if margin[k]<-1.),key=lambda k:margin[k])
+    def load(k):
+        value=support[k,3]
+        return dict(details(k),grid_balance_mm=float(margin[k]) if np.isfinite(margin[k]) else None,
+                    balance_mm=float(value) if np.isfinite(value) else None,
+                    load_center_mm=support[k,:2].tolist(),hull_vertices=int(support[k,2]))
+    disagreements=sorted(set(tips)^set(grid))
+    balance=dict(test='contact_polygons_v2',tolerance_mm=.8,margin_threshold_mm=-1.,
+                 pieces=len(large),overhangs=len(tips),largest=[load(k) for k in tips[:10]],
+                 overhang_cc=sum(body[k] for k in tips),bonds=len(bonded),
+                 grid=dict(overhangs=len(grid),directions=32,disagreements=len(disagreements),
+                           examples=[load(k) for k in disagreements[:10]]))
     return dict(balance=balance,method='orthographic_columns_v1',step_mm=step,parts=len(target),
         sampled_cc=sampled*.001,exact_cc=volume.sum(),union_cc=stats[0]*.001,
         relative_volume_error=abs(sampled*.001/volume.sum()-1.),

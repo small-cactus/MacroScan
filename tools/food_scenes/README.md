@@ -186,7 +186,7 @@ Archived Blender objects use zero for the single-food ID on a mixture and carry 
 
 ### Detect pieces that could tip
 
-The packing audit also projects uniform-density centroids onto the support plane. It samples contacts within 0.8 mm and tests the supporting region along 32 horizontal directions. A piece over 0.25 cc with a centroid more than 1 mm beyond that region is flagged in `packing.balance`. This diagnostic distinguishes an unsupported overhang from a bridge resting on two edges. It does not model adhesion, a counterweight on top, interlocking parts, or side forces. Use it to find scenes for closer inspection. The separation and interpenetration gates run independently.
+The packing audit integrates signed tetrahedral volumes and moments to find the projected center of mass of each body, including the weight of any bonded coating. Downward and upward triangles from distinct bodies are clipped against each other in XY and against a 0 to 0.8 mm clearance interval. The resulting contact polygons form a convex support hull. Coincident vertices are merged at 0.00001 mm for stable orientation tests. If a body over 0.25 cc has its center more than 1 mm outside the hull, it is flagged in `packing.balance`. An independent grid estimate with 32 horizontal directions remains in `packing.balance.grid`, including examples where the two checks disagree. This diagnostic distinguishes an unsupported overhang from a bridge resting on two edges. It does not model adhesion, a counterweight on top, interlocking parts, or side forces. Use it to find scenes for closer inspection. The separation and interpenetration gates run independently.
 
 ### Full servings and leftovers
 
