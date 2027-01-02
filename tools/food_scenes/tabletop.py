@@ -400,6 +400,9 @@ class Guest(Scene):
     def ingredient(self,name,fdc,density,target=False):
         return self.parent.ingredient(name,fdc,density,False)
 
+    def mixture(self,name,inputs,density,*,water_loss=0.,target=False):
+        return self.parent.mixture(name,inputs,density,water_loss=water_loss,target=False)
+
     def mesh(self,name,geo,material,xyz=(0,0,0),rotation=(0,0,0),food=0,
              smooth=True,cache=None):
         return self.parent.mesh('second '+name,geo,material,self.slot.point(*xyz),

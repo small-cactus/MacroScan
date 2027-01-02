@@ -86,6 +86,30 @@ class Scene:
             density_g_cc=density, per_100g=dict(zip(NUTRIENTS, facts)), volume_cc=0., count=0)
         return i
 
+    def mixture(self,name,inputs,density,*,water_loss=0.,target=True):
+        """A homogeneous solid with a known recipe. All ratios are by mass.
+
+        The loss term is water in the same units as the inputs. Only free
+        water can be removed. Dissolved minerals remain in the final solid.
+        """
+        if (not np.isfinite([density,water_loss]).all() or density<=0 or
+                not 0.<=water_loss<=inputs.get(174158,0.) or len(inputs)<2):
+            raise ValueError('Invalid mixture or evaporation')
+        parts=[]
+        for code,amount in inputs.items():
+            desc,*per100=USDA[code]
+            if not np.isfinite(amount) or amount<=0. or any(v is None for v in per100):
+                raise ValueError('Invalid component mass or nutrient values')
+            parts.append(dict(fdc_id=code,food=desc,parts_by_mass=amount,
+                              per_100g=dict(zip(NUTRIENTS,per100))))
+        final=sum(inputs.values())-water_loss
+        facts={k:sum(p['parts_by_mass']*p['per_100g'][k] for p in parts)/final for k in NUTRIENTS}
+        recipe=dict(method='homogeneous_water_loss_v1',components=parts,water_loss_parts=water_loss)
+        i=len(self.entries)+1
+        self.entries[i]=dict(name=name,fdc_id=None,food=name,target=target,density_g_cc=density,
+                             per_100g=facts,volume_cc=0.,count=0,recipe=recipe)
+        return i
+
     def mesh(self, name, geo, material, xyz=(0,0,0), rotation=(0,0,0), food=0,
              smooth=True, cache=None):
         if cache is not None and cache in self.mesh_cache:
@@ -118,7 +142,9 @@ class Scene:
             ob.pass_index = len(self.parts)+1
             ob['ingredient_id']=int(food)
             ob['food_name']=label['name']
-            ob['fdc_id']=int(label['fdc_id'])
+            ob['fdc_id']=int(label['fdc_id'] or 0)
+            if 'recipe' in label:
+                ob['recipe_fdc_ids']=[component['fdc_id'] for component in label['recipe']['components']]
             ob['target']=bool(label['target'])
             ob['grams']=float(volume*label['density_g_cc'])
             self.parts[ob.pass_index] = dict(ingredient=food, volume_cc=volume,
@@ -158,6 +184,15 @@ class Scene:
         for entry in self.entries.values():
             grams = entry["volume_cc"]*entry["density_g_cc"]
             entry["nutrition"] = dict(grams=grams, **{n:x*grams/100 for n,x in entry["per_100g"].items()})
+            if 'recipe' in entry:
+                recipe=entry['recipe']
+                ingredients=recipe['components']
+                net=sum(c['parts_by_mass'] for c in ingredients)-recipe['water_loss_parts']
+                unit=grams/net
+                recipe['evaporated_g']=recipe['water_loss_parts']*unit
+                for c in ingredients:
+                    c['input_g']=unit*c['parts_by_mass']
+                    c['retained_g']=c['input_g']-(recipe['evaporated_g'] if c['fdc_id']==174158 else 0.)
             if entry["target"]:
                 for k,x in entry["nutrition"].items():
                     totals[k] += x

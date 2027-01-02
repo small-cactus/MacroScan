@@ -271,7 +271,11 @@ function update(rebuild=true,page=null) {
     el('detail').textContent=part<0?'Entire ingredient weighs '+grams(group.nutrition.grams):
       'Whole piece '+grams(data.total[part])+' · '+grams(view.inside[part])+' in frame · '+
        view.frontCount[part].toLocaleString('en-US')+' front pixels'
-    el('source').textContent='USDA '+group.fdc_id+' · '+group.food
+    if(group.recipe) {
+      const fraction=result.grams/group.nutrition.grams
+      const names=group.recipe.components.map(c=>grams(c.input_g*fraction)+' '+c.food+' (USDA '+c.fdc_id+')')
+      el('source').textContent='Before cooking · '+names.join(', ')+'. Water lost · '+grams(group.recipe.evaporated_g*fraction)
+    } else el('source').textContent='USDA '+group.fdc_id+' · '+group.food
   }
   document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)))
   if(mode!=='photo') {

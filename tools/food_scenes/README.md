@@ -136,6 +136,17 @@ with np.load(folder / "mass.npz") as m:
 
 The writer projects one tight window per piece. Validation reconstructs every dense ingredient field independently from the sparse rows, checks sorted unique addresses, and compares each row to its mesh volume and density including any cropped mass. Sparse fields are losslessly compressed float32 values with float64 totals.
 
+### Batch recipes and cooking losses
+
+For a single USDA food, `fdc_id` is the integer reference. A homogeneous batch has `fdc_id: null` and a `recipe.components` list with the source numbers, descriptions, nutrient vectors, ratio by mass, input grams and retained grams. For example, a 172 g batch made from 100 g of bread flour, 67 g of water, 2 g of salt, 1 g of dry yeast and 2 g of olive oil can lose 22 g of water. This gives 150 g of dough with the same modeled 381.93 kcal as the inputs. Every portion contains those components in proportion to its finished mass. Evaporation can only remove added water. The method holds dissolved minerals and all tracked nutrients constant and omits fermentation chemistry.
+
+```python
+dough = scene.mixture("Pizza dough", {168896:100, 174158:67, 173468:2, 175043:1, 171413:2},
+                      density=.375, water_loss=22)
+```
+
+Archived Blender objects use zero for the single-food ID on a mixture and carry all component IDs in `recipe_fdc_ids`. The validation pass recomputes the yield, raw nutrient sums and retained masses against the source table independently. Nested or heterogeneous ingredients should instead have separate geometries and IDs.
+
 ### Detect pieces that could tip
 
 The packing audit also projects uniform-density centroids onto the support plane. It samples contacts within 0.8 mm and tests the supporting region along 32 horizontal directions. A piece over 0.25 cc with a centroid more than 1 mm beyond that region is flagged in `packing.balance`. This diagnostic distinguishes an unsupported overhang from a bridge resting on two edges. It does not model adhesion, a counterweight on top, interlocking parts, or side forces. Use it to find scenes for closer inspection. The separation and interpenetration gates run independently.

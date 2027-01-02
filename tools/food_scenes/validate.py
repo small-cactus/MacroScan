@@ -15,6 +15,38 @@ def require(ok, message):
     if not ok: raise ValueError(message)
 
 
+def nutrition_source(info,grams):
+    """Recompute concentration from reported component weights and USDA."""
+    if 'recipe' not in info:
+        name,*per100=TABLE[info['fdc_id']]
+        require(name==info['food'],'incorrect nutrient description')
+        return per100
+    r=info['recipe']
+    parts=r['components']
+    codes=[v['fdc_id'] for v in parts]
+    require(r['method']=='homogeneous_water_loss_v1' and info['fdc_id'] is None
+            and info['food']==info['name'] and len(set(codes))==len(parts)>=2,'mixture source')
+    inputs=np.asarray([c['input_g'] for c in parts],float)
+    retained=np.asarray([c['retained_g'] for c in parts],float)
+    proportion=np.asarray([c['parts_by_mass'] for c in parts],float)
+    lost=r['evaporated_g']
+    require(np.isfinite(inputs).all() and np.isfinite(proportion).all() and
+            np.all(inputs>0.) and np.all(proportion>0.) and np.all(retained>=-1.e-10)
+            and lost>=0. and r['water_loss_parts']>=0.,'invalid batch masses')
+    np.testing.assert_allclose(inputs/inputs.sum(),proportion/proportion.sum(),rtol=1.e-10)
+    np.testing.assert_allclose(lost/inputs.sum(),r['water_loss_parts']/proportion.sum(),rtol=1.e-10)
+    np.testing.assert_allclose(retained.sum(),grams,rtol=1.e-9)
+    np.testing.assert_allclose(inputs.sum()-lost,grams,rtol=1.e-9)
+    np.testing.assert_allclose(inputs-retained,lost*(np.asarray(codes)==174158),atol=1.e-10)
+    src=[]
+    for c in parts:
+        desc,*values=TABLE[c['fdc_id']]
+        require(desc==c['food'] and None not in values,'wrong recipe component')
+        np.testing.assert_array_equal(values,[c['per_100g'][k] for k in NAMES])
+        src.append(values)
+    return inputs@np.asarray(src)/grams
+
+
 def check_servings(label,gt,depth):
     records=label['ingredients']
     props=label['context']['props']
@@ -234,8 +266,8 @@ def validate(path):
         require(len(refs)==len(expected) and set(refs)==expected,'context references')
     totals=np.zeros(7)
     for key,info in label['ingredients'].items():
-        desc,*per100=TABLE[info['fdc_id']]
-        require(desc==info['food'] and count[key]==info['count']>0,'identity or count')
+        require(count[key]==info['count']>0,'ingredient count')
+        per100=nutrition_source(info,mass[key])
         require(info['density_g_cc']>0 and info['volume_cc']>0,'invalid material')
         np.testing.assert_allclose(info['volume_cc']*info['density_g_cc'],mass[key],rtol=1e-9)
         np.testing.assert_allclose([info['per_100g'][n] for n in NAMES],per100)

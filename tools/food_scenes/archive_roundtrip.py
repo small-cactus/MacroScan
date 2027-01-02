@@ -30,8 +30,10 @@ def inspect(root):
     for k,ob in objects.items():
         label=data['ingredients'][str(ob['ingredient_id'])]
         if (ob['ingredient_id']!=data['parts'][str(k)]['ingredient'] or
-                ob['fdc_id']!=label['fdc_id'] or ob['target']!=label['target']):
+                ob['fdc_id']!=(label['fdc_id'] or 0) or ob['target']!=label['target']):
             raise ValueError('Ingredient mismatch')
+        if label.get('recipe') and list(ob['recipe_fdc_ids'])!=[p['fdc_id'] for p in label['recipe']['components']]:
+            raise ValueError('Mixture source mismatch')
     grams=sum(ob['grams'] for ob in objects.values() if ob['target'])
     np.testing.assert_allclose(grams,data['totals']['grams'])
     print('Verified',cam.name,len(objects),'objects',round(grams,4),'g')
