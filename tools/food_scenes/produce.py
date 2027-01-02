@@ -35,7 +35,7 @@ def cut_face(r,rad,t,count):
     inner=r.uniform(.097,.153)
     outer=r.uniform(.635,.786)
     half=(outer-inner)/2
-    w=r.uniform(.172,.257)
+    w=r.uniform(.194,.314)
     width=w*np.clip((length+.08)*2.41,0.,1.)**.619
     core=np.exp(-(rad/(inner*1.16))**2)
     sac=((length-half-inner)/half)**2+(span/np.maximum(.005,width))**2
@@ -45,12 +45,12 @@ def cut_face(r,rad,t,count):
         zone=abs((fork-angle*k+pi)%tau-pi)<angle*.5
         for side in (-1,1):
             for station in np.linspace(.272,.565,3):
-                a,b=station+r.uniform(-.046,.031),side*r.uniform(.031,.132)
+                a,b=station+r.uniform(-.076,.071),side*r.uniform(.053,.177)
                 slope=r.uniform(-.44,.18)*side
                 off=span-b-slope*(length-a)
-                u=((length-a)/r.uniform(.07,.131))**2+(off/r.uniform(.032,.061))**2
+                u=((length-a)/r.uniform(.069,.108))**2+(off/r.uniform(.036,.059))**2
                 seeds=np.maximum(seeds,np.exp(-u)*zone)
-    return cavity,np.clip(1.8*seeds*cavity,0.,1.),core
+    return cavity,np.clip(1.41*seeds*cavity,0.,1.),core
 
 
 def section(r,kind):
@@ -86,10 +86,10 @@ def section(r,kind):
         wall=np.maximum(1.-top,np.clip((q-.965)*18.,0.,1.))
         p[:,2]+=top*(.256*kernel-.461*gel+.072*fibers)*np.clip(7.*(1.-q),0.,1.)
     else:
-        wall=np.clip((q-.946)*18.,0.,1.)
+        wall=np.clip((q-(.944 if radish else .891))*16.+.082*fibers,0.,1.)
         margin=np.clip(q*9.-7.6,0.,1.)
         wall=np.maximum(wall,np.sin(a)**.67)
-        wall=np.maximum(wall,.32*margin*abs(np.cos(t*7.+phase)))
+        wall=np.maximum(wall,.269*margin*abs(np.cos(t*7.+phase)))
         p[:,2]+=(2.*top-1.)*(.083*kernel-.118*gel+.044*fibers)*(1.-margin)
     return (p,faces),dict(pericarp=wall,locule=gel,pip=kernel,heart=heart)
 
@@ -103,7 +103,7 @@ def root_material(kind):
     stripes=s.noise(4.15,3,.31,stretch=(1.,1.,9.64))
     skin=s.ramp(stripes,[(.19,'741031'),(.5,'cc0a37'),(.79,'f24f77')] if red else
                          [(.161,'091709'),(.491,'25451b'),(.88,'819b34')])
-    fruit=s.ramp(strands,[(.23,'efd5d8'),(.68,'fffef4')] if red else [(.23,'bad56e'),(.68,'eff5cf')])
+    fruit=s.ramp(strands,[(.23,'efd5d8'),(.68,'fffef4')] if red else [(.23,'aed764'),(.68,'ddf5b1')])
     if not red:
         region=shader_attr(s,'locule')
         seed=shader_attr(s,'pip')
@@ -120,16 +120,16 @@ def ribbon(r):
     """One torn curved layer of a red onion, including both cut ends."""
     n,m=46,18
     u,t=np.meshgrid(np.linspace(-.5,.5,n),np.arange(m)*tau/m,indexing='ij')
-    radius=r.uniform(15.,30.)
-    angle=u*r.uniform(1.3,4.194)
-    root=r.uniform(.73,1.67)
-    thick=r.uniform(.774,1.779)
+    radius=r.uniform(17.,31.)
+    angle=u*r.uniform(1.146,3.349)
+    root=r.uniform(.68,1.47)
+    thick=r.uniform(1.07,2.667)
     phase=r.uniform(0,tau)
-    z=thick*np.sign(np.sin(t))*np.abs(np.sin(t))**.395*(1.+.264*u)
-    radial=radius-root*np.sign(np.cos(t))*np.abs(np.cos(t))**.67+.102*z
+    z=thick*np.sign(np.sin(t))*np.abs(np.sin(t))**.24*(1.+.421*u)
+    radial=radius-root*np.sign(np.cos(t))*np.abs(np.cos(t))**.401+.317*z
     x=radial*np.sin(angle)
     y=radius-radial*np.cos(angle)
-    z+=1.346*np.sin(angle*1.417+phase)+.19*np.sin(5.31*angle)
+    z+=2.76*np.sin(angle*1.514+phase)+.447*np.sin(5.31*angle)
     v=np.stack([x,y,z],2).reshape(-1,3)
     v-=v.mean(0)
     faces=[]
@@ -177,15 +177,21 @@ def olive(r):
 
 def cube(r,kind):
     """Knife-cut curd or toasted bread with spalled corners."""
-    p,faces=ellipsoid((1.,1.,1.),34)
+    p,faces=ellipsoid((1.,1.,1.),39)
     p=np.asarray(p)
     crouton=kind=='crouton'
-    size=r.uniform(5.43,9.11) if crouton else r.uniform(3.72,7.08)
-    power=r.uniform(.183,.427)
-    v=np.sign(p)*np.power(np.abs(p),power)
-    v*=size*r.uniform(.71,1.22,3)
-    bump=.096*value_noise(v,4.31,r)+.054*value_noise(v,1.37,r)
-    v*=np.clip(1.+bump,.68,1.27)[:,None]
+    size=r.uniform(4.16,8.66) if crouton else r.uniform(2.38,7.11)
+    power=r.uniform(4.98,10.8) if crouton else r.uniform(2.34,9.25)
+    # Radially project a sphere onto a softened cube. Keep angular
+    # coverage near the face centers as well as in the corners.
+    v=p/(np.sum(abs(p)**power,axis=1)**(1./power))[:,None]
+    v*=size*r.uniform(.63,1.43,3)
+    k=.94 if crouton else 1.48
+    bump=.117*value_noise(v,4.31,r)+.084*value_noise(v,1.37,r)
+    bump+=.054*value_noise(v,.656,r)
+    normal=r.normal(size=3)
+    chipped=np.maximum(0.,(v@normal)/np.linalg.norm(normal)/size-r.uniform(.31,.91))
+    v*=np.clip(1.+k*bump-.637*chipped,.423,1.32)[:,None]
     # Surface remnant from a browned crust or a torn face.
     face=int(r.integers(3))
     z=r.choice([-1,1])*v[:,face]
@@ -207,7 +213,7 @@ def morsel_material(kind):
     else:
         crust=shader_attr(s,'edge')
         if cheese:
-            color=s.ramp(field,[(.23,'d1b382'),(.442,'f4ebd8'),(.72,'fffbfa')])
+            color=s.ramp(field,[(.23,'c8b894'),(.422,'f7f2e8'),(.657,'fffcfa')])
             color=s.mix(color,'c9ad91',s.math('MULTIPLY',eyes,.242))
         else:
             burnt=s.ramp(field,[(.243,'57220b'),(.48,'9c410f'),(.821,'d18429')])
@@ -216,7 +222,7 @@ def morsel_material(kind):
             herb=s.ramp(flakes,[(.156,.718),(.288,0.)])
             color=s.mix(color,'40300b',herb)
             color=s.mix(color,'631f02',s.math('MULTIPLY',eyes,.682))
-        s.bump(field,.31).bump(flakes,.207,.682).bump(s.math('SUBTRACT',1.,eyes),.381,.71)
+        s.bump(field,.59).bump(flakes,.291,.82).bump(s.math('SUBTRACT',1.,eyes),.644,.821)
     s.set('Base Color',color)
     return s.mat
 

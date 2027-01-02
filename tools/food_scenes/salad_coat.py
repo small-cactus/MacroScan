@@ -9,7 +9,7 @@ from shaders import Surface
 from shapes import attribute,shader_attr
 
 DRESSINGS={
-    'caesar':('Caesar dressing',169055,.976,('d1b76b','e7d496','f7eac5'),.089),
+    'caesar':('Caesar dressing',169055,.976,('c9b883','f0e7c5','fffef3'),.089),
     'ranch':('Ranch',173592,1.014,('dfd6b2','f3ebd2','fffef1'),.106),
     'italian':('Italian dressing',171019,.994,('99590b','bd8a13','f9d872'),.723)
 }

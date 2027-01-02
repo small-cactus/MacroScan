@@ -51,8 +51,9 @@ class FlexibleTests(unittest.TestCase):
         bed=Bed(74.,step=.35)
         xx,yy=np.meshgrid(bed.coords,bed.coords)
         bed.z[:]=13.+.081*xx+.132*yy
-        for kind in KINDS:
-            x,y,z,thick,*_=material_sheet(kind,r,50.)
+        trials=[(kind,False) for kind in KINDS]+[(kind,True) for kind in ('cos','green','red')]*3
+        for kind,chopped in trials:
+            x,y,z,thick,*_=material_sheet(kind,r,50.,chopped=chopped)
             faces=sheet_faces(*x.shape)
             self.assertTrue((thick>0.).all())
             self.assertTrue((np.diff(y,axis=1)>0.).all())
