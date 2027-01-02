@@ -90,6 +90,30 @@ class Transfer(unittest.TestCase):
                 edges=t[:,[[0,1],[1,2],[2,0]]].reshape(-1,2)
                 np.testing.assert_array_equal(np.sort(edges@[len(v),1]),np.sort(edges@[1,len(v)]))
 
+    def test_fragment_inventory_and_weights(self):
+        import bpy
+        from topology import self_intersections
+        from pasta_extras import INGREDIENTS,batch,fragment
+        r=np.random.default_rng(98765)
+        for k,(_,_,rho) in INGREDIENTS.items():
+            for _ in range(4):
+                (v,f,_),grams=fragment(k,r)
+                self.assertFalse(len(self_intersections(v,f)))
+                a,b,c=v[f].transpose(1,0,2)
+                volume=(np.cross(b-a,c-a)*(a+b+c)/3.).sum()/6000.
+                self.assertAlmostEqual(volume*rho,grams)
+        lib,first=batch(512,'ragu',3)
+        lib2,second=batch(512,'ragu',3)
+        self.assertEqual(first,second)
+        self.assertEqual({q['id'] for q in first},set(range(1,len(first)+1)))
+        for n in range(1,4):
+            kinds={item['kind'] for item in first if item['portion']==n}
+            self.assertTrue({'tomato','mince','onion'}<=kinds)
+            self.assertTrue(kinds<=INGREDIENTS.keys())
+        for k in lib:
+            for a,b in zip(lib[k],lib2[k]):
+                np.testing.assert_array_equal(a[0][0],b[0][0])
+
     def test_kitchen_staging(self):
         import bpy
         from cookware import settings,INNER,well

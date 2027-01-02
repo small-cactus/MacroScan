@@ -22,7 +22,7 @@ YOGURT=('bramble','strawberry','banana','mixed')
 CAPRESE=('stacked','fan','cherry')
 BURGER=('classic','cheese','double','garden')
 PIZZA=('cheese','margherita','pepperoni','slice')
-PASTA=('marinara','pesto','cheese','cream')
+PASTA=('marinara','pesto','cheese','cream','ragu')
 OPTIONS={'pasta':PASTA,'pizza':PIZZA,'burger':BURGER,'caprese':CAPRESE,'toast':TOAST,'pancakes':PANCAKES,'berries':YOGURT}
 
 GRILL={

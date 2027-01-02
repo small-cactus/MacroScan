@@ -4,7 +4,7 @@ from math import pi, tau, sin, cos
 from functools import lru_cache
 import numpy as np
 
-from gravity import solid,raster,settle
+from gravity import raster,settle
 from shapes import attribute,shader_attr
 from shaders import Surface
 from implicit import value_noise
@@ -12,6 +12,7 @@ from implicit import value_noise
 
 SAUCES={
     'marinara':('Marinara',171192,1.051),
+    'ragu':('Fine meat sauce',{171192:34.,174158:16.,174034:35.,170001:6.,171413:9.},1.036),
     'pesto':('Basil pesto',171579,.976),
     'cheese':('Cheese sauce',171191,1.037),
     'cream':('Parmesan cream',{170859:52.,171265:32.,170848:12.,173410:4.},1.012)
@@ -23,7 +24,7 @@ PASTA_DENSITY=1.073
 def stock(r,cut,style):
     if cut=='penne':
         dimensions=dict(radius=r.uniform(5.40,6.45),length=r.uniform(37.,46.5),
-                wall=r.uniform(1.74,2.14),bend=r.uniform(.091,.386),bevel=r.uniform(.57,.99))
+                wall=r.uniform(1.74,2.14),bend=r.uniform(.091,.386),bevel=r.uniform(.54,.87))
     elif cut=='rigatoni':
         dimensions=dict(radius=r.uniform(6.92,8.06),length=r.uniform(29.,47.),
                 wall=r.uniform(1.74,2.32),bend=r.uniform(.173,.476),bevel=.04)
@@ -31,7 +32,7 @@ def stock(r,cut,style):
         dimensions=dict(radius=r.uniform(4.82,6.39),length=r.uniform(29.,34.),
                 wall=r.uniform(1.46,1.93),bend=r.uniform(1.67,2.29),bevel=.054)
     else: raise ValueError('Unknown die')
-    limits={'pesto':(.228,.416),'marinara':(.479,.799),'cheese':(.441,.643),'cream':(.332,.545)}
+    limits={'pesto':(.228,.416),'ragu':(.177,.352),'marinara':(.449,.708),'cheese':(.441,.643),'cream':(.332,.545)}
     return dict(cut=cut,ribs=0 if cut=='elbows' else int(r.integers(14,20)),
                 coating=r.uniform(*limits[style]),**dimensions)
 
@@ -75,7 +76,7 @@ def dimensions(r,params):
     # Avoid pinching the inner bend even on short, plump macaroni.
     factors['bend']=min(params['bend']*r.uniform(.84,1.16),factors['length']/(factors['radius']*1.72))
     factors['bevel']=params['bevel']*r.uniform(-1.11,-.87)
-    return dict(params,**factors,phase=r.uniform(0.,tau),flatten=r.uniform(.658,.934))
+    return dict(params,**factors,phase=r.uniform(0.,tau),flatten=r.uniform(.681,.958))
 
 
 @dataclass
@@ -129,10 +130,19 @@ def make_pair(r,params,rho):
     cloud=value_noise(dry,4.57,r).reshape(radius.shape)
     grain=value_noise(dry,1.82,r).reshape(radius.shape)
     fraction=1.01+.534*cloud+.291*grain
-    if ribs: fraction-=.257*np.cos(a*ribs+.318*np.sin(4.73*t))
+    if ribs: fraction-=.178*np.cos(a*ribs+.318*np.sin(4.73*t))
+    # Thicker pulp gathers between ribs. Stay away from the bore rim
+    # where a single overhang could invert the tiny annular bevels.
+    pulp=np.maximum(0.,cloud+.631*grain-.33)
+    bare=np.maximum(0.,.618-pulp)
+    shaped=1.+.672*np.minimum(1.45,pulp)**1.61-.467*bare
+    region=depth+4
+    q=np.clip((t-.061)*9.,0.,1.)*np.clip((.939-t)*9.,0.,1.)
+    outer_rows=slice(region,region+steps)
+    fraction[outer_rows]+=q[outer_rows]*(shaped[outer_rows]-1.)
     weight=np.r_[np.linspace(.157,.4,depth),[.46,.542,.613,.72],
                  np.ones(steps),[.72,.613,.542,.46],np.linspace(.4,.157,depth)]
-    thickness=shape['coating']*np.clip(fraction,.098,2.51)*weight[:,None]
+    thickness=shape['coating']*np.clip(fraction,.098,3.48)*weight[:,None]
     # Outward normals in the axial cross section. Preserve positive
     # ordering through each round lip even with a thick spot of sauce.
     slope=np.array([-pi]*depth+[-2.91,-2.31,-1.441,-.717]+
@@ -175,15 +185,15 @@ def finishes(style,r):
     pore=pasta.noise(.746,3,.361)
     grain=pasta.noise(4.31,5,.641)
     colour=pasta.ramp(pasta.mix(grain,pore,.21),[(.14,'bf7722'),(.46,'eebb58'),(.834,'ffe3a6')])
-    tint={'marinara':'ca4512','pesto':'718416','cheese':'f5900a','cream':'fff2d6'}[style]
+    tint={'marinara':'c15514','ragu':'d79747','pesto':'718416','cheese':'f5900a','cream':'fff2d6'}[style]
     pasta.set('Base Color',pasta.mix(colour,tint,pasta.ramp(grain,[(.15,.084),(.713,.693)])))
     pasta.set('Roughness',pasta.ramp(grain,[(.25,.163),(.78,.385)]))
     pasta.bump(pore,.073,.346).bump(grain,.17,.411)
-    m=Surface(style,'ffcf75',.213,scatter=.737,coat=.22)
-    m.set('Coat Roughness',.128)
+    m=Surface(style,'ffcf75',.263,scatter=.538,coat=.248)
+    m.set('Coat IOR',1.37)
     depth=shader_attr(m,'coating')
     # Colored transmittance makes the pasta visible in the thinnest areas.
-    k={'pesto':8.421,'marinara':4.15,'cream':3.65,'cheese':4.21}[style]
+    k={'ragu':1.014,'pesto':7.413,'marinara':4.495,'cream':3.65,'cheese':4.21}[style]
     opacity=m.math('SUBTRACT',1.,m.math('EXPONENT',m.math('MULTIPLY',depth,-k)))
     grain=m.noise(2.81,5,.747)
     colour=m.noise(14.,4,.671)
@@ -191,31 +201,49 @@ def finishes(style,r):
     spice=m.cells(.992 if style=='pesto' else 1.63)
     saturate=m.mix(colour,grain,.56)
     palette={
-        'marinara':['581101','981304','bd2404','dc3804','ff730c'],
+        'marinara':['521200','951d00','be3404','cf4507','ef6b0a'],
+        'ragu':['7e4426','a66a34','c78a4e','d9a868','f4d47e'],
         'pesto':['172402','364706','58631b','829326','afb33f'],
         'cream':['bd914f','d7ae6e','edd49e','f9e7bf','fffae6'],
         'cheese':['ab4412','e57804','f29a06','ffb92a','ffd974']
     }[style]
     body=m.ramp(saturate,list(zip((.201,.364,.501,.617,.811),palette)))
-    base=m.ramp(oil,[(.249,'dd8620'),(.523,'f1b946'),(.813,'ffe0a1')])
+    base=m.ramp(oil,[(.249,'c1872e'),(.523,'e9b866'),(.813,'ffe0a1')])
     col=m.mix(base,body,opacity)
-    if style in ('pesto','marinara'):
+    if style in ('pesto','marinara','ragu'):
         roughness=m.mix(oil,grain,.381)
         herb=m.ramp(m.noise(1.64 if style=='pesto' else 2.67,2,.531),
                     [(.187,.941),(.24 if style=='pesto' else .222,.68),(.374 if style=='pesto' else .283,0.)])
         col=m.mix(col,'0d2301' if style=='pesto' else '423006',herb)
         fruit=m.ramp(grain,[(.695,0.),(.752,.867)])
         col=m.mix(col,'bcbc5d' if style=='pesto' else 'af1300',fruit)
-        m.bump(herb,.238,.67).bump(fruit,.446,.77)
+        m.bump(herb,.151,.47).bump(fruit,.131,.65)
     else:
         roughness=grain
+    if style in ('ragu','marinara','pesto'):
+        # The sauce carries a fine suspended phase, in addition to the
+        # large individually labeled pieces. Resolve fibers at a wet surface.
+        crumb=m.noise(2.31,4,.565)
+        grainy=m.ramp(crumb,[(.154,.839),(.342,.752),(.401,0.)])
+        pulp=m.ramp(depth,[(.139,0.),(.531,.419),(.871,.883)])
+        clump=m.math('MULTIPLY',m.math('ADD',pulp,.185),grainy)
+        shade={'pesto':'293503','marinara':'801101','ragu':'613119'}[style]
+        col=m.mix(col,shade,clump)
+        bits=m.ramp(m.noise(.866,3,.674),[(.212,.912),(.289,.413),(.333,0.)])
+        col=m.mix(col,shade,bits)
+        m.bump(clump,.161,.374).bump(bits,.063,.42)
     if style!='cheese' and r.random()<.87:
-        pepper=m.ramp(spice,[(.04,.983),(.082,.71),(.114,0.)])
+        pepper=m.ramp(spice,[(.04,.983),(.105,.788),(.151,0.)])
         col=m.mix(col,'231109',pepper)
         m.bump(pepper,.138,.62)
     m.set('Base Color',col)
-    m.set('Roughness',m.ramp(roughness,[(.234,.133),(.51,.231),(.768,.356)]))
-    m.bump(oil,.24,.38).bump(grain,.147,.37).bump(m.noise(.62),.038,.328)
+    m.set('Roughness',m.ramp(roughness,[(.234,.129),(.51,.239),(.768,.366)]))
+    m.set('Coat Roughness',m.ramp(oil,[(.201,.073),(.636,.158),(.803,.268)]))
+    m.set('Coat Weight',m.ramp(grain,[(.31,.137),(.536,.317),(.852,.669)]))
+    m.transmit_shadows((.691,.502,.262),translucent=.088)
+    m.bump(oil,.193,.351).bump(grain,.186,.385).bump(m.noise(.68),.061,.329)
+    m.set('Coat Normal',m.p.inputs['Normal'].links[0].from_socket)
+    pasta.transmit_shadows((.279,.138,.052),translucent=.262)
     return pasta.mat,m.mat
 
 
@@ -245,7 +273,7 @@ def batch(seed,style,cut=None):
 def sauce_budget(seed,count,plan,library,style):
     """Allocate retained liquid by weighed portion, independent of plating."""
     r=np.random.default_rng([seed,3425])
-    lo,hi={'pesto':(.017,.047),'cream':(.067,.146),'marinara':(.076,.151),
+    lo,hi={'pesto':(.017,.047),'cream':(.067,.146),'ragu':(.037,.108),'marinara':(.076,.151),
            'cheese':(.069,.121)}[style]
     fraction=r.uniform(lo,hi)
     return {i:round(sum(library[g['die']].grams for g in plan if g['portion']==i)
@@ -275,10 +303,11 @@ def pooled(s,bed,kind,material,key,by_portion):
     border=1.-np.hypot(x,y)/(size*edge)+.439*cloud
     initial=np.clip(border*6.1,0.,1.)*(1.+.625*cloud)
     # A few displaced drops near the edge of the serving spoon.
-    for _ in range(r.integers(6,29)):
-        theta=r.uniform(0.,tau)
-        xx,yy=r.uniform(.976,1.36)*size*np.array([cos(theta),sin(theta)])
-        initial+=r.uniform(.32,.793)*np.exp(-((x-xx)**2+(y-yy)**2)/r.uniform(1.5,11.7))
+    spoon=r.uniform(0.,tau)
+    for _ in range(r.integers(2,16)):
+        theta=spoon+r.normal(0.,.469)
+        xx,yy=r.uniform(.93,1.38)*size*np.array([cos(theta),sin(theta)])
+        initial+=r.uniform(.163,.713)*np.exp(-((x-xx)**2+(y-yy)**2)/r.uniform(.854,8.75))
     initial[np.hypot(a,b)>bed.coords[-1]-10.]=0.
     initial*=1000.*total/(step**2*initial.sum())
     wet=flow(base,initial,41,mobility=.76,pinning=.036)
@@ -309,32 +338,49 @@ def pooled(s,bed,kind,material,key,by_portion):
 def scatter(r,kind):
     # Smaller offset radius in a bowl. Use a radial potential that
     # discourages overspill without aligning each tube to the rim.
-    R={'plate':72.,'bowl':68.,'skillet':108.}[kind]
+    R={'plate':91.,'bowl':71.,'skillet':108.}[kind]
     az=r.uniform(0,tau,61)
     radius=np.sqrt(r.random(len(az)))
     xy=np.column_stack((radius*np.cos(az),radius*np.sin(az)))*R
     xy[-1]=0.
     attract=r.uniform(-.241,.241,2)*R
     penalty=r.uniform(.73,2.12)*np.sum(((xy-attract)/R)**2,1)
-    if kind=='plate': penalty+=17.6*radius**3
+    if kind=='plate': penalty+=12.1*radius**3
     return xy,penalty
 
 
 def deposit(bed,body,kind,r):
-    from mathutils import Euler,Matrix
+    from mathutils import Euler
     roll=r.uniform(-pi,pi)
     yaw=r.uniform(-pi,pi)
-    pitch=r.normal(0.,.26)
+    pitch=r.normal(0.,.196)
     rotation=np.asarray(Euler((roll,pitch,yaw)).to_matrix())
+    points,cost=scatter(r,kind)
+    # A short roll or yaw as the piece falls can let it nest between
+    # neighbors. Compare descent at multiple pre-contact orientations.
+    # Add a friction cost to avoid globally aligned rows.
+    best=np.inf
+    pose=rotation
+    for step in (0.,1.031,-.917):
+        mat=np.asarray(Euler((roll+.561*step,pitch*(1.-.72*abs(step)),yaw+step)).to_matrix())
+        stamp=raster(body,mat,bed.step)
+        pos=bed.drop(stamp,points,cost,commit=False)
+        if pos is None: continue
+        elevation=pos[2]+(mat@body[2])[2]+abs(step)*1.27
+        if elevation<best: pose,best=mat,elevation
+    return place(bed,body,pose,points,cost,patch=False)
+
+
+def place(bed,body,rotation,points,penalty,*,patch=True):
+    from mathutils import Euler,Matrix
     initial=raster(body,rotation,bed.step)
-    points,penalty=scatter(r,kind)
     phi=np.arange(32)*pi/16
     directions=np.array([np.cos(phi),np.sin(phi)])
     center=(rotation@body[2])[:2]
     possible=[]
-    for _ in range(8):
+    for _ in range(9):
         if len(points)==0: break
-        site=bed.drop(initial,points,penalty,stable_center=center,patch=True,commit=False)
+        site=bed.drop(initial,points,penalty,stable_center=center,patch=patch,commit=False)
         if site is None: break
         other=np.linalg.norm(points-site[:2],axis=1)>5.
         points,penalty=points[other],penalty[other]
@@ -386,6 +432,8 @@ def pasta(s,base,kind):
     doses={k:x for k,x in budget.items() if k>served and (not serving or k==serving)}
     pool=pooled(s,bed,kind,sauce_mat,coat,doses)
     records=[]
+    from pasta_extras import Toppings
+    mix=Toppings(s,bed,count,kind,plan)
     # Deposit in reverse portion order. Removing the last pile cannot
     # strand a piece on supports that have disappeared.
     for item in reversed(plan):
@@ -399,8 +447,10 @@ def pasta(s,base,kind):
         if 'coating' not in film.data.attributes:
             attribute(film,'coating',pair.layer)
         records.append(dict(**item,core=dry.pass_index,coat=film.pass_index,**drop))
+        mix.toss(item['id'])
     s.solver=dict(engine='extruded_pasta_v1',step_mm=step,style=s.menu,die=params,batch_size=count,
                   serving=serving,served=served,inventory=plan,units=records,pool=pool,budget_cc=budget,
-                  profiles=[g.profile for g in library],pasta_id=core,sauce_id=coat)
+                  profiles=[g.profile for g in library],pasta_id=core,sauce_id=coat,
+                  mix_ins=mix.stock,extra_ingredients=mix.keys,extras=mix.labels)
     s.frame_width_mm={'plate':246.,'skillet':291.,'bowl':205.}[kind]
     return float(np.percentile(bed.z[np.isfinite(bed.z)],86))

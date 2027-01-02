@@ -68,10 +68,14 @@ def composition(scene):
     require(len(stock)==len(extras) and all(n in amounts for n,k,d in stock.values()),'Extras inventory')
     require({r['id'] for r in p.get('extras',[])}=={i for i,(n,k,d) in stock.items() if n in present},
             'Missing extras')
+    shapes_used={}
     for r in p.get('extras',[]):
         n,k,i=r['portion'],r['kind'],r['id']
         require(stock[i]==(n,k,r['shape']),'Wrong topping')
-        take(n,(k,i),r['part'],p['extra_ingredients'][k])
+        item=take(n,(k,i),r['part'],p['extra_ingredients'][k])
+        key=(k,r['shape'])
+        require(shapes_used.setdefault(key,item['mesh'])==item['mesh'],'Changed topping shape')
+    require(len(set(shapes_used.values()))==len(shapes_used),'Repeated topping mesh identity')
     target={int(k) for k,v in scene['parts'].items() if scene['ingredients'][str(v['ingredient'])]['target']}
     require(accounted==target and len(scene['portions'])==len(ids),'Incomplete servings')
     for group,n in zip(scene['portions'],sorted(ids)):
