@@ -31,7 +31,7 @@ def fingerprint():
     sources=[*sorted(HERE.glob('*.py')),*sorted(HERE.glob('*.cpp')),
              HERE/'requirements.txt',ROOT/'service/sr.json']
     checksums=[(str(f.relative_to(ROOT)),sha256(f)) for f in sources
-               if f.name not in ('review.py','compare.py','motion_review.py') and not f.name.startswith(('study_', 'test_'))]
+               if f.name not in ('review.py','compare.py','motion_review.py','portion_review.py') and not f.name.startswith(('study_', 'test_'))]
     return hashlib.sha256(json.dumps(checksums).encode('utf8')).hexdigest()
 
 

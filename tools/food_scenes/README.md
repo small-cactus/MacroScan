@@ -136,6 +136,14 @@ with np.load(folder / "mass.npz") as m:
 
 The writer projects one tight window per piece. Validation reconstructs every dense ingredient field independently from the sparse rows, checks sorted unique addresses, and compares each row to its mesh volume and density including any cropped mass. Sparse fields are losslessly compressed float32 values with float64 totals.
 
+### Measure a portion offline
+
+```bash
+python portion_review.py /path/to/validated/camera/set /path/outside/repo/portions.html
+```
+
+Open the HTML directly in a recent browser with compressed stream support. Pass either a single validated capture or a folder of matching views of one arrangement. Draw a loop to include pixel centers inside the loop and integrate all layers of the primary serving. Tap a piece or select an ingredient to isolate it. Change the camera angle to track the selected piece. The photo contains physical blur while the projection uses a sharp pinhole. In this viewer, *Covered* includes occlusion by other pieces of the same ingredient, so its value can exceed the cross-ingredient metric in `mass.npz`. It only considers food occluders and excludes vessels. The file embeds the original JPEG, byte-shuffled sparse rows and object mask. It runs locally without a server. The optional Node test checks hidden pieces, non-target servings, round-trip compression and adjacent lasso masks.
+
 ### Flexible food and sauces
 
 The pancake generator ties edge thickness, vapor outlets and griddle browning together, informed by [experiments on pancake formation](https://www.ucl.ac.uk/brain-sciences/news/2016/feb/understanding-physics-pancakes-save-sight). Each layer bends over the stack beneath it. A pat of butter, a pour of maple syrup and fruit vary by seed. For syrup the simulator evolves a gravity-driven height field with conservative face fluxes, cubic mobility, a curvature term and a spreading threshold. See [viscous thin films](https://www.mis.mpg.de/pattern-formation-energy-landscapes-scaling-laws/viscous-thin-films) for the underlying approximation. The coefficients and timescale are hypotheses. The height field cannot model airborne drops, undercuts or absorption by a porous pancake. Pan oil and syrup use a closed liquid mesh and a thin coating approximation. Local thickness and internal ray angle set color attenuation by the Beer–Lambert law. The upper interface reflects according to its index of refraction. The lower one approximates optical contact with the support. This ignores lateral ray offsets and secondary reflections, especially for deep pools. The attenuation and thickness range are in each part's `coating` record. The ground-truth passes see the upper interface even where the food beneath it is visible.

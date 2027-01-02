@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Portion study · MacroScan</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#172522;--green:#126953;--muted:#566561;--rule:#d7ded8;--paper:#fbfbf7}
+body{margin:0;background:var(--paper);font:15px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+main{max-width:1110px;margin:auto;padding:25px clamp(18px,4.3vw,54px)}
+h1,h2,p{margin:0}
+h1{font-size:clamp(25px,3vw,34px);letter-spacing:-.04em;line-height:1.1}
+h2{font-size:21px;letter-spacing:-.02em}
+header,nav,.row,.controls,.wide,.legend,.tabs,footer{display:flex;justify-content:space-between;align-items:center;gap:8px}
+header{margin-bottom:22px}
+small,#instruction,.caption,footer{color:var(--muted);font-size:13px}
+a,button,select{font:inherit;color:inherit}
+select,button{cursor:pointer;border-radius:10px;border:0;background:none;min-height:39px;padding:7px 12px;font-weight:540}
+select{background:#edf1ed;max-width:100%;padding-right:20px}
+button:hover{background:#e4ece7}
+:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+button:disabled{opacity:.48;cursor:default}
+.grid{display:grid;grid-template-columns:minmax(300px,1.16fr) minmax(355px,1fr);gap:clamp(22px,4vw,52px);align-items:start}
+.art{position:relative;aspect-ratio:3/4;overflow:hidden;border-radius:16px;background:#e5e7e2;isolation:isolate}
+canvas,.art img{position:absolute;inset:0;width:100%;height:100%;display:block}
+canvas{touch-action:none;cursor:crosshair}
+.art section{position:absolute;inset:0;display:grid;place-items:center;padding:20px;text-align:center;background:#dfe6e1}
+[hidden]{display:none!important}
+.controls{margin-top:9px;font-size:14px}
+.controls button{color:var(--green)}
+#instruction{margin-top:7px}
+.tabs{margin-bottom:10px;border-radius:12px;background:#ebefea;padding:4px;gap:1px}
+.tabs button{padding:5px 6px;font-size:13px;flex:auto;white-space:nowrap}
+.tabs button[aria-pressed=true]{background:#fff;color:var(--green);box-shadow:0 1px 4px #15232015}
+label{font-weight:570}
+.tag{font-size:12px;line-height:1.4;font-weight:630;text-transform:uppercase;letter-spacing:.095em;color:var(--green)}
+.wide button{font-size:13px;color:var(--green)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);padding:14px 0 13px;border-bottom:1px solid var(--rule)}
+.stats strong{display:block;font-size:clamp(24px,2.55vw,32px);line-height:1.2;font-weight:590;letter-spacing:-.04em}
+strong i{letter-spacing:0;font-size:16px;font-weight:520;font-style:normal}
+.legend{font-size:13px;color:var(--muted);margin-top:13px}
+#coverage{display:block;margin-top:10px;color:var(--green);font-size:14px}
+.row{font-weight:480;font-size:15px;text-align:left;width:100%;min-height:41px;position:relative;padding:10px 0;border-bottom:1px solid #d7ded880;border-radius:0}
+.row span{display:block;isolation:isolate}
+.row::before{position:absolute;background:#e6ece5;left:0;width:var(--w);height:3px;bottom:0;content:"";border-radius:2px}
+.row[aria-pressed=true]::before{background:var(--green)}
+.row[aria-pressed=true]{font-weight:660;color:var(--green)}
+#pieces{margin:14px 0 7px}
+#pieces :is(select,label){display:block;width:100%;margin-bottom:6px}
+#pieces .caption{margin-top:8px}
+footer{align-items:flex-start;border-top:1px solid var(--rule);padding:15px 0;margin-top:26px;gap:4vw}
+footer p{flex:1}
+#frame{min-width:123px;font-size:14px}
+#status{color:var(--muted);margin-top:5px}
+@media(min-width:761px){
+  .grid>div:first-child{position:sticky;top:12px;width:min(100%,max(304px,calc(75vh - 170px)));justify-self:center}
+}
+#page{max-width:46%;font-size:13px}
+#page[hidden]{display:none}
+@media(max-width:760px){
+  main{padding:16px min(4vw,18px)}
+  .grid{grid-template-columns:1fr;gap:17px}
+  header{margin-bottom:15px}
+  .art{margin:auto;width:min(100%,44vh)}
+  #status{font-size:12px}
+  .tabs{margin:0 auto 8px;max-width:440px}
+  .tabs button{font-size:12px}
+  .controls{margin-top:3px}
+  #instruction{margin-top:0}
+  .stats{padding:7px 0 10px}
+  .wide button{min-height:32px}
+  footer{display:block}
+  footer p+p{margin-top:10px}
+  #frame{min-width:95px;max-width:40vw}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><h1>Portion study</h1><div id="status"></div></div>
+<select aria-label="Camera angle" id="frame"></select>
+</header>
+<div class="grid">
+<div>
+<nav class="tabs" aria-label="Display">
+<button data-mode="photo" aria-pressed="true">Photo</button>
+<button data-mode="mass" aria-pressed="false">Grams</button>
+<button data-mode="covered" aria-pressed="false">Covered</button>
+<button data-mode="protein" aria-pressed="false">Protein</button>
+</nav>
+<div class="art"><img alt="Simulated meal" id="photo"><canvas id="plot" aria-label="Drag to measure part of the meal or tap to select a piece"></canvas><section id="loader">Opening mass layers…</section></div>
+<div class="controls"><span id="instruction">Circle all layers or tap one piece.</span><button id="clear" disabled>Clear area</button></div>
+</div>
+<div>
+<div class="wide"><p class="tag" id="scope">Main meal</p><button id="reset">Show whole meal</button></div>
+<h2 id="selection"></h2>
+<div aria-live="polite" class="stats">
+<div><strong id="weight"></strong><small>Weight</small></div>
+<div><strong id="protein"></strong><small>Protein</small></div>
+<div><strong id="energy"></strong><small>Calories</small></div>
+</div>
+<p id="coverage"></p>
+<p class="caption" id="outside"></p>
+<div id="pieces" hidden>
+<div class="wide">
+<label for="piece">Individual pieces</label>
+<select id="page" aria-label="Piece group by weight" hidden></select>
+</div>
+<select id="piece"></select>
+<p id="detail" class="caption"></p>
+<p id="source" class="caption"></p>
+</div>
+<div class="legend"><span>Ingredient</span><span id="column">In frame</span></div>
+<div id="rows"></div>
+<div id="others" hidden>
+<p class="legend">Elsewhere in the photo · excluded from the meal</p>
+<div id="sides"></div>
+</div>
+</div>
+</div>
+<footer>
+<p>The photo simulates a phone camera. Measurements use each pixel’s sharp central view. The grams include everything along its path through the scene. A circle can include food behind the piece you see.</p>
+<p>Covered grams use another food piece at the center of the pixel as a visibility estimate. Brighter gold indicates more material. Nutrition comes from the modeled density and USDA values. Changing the angle clears the circle and preserves the piece selection.</p>
+</footer>
+</main>
+<script>
+'use strict'
+const data=DATA
+/* MATH */
+const el=id=>document.getElementById(id)
+const {width:w,height:h,frames,items}=data, plot=el('plot'), ctx=plot.getContext('2d')
+const heat=document.createElement('canvas'), heatCtx=heat.getContext('2d')
+plot.width=heat.width=w
+plot.height=heat.height=h
+let index=0, raw=null, key=-1, part=-1, points=[], mask=null, drag=null, mode='photo', request=0
+const grams=v=>v<.0005&&v>0?'<0.001 g':v.toLocaleString('en-US',{maximumFractionDigits:v<1?3:2})+' g'
+const reading=(id,v,u='')=> {
+  const num=el(id)
+  num.textContent=v===0?'0':v<.001?'<0.001':v.toLocaleString('en-US',{maximumFractionDigits:v<1?3:v<10?2:1})
+  const unit=document.createElement('i')
+  unit.textContent=u
+  num.append(unit)
+}
+const option=(select,name,k)=>select.add(new Option(name,k))
+frames.forEach((f,i)=>option(el('frame'),'View '+(i+1)+' · '+Math.round(f.angle)+'°',i))
+el('frame').disabled=frames.length===1
+el('frame').onchange=e=>readFrame(Number(e.target.value))
+el('status').textContent=data.key.length.toLocaleString('en-US')+' pieces · '+w+' × '+h
+const rows=items.map((entry,k)=>{
+  const button=document.createElement('button')
+  button.className='row'
+  button.append(document.createElement('span'),document.createElement('span'))
+  button.firstChild.textContent=entry.name
+  button.onclick=()=>choose(key===k&&part<0?-1:k)
+  el(entry.target?'rows':'sides').append(button)
+  return button
+})
+el('others').hidden=items.every(it=>it.target)
+
+async function readFrame(i) {
+  const req=++request
+  el('loader').hidden=false
+  index=i
+  points=[]
+  mask=null
+  drag=null
+  raw=null
+  el('photo').src=frames[i].image
+  try {
+    const result=await inflate(frames[i])
+    if(req!==request) return
+    raw=result
+    update()
+    el('loader').hidden=true
+  } catch(e) {
+    el('loader').textContent='This viewer needs a browser with compressed stream support.'
+    console.error(e)
+  }
+}
+function choose(k,p=-1) {
+  key=k
+  part=p
+  if(key>=0 && mode==='photo') mode='mass'
+  update()
+}
+el('reset').onclick=()=>{
+  points=[];mask=null;mode='photo';choose(-1)
+}
+el('clear').onclick=()=>{points=[];mask=null;update()}
+el('piece').onchange=e=>{part=Number(e.target.value);if(mode==='photo')mode='mass';update(false)}
+for(const button of document.querySelectorAll('[data-mode]')) {
+  button.onclick=()=>{mode=button.dataset.mode;update(false)}
+}
+function paint() {
+  ctx.clearRect(0,0,w,h)
+  if(mode!=='photo') ctx.drawImage(heat,0,0)
+  if(points.length<2) return
+  const path=new Path2D()
+  points.forEach(([x,y],i)=>i?path.lineTo(x,y):path.moveTo(x,y))
+  if(!drag) {
+    path.closePath()
+    const rest=new Path2D(path)
+    rest.rect(0,0,w,h)
+    ctx.fillStyle='rgba(8,18,20,.38)'
+    ctx.fill(rest,'evenodd')
+  }
+  ctx.lineCap='round';ctx.lineJoin='round'
+  ctx.strokeStyle='rgba(0,0,0,.4)'
+  ctx.lineWidth=w*.010
+  ctx.stroke(path)
+  ctx.strokeStyle='white'
+  ctx.lineWidth=w*.005
+  ctx.stroke(path)
+}
+function update(rebuild=true,page=null) {
+  if(!raw) return
+  el('clear').disabled=!mask
+  const group=key<0?null:items[key], view=frames[index]
+  const result=measure(data,raw,mask,key,part,mode)
+  el('scope').textContent=(group&&!group.target?'Other serving':key<0?'Main meal':'Main ingredient')+
+                            (mask?' · Circled area':' · In frame')
+  el('selection').textContent=(group?group.name:(mask?'Your portion':'Food in view'))+(part<0?'':' #'+(part+1))
+  el('column').textContent=mask?'Inside circle':'In frame'
+  reading('weight',result.grams,' g')
+  reading('protein',result.protein,' g')
+  reading('energy',result.kcal)
+  el('coverage').textContent=grams(result.covered)+' behind another piece of food'
+  const cropped=data.total.reduce((mass,total,j)=>{
+    if((part>=0&&part!==j)||(key<0?!items[data.key[j]].target:data.key[j]!==key)) return mass
+    return mass+Math.max(0,total-view.inside[j])
+  },0)
+  el('outside').textContent=cropped>.0005?grams(cropped)+' outside the photo':''
+  el('instruction').textContent=key<0?'Circle all layers or tap one piece.':'Circle within this selection or tap a piece.'
+  const max=Math.max(...result.sum,.001)
+  rows.forEach((row,k)=>{
+    row.lastChild.textContent=grams(result.sum[k])
+    row.setAttribute('aria-pressed',String(k===key))
+    row.style.setProperty('--w',(100*result.sum[k]/max)+'%')
+  })
+  el('pieces').hidden=!group
+  if(group) {
+    const list=el('piece')
+    if(rebuild) {
+      const subset=[]
+      data.key.forEach((k,i)=>{if(k===key)subset.push(i)})
+      subset.sort((a,b)=>result.pieces[b]-result.pieces[a])
+      const options=new DocumentFragment(), pages=el('page'), size=80
+      pages.hidden=subset.length<=size
+      if(page===null) {
+        page=Math.max(0,Math.floor(subset.indexOf(part)/size))
+        pages.replaceChildren()
+        if(!pages.hidden) {
+          for(let base=0;base<subset.length;base+=size) {
+            option(pages,(base+1)+'–'+Math.min(subset.length,base+size)+' by weight',base/size)
+          }
+          pages.value=page
+        }
+      }
+      pages.onchange=()=>{part=-1;update(true,Number(pages.value))}
+      options.append(new Option(subset.length===1?'1 piece':'All '+subset.length.toLocaleString('en-US')+' pieces','-1'))
+      for(const j of subset.slice(page*size,(page+1)*size)) {
+        const flag=view.inside[j]===0?' · outside':view.frontCount[j]===0?' · no front pixels':''
+        options.append(new Option('#'+(j+1)+' · '+grams(result.pieces[j])+flag,j))
+      }
+      list.replaceChildren(options)
+      list.value=part
+    }
+    el('detail').textContent=part<0?'Entire ingredient weighs '+grams(group.nutrition.grams):
+      'Whole piece '+grams(data.total[part])+' · '+grams(view.inside[part])+' in frame · '+
+       view.frontCount[part].toLocaleString('en-US')+' front pixels'
+    el('source').textContent='USDA '+group.fdc_id+' · '+group.food
+  }
+  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)))
+  if(mode!=='photo') {
+    const buf=heatCtx.createImageData(w,h)
+    const scale=(mode==='protein'?1150:130)*(w*h/260000)
+    for(let j=0;j<w*h;j++){
+      const i=j*4, amount=1-Math.exp(-result.map[j]*scale)
+      buf.data[i]=16+239*Math.pow(amount,.57)
+      buf.data[i+1]=26+212*Math.pow(amount,1.39)
+      buf.data[i+2]=33+87*Math.pow(amount,2.3)
+      buf.data[i+3]=125+104*amount
+    }
+    heatCtx.putImageData(buf,0,0)
+  }
+  paint()
+}
+function point(e) {
+  const r=plot.getBoundingClientRect()
+  return [w*(e.clientX-r.x)/r.width,h*(e.clientY-r.y)/r.height]
+}
+plot.onpointerdown=e=>{
+  if(!raw||drag||!e.isPrimary||e.button!==0) return
+  plot.setPointerCapture(e.pointerId)
+  drag={id:e.pointerId,previous:points,dx:e.clientX,dy:e.clientY,moved:false}
+  points=[point(e)]
+}
+plot.onpointermove=e=>{
+  if(!drag||e.pointerId!==drag.id) return
+  if(Math.hypot(e.clientX-drag.dx,e.clientY-drag.dy)>5) drag.moved=true
+  if(drag.moved) {points.push(point(e));paint()}
+}
+plot.onpointercancel=e=>{
+  if(!drag||e.pointerId!==drag.id) return
+  points=drag.previous;drag=null;paint()
+}
+plot.onpointerup=e=>{
+  if(!drag||e.pointerId!==drag.id) return
+  const clicked=!drag.moved, saved=drag.previous
+  drag=null
+  if(clicked) {
+    const [x,y]=points[0].map(Math.floor)
+    points=saved
+    const p=raw.obj[y*w+x]-1
+    if(p>=0&&p<data.key.length) choose(data.key[p],p)
+    else choose(-1)
+    return
+  }
+  points.push(point(e))
+  const region=regionMask(w,h,points)
+  if(!region.includes(1)){points=saved;paint();return}
+  mask=region
+  if(mode==='photo')mode='mass'
+  update()
+}
+readFrame(0)
+</script>
+</body></html>
