@@ -13,6 +13,7 @@ from geometry import Scene, save_solids
 from room import kitchen, vessel
 from shaders import material_passes
 from recipes import RECIPES
+from optics import capture_profile
 
 
 def setup(seed, width, samples, gpu):
@@ -46,48 +47,54 @@ def setup(seed, width, samples, gpu):
     return sc
 
 
-def camera(sc, r, subject_z):
+def camera(sc, r, subject_z, vessel, width_mm, illuminant):
     cam=bpy.data.cameras.new('phone')
     ob=bpy.data.objects.new('phone',cam)
     sc.collection.objects.link(ob)
     sc.camera=ob
-    angle=r.uniform(.67,1.24)
-    yaw=r.uniform(-.39,.39)
-    distance=r.uniform(.196,.248) if subject_z>=42 else r.uniform(.187,.26)
-    aim=Vector((r.uniform(-.014,.014),r.uniform(-.023,.014),subject_z*.001))
-    heading=Vector((math.sin(yaw)*math.cos(angle),-math.cos(yaw)*math.cos(angle),math.sin(angle)))
-    pos=aim+distance*heading
-    rot=heading.to_track_quat('Z','Y')
-    rot=rot @ Euler((0,0,r.normal(0,.079))).to_quaternion()
+    settings=capture_profile(r,vessel,width_mm,illuminant)
+    angle,yaw=settings['angle'],settings['yaw']
+    aim=Vector((*settings['aim_xy_m'],subject_z*.001))
+    direction=Vector((math.sin(yaw)*math.cos(angle),-math.cos(yaw)*math.cos(angle),math.sin(angle)))
+    pos=aim+settings['distance_m']*direction
     cam.sensor_fit='VERTICAL'
-    cam.sensor_height=9.8
-    cam.lens=r.uniform(6.35,7.12)
+    cam.sensor_height=settings['sensor_height_mm']
+    cam.lens=settings['lens_mm']
     cam.clip_start=.012
     cam.dof.use_dof=True
-    cam.dof.aperture_fstop=r.uniform(1.68,2.35)
-    cam.dof.focus_distance=distance+r.normal(0,.009)
+    cam.dof.aperture_fstop=settings['aperture']
+    cam.dof.focus_distance=settings['focus_m']
     cam.dof.aperture_blades=9
-    speed=Vector(r.normal(0,.013,3))
-    angular=Vector(r.normal(0,.047,3))
-    exposure=float(r.choice([1/50,1/90,1/125,1/160]))
+    exposure=settings['exposure_s']
+    duration=exposure+settings['readout_s']
+    sc.render.fps=24
     sc.render.use_motion_blur=True
-    sc.render.motion_blur_shutter=exposure*sc.render.fps
+    sc.render.motion_blur_shutter=duration*sc.render.fps
+    sc.render.motion_blur_position='CENTER'
+    sc.cycles.rolling_shutter_type='TOP'
+    sc.cycles.rolling_shutter_duration=exposure/duration
     ob.rotation_mode='QUATERNION'
+    velocity=Vector(settings['velocity_m_s'])
+    angular=Vector(settings['angular_residual_rad_s'])
+    tracking=r.uniform(.52,.92)
     trajectory=[]
     for frame in (0,1,2):
         t=(frame-1)/sc.render.fps
-        ob.location=pos+t*speed
-        ob.rotation_quaternion=rot @ Euler(angular*t).to_quaternion()
+        ob.location=pos+t*velocity
+        look=(pos+t*velocity*tracking-aim).to_track_quat('Z','Y')
+        ob.rotation_quaternion=look@Euler((0,0,settings['roll'])).to_quaternion()@Euler(angular*t).to_quaternion()
         trajectory.append(dict(seconds=t,location_m=list(ob.location),rotation_wxyz=list(ob.rotation_quaternion)))
         for key in ('location','rotation_quaternion'): ob.keyframe_insert(data_path=key,frame=frame)
+    # Avoid easing due to Blender's default Bezier handles.
+    for curve in ob.animation_data.action.fcurves:
+        for key in curve.keyframe_points: key.interpolation='LINEAR'
     sc.frame_set(1)
     w,h=sc.render.resolution_x,sc.render.resolution_y
     f=h*cam.lens/cam.sensor_height
     return dict(K=[[f,0,w*.5],[0,f,h*.5],[0,0,1]], width=w,height=h,
         cv_camera_to_world_m=(np.asarray(ob.matrix_world)@np.diag([1,-1,-1,1])).tolist(),
-        sensor_height_mm=cam.sensor_height,lens_mm=cam.lens,focus_m=cam.dof.focus_distance,
-        aperture=cam.dof.aperture_fstop,exposure_s=exposure,velocity_m_s=list(speed),
-        trajectory=trajectory,angular_rad_s=list(angular),elevation_deg=math.degrees(angle))
+        tracking_fraction=tracking,shutter='top_to_bottom',trajectory=trajectory,
+        elevation_deg=math.degrees(angle),**settings)
 
 
 def render(sc, file):
@@ -102,18 +109,21 @@ def run(args):
     scene=Scene(args.seed)
     scene.layout=args.layout
     recipe,kinds=RECIPES[args.recipe]
-    kind=args.vessel or str(scene.rng.choice(kinds))
+    suggested=str(scene.rng.choice(kinds))
+    kind=args.vessel or suggested
     if kind not in kinds: raise ValueError("Unsupported vessel")
     lighting=kitchen(scene,args.seed)
     if args.layout=='mixed' and args.recipe!='salmon': raise ValueError("Layout not available for this recipe")
     z=recipe(scene,vessel(scene,kind,args.recipe),kind)
-    cam=camera(sc,np.random.default_rng([args.seed,args.view,5001]),z)
+    diameter={'bowl':204*getattr(scene,'bowl_scale',1.),'plate':272,'board':334}[kind]
+    cam=camera(sc,np.random.default_rng([args.seed,args.view,5001]),z,kind,diameter,lighting['illuminant'])
     save_solids(scene,dest)
     label=dict(solids="solids.npz",samples=args.samples,engine=bpy.app.version_string,seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,layout=args.layout,
         camera=cam,lighting=lighting,solver=getattr(scene,"solver",None),**scene.labels())
     (dest/'scene.json').write_text(json.dumps(label,allow_nan=False,indent=1))
     render(sc,dest/'rgb.exr')
     sc.render.use_motion_blur=False
+    sc.cycles.rolling_shutter_type='NONE'
     sc.camera.data.dof.use_dof=False
     sc.cycles.use_denoising=False
     sc.cycles.samples=1

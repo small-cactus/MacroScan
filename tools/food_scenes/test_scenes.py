@@ -20,6 +20,23 @@ class SceneTests(unittest.TestCase):
         for split in ('train','dev','lockbox_test'):
             self.assertEqual(len({p['recipe'] for p in plans if p['split']==split}),6)
 
+    def test_camera_population(self):
+        from optics import capture_profile
+        r=np.random.default_rng(1234)
+        lenses=set()
+        for i in range(480):
+            vessel,width=[('bowl',204),('plate',272),('board',334)][i%3]
+            c=capture_profile(r,vessel,width,['sunlit','window','pendant','evening'][i%4])
+            self.assertLess(c['readout_s']+c['exposure_s'],2/24)
+            self.assertTrue(27<=np.rad2deg(c['angle'])<=73)
+            self.assertAlmostEqual(c['sensor_height_mm']*c['digital_crop'],c['full_sensor_height_mm'])
+            coverage=c['lens_mm']*width*.001/(.75*c['sensor_height_mm']*c['distance_m'])
+            self.assertTrue(.63<=coverage<1.52)
+            np.testing.assert_allclose(c['angular_residual_rad_s'],
+                np.asarray(c['angular_input_rad_s'])*(1-c['stabilization']))
+            lenses.add(c['lens_mm'])
+        self.assertEqual(len(lenses),4)
+
     def test_neutral_exposure(self):
         # Bright neutral rice used to clip before white balance, turning pink.
         field=np.full((160,120,3),4.,dtype=np.float32)

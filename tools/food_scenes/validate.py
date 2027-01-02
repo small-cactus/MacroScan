@@ -58,6 +58,17 @@ def validate(path):
     if 'solids' in label: check_solids(folder/'solids.npz',label)
     cam=label['camera']
     w,h=cam['width'],cam['height']
+    if cam.get("shutter")=='top_to_bottom':
+        require(0.<cam['exposure_s']<cam['exposure_s']+cam['readout_s']<2/24,'shutter sampling')
+        require(27.<=cam['elevation_deg']<=73.,'elevation')
+        f=h*cam['lens_mm']*cam['digital_crop']/cam['full_sensor_height_mm']
+        np.testing.assert_allclose(cam['K'],[[f,0,w*.5],[0,f,h*.5],[0,0,1]],rtol=2e-6)
+        trajectory=cam['trajectory']
+        np.testing.assert_allclose([sample['seconds'] for sample in trajectory],[-1/24,0,1/24])
+        xyz=np.asarray([sample['location_m'] for sample in trajectory])
+        np.testing.assert_allclose(xyz[1],np.array(cam['cv_camera_to_world_m'])[:3,3],atol=1e-6)
+        np.testing.assert_allclose((xyz[2]-xyz[0])*12,cam['velocity_m_s'],atol=3e-6)
+        np.testing.assert_allclose(np.linalg.norm([s['rotation_wxyz'] for s in trajectory],axis=1),1,atol=2e-6)
     with Image.open(folder/'photo.jpg') as img:
         require(img.size==(w,h),'photo shape')
         img.verify()

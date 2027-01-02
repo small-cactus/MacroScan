@@ -61,27 +61,46 @@ def phone(linear, cam, rng):
     y0=xlin@np.array([.213,.715,.072],'f')
     chroma=xlin-y0[...,None]
     xlin=gaussian_filter(chroma,.73+.058*gain)+y0[...,None]
-    # Luminance-guided tone compression and a small amount of local detail.
+    # Approximate local HDR tone reproduction using exposure-relative luminance.
+    # A robust illuminant estimate blends bright neutrals with gray-edge
+    # responses. Color correction precedes tone mapping.
     luma=xlin@np.array([.213,.715,.072],'f')
-    base=gaussian_filter(luma,max(1,w/35))
-    # Estimate illuminant conservatively from bright, near-neutral pixels.
-    patch=xlin[(luma>.55)&(np.ptp(xlin,axis=2)<.34*luma)]
-    neutral=np.median(patch,axis=0) if len(patch)>100 else np.ones(3)
-    balance=np.clip(neutral[1]/neutral,.86,1.17)**.85
+    near=(luma>.25)&(luma<1.6)&(np.ptp(xlin,axis=2)<.53*luma)
+    patch=xlin[near]
+    mid=np.median(patch,axis=0) if len(patch)>100 else np.ones(3,dtype='f')
+    residual=np.abs(xlin-gaussian_filter(xlin,3.1))
+    edge=np.mean(np.minimum(residual, .16)**2,axis=(0,1))**.5
+    neutral=mid**.67*np.maximum(edge,.001)**.33
+    balance=np.clip(neutral[1]/neutral,.76,1.36)**.77
     wb=rng.uniform(-.027,.027)
     xlin*=balance*np.array([1+wb,1.,1-wb],dtype='f')
-    xlin*=1.22/(1.+.15*base[...,None]+.18*luma[...,None])
-    # Smoothly taper highlights instead of flattening the texture of light food.
-    xlin=np.maximum(xlin-.007,0.)
-    xlin=np.minimum(xlin,.78)+.22*(-np.expm1(-np.maximum(xlin-.78,0.)/.22))
-    xlin=np.clip(xlin,0,1)
+    luma=xlin@np.array([.213,.715,.072],'f')
+    # Keep highlight texture even when the frame contains only a few
+    # white objects. Limit changes in backlit and dark environments.
+    mid,high=np.percentile(luma,[48,99.45])
+    key=np.clip((.24/max(.01,mid))**.23*(1./max(.01,high))**.53,.4,1.23)
+    key*=2**rng.normal(0,.122)
+    xlin*=key
+    luma*=key
+    # Local contrast stretch and a slight black point with sensor noise.
+    base=gaussian_filter(luma,max(1,w/27))
+    xlin*=np.clip(((luma+.042)/(base+.042))**.145,.78,1.3)[...,None]
+    black=min(.0105,.49*float(np.percentile(np.maximum(luma,0),2.5)))
+    xlin=np.maximum(xlin-black,0.)
+    xlin*=1./(1.-black)
+    # A shoulder with nonzero slope above diffuse white.
+    xlin=np.minimum(xlin,.48)+.52*(-np.expm1(-np.maximum(xlin-.48,0)/.52))
     xlin=srgb(xlin)
-    smoothing=float(rng.uniform(.24,.62))
+    lum=xlin@np.array([.213,.715,.072],'f')
+    xlin=lum[...,None]+(xlin-lum[...,None])*.94
+    smoothing=float(rng.uniform(.22,.44))
     xlin=gaussian_filter(xlin,smoothing)
-    xlin+=.37*(xlin-gaussian_filter(xlin,1.15))
+    high=lum-gaussian_filter(lum,.92)
+    medium=lum-gaussian_filter(lum,2.9)
+    xlin+=np.clip(high*.57+medium*.16,-.086,.086)[...,None]
     quality=int(rng.integers(88,98))
     return np.clip(255*xlin+.5,0,255).astype('uint8'),raw,dict(
-        mosaic="RGGB", white_balance=balance.tolist(), clipped_fraction=float((raw==4095).mean()), registered_exposures=burst, full_well_e=full_well, read_noise_e=read_noise, wb=wb, gain=float(gain),jpeg_quality=quality,
+        black_level=float(black),tone_gain=float(key),mosaic="RGGB", white_balance=balance.tolist(), clipped_fraction=float((raw==4095).mean()), registered_exposures=burst, full_well_e=full_well, read_noise_e=read_noise, wb=wb, gain=float(gain),jpeg_quality=quality,
         electrons_per_unit=photons_per_unit, efficiency=efficiency.tolist(),smoothing_px=smoothing)
 
 
