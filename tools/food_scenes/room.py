@@ -1,10 +1,22 @@
 from math import pi, sin, cos
 
+import numpy as np
+
 from geometry import rings, ellipsoid
 from shaders import Surface, mottled, wood
 
 
-def kitchen(s):
+def environment(seed):
+    # Independent from recipe draws so a new lighting option cannot silently
+    # change the serving. Shorter source distances and sizes give harder shadows.
+    rng=np.random.default_rng([seed,671])
+    mood=str(rng.choice(['pendant','evening','window','sunlit'],p=[.19,.17,.48,.16]))
+    back=str(rng.choice(['slab','subway','square']))
+    return mood,back,rng
+
+
+def kitchen(s,seed):
+    mood,back,env=environment(seed)
     r=s.rng
     timber=wood(r.random()<.5)
     stone=mottled("quartz",r.choice([['afb0a8','e4e2dd','fffefa'],['302f2e','474545','706d69']]),54,.85,.024,.36,coat=.12)
@@ -24,14 +36,21 @@ def kitchen(s):
     grout=Surface('grout','b8b5ac',.88).mat
     tile=Surface('tile',r.choice(['e8e8e2','ced2ca','697575']),.19,coat=.24).mat
     s.block('backsplash',(3400,16,625),(0,480,307),grout)
-    for row in range(7):
-        for i in range(-8,9):
-            s.block('tile',(181,10,89),(i*184+row%2*92,468,46+row*92),tile,1.8)
+    if back=='slab':
+        s.block('slab',(3400,10,625),(0,468,307),stone,1)
+    else:
+        pitch=184 if back=='subway' else 92
+        for row in range(7):
+            for i in range(-1700,1700,pitch):
+                shift=row%2*92 if back=='subway' else 0
+                s.block('tile',(pitch-3,10,89),(i+shift,468,46+row*92),tile,1.8)
     for i in range(6):
         s.block("side wall",(30,850,2600),(1530,-1300+i*820,400),wall)
     # Cup, coffee, ceramic handle and flared foot. Lathe profiles share a support plane.
     side=r.choice([-1,1])
     x,y=side*r.uniform(164,235),r.uniform(145,255)
+    if env.random()<.35:
+        x=side*env.uniform(336,441)
     mug=Surface('mug glaze',r.choice(['53534f','a65b3b','d6d1c7','1f4a4a']),.22,coat=.2).mat
     s.mesh("mug",rings([(0,0),(31,0),(33,1),(35,4),(39,76),(39,94),(38,95),(36,95),
           (35,94),(34,80),(32,15),(29,9),(0,9)]),mug,(x,y,0))
@@ -49,6 +68,7 @@ def kitchen(s):
     s.mesh("handle",(verts,faces),mug,(x,y,0))
     # A second dish and whole fruit are distractors, excluded from the target.
     x,y=-side*r.uniform(210,335),r.uniform(180,290)
+    if env.random()<.4: x=-side*env.uniform(407,492)
     s.mesh("side plate",rings([(0,0),(50,0),(87,11),(90,14),(88,16),(58,7),(0,6)]),white,(x,y,0))
     orange=mottled("peel",['bb4d0a','f7820a','ffb73b'],18,1.2,.26,.37,coat=.05)
     for i in range(r.integers(1,3)):
@@ -69,13 +89,35 @@ def kitchen(s):
         s.block("spoon handle",(13,144,3),(x+29*sin(a),y-29*cos(a),9),satin,1.4,(.017,0,a))
         s.mesh("spoon",rings([(0,0),(14,3),(19,7),(20,9),(20,10),(18,8),(14,5),(0,1.5)],
             deform=lambda x,y,z,t:(x,1.42*y,z)),satin,(x-62*sin(a),y+62*cos(a),6),(0,0,a))
-    window=r.choice([-1,1])
+    window=int(r.choice([-1,1]))
     power=r.uniform(85,190)
-    s.light((window*r.uniform(510,970),r.uniform(-420,415),r.uniform(460,1200)),(0,0,0),
-        r.uniform(420,1050),r.uniform(495,1150),power,(1.,.961,.913))
+    pos=(window*r.uniform(510,970),r.uniform(-420,415),r.uniform(460,1200))
+    area=(r.uniform(420,1050),r.uniform(495,1150))
     fill=r.uniform(1.5,7.)
-    s.light((-window*470,140,660),(0,0,30),400,510,fill,(1,.76,.54))
-    return dict(surface=top.name, key_watts=power, fill_watts=fill, side=int(window))
+    tint=(1.,.961,.913)
+    if mood=='sunlit':
+        area=(100.,132.)
+        power*=.68
+        fill*=1.85
+        tint=(1.,.877,.705)
+    elif mood=='pendant':
+        pos=(env.uniform(-340,340),env.uniform(-375,65),env.uniform(666,994))
+        area=(176.,176.)
+        tint=(1.,.805,.624)
+        power*=.29
+        fill*=.76
+    elif mood=='evening':
+        pos=(env.uniform(-201,201),110.,532.)
+        area=(715.,39.)
+        power*=.037
+        fill*=.14
+        tint=(1.,.73,.48)
+    key=dict(xyz=pos,at=(0,0,0),width=area[0],height=area[1],watts=power,rgb=tint)
+    bounce=dict(xyz=(-window*470,140,660),at=(0,0,30),width=400,height=510,watts=fill,
+                rgb=(.73,.85,1.) if mood!='window' else (1.,.76,.54))
+    s.light(**key)
+    s.light(**bounce)
+    return dict(surface=top.name,backsplash=back,illuminant=mood,key=key,fill=bounce)
 
 
 def vessel(s, kind):

@@ -104,7 +104,7 @@ def run(args):
     recipe,kinds=RECIPES[args.recipe]
     kind=args.vessel or str(scene.rng.choice(kinds))
     if kind not in kinds: raise ValueError("Unsupported vessel")
-    lighting=kitchen(scene)
+    lighting=kitchen(scene,args.seed)
     if args.layout=='mixed' and args.recipe!='salmon': raise ValueError("Layout not available for this recipe")
     z=recipe(scene,vessel(scene,kind),kind)
     cam=camera(sc,np.random.default_rng([args.seed,args.view,5001]),z)
