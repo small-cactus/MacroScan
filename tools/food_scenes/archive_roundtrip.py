@@ -37,13 +37,32 @@ def inspect(root):
     grams=sum(ob['grams'] for ob in objects.values() if ob['target'])
     np.testing.assert_allclose(grams,data['totals']['grams'])
     print('Verified',cam.name,len(objects),'objects',round(grams,4),'g')
+    rig=data['camera']['rig']
+    def check_lamps(pulse):
+        sc=bpy.context.scene
+        lamps=[ob for ob in sc.objects if 'diode' in ob]
+        assert len(lamps)==2
+        for ob in lamps:
+            spec=rig['emitters'][ob['diode']]
+            assert ob.parent==sc.camera and ob.hide_render==(not pulse and rig['mode']!='torch')
+            np.testing.assert_allclose(np.array(ob.location)*1000,spec['offset_mm'],atol=1e-5)
+            np.testing.assert_allclose(ob.data.energy,spec['peak_watts'])
+        if pulse:
+            assert sc.cycles.rolling_shutter_type=='NONE' and sc.render.use_motion_blur
+            np.testing.assert_allclose(sc.render.motion_blur_shutter/sc.render.fps,rig['pulse_s'])
+            assert all(ob.hide_render for ob in sc.objects if ob.type=='LIGHT' and 'diode' not in ob)
+            assert sc.world.node_tree.nodes['Background'].inputs['Strength'].default_value==0.
+    check_lamps(False)
+    if rig['mode']=='flash':
+        bpy.ops.wm.open_mainfile(filepath=str(root/'flash.blend'),load_ui=False,use_scripts=False)
+        check_lamps(True)
 
 
-def run(gpu,recipe='berries',seed=578,menu=None,sequence_fps=0):
+def run(gpu,recipe='berries',seed=578,menu=None,sequence_fps=0,device_light='auto'):
     with TemporaryDirectory() as tmp:
         root=Path(tmp)
         cmd=[sys.executable,str(HERE/'render.py'),'--recipe',recipe,'--seed',str(seed),*(['--menu',menu] if menu else []),
-             '--sequence-fps',str(sequence_fps),'--width','144','--samples','2','--photosites','--gpu',gpu]
+             '--device-light',device_light,'--sequence-fps',str(sequence_fps),'--width','144','--samples','2','--photosites','--gpu',gpu]
         subprocess.run(cmd+['--views','2','--out',str(root/'pair'),'--blend'],stdout=subprocess.DEVNULL,check=True)
         left,right=sorted((root/'pair').iterdir())
         matched(left,right)
@@ -68,4 +87,5 @@ if __name__=='__main__':
     p.add_argument('--seed',type=int,default=578)
     p.add_argument('--menu')
     p.add_argument('--sequence-fps',type=int,default=0)
+    p.add_argument('--device-light',default='auto')
     run(**vars(p.parse_args()))

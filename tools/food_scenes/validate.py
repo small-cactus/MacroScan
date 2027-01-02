@@ -284,6 +284,32 @@ def check_mass(folder,label,front,objects):
             require(np.count_nonzero(visible==0)<=max(1,len(visible)*.0002),'mass registration')
 
 
+def check_device(folder,label):
+    cam=label['camera']
+    rig=cam.get('rig',{})
+    strobe=rig.get('mode')=='flash'
+    require((folder/'flash.exr').is_file()==strobe,'missing or stray pulse exposure')
+    require((folder/'flash.blend').is_file()==(strobe and 'editable' in label),'flash archive')
+    require(label.get('editable_pulse')==('flash.blend' if strobe and 'editable' in label else None),
+            'pulse archive key')
+    if not rig: return
+    require(rig['model']=='case-dual-v1' and rig['mode'] in ('torch','flash','off'),'device light')
+    require(len(rig['emitters'])==2,'LED pair')
+    for led in rig['emitters']:
+        require(0<led['diameter_mm']<3 and 0<=led['peak_watts']<10 and
+                (led['peak_watts']==0)==(rig['mode']=='off'),'LED power')
+        require(np.isfinite(led['offset_mm']).all() and all(0<c<=1 for c in led['rgb']),'LEDs')
+    if strobe:
+        # The opening of the last row and the closing of the first row bound
+        # the common exposure interval. Test both pulse edges against it.
+        margin=(cam['exposure_s']-cam['readout_s'])/2
+        require(rig['pulse_s']>0 and abs(rig['center_s'])+rig['pulse_s']/2<margin,'row banding')
+        np.testing.assert_allclose(rig['duty']*cam['exposure_s'],rig['pulse_s'])
+        require(label['isp']['registered_exposures']==1,'flash fusion')
+    else:
+        require(rig['duty']==float(rig['mode']=='torch') and rig['pulse_s']==0,'continuous light')
+
+
 def validate(path):
     folder=Path(path)
     label=json.loads((folder/'scene.json').read_text())
@@ -297,6 +323,7 @@ def validate(path):
     if 'flow' in label:
         import flow
         flow.validate(folder,label)
+    check_device(folder,label)
     cam=label['camera']
     w,h=cam['width'],cam['height']
     if cam.get("shutter")=='top_to_bottom':
@@ -334,9 +361,10 @@ def validate(path):
                 np.testing.assert_allclose(raw['row_center_s'],expected)
                 site=label['isp']['ray_grid']=='photosites'
                 import OpenEXR
-                with OpenEXR.File(str(folder/'rgb.exr'),header_only=True) as file:
-                    lo,hi=file.header()['dataWindow']
-                    require(tuple(hi-lo+1)==((2*w,2*h) if site else (w,h)),'ray grid')
+                for path in [folder/'rgb.exr',*folder.glob('flash.exr')]:
+                    with OpenEXR.File(str(path),header_only=True) as file:
+                        lo,hi=file.header()['dataWindow']
+                        require(tuple(hi-lo+1)==((2*w,2*h) if site else (w,h)),'ray grid')
                 require(len(label['isp']['psf_sigma_rggb_sites'])==(4 if site else 0),'optical sampling')
     mass=defaultdict(float)
     count=defaultdict(int)

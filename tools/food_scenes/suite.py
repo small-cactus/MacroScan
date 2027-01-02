@@ -10,6 +10,7 @@ import numpy as np
 from validate import validate
 from check_pairs import matched
 from catalog import FAMILIES
+from device_light import MODES
 from provenance import VERSION,check_completed,sha256,outside_repo,versions,verify
 
 HERE=Path(__file__).resolve().parent
@@ -44,7 +45,7 @@ def run(args):
     spec=dict(version=VERSION,source=versions()['source'],
               packages=versions()['packages'],platform=versions()['platform'],architecture=versions()['architecture'],
               views=args.views,flow=args.flow,sequence_fps=args.sequence_fps,width=args.width,samples=args.samples,
-              backend=args.gpu or 'CPU',paired=args.paired,photosites=args.photosites,blend=args.blend)
+              backend=args.gpu or 'CPU',paired=args.paired,photosites=args.photosites,blend=args.blend,device_light=args.device_light)
     config=out/'settings.json'
     if config.exists():
         if spec!=json.loads(config.read_text()): raise ValueError('Changed configuration. Use a fresh output directory.')
@@ -65,6 +66,8 @@ def run(args):
         stage=dest.with_name('.'+dest.name+'.partial')
         if stage.exists() or stage.is_symlink(): raise ValueError(f'Review or move unfinished work first: {stage}')
         per_view=args.width**2*(520 if args.photosites else 390)+(96*1024**2 if args.blend else 0)
+        if args.device_light in ('auto','flash'):
+            per_view+=args.width**2*(96 if args.photosites else 24)+(96*1024**2 if args.blend else 0)
         if args.flow: per_view+=args.width**2*52+16*1024**2
         reserve=max(256*1024**2,args.views*len(layouts)*per_view)
         if args.limit_gib*1024**3-used<reserve or shutil.disk_usage(out).free<reserve+2*1024**3:
@@ -79,7 +82,7 @@ def run(args):
             subprocess.run([sys.executable,str(HERE/'render.py'),'--recipe',meal['recipe'],
                 '--vessel',meal['vessel'],'--seed',str(meal['seed']),'--layout',layout,
                 *(['--flow'] if args.flow else []),'--sequence-fps',str(args.sequence_fps),'--width',str(args.width),'--samples',str(args.samples),'--views',str(args.views),
-                '--gpu',args.gpu,'--out',str(path),*(['--photosites'] if args.photosites else []),
+                '--device-light',args.device_light,'--gpu',args.gpu,'--out',str(path),*(['--photosites'] if args.photosites else []),
                 *(['--blend'] if args.blend else [])],check=True,stdout=subprocess.DEVNULL)
             captures=sorted(marker.parent for marker in path.rglob('VALIDATED'))
             if len(captures)!=args.views: raise ValueError('Missing frame')
@@ -115,6 +118,7 @@ if __name__=='__main__':
     p.add_argument('--paired',action='store_true')
     p.add_argument('--photosites',action='store_true')
     p.add_argument('--blend',action='store_true')
+    p.add_argument('--device-light',choices=MODES,default='auto')
     p.add_argument('--gpu',default='')
     args=p.parse_args()
     if args.start<0 or min(args.views,args.count,args.samples,args.limit_gib)<=0 or args.width<96 or args.width%3:

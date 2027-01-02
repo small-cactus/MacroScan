@@ -37,6 +37,7 @@ def matched(left,right,verbose=True):
             if any(link[key]!=target['camera'][key] for key in ('width','height','K','cv_camera_to_world_m')):
                 raise ValueError('Flow links to the wrong view')
     if 'sequence' in a['camera'] or 'sequence' in b['camera']:
+        if a['camera'].get('rig')!=b['camera'].get('rig'): raise ValueError('Camera rig changed')
         for section,keys in [('camera',('sensor_height_mm','full_sensor_height_mm','digital_crop','readout_s',
                                         'exposure_s','aperture','stabilization')),
                              ('isp',('smoothing_px','lateral_ca_sites','read_noise_e','jpeg_quality','wb')),

@@ -20,6 +20,7 @@ from shaders import material_passes
 from recipes import RECIPES
 from catalog import OPTIONS
 from optics import capture_profile
+import device_light
 
 
 def setup(seed, width, samples, gpu):
@@ -59,7 +60,7 @@ def setup(seed, width, samples, gpu):
     return sc
 
 
-def camera(sc, r, subject_z, vessel, width_mm, illuminant,sequence=None):
+def camera(sc, r, subject_z, vessel, width_mm, illuminant,sequence=None,*,seed=0,view=0,device_mode='off'):
     cam=bpy.data.cameras.new('phone')
     ob=bpy.data.objects.new('phone',cam)
     sc.collection.objects.link(ob)
@@ -69,6 +70,7 @@ def camera(sc, r, subject_z, vessel, width_mm, illuminant,sequence=None):
         from motion import sequence_camera
         settings,poses=sequence_camera(*sequence,vessel,width_mm,illuminant)
     else: settings=capture_profile(r,vessel,width_mm,illuminant)
+    device_light.configure(settings,seed,view,illuminant,device_mode)
     angle,yaw=settings['angle'],settings['yaw']
     aim=Vector((*settings['aim_xy_m'],subject_z*.001))
     direction=Vector((math.sin(yaw)*math.cos(angle),-math.cos(yaw)*math.cos(angle),math.sin(angle)))
@@ -175,7 +177,8 @@ def run(args,destinations):
         view=args.view+i
         cam=camera(sc,np.random.default_rng([args.seed,view,5001]),z,kind,
                    getattr(scene,"frame_width_mm",diameter),lighting['illuminant'],
-                   (args.seed,args.sequence_fps,view) if args.sequence_fps else None)
+                   (args.seed,args.sequence_fps,view) if args.sequence_fps else None,
+                   seed=args.seed,view=view,device_mode=args.device_light)
         sc.camera.name=f'capture {view}'
         sc.camera.data.name=sc.camera.name
         optics.append(sc.camera)
@@ -186,14 +189,20 @@ def run(args,destinations):
         if args.photosites:
             # Each RGGB site sees its own ray bundle and rolling row time.
             sc.render.resolution_percentage=200
-        if args.blend:
-            label['editable']='scene.blend'
-            # Preserve the original scene, before the pinhole and AOV changes.
-            sc.render.filepath='//exposure-'
-            status=bpy.ops.wm.save_as_mainfile(filepath=str(folder/'scene.blend'),compress=True,copy=True)
-            if 'FINISHED' not in status: raise RuntimeError('Failed to write editable scene')
+        def expose(name):
+            if args.blend:
+                sc.render.filepath='//'+name+'-'
+                status=bpy.ops.wm.save_as_mainfile(filepath=str(folder/(name+'.blend')),compress=True,copy=True)
+                if 'FINISHED' not in status: raise RuntimeError('Failed to write editable scene')
+            render(sc,folder/('rgb.exr' if name=='scene' else 'flash.exr'))
+        if args.blend: label['editable']='scene.blend'
+        with device_light.mount(sc.camera,cam['rig']) as lamps:
+            expose('scene')
+            if cam['rig']['mode']=='flash':
+                if args.blend: label['editable_pulse']='flash.blend'
+                with device_light.pulse_only(sc,lamps,cam['rig']['pulse_s']):
+                    expose('flash')
         (folder/'scene.json').write_text(json.dumps(label,allow_nan=False,indent=1))
-        render(sc,folder/'rgb.exr')
         sc.render.resolution_percentage=100
     sc.render.use_motion_blur=False
     sc.cycles.rolling_shutter_type='NONE'
@@ -232,6 +241,7 @@ if __name__=='__main__':
     p.add_argument('--context',choices=CONTEXTS)
     p.add_argument('--setting',choices=SETTINGS)
     p.add_argument('--light',choices=LIGHTS)
+    p.add_argument('--device-light',choices=device_light.MODES,default='auto')
     p.add_argument('--layout',choices=['grouped','mixed'],default='grouped')
     p.add_argument('--width',type=int,default=768)
     p.add_argument('--samples',type=int,default=16)

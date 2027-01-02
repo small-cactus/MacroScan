@@ -4,11 +4,10 @@ import json
 from pathlib import Path
 
 import numpy as np
-import OpenEXR
 from PIL import Image
 
 from provenance import outside_repo, verify, versions, sha256
-from sensor import channel, phone
+from sensor import radiance, phone
 from study_images import image, summarize
 
 
@@ -19,7 +18,7 @@ def replay(root,out,edge):
     index=0 if camera.get('sequence') else label['view']
     rng=np.random.default_rng([label['seed'],index,921])
     photons=np.random.default_rng([label['seed'],label['view'],922]) if camera.get('sequence') else None
-    field=channel(OpenEXR.File(str(root/'rgb.exr'),separate_channels=True).channels(),'Combined','RGB')
+    field=radiance(root,camera)
     result,raw,meta=phone(field,camera,rng,photons=photons)
     with np.load(root/'sensor.npz') as data:
         same_raw=bool(np.array_equal(raw,data['bayer12']))

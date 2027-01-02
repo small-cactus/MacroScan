@@ -19,6 +19,20 @@ def channel(data, name, channels):
     return np.stack(planes,-1) if len(planes)>1 else planes[0].copy()
 
 
+def radiance(root,cam):
+    """Exposure-average irradiance. Strobe is a separate, synchronous integral."""
+    rig=cam.get('rig',{})
+    def layer(name):
+        with OpenEXR.File(str(root/name),separate_channels=True) as f:
+            return channel(f.channels(),'Combined','RGB')
+    linear=layer('rgb.exr')
+    if rig.get('mode')=='flash':
+        pulse=layer('flash.exr')
+        if pulse.shape!=linear.shape: raise ValueError('Pulse resolution mismatch')
+        linear+=pulse*rig['duty']
+    return linear
+
+
 def srgb(x):
     return np.where(x<.0031308,12.92*x,1.055*np.maximum(0,x)**(1/2.4)-.055)
 
@@ -89,7 +103,7 @@ def phone(linear, cam, rng, *, photons=None):
     read_noise=float(rng.uniform(1.4,3.6))
     # A 2x2 RGGB block for each output sample. Keep frame one as a
     # genuine single-exposure mosaic even when the rendered JPEG is fused.
-    burst=int(np.clip(np.ceil(gain*1.25),2,9))
+    burst=1 if cam.get('rig',{}).get('mode')=='flash' else int(np.clip(np.ceil(gain*1.25),2,9))
     merged=np.zeros((2*h,2*w),dtype=np.float32)
     # The pitch is relative to the selected render resolution, not the
     # hardware resolution of any particular phone. Use a Gaussian-equivalent
@@ -127,7 +141,7 @@ def phone(linear, cam, rng, *, photons=None):
         raw[row::2,col::2]=first
         # Sum independent Poisson counts and read variances analytically for
         # the registered exposures. This assumes static, perfectly aligned content.
-        combined=first*(full_well/4095)+sample(burst-1)
+        combined=first*(full_well/4095)+(sample(burst-1) if burst>1 else 0.)
         merged[row::2,col::2]=np.clip(combined/burst,0,full_well)
     # Demosaic after summing the registered exposures. Preserve the original
     # single-frame measurements separately so training can bypass this ISP.
@@ -215,7 +229,7 @@ def process(folder):
     index=0 if sequence else label['view']
     rng=np.random.default_rng([label['seed'],index,921])
     photons=np.random.default_rng([label['seed'],label['view'],922]) if sequence else None
-    linear=channel(OpenEXR.File(str(dest/'rgb.exr'),separate_channels=True).channels(),'Combined','RGB')
+    linear=radiance(dest,cam)
     out,raw,isp=phone(linear,cam,rng,photons=photons)
     Image.fromarray(out).save(dest/'photo.jpg',quality=isp['jpeg_quality'],subsampling=0)
     K=np.diag([2.,2.,1.])@np.asarray(cam['K'])
