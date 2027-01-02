@@ -11,7 +11,7 @@ struct Point { double x,y,z; };
 
 extern "C" int rest_height(const double* vertices, int nv, const int* tri, int nf,
                            const double* basis, int trials, const float* bed, int n,
-                           double step, double* result) {
+                           double step, double* result, double* columns) {
     const double inf=std::numeric_limits<double>::infinity();
     try {
         std::vector<Point> points(nv);
@@ -46,6 +46,7 @@ extern "C" int rest_height(const double* vertices, int nv, const int* tri, int n
                     if(!std::isfinite(support)){valid=false;break;}
                     double z=a.z+((b.z-a.z)*r+(c.z-a.z)*s)/d;
                     height=std::max(height,support-z);
+                    if(columns) columns[y*n+x]=std::max(columns[y*n+x],support-z);
                 }
             }
             result[k]=valid && std::isfinite(height)? height:inf;

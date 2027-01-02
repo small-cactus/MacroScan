@@ -103,7 +103,10 @@ def check_portions(label,gt,depth):
                 np.testing.assert_allclose([a['volume_cc'],y['volume_cc']],
                                            [egg['albumen_cc'],egg['yolk_cc']],rtol=1.e-9)
             if recipe['avocado']: expected['avocado']=recipe['avocado']['ingredient']
-            require(set(ids)==target and set(g['removable'])==set(expected),'toast components')
+            sides=set(recipe.get('greens',{}).get('ingredients',{}).values())
+            if index==2: expected={}
+            members={i for i in target if (label['parts'][str(i)]['ingredient'] in sides)==(index==2)}
+            require(set(ids)==members and set(g['removable'])==set(expected),'toast components')
             for name,k in expected.items():
                 must={i for i in ids if label['parts'][str(i)]['ingredient']==k}
                 require(must==set(g['removable'][name]),'toast omission')

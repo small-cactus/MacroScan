@@ -54,17 +54,26 @@ def exercise(seed,family,vessel,layout,menu,step,context=None):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--families',nargs='+',choices=list(FAMILIES),default=list(FAMILIES))
+    p.add_argument('--menus',nargs='+',help='Restrict to these named menu choices')
+    p.add_argument('--vessels',nargs='+',help='Restrict to these serving vessels')
     p.add_argument('--seed',type=int,default=0)
     p.add_argument('--context',choices=CONTEXTS)
     p.add_argument('--repeat',type=int,default=1)
     p.add_argument('--step',type=float,default=.32)
     args=p.parse_args()
     if args.seed<0 or args.repeat<1 or not .125<=args.step<=.32: p.error('Invalid audit settings')
+    cases=[c for c in scenarios(args.families) if
+           (args.menus is None or c[3] in args.menus) and
+           (args.vessels is None or c[1] in args.vessels)]
+    if not cases: p.error('No compatible food and vessel combinations')
+    for values,idx in ((args.menus,3),(args.vessels,1)):
+        missing=set(values or [])-{c[idx] for c in cases}
+        if missing: p.error('No compatible case for '+', '.join(sorted(missing)))
     errors=0
     index=args.seed
     print(json.dumps(dict(generator=versions(),step_mm=args.step)),flush=True)
     for _ in range(args.repeat):
-        for case in scenarios(args.families):
+        for case in cases:
             family,vessel,layout,menu=case
             rec=dict(seed=index,recipe=family,vessel=vessel,layout=layout,menu=menu)
             start=time.perf_counter()

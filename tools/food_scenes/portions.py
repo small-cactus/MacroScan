@@ -33,7 +33,9 @@ def index(label):
             omissions['yolk']=ids[meal['egg']['yolk']]
         if meal['avocado']:
             omissions['avocado']=ids[meal['avocado']['ingredient']]
-        add('Toast',[i for group in ids.values() for i in group],**omissions)
+        side=set(meal.get('greens',{}).get('ingredients',{}).values())
+        add('Toast',[i for k,group in ids.items() if k not in side for i in group],**omissions)
+        if side: add('Salad',[i for k in side for i in ids[k]])
     elif label['recipe']=='burger':
         item=label['solver']['burger_parts']
         bun=label['solver']['bun_parts']

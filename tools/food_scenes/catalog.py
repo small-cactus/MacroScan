@@ -14,7 +14,7 @@ FAMILIES={
     'pizza': ('plate','board'),
 }
 
-TOAST=('egg','avocado','avocado-egg')
+TOAST=('egg','avocado','avocado-egg','brunch')
 
 PANCAKES=('classic','berries','strawberry','banana','shortcake')
 YOGURT=('bramble','strawberry','banana','mixed')

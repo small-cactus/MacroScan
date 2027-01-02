@@ -82,8 +82,73 @@ def lower(bed,xyz,faces,clearance=.032):
         raise ValueError('Expected a finite triangular surface')
     transform=np.eye(3,4)[None]
     result=np.zeros(1)
-    code=kernel()(v,len(v),f,len(f),transform,1,bed.z,len(bed.z),bed.step,result)
+    code=kernel()(v,len(v),f,len(f),transform,1,bed.z,len(bed.z),bed.step,result,None)
     if code or not np.isfinite(result[0]): raise ValueError('No lower face support')
     new=v.copy()
     new[:,2]+=result[0]+clearance
     return new
+
+
+def contact_plane(xy,required,max_slope=.68):
+    """Lowest supporting plane measured at x=y=0, with bounded tilt.
+
+    Start from four slope constraints and add the most violated contact.
+    At every step keep the feasible vertices of the 3D polyhedron in
+    (a,b,c) where z=a*x+b*y+c. The objective is c at the mass centroid.
+    """
+    xy=np.asarray(xy,float)
+    req=np.asarray(required,float)
+    if (xy.ndim!=2 or xy.shape[1]!=2 or req.shape!=(len(xy),) or len(xy)==0 or
+            not np.isfinite(xy).all() or not np.isfinite(req).all() or
+            not np.isfinite(max_slope) or max_slope<=0):
+        raise ValueError('Invalid support')
+    active=np.array([[1.,0.,0.],[-1.,0.,0.],[0.,1.,0.],[0.,-1.,0.]])
+    rhs=np.full(4,-float(max_slope))
+    vertices=np.empty((0,3))
+    pose=np.array([0.,0.,req.max()])
+    best=pose.copy()
+    for it in range(60):
+        h=req-xy[:,0]*pose[0]-xy[:,1]*pose[1]
+        i=np.argmax(h)
+        if h[i]<best[2]: best=np.array([pose[0],pose[1],h[i]])
+        if it and h[i]-pose[2]<1.e-7: break
+        row=np.array([*xy[i],1.])
+        # Project each active inequality onto the new support plane and
+        # intersect its boundary with the other active line segments.
+        t=active[:,:2]-np.outer(active[:,2],row[:2])
+        b=rhs-active[:,2]*req[i]
+        j,k=np.triu_indices(len(active),1)
+        det=t[j,0]*t[k,1]-t[j,1]*t[k,0]
+        valid=np.abs(det)>1.e-11
+        j,k,det=j[valid],k[valid],det[valid]
+        a=np.column_stack(((b[j]*t[k,1]-b[k]*t[j,1])/det,
+                           (b[k]*t[j,0]-b[j]*t[k,0])/det))
+        a=a[(a@t.T>=b-1.e-8).all(1)]
+        active=np.vstack((active,row))
+        rhs=np.r_[rhs,req[i]]
+        vertices=vertices[vertices@row>=req[i]-1.e-8]
+        vertices=np.vstack((vertices,np.column_stack((a,req[i]-a@row[:2]))))
+        if not len(vertices): raise ValueError('No supporting plane')
+        pose=vertices[np.argmin(vertices[:,2]+1.e-12*np.sum(vertices[:,:2]**2,1))]
+    return best
+
+
+def balance(bed,xyz,faces,clearance=.032,max_slope=.68):
+    """Apply a volume-preserving vertical shear to a flexible sheet.
+
+    Its XY footprint is invariant, including every contact column. A flat
+    shift would rest at the highest point without checking the load center.
+    """
+    from gravity import kernel,solid
+    v,f,center=solid((xyz,faces))
+    gap=np.full(bed.z.shape,-np.inf)
+    result=np.zeros(1)
+    ok=kernel()(v,len(v),f,len(f),np.eye(3,4)[None],1,bed.z,len(bed.z),bed.step,
+                result,gap.ctypes.data)
+    if ok or not np.isfinite(result[0]): raise ValueError('Off the support')
+    y,x=np.where(np.isfinite(gap))
+    xy=np.column_stack((bed.coords[x],bed.coords[y]))-center[:2]
+    plane=contact_plane(xy,gap[y,x],max_slope)
+    out=v.copy()
+    out[:,2]+=(v[:,:2]-center[:2])@plane[:2]+plane[2]+clearance
+    return out

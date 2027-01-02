@@ -125,13 +125,16 @@ def brunch(s,base,kind):
     angle=r.uniform(0.,tau)
     bed=dish_bed(kind,base,.42)
     center=r.uniform(-6.,6.,2)
+    if s.menu=='brunch':
+        side=np.array((-sin(angle),cos(angle)))
+        center=center*.31-side*(30. if kind=='plate' else 21.)
     bread=toast(s,bed,center,angle)
     from avocado import fan,smashed
     avo=egg=None
     if s.menu=='avocado':
         avo=fan(s,bed,center,angle)
     else:
-        if s.menu=='avocado-egg': avo=smashed(s,bed,center,angle)
+        if s.menu in ('avocado-egg','brunch'): avo=smashed(s,bed,center,angle)
         offset=r.uniform([-9.,-5.],[9.,5.])
         where=center+np.array((cos(angle)*offset[0]-sin(angle)*offset[1],
                                sin(angle)*offset[0]+cos(angle)*offset[1]))
@@ -140,4 +143,10 @@ def brunch(s,base,kind):
     if avo or r.random()<.46: sprinkle(s,bed,center,angle)
     s.solver=dict(engine='skillet',bread=bread,egg=egg,avocado=avo,step_mm=bed.step)
     s.frame_width_mm=r.uniform(154.,207.)
+    if s.menu=='brunch':
+        from greens import toss
+        salad_center=side*(57. if kind=='plate' else 48.)
+        s.solver['greens']=toss(s,bed,salad_center,angle,radius=(58.,28.),
+                                count=int(r.integers(20,35)),kinds=('red','green','rocket','spinach','spinach'),wet=True)
+        s.frame_width_mm=r.uniform(221.,267.)
     return (egg or avo)['peak_mm']

@@ -19,7 +19,7 @@ def kernel():
             return np.ctypeslib.ndpointer(t,ndim=nd,flags=('C_CONTIGUOUS','ALIGNED'))
         integer=ctypes.c_int
         fn.argtypes=[arr(np.float64,2),integer,arr(np.int32,2),integer,arr(np.float64,3),integer,
-                     arr(np.float32,2),integer,ctypes.c_double,arr(np.float64,1)]
+                     arr(np.float32,2),integer,ctypes.c_double,arr(np.float64,1),ctypes.c_void_p]
         fn.restype=integer
         return fn
 
@@ -67,7 +67,7 @@ def settle(geometry,rotation,xy,surface,step):
         delta[:,:2]=np.rint((center+shift+delta[:,:2])/step)*step
         m=np.ascontiguousarray(np.concatenate((poses,delta[:,:,None]),axis=2))
         out=np.empty(len(m))
-        if kernel()(v,len(v),f,len(f),m,len(m),surface,len(surface),step,out):
+        if kernel()(v,len(v),f,len(f),m,len(m),surface,len(surface),step,out,None):
             raise ValueError('Contact kernel failed')
         return out,delta
     (h,), (best,)=heights(rotation[None])

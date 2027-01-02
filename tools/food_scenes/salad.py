@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 from implicit import value_noise
-from layers import drape,lower
+from layers import drape,lower,balance
 from shapes import disk, waves, attribute, shader_attr, dish_bed
 from shaders import Surface
 from liquid import sheet, flow, glaze, drain_edges
@@ -15,8 +15,9 @@ def pose(x,y,center,angle):
     return center[0]+x*cos(angle)-y*sin(angle),center[1]+y*cos(angle)+x*sin(angle)
 
 
-def put(s,bed,name,xyz,faces,mat,food,**values):
-    geo=lower(bed,np.column_stack(xyz),faces),faces
+def put(s,bed,name,xyz,faces,mat,food,*,flexible=False,**values):
+    settle=balance if flexible else lower
+    geo=settle(bed,np.column_stack(xyz),faces),faces
     ob=s.mesh(name,geo,mat,food=food)
     for key,array in values.items(): attribute(ob,key,array)
     bed.cast(geo)
