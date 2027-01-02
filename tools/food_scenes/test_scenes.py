@@ -114,6 +114,32 @@ class SceneTests(unittest.TestCase):
             self.assertEqual(random_value,stream)
             self.assertEqual((data['setting'],data['illuminant']),(place,light))
 
+    def test_placements(self):
+        import bpy
+        from tabletop import layout,furnish,CONTEXTS
+        from geometry import Scene,save_solids,ellipsoid
+        from render import setup
+        for n in range(240):
+            context=CONTEXTS[n%len(CONTEXTS)]
+            kind=('plate','board','bowl')[(n//3)%3]
+            slots=list(layout(np.random.default_rng(n),kind,context).values())
+            for idx,a in enumerate(slots):
+                self.assertFalse(any(a.overlaps(b) for b in slots[idx+1:]))
+        # The same solids can be fully occluded or fully visible without
+        # changing which nutrients belong in the scan.
+        for n in (18,61,711):
+            setup(n,96,1,None)
+            s=Scene(n)
+            food=s.ingredient('Blueberries',171711,.985)
+            s.mesh('berry',ellipsoid((7,7,8)),bpy.data.materials.new('food'),food=food)
+            before=s.labels()['totals']
+            ctx=furnish(s,n,'plate','berries',context='busy')
+            self.assertEqual(before,s.labels()['totals'])
+            side={i for x in ctx['props'].values() for i in x['ingredients']}
+            self.assertTrue(side)
+            self.assertEqual(side,{k for k,v in s.entries.items() if not v['target']})
+            with TemporaryDirectory() as tmp: save_solids(s,Path(tmp))
+
     def test_film(self):
         from liquid import flow,sheet
         from topology import self_intersections

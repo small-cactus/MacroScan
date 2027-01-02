@@ -12,6 +12,7 @@ from mathutils import Vector, Euler
 from geometry import Scene, save_solids
 from room import kitchen, vessel
 from interiors import SETTINGS, LIGHTS
+from tabletop import CONTEXTS,furnish
 from shaders import material_passes
 from recipes import RECIPES
 from optics import capture_profile
@@ -116,11 +117,12 @@ def run(args):
     lighting=kitchen(scene,args.seed,args.setting,args.light)
     if args.layout=='mixed' and args.recipe!='salmon': raise ValueError("Layout not available for this recipe")
     z=recipe(scene,vessel(scene,kind,args.recipe),kind)
+    context=furnish(scene,args.seed,kind,args.recipe,args.context)
     diameter={'bowl':204*getattr(scene,'bowl_scale',1.),'plate':272,'board':334}[kind]
     cam=camera(sc,np.random.default_rng([args.seed,args.view,5001]),z,kind,getattr(scene,"frame_width_mm",diameter),lighting['illuminant'])
     save_solids(scene,dest)
     label=dict(solids="solids.npz",samples=args.samples,engine=bpy.app.version_string,seed=args.seed,recipe=args.recipe,view=args.view,vessel=kind,layout=args.layout,
-        camera=cam,lighting=lighting,solver=getattr(scene,"solver",None),**scene.labels())
+        camera=cam,lighting=lighting,context=context,solver=getattr(scene,"solver",None),**scene.labels())
     (dest/'scene.json').write_text(json.dumps(label,allow_nan=False,indent=1))
     if args.photosites:
         # Each RGGB site sees its own ray bundle, finite aperture and row time.
@@ -151,6 +153,7 @@ if __name__=='__main__':
     p.add_argument('--seed',type=int,default=10)
     p.add_argument('--view',type=int,default=0)
     p.add_argument('--vessel')
+    p.add_argument('--context',choices=CONTEXTS)
     p.add_argument('--setting',choices=SETTINGS)
     p.add_argument('--light',choices=LIGHTS)
     p.add_argument('--layout',choices=['grouped','mixed'],default='grouped')

@@ -116,6 +116,10 @@ def validate(path):
         require(key in label['ingredients'] and p['volume_cc']>0,'part')
         mass[key]+=p['volume_cc']*label['ingredients'][key]['density_g_cc']
         count[key]+=1
+    if 'props' in label.get('context',{}) and all('ingredients' in prop for prop in label['context']['props'].values()):
+        refs=[k for val in label['context']['props'].values() for k in val['ingredients']]
+        expected={int(i) for i,item in label['ingredients'].items() if not item['target']}
+        require(len(refs)==len(expected) and set(refs)==expected,'context references')
     totals=np.zeros(7)
     for key,info in label['ingredients'].items():
         desc,*per100=TABLE[info['fdc_id']]

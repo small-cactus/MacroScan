@@ -92,3 +92,7 @@ Use `--photosites` with either command for a separate path-traced exposure at tw
 ### Holding the meal constant while changing the setting
 
 For standalone renders `--setting counter|island|table|nook` selects a kitchen run, an island, a dining table or booth seating. `--light window|sunlit|pendant|evening` controls the light sources. Independent random streams handle room construction, lighting and tableware. Changing the room and light leaves the recipe, vessel dimensions, food placement and mid-exposure camera pose fixed for a seed and view. Exposure and motion integration can vary with the illuminant. The scene records the full-scale opening and lighting fixtures used by Cycles.
+
+### Incidental food
+
+`--context clear|place|busy` controls the tabletop. The clear condition removes near props. The other conditions sample linen, cutlery, cups, tumblers, an apple on a side plate, a grinder, a utensil crock and storage jars. A separating-axis test keeps oriented prop footprints apart. The target meal is generated first, independently of this stream. Incidental food is modeled with closed solids and USDA labels and appears in `mass.npz`. Each placement records the associated ingredient IDs in `context.props`. Only entries with `target: true` count toward the meal. A glass or vessel can cover a food in the first-hit masks. The ingredient volume still projects through that container in the dense mass bundle.
