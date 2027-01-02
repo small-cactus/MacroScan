@@ -90,6 +90,13 @@ python render.py --recipe toast --menu avocado-egg --seed 30 --sequence-fps 12 -
 python archive_roundtrip.py --recipe toast --menu avocado-egg --seed 30 --sequence-fps 12
 ```
 
+For offline visual inspection, pass the folder containing the individual frame directories to `motion_review.py`. The player keeps the photo, chosen layer and the per-ingredient weight table in sync. Use the arrow keys to step through views. Add `--mp4` to encode just the camera footage with local FFmpeg. Independent camera sets can use the player without MP4. For a controlled pair, the player checks the validation seals, ingredients, solid geometry, camera and frame indices. It shows the same layer on both layouts and estimates the grams hidden behind other ingredients in each.
+
+```sh
+python motion_review.py /path/to/clip /path/to/replay.html --mp4
+python motion_review.py /path/to/grouped /path/to/pair.html --compare /path/to/mixed
+```
+
 ### Pixel correspondences
 
 Use `--flow` with at least two views to get geometric optical flow. This works for independent views as well as clips. Neighboring frames have `prev` and `next` records as applicable. Coordinates refer to the sharp pinhole image at the center of the exposure. Blur, refraction, rolling readout, highlights and the motion of a specular reflection have no unique point correspondence in the JPEG.

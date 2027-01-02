@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src data:;script-src 'unsafe-inline';style-src 'unsafe-inline'">
+<title>Meal replay · MacroScan</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;font:15px/1.36 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:#121416;color:#f6f6f4}
+main{max-width:1160px;margin:auto;padding:clamp(14px,3.3vw,38px)}header,.line,.controls,.status,footer{display:flex;align-items:center;gap:14px}header{justify-content:space-between;margin-bottom:24px}
+h1{font-size:clamp(24px,4vw,39px);line-height:1.1;margin:5px 0;letter-spacing:-.047em;font-weight:630}
+small,.stamp{color:#abb0b8;letter-spacing:.017em;font-size:13px}#brand{font:670 15px ui-rounded,'SF Pro Rounded',system-ui;letter-spacing:-.045em}
+#total,.value,#number,#time{font-variant-numeric:tabular-nums}#total{font-size:17px;font-weight:500}
+button,select{font:inherit;border:0;background:#2c3036;color:inherit;padding:8px 14px;border-radius:13px;cursor:pointer}
+button:hover,select:hover{background:#3c4048}:focus-visible{outline:2px solid #d9ac61;outline-offset:3px}
+button:disabled{opacity:.45}#play{color:#191b1f;background:#f2f4f3;min-width:86px;font-weight:590}
+#pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+figure{margin:0;min-width:0}figcaption{display:flex;align-items:center;justify-content:space-between;min-height:43px;padding-left:2px;font-weight:560}
+figcaption select{font-size:14px;font-weight:520;max-width:100%;margin-left:auto;padding:7px 13px;min-height:34px}
+img{display:block;aspect-ratio:3/4;width:100%;height:auto;max-width:100%;background:#1d2024;border-radius:10px;object-fit:contain}
+#stage{width:min(100%,calc(88.5vh + 10px));margin:auto}#explain{margin:12px 0 3px;min-height:2.74em;font-size:13px;color:#b8bcc1}
+.controls{gap:9px;margin:13px 0 17px}.controls button{height:40px;min-width:38px;padding:6px 10px}
+#slider{min-width:0;flex:1;accent-color:#efc678;cursor:pointer}#number{white-space:nowrap;min-width:60px;text-align:right}
+.status{flex-wrap:wrap;justify-content:space-between;padding:14px 0;border-top:1px solid #34373c;border-bottom:1px solid #34373c;color:#d0d5d9;font-size:13px;gap:8px}
+#table{margin-top:17px}h2{font-size:18px;margin:0 0 11px;letter-spacing:-.032em;font-weight:600}
+.line{display:grid;grid-template-columns:minmax(100px,1fr) 62px 64px 60px;gap:9px;text-align:right;padding:7px 0}
+.line span:first-child{text-align:left}span.name{display:flex;align-items:center;gap:9px}.chip{width:10px;height:10px;border-radius:10px;flex:0 0 10px}
+footer{margin-top:18px;color:#979da5;font-size:12px;justify-content:space-between;flex-wrap:wrap}
+#caption{font-size:13px;color:#b9bec4;margin:0 0 14px}.layout{display:grid;grid-template-columns:minmax(440px,1fr) minmax(332px,360px);align-items:start;gap:32px}
+aside{padding-top:43px}.stat{font-size:29px;font-weight:570;letter-spacing:-.037em;line-height:1.3}
+@media(max-width:870px){.layout{display:block}aside{padding-top:4px}header{margin-bottom:8px}.stat{font-size:21px}#total{font-size:15px}
+#stage{width:min(100%,calc(88.5vh + 10px))}#total{text-align:right}}
+@media(max-width:550px){.line{grid-template-columns:1fr 58px 58px 58px;font-size:13px}#total{font-size:13px}
+figcaption{font-size:14px}#stage{width:100%}.controls{gap:6px}.controls button{padding:7px}#play{min-width:70px}
+#secondary:not(:empty)+select{min-width:0;max-width:calc(100% - 46px);padding:0;font-size:13px}#pair{gap:5px}img{width:100%;height:auto;border-radius:7px}#number{min-width:48px;font-size:12px}}
+</style>
+<main>
+<header><div><span id="brand">macroscan</span><h1>Meal replay</h1></div><div id="total"></div></header>
+<div class="layout">
+<section id="stage">
+<div id="pair">
+<figure><figcaption id="primary">Photo</figcaption><img id="photo" alt="Simulated camera image of the meal"></figure>
+<figure><figcaption><span id="secondary"></span><select id="layer" aria-label="Right image"></select></figcaption><img id="pass" alt="Aligned data layer"></figure>
+</div>
+<p id="explain"></p>
+<div class="controls">
+<button id="play">Play</button>
+<button id="back" aria-label="Previous frame">‹</button>
+<input id="slider" aria-label="Frame" type="range" min="0" value="0" step="1">
+<button id="next" aria-label="Next frame">›</button>
+<span id="number"></span>
+</div>
+<div class="status"><span id="time"></span><span id="angle"></span><span id="focus"></span><span id="valid"></span></div>
+</section>
+<aside>
+<small>Meal weight</small>
+<div class="stat value" id="mass"></div>
+<section id="table">
+<h2 id="heading">What the camera can see</h2>
+<p id="caption">The meal stays the same as the camera moves. Hidden grams are estimated from the food in front of each pixel.</p>
+<div class="line stamp"><span>Ingredient (g)</span><span>Served</span><span id="colA">In frame</span><span id="colB">Hidden</span></div><div id="rows"></div>
+</section>
+</aside>
+</div>
+<footer><span>Simulated capture · local replay</span><span id="source"></span></footer>
+</main>
+<script>
+const data=DATA;
+const $=id=>document.getElementById(id), n=data.frames.length, fps=data.fps || .75;
+const paired=!!data.pair, layers=Object.keys(data.frames[0].fields).slice(paired?0:1);
+if(paired){
+ document.querySelector('h1').textContent='Same meal, mixed';
+ $('primary').textContent='Grouped';$('secondary').textContent='Mixed';
+ $('layer').setAttribute('aria-label','Layer on both images');
+ $('heading').textContent='How much food is hidden?';
+ $('caption').textContent='Both meals have identical ingredients and weights. The last two columns estimate how many grams sit behind other ingredients using the center of each pixel.';
+ $('colA').textContent='Grouped';$('colB').textContent='Mixed';
+}
+const explanation={
+ 'Photo':'Same portion, camera and lighting. Switch layers to see where the ingredients went.',
+ 'Ingredients':'Colors match the ingredient list. Background food is excluded from the meal total.',
+ 'Sensor depth':'Simulated 192 × 256 depth readings. Nearer surfaces look warmer. Black means no return.',
+ 'True depth':'Clean axial distance at the center of exposure. The warmest pixels are closest to the camera.',
+ 'Confidence':'Green indicates a strong return, gold a medium return and red a low one. Missing readings appear black.',
+ 'Under food':'Color shows the ingredient hidden behind another at each pixel center. Brighter areas contain more hidden mass.',
+ 'Protein':'Light areas carry more protein along the camera ray, including protein under the surface.',
+ 'Sightlines':'Green stays visible. Orange becomes occluded, blue leaves the frame and gold marks uncertain rays.'
+};
+for (const key of layers) $('layer').add(new Option(key,key));
+$('layer').value=paired?'Photo':'Sensor depth';
+$('slider').max=n-1;
+$('total').textContent=Math.round(data.totals.kcal)+' kcal · '+data.totals.protein_g.toFixed(1)+' g protein';
+$('mass').textContent=data.totals.grams.toFixed(2)+' g';
+$('source').textContent=data.width+' × '+data.height+(data.fps?' · '+data.fps+' fps':' · independent views')+' · seed '+data.seed;
+const fmt=v=>v<.1 && v>0?'<0.1':v.toFixed(1);
+const rows=data.food.map(f=>{
+ const row=document.createElement('div');row.className='line value';
+ const name=document.createElement('span');name.className='name';
+ const dot=document.createElement('i');dot.className='chip';dot.style.background='rgb('+f.color.join(',')+')';
+ name.append(dot,document.createTextNode(f.name));row.append(name);
+ const cols=[0,1,2].map(()=>document.createElement('span'));cols[0].textContent=fmt(f.grams);
+ row.append(...cols);$('rows').append(row);return cols;
+});
+let index=0, start=0, playing=false, request=0;
+function show(i){
+ index=(i+n)%n;const f=data.frames[index], key=$('layer').value;
+ const other=paired?data.pair[index]:f;
+ $('photo').src=f.fields[paired?key:'Photo'];$('pass').src=other.fields[key];
+ $('photo').alt=paired?'Grouped · '+key:'Simulated camera image of the meal';
+ $('pass').alt=(paired?'Mixed · ':'')+key;
+ $('slider').value=index;$('number').textContent=(index+1)+' / '+n;
+ $('time').textContent=f.t===null?'View '+f.view:f.t.toFixed(3)+' s';
+ $('angle').textContent=f.angle.toFixed(1)+'° elevation';
+ $('focus').textContent=Math.round(f.focus)+' mm focus';
+ $('valid').textContent=f.coverage.toFixed(1)+(paired?'% / '+other.coverage.toFixed(1):'')+'% depth coverage';
+ $('explain').textContent=explanation[key]+(key==='Sightlines'?' Compared with the '+(f.arrow==='prev'?'previous':'next')+' view.':
+ key.includes('depth')?' Scale runs from '+data.near+' to '+data.far+' mm.':'');
+ f.rows.forEach((row,k)=>{rows[k][1].textContent=fmt(row[paired?1:0]);rows[k][2].textContent=fmt(other.rows[k][1]);});
+}
+function frame(now){
+ if(!playing)return;
+ const i=Math.max(0,Math.floor((now-start)*fps/1000))%n;
+ if(i!==index)show(i);
+ request=requestAnimationFrame(frame);
+}
+function stop(){cancelAnimationFrame(request);playing=false;$('play').textContent='Play'}
+function toggle(){
+ if(playing){stop();return}
+ playing=true;start=performance.now()-index*1000/fps;$('play').textContent='Pause';
+ request=requestAnimationFrame(frame);
+}
+function jump(i){stop();show(i)}
+$('slider').oninput=()=>jump(Number($('slider').value));
+$('layer').onchange=()=>show(index);
+$('play').onclick=toggle;
+$('back').onclick=()=>jump(index-1);
+$('next').onclick=()=>jump(index+1);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+document.addEventListener('keydown',e=>{
+ if(['INPUT','SELECT','BUTTON'].includes(e.target.tagName))return;
+ if(e.key==='ArrowLeft')jump(index-1);
+ if(e.key==='ArrowRight')jump(index+1);
+ if(e.code==='Space'){e.preventDefault();toggle()}
+});
+show(0);
+</script></html>
