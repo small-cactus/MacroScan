@@ -142,7 +142,7 @@ def point(r,radius,herb):
 
 def drop(body,bed,r,kind,herb,centers,grams):
     from mathutils import Euler
-    from pasta import place
+    from gravity import place
     length={'plate':93.,'bowl':69.,'skillet':102.}[kind]
     center=point(r,length,herb)
     if herb and r.random()<.343: center=centers[int(r.integers(len(centers)))]

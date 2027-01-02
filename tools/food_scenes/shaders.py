@@ -148,9 +148,14 @@ def material_passes(view_layer):
     # Record the physical first interface, including clear films. Mixing
     # transparent closures into this pass could instead return the plate.
     for m in bpy.data.materials:
-        if 'wet_coating_per_mm' in m:
-            tree=m.node_tree
-            tree.links.new(tree.nodes['Principled BSDF'].outputs[0],tree.nodes['Material Output'].inputs['Surface'])
+        if not m.use_nodes: continue
+        tree=m.node_tree
+        bsdf=tree.nodes.get('Principled BSDF')
+        output=tree.nodes.get('Material Output')
+        if bsdf and output:
+            # RGB already saw any custom closures. Direct the readout
+            # through the first surface even for a mixed clear emulsion.
+            tree.links.new(bsdf.outputs[0],output.inputs['Surface'])
     for name, kind, socket in (('Base','COLOR','Base Color'), ('Rough','VALUE','Roughness'),
                                 ('Metal','VALUE','Metallic'), ('Coat','VALUE','Coat Weight'),
                                 ('PassIOR','VALUE','IOR'), ('PassTransmit','VALUE','Transmission Weight'),

@@ -90,6 +90,13 @@ def check_portions(label,gt,depth):
         if label['recipe']=='pizza':
             row=label['solver']['slices'][index-1]
             require(set(row['pieces'])==set(ids) and g['removable']==dict(crust=[row['rim']]),'wrong slice')
+        if label['recipe']=='salad':
+            solver=label['solver']
+            keys=dict(solver['toppings'],dressing=solver['dressing']['food'])
+            require(index==1 and set(ids)==target and set(g['removable'])==set(keys),'salad components')
+            for name,key in keys.items():
+                removed={i for i in ids if label['parts'][str(i)]['ingredient']==key}
+                require(removed==set(g['removable'][name]),'salad omission')
         if label['recipe']=='toast':
             recipe=label['solver']
             expected={'bread':recipe['bread']['bread_id']}

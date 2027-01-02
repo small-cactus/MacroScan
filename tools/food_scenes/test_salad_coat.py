@@ -35,6 +35,30 @@ class SaladFilm(unittest.TestCase):
             self.assertTrue((q[len(q)//2:,2]>q[:len(q)//2,2]).all())
             with self.assertRaises(ValueError): coat(r,v,f,-.13)
 
+    def test_roasted_slices(self):
+        from garden import poultry_batch
+        for i in range(4):
+            total=0.
+            batch=list(poultry_batch(np.random.default_rng(i)))
+            for (v,f,c),fields in batch:
+                self.assertFalse(len(self_intersections(v,f)))
+                self.assertTrue(all(len(x)==len(v) for x in fields.values()))
+                self.assertGreater(np.ptp(fields['rind']),.97)
+                total+=volume_mm3(v,f)
+            self.assertTrue(40000<total<193000)
+
+    def test_front_surface(self):
+        from render import setup
+        from shaders import material_passes
+        from salad_coat import dressing_material
+        scene=setup(369,96,2,None)
+        mat=dressing_material('caesar')
+        output=mat.node_tree.nodes.get('Material Output')
+        def closure(): return output.inputs['Surface'].links[0].from_node.type
+        self.assertEqual(closure(),'MIX_SHADER')
+        material_passes(scene.view_layers[0])
+        self.assertEqual(closure(),'BSDF_PRINCIPLED')
+
     def test_bond(self):
         from render import setup
         from room import kitchen,vessel

@@ -13,6 +13,7 @@ FAMILIES={
     'burger': ('plate','board'),
     'pizza': ('plate','board'),
     'pasta': ('plate','bowl','skillet'),
+    'salad': ('plate','bowl'),
 }
 
 TOAST=('egg','avocado','avocado-egg','brunch')
@@ -23,7 +24,8 @@ CAPRESE=('stacked','fan','cherry')
 BURGER=('classic','cheese','double','garden')
 PIZZA=('cheese','margherita','pepperoni','slice')
 PASTA=('marinara','pesto','cheese','cream','ragu')
-OPTIONS={'pasta':PASTA,'pizza':PIZZA,'burger':BURGER,'caprese':CAPRESE,'toast':TOAST,'pancakes':PANCAKES,'berries':YOGURT}
+SALAD=('caesar','chicken-caesar','greek','garden','chicken')
+OPTIONS={'salad':SALAD,'pasta':PASTA,'pizza':PIZZA,'burger':BURGER,'caprese':CAPRESE,'toast':TOAST,'pancakes':PANCAKES,'berries':YOGURT}
 
 GRILL={
     'protein':('salmon','chicken','steak'),

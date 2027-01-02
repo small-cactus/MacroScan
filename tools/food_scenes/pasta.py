@@ -4,7 +4,7 @@ from math import pi, tau, sin, cos
 from functools import lru_cache
 import numpy as np
 
-from gravity import raster,settle
+from gravity import raster,place
 from shapes import attribute,shader_attr
 from shaders import Surface
 from implicit import value_noise
@@ -405,58 +405,6 @@ def deposit(bed,body,kind,r):
         if height<best: pose,best,turn=mat,height,float(slip)
     pos,angles,support=place(bed,body,pose,points,cost,patch=False)
     return pos,angles,dict(**support,initial_euler_rad=[roll,pitch,yaw],turn_travel_mm=turn)
-
-
-def place(bed,body,rotation,points,penalty,*,patch=True):
-    from mathutils import Euler,Matrix
-    initial=raster(body,rotation,bed.step)
-    phi=np.arange(32)*pi/16
-    directions=np.array([np.cos(phi),np.sin(phi)])
-    center=(rotation@body[2])[:2]
-    possible=[]
-    for attempt in range(15 if patch else 21):
-        if len(points)==0: break
-        if patch and attempt and attempt%3==0:
-            # Crumbles can turn onto a different facet before coming to
-            # rest. Moving sideways alone won't fix a pointed bottom.
-            rotation=np.asarray(Euler((1.147,-.391,.774)).to_matrix())@rotation
-            initial=raster(body,rotation,bed.step)
-            center=(rotation@body[2])[:2]
-        elif not patch and attempt in (9,15):
-            # Let a precarious tube roll about its own long axis. Try
-            # a different set of contacts before accepting an overhang.
-            rotation=rotation@np.asarray(Euler((1.18,.059,-.194)).to_matrix())
-            initial=raster(body,rotation,bed.step)
-            center=(rotation@body[2])[:2]
-        site=bed.drop(initial,points,penalty,stable_center=center,patch=patch,commit=False)
-        if site is None: break
-        other=np.linalg.norm(points-site[:2],axis=1)>5.
-        points,penalty=points[other],penalty[other]
-        basis,at,drop=settle(body,rotation,site[:2],bed.z,bed.step)
-        euler=tuple(Matrix(basis).to_euler())
-        basis=np.asarray(Euler(euler).to_matrix())
-        placed=raster(body,basis,bed.step)
-        pos=bed.drop(placed,[at[:2]],commit=False)
-        if pos is None: continue
-        i,j=np.rint(at[:2]/bed.step).astype(int)+bed.mid
-        h=pos[2]+placed.bottom-bed.z[j+placed.y,i+placed.x]
-        foot=h<.392
-        d=np.stack((placed.x[foot],placed.y[foot]),1)*bed.step-(basis@body[2])[:2]
-        # Don't rely on an isolated point at a flute or at the grazing
-        # edge of another piece. Such a hit can vanish under resampling.
-        projections=d@directions
-        margin=float(projections.max(axis=0).min())
-        support=min(len(d),3)
-        robust=float(np.partition(projections,-support,axis=0)[-support].min())
-        area=foot.sum()*bed.step**2
-        possible.append((robust,margin,area,placed,euler,pos,drop))
-        if robust>=.16 and margin>=.51 and area>=1.54: break
-    if not possible: raise ValueError('No landing on this dish')
-    robust,margin,area,placed,euler,pos,drop=max(possible,key=lambda x:
-        (min(0.,x[1]),min(.15,x[0]),min(.52,x[1]),x[2]))
-    pos=bed.drop(placed,[pos[:2]],embed=.028)
-    return pos,euler,dict(drop_mm=drop,bearing_mm=margin,redundant_mm=robust,
-                          contact_mm2=area,trials=len(possible))
 
 
 def pasta(s,base,kind):

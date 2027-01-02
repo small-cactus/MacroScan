@@ -41,6 +41,10 @@ def index(label):
             omit=dict(sauce=sauce)
             if cheese: omit['parmesan']=cheese
             add('Serving '+str(n),ids,**omit)
+    elif label['recipe']=='salad':
+        meal=label['solver']
+        keys=dict(meal['toppings'],dressing=meal['dressing']['food'])
+        add('Salad',[i for group in ids.values() for i in group],**{k:ids[v] for k,v in keys.items()})
     elif label['recipe']=='toast':
         meal=label['solver']
         omissions={'bread':ids[meal['bread']['bread_id']]}
