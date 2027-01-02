@@ -133,6 +133,12 @@ def mottled(name, palette, size, pores, relief, rough=.44, *, stretch=(1,1,1), *
 
 def material_passes(view_layer):
     """Radiometrically independent PBR channels for the sharp pinhole pass."""
+    # Record the physical first interface, including clear films. Mixing
+    # transparent closures into this pass could instead return the plate.
+    for m in bpy.data.materials:
+        if 'wet_coating_per_mm' in m:
+            tree=m.node_tree
+            tree.links.new(tree.nodes['Principled BSDF'].outputs[0],tree.nodes['Material Output'].inputs['Surface'])
     for name, kind, socket in (('Base','COLOR','Base Color'), ('Rough','VALUE','Roughness'),
                                 ('Metal','VALUE','Metallic'), ('Coat','VALUE','Coat Weight'),
                                 ('PassIOR','VALUE','IOR'), ('PassTransmit','VALUE','Transmission Weight'),

@@ -2,7 +2,7 @@
 import numpy as np
 import cv2
 from geometry import ellipsoid
-from liquid import sheet,flow
+from liquid import sheet,flow,glaze
 from shaders import Surface
 
 
@@ -25,18 +25,12 @@ def oil(s,bed,center,angle):
     t*=1.-.61*np.exp(-((u/24.)**4+(v/51.)**4))
     h=flow(bottom,t,26,mobility=1.13,pinning=.019)
     geo=sheet(c,bottom+.015,h.astype(float),threshold=.041)
-    mat=Surface('olive oil','f7ca65',.153,transmission=.83,coat=.11)
+    mat=Surface('olive oil','ffec9a',.193,transmission=1.)
+    mat.set('IOR',1.466)
     shade=mat.ramp(mat.cells(4.1),[(.06,.9),(.114,.55),(.199,0.)])
-    mat.set('Base Color',mat.mix('fff9ea','682802',shade))
-    mat.set('Transmission Weight',mat.math('SUBTRACT',.988,shade))
-    mat.set('IOR',1.466).transmit_shadows((.928,.854,.753))
-    absorption=mat.node('VolumeAbsorption')
-    absorption.inputs['Color'].default_value=(.85,.57,.29,1.)
-    absorption.inputs['Density'].default_value=526.
-    mat.tree.links.new(absorption.outputs[0],mat.tree.nodes.get('Material Output').inputs['Volume'])
-    mat.bump(shade,.17).bump(mat.noise(6.,3),.058)
+    mat.bump(shade,.14).bump(mat.noise(6.,3),.069)
     food=s.ingredient('Olive oil',171413,.911)
-    s.mesh('pan oil',geo,mat.mat,food=food)
+    glaze(s,'pan oil',geo,mat,food,(.045,.105,.423))
     bed.cast(geo)
     return s.entries[food]['volume_cc']
 

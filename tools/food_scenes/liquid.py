@@ -84,6 +84,79 @@ def sheet(coords,z,h,threshold=.064):
     return np.vstack((bottom,upper)),faces.tolist()
 
 
+def deposit(s,name,geo,mat,food):
+    """Finish a film in contact with food or crockery.
+
+    Keep the closure wall flat shaded. At a steep rim, interpolating
+    the wall normals onto the top of an almost flat pool can turn a
+    fraction of a mm of oil into a visibly dark 1-2 mm lens.
+    """
+    ob=s.mesh(name,geo,mat,food=food)
+    n=len(geo[0])//2
+    triangles=np.asarray(geo[1])
+    smooth=(triangles.max(1)<n)|(triangles.min(1)>=n)
+    ob.data.polygons.foreach_set('use_smooth',smooth)
+    ob.data.update()
+    return ob
+
+
+def glaze(s,name,geo,material,food,attenuation):
+    """Thin wetted-coating approximation with a matched lower interface.
+
+    Retain the film shape and refractive index. Neglect the sub-millimetre
+    displacement of transmitted rays and the second specular interface
+    against the food. Use one surface reflection, one path-length filter
+    per transit, and straight-through rays at the base of the film.
+    """
+    from shapes import attribute, shader_attr
+    ob=deposit(s,name,geo,material.mat,food)
+    half=len(geo[0])//2
+    thickness=geo[0][half:,2]-geo[0][:half,2]
+    attribute(ob,'thickness_mm',np.tile(thickness,2))
+    m=material
+    link=m.tree.links.new
+    geometry=m.node('NewGeometry')
+    spec=m.node('BsdfAnisotropic')
+    fresnel=m.node('Fresnel')
+    ior=m.p.inputs['IOR'].default_value
+    fresnel.inputs['IOR'].default_value=ior
+    for key in ('Roughness','Normal'):
+        source=m.p.inputs[key]
+        if source.is_linked:
+            socket=source.links[0].from_socket
+            link(socket,spec.inputs[key])
+            if key=='Normal': link(socket,fresnel.inputs[key])
+        elif key=='Roughness':
+            spec.inputs[key].default_value=source.default_value
+    # Snell's law gives the internal path length t/cos(theta_t).
+    dot=m.node('VectorMath')
+    dot.operation='DOT_PRODUCT'
+    link(geometry.outputs['Normal'],dot.inputs[0])
+    link(geometry.outputs['Incoming'],dot.inputs[1])
+    cos_i=dot.outputs['Value']
+    internal=m.math('ADD',1.-1./ior**2,m.math('MULTIPLY',1./ior**2,m.math('MULTIPLY',cos_i,cos_i)))
+    distance=m.math('DIVIDE',shader_attr(m,'thickness_mm'),m.math('SQRT',internal))
+    beer=m.node('CombineXYZ')
+    for i,k in enumerate(attenuation):
+        link(m.math('EXPONENT',m.math('MULTIPLY',distance,-k)),beer.inputs[i])
+    filtered=m.node('BsdfTransparent')
+    link(beer.outputs[0],filtered.inputs['Color'])
+    m.set('Base Color',beer.outputs[0])
+    def mix(a,b,weight):
+        node=m.node('MixShader')
+        for index,value in enumerate([weight,a,b]):
+            link(value,node.inputs[index])
+        return node.outputs[0]
+    front=mix(filtered.outputs[0],spec.outputs[0],fresnel.outputs[0])
+    result=mix(front,m.node('BsdfTransparent').outputs[0],geometry.outputs['Backfacing'])
+    link(result,m.tree.nodes.get('Material Output').inputs['Surface'])
+    m.mat['wet_coating_per_mm']=list(attenuation)
+    getattr(s,'parent',s).parts[ob.pass_index]['coating']=dict(
+        model='single_interface',attenuation_rgb_per_mm=list(attenuation),
+        thickness_mm=[float(np.min(thickness)),float(np.max(thickness))],ior=float(ior))
+    return ob
+
+
 def pour(s,bed,center,radius):
     """Pour a curved trail of syrup. Mass labels always use the final solid."""
     r=s.rng
@@ -122,17 +195,10 @@ def pour(s,bed,center,radius):
     film=flow(z,initial,iters,mobility=r.uniform(.73,1.14),pinning=.027)
     if abs(float(film.sum()/initial.sum())-1.)>.000015: raise ValueError('Fluid did not conserve volume')
     geo=sheet(coords,z.astype(float)+.028,film.astype(float))
-    mat=Surface("maple",'f6dea8',.149,transmission=.959,coat=.048)
+    mat=Surface("maple",'f6dea8',.156,transmission=1.)
     mat.set('IOR',1.46).bump(mat.noise(7.,detail=3),.128)
-    absorption=mat.node('VolumeAbsorption')
-    absorption.inputs['Color'].default_value=(.74,.452,.117,1.)
-    absorption.inputs['Density'].default_value=418.
-    mat.tree.links.new(absorption.outputs[0],mat.tree.nodes.get('Material Output').inputs['Volume'])
-    # Straight-through shadow transport approximates otherwise noisy
-    # refractive caustics. Path-traced camera rays still see real refraction.
-    mat.transmit_shadows((.86,.77,.59))
     syrup=s.ingredient("Maple syrup",169661,1.326)
-    s.mesh('syrup',geo,mat.mat,food=syrup)
+    glaze(s,'syrup',geo,mat,syrup,(.123,.398,.937))
     bed.cast(geo)
     return dict(method='thin film',pattern=pattern,step_mm=step,iterations=iters,initial_cc=volume,
                 simulated_cc=float(film.sum()*step**2*.001),meshed_cc=s.entries[syrup]['volume_cc'])

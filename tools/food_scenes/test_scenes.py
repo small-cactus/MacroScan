@@ -295,6 +295,32 @@ class SceneTests(unittest.TestCase):
         a,b,d=v[f].transpose(1,0,2)
         self.assertGreater(np.sum(a*np.cross(b,d)),0.)
 
+    def test_coating(self):
+        import bpy
+        from geometry import Scene
+        from liquid import sheet,glaze
+        from shaders import Surface,material_passes
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        s=Scene(14)
+        food=s.ingredient('oil',171413,.911)
+        coord=np.arange(9,dtype=float)
+        d=np.hypot(*np.meshgrid(coord-4,coord-4))
+        mesh=sheet(coord,np.full_like(d,15.),np.clip(1.-d*.28,0.,1.))
+        mat=Surface('test oil','ffefad',.15,transmission=1.)
+        ob=glaze(s,'film',mesh,mat,food,(.05,.1,.2))
+        half=len(mesh[0])//2
+        t=np.empty(half*2,'f')
+        ob.data.attributes['thickness_mm'].data.foreach_get('value',t)
+        np.testing.assert_allclose(t[:half],mesh[0][half:,2]-mesh[0][:half,2])
+        np.testing.assert_array_equal(t[:half],t[half:])
+        for f in ob.data.polygons:
+            self.assertEqual(f.use_smooth,min(f.vertices)>=half or max(f.vertices)<half)
+        output=mat.tree.nodes['Material Output'].inputs['Surface']
+        self.assertEqual(output.links[0].from_node.type,'MIX_SHADER')
+        material_passes(bpy.context.scene.view_layers[0])
+        self.assertEqual(output.links[0].from_node.type,'BSDF_PRINCIPLED')
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+
     def test_response(self):
         from depth_response import response
         z=np.full((256,192),116.,'f')
